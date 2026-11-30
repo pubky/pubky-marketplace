@@ -3,6 +3,7 @@
 import { createMarketplaceVrtAuthStore, createMarketplaceVrtCommerceController } from '@/test/mocks/marketplace-vrt';
 import { createZustandLikeHook } from '@/test-utils/stores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { expectVrtSurface, renderForVRT, VRT_DENSE_CHROME_SCREENSHOT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { useMarketplaceDisplayStore } from '@/stores/marketplace-display/marketplace-display.store';
@@ -321,6 +322,42 @@ describe('Marketplace sell studio — visual regression', () => {
       'sell-empty-form-mobile',
       VRT_DENSE_CHROME_SCREENSHOT,
     );
+  });
+
+  // Measures the rendered field, not its class names: Firefox in the CI image has no `field-sizing: content`, so a
+  // class assertion passes there while the field stays at its `rows` height whatever the text.
+  it.each([
+    ['mobile', VRT_VIEWPORT_MOBILE],
+    ['desktop', VRT_VIEWPORT_DESKTOP],
+  ] as const)('grows the description with its lines up to the cap at %s viewport', async (_name, viewport) => {
+    const screen = await renderForVRT(<MarketplaceSell />, { viewport });
+    const locator = screen.getByPlaceholder('Condition, provenance, measurements, and anything a buyer should know');
+    const description = locator.element() as HTMLTextAreaElement;
+    const lines = (count: number) => Array.from({ length: count }, (_, index) => `Line ${index + 1}`).join('\n');
+    const heightWith = async (count: number) => {
+      await userEvent.fill(locator, lines(count));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return description.getBoundingClientRect().height;
+    };
+
+    const style = getComputedStyle(description);
+    const floor = parseFloat(style.minHeight);
+    const cap = parseFloat(style.maxHeight);
+    expect(floor).toBeGreaterThan(0);
+    expect(cap).toBeGreaterThan(floor);
+
+    const one = await heightWith(1);
+    const eight = await heightWith(8);
+    const thirty = await heightWith(30);
+    const backToOne = await heightWith(1);
+
+    expect(one).toBeCloseTo(floor, 0);
+    expect(eight).toBeGreaterThan(one);
+    expect(eight).toBeLessThan(cap);
+    expect(thirty).toBeCloseTo(cap, 0);
+    await heightWith(30);
+    expect(description.scrollHeight).toBeGreaterThan(description.clientHeight);
+    expect(backToOne).toBeCloseTo(floor, 0);
   });
 
   it('renders the payment-method banner above the composer at desktop viewport', async () => {
