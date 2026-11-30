@@ -140,21 +140,26 @@ describe('useCopyToClipboard', () => {
     expect(result.current.copyToClipboard).not.toBe(firstFunction);
   });
 
-  it('should resolve to true when copying succeeds', async () => {
-    const { result } = renderHook(() => useCopyToClipboard());
+  it('confirms an ordinary copy without including the clipboard contents', async () => {
+    const { result } = renderHook(() => useCopyToClipboard({ successTitle: 'Refund address copied' }));
 
-    await expect(result.current.copyToClipboard('test text')).resolves.toBe(true);
-    expect(mockCopyToClipboard).toHaveBeenCalledWith({ text: 'test text' });
+    await expect(result.current.copyToClipboard('refund-address')).resolves.toBe(true);
+    expect(mockCopyToClipboard).toHaveBeenCalledWith({ text: 'refund-address' });
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      variant: 'info',
+      title: 'Refund address copied',
+      dismissButton: true,
+    });
   });
 
-  it('should resolve to false when copying fails', async () => {
+  it.each(['text', 'pubky'] as const)('only shows an error when copying %s fails', async (kind) => {
     const error = new Error('clipboard failed');
     mockCopyToClipboard.mockRejectedValueOnce(error);
 
-    const { result } = renderHook(() => useCopyToClipboard());
+    const { result } = renderHook(() => useCopyToClipboard({ kind }));
 
     await expect(result.current.copyToClipboard('test text')).resolves.toBe(false);
-    expect(mockToast).toHaveBeenCalledWith({
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
       variant: 'error',
       description: 'Could not copy to clipboard',
     });
