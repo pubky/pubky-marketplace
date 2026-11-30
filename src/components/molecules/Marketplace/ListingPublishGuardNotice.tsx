@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import {
   getMarketplacePaymentSettingsRoute,
   getMarketplaceShippingSettingsRoute,
@@ -34,6 +35,7 @@ export function ListingPublishGuardNotice({
   /** Called when the seller follows a settings link, before the composer unmounts. */
   onLeaveForSettings?: () => void;
 }) {
+  const ui = useTranslations('ListingPublishGuardNotice');
   if (reason === 'paykit-unreachable') {
     return (
       <PaykitOutageNotice
@@ -73,13 +75,13 @@ export function ListingPublishGuardNotice({
       {reason === 'no-method' ? (
         <Button asChild variant="link" className="mt-2 h-auto p-0">
           <Link href={getMarketplacePaymentSettingsRoute(composerPath)} overrideDefaults onClick={leaveForSettings}>
-            Payment settings
+            {ui('paymentSettings')}
           </Link>
         </Button>
       ) : reason === 'no-delivery-key' ? (
         <Button asChild variant="link" className="mt-2 h-auto p-0">
           <Link href={getMarketplaceShippingSettingsRoute(composerPath)} overrideDefaults onClick={leaveForSettings}>
-            Create delivery key
+            {ui('createDeliveryKey')}
           </Link>
         </Button>
       ) : needsSession ? (

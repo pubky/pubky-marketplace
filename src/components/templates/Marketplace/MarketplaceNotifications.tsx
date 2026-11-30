@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect } from 'react';
 import { Bell, Eye, Gavel, HandCoins, MessageCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -34,12 +35,10 @@ import {
 } from '@/organisms/MarketplaceWatchAlertItem/MarketplaceWatchAlertItem.utils';
 import type { MarketplaceNotification } from '@/services/marketplace/marketplace';
 import {
-  bitcoinNotificationCopy,
-  DIGITAL_DELIVERED_COPY,
   digitalDeliveryNotice,
   isIntegrityGapActivityType,
-  MARKETPLACE_ACTIVITY_LABELS,
   marketplaceActivityLabel,
+  marketplaceNotificationKey,
 } from '@/services/marketplace/marketplace-activity-copy';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
@@ -47,6 +46,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 const WATCH_ALERTS_SECTION_LIMIT = 6;
 
 export function MarketplaceNotifications() {
+  const ui = useTranslations('MarketplaceNotifications');
   const {
     notifications,
     preferences,
@@ -118,15 +118,15 @@ export function MarketplaceNotifications() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Transaction history
+              {ui('transactionHistory')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
-              Updates on orders, payments, offers, and bids.
+              {ui('updatesOnOrdersPaymentsOffersAndBids')}
             </Typography>
           </div>
           {canMarkRead ? (
             <Button variant="secondary" className="rounded-full" disabled={unreadCount === 0} onClick={markAllRead}>
-              Mark all read
+              {ui('markAllRead')}
             </Button>
           ) : null}
         </div>
@@ -147,7 +147,7 @@ export function MarketplaceNotifications() {
                   <Switch
                     checked={preferences[key]}
                     onCheckedChange={(checked) => setPreference(key, checked)}
-                    aria-label={`${label} notifications`}
+                    aria-label={ui('labelNotifications', { label: String(label) })}
                   />
                 </label>
               ))}
@@ -156,14 +156,18 @@ export function MarketplaceNotifications() {
         )}
 
         {watchAlerts.items.length > 0 && (
-          <section aria-label="Watchlist alerts" className="flex flex-col gap-3" data-cy="notifications-watch-alerts">
+          <section
+            aria-label={ui('watchlistAlerts')}
+            className="flex flex-col gap-3"
+            data-cy="notifications-watch-alerts"
+          >
             <div className="flex flex-wrap items-center gap-2">
               <Eye className="size-4 text-brand" />
               <Heading level={2} size="sm" className="text-lg">
-                Watchlist alerts
+                {ui('watchlistAlerts')}
               </Heading>
               <Typography as="span" className="text-xs text-muted-foreground">
-                Detected by checks this device runs when you visit — not server events.
+                {ui('detectedByChecksThisDeviceRunsWhenYou')}
               </Typography>
             </div>
             <Card className="rounded-md p-0">
@@ -176,7 +180,7 @@ export function MarketplaceNotifications() {
                   overrideDefaults
                   className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  View the full watchlist
+                  {ui('viewTheFullWatchlist')}
                 </Link>
               </CardContent>
             </Card>
@@ -190,8 +194,8 @@ export function MarketplaceNotifications() {
           // the list loads once the session is approved again.
           <MarketplaceEmptyState
             icon={Bell}
-            title="Approve the marketplace to see your updates"
-            description="Your order and payment updates show here after one approval."
+            title={ui('approveTheMarketplaceToSeeYourUpdates')}
+            description={ui('yourOrderAndPaymentUpdatesShowHereAfter')}
             action={<MarketplaceSessionConnectDialog triggerLabel="Approve" />}
           />
         ) : error ? (
@@ -202,8 +206,8 @@ export function MarketplaceNotifications() {
           <div className="flex flex-col gap-3">
             {integrityGapCount > 0 && (
               <div role="status" className="rounded-md border border-amber-500/40 p-4 text-sm">
-                {integrityGapCount} unrecognized market event{integrityGapCount === 1 ? '' : 's'} — history may be
-                incomplete.
+                {integrityGapCount} {ui('unrecognizedMarketEvent')}
+                {integrityGapCount === 1 ? '' : 's'} {ui('historyMayBeIncomplete')}
               </div>
             )}
             {notifications.map((notification) =>
@@ -226,7 +230,7 @@ export function MarketplaceNotifications() {
                   canCheckout={checkoutStartedCanContinue(notification, orders, currentUserPubky, ordersLoading)}
                   title={
                     notification.type === 'return_updated'
-                      ? (returnTitles.get(notification.id) ?? 'Return updated')
+                      ? (returnTitles.get(notification.id) ?? ui('returnUpdated'))
                       : undefined
                   }
                 />
@@ -236,8 +240,8 @@ export function MarketplaceNotifications() {
         ) : (
           <MarketplaceEmptyState
             icon={Bell}
-            title="No commerce updates"
-            description="Updates about your marketplace activity will appear here."
+            title={ui('noCommerceUpdates')}
+            description={ui('updatesAboutYourMarketplaceActivityWillAppearHere')}
           />
         )}
       </Container>
@@ -246,7 +250,9 @@ export function MarketplaceNotifications() {
 }
 
 function KnownOrGapActivityRow({ type, createdAt }: { type: string; createdAt: string }) {
-  const label = marketplaceActivityLabel(type);
+  const ui = useTranslations('MarketplaceNotifications');
+  const labels = useTranslations('ActivityLabels');
+  const label = marketplaceActivityLabel(type, labels);
   if (!label) {
     return (
       <Card className="rounded-md p-0">
@@ -255,10 +261,10 @@ function KnownOrGapActivityRow({ type, createdAt }: { type: string; createdAt: s
             <Bell className="size-5" />
           </div>
           <Typography as="p" className="font-semibold">
-            Unrecognized market event
+            {ui('unrecognizedMarketEvent2')}
           </Typography>
           <Typography as="span" className="ml-auto text-xs text-muted-foreground">
-            Integrity notice
+            {ui('integrityNotice')}
           </Typography>
         </CardContent>
       </Card>
@@ -309,7 +315,13 @@ function NotificationCard({
   title?: string;
   canCheckout: boolean;
 }) {
-  const label = title ?? notificationLabel(notification);
+  const ui = useTranslations('MarketplaceNotifications');
+  const labels = useTranslations('ActivityLabels');
+  const label =
+    title ??
+    labels(
+      marketplaceNotificationKey(notification.type, digitalDeliveryNotice(notification), notification.reviewReason),
+    );
   const href = activityRowHref(notification.type, notification.aggregateId, { canCheckout });
   return (
     <ActivityRowLink href={href} label={label}>
@@ -326,7 +338,7 @@ function NotificationCard({
               {notification.amount ? ` · ${formatBitcoinAwareMoney(notification.amount)}` : ''}
             </Typography>
             <Typography as="p" className="truncate text-sm text-muted-foreground">
-              From {notificationActorLabel(notification.actorPubky)}
+              {ui('from')} {notificationActorLabel(notification.actorPubky)}
             </Typography>
           </div>
           <time dateTime={notification.createdAt} className="col-start-2 text-xs text-muted-foreground sm:shrink-0">
@@ -352,6 +364,7 @@ function ActivityRowLink({ href, label, children }: { href: string; label: strin
 }
 
 function WatchAlertRow({ alert }: { alert: ReturnType<typeof useMarketplaceWatchAlertFeed>['items'][number] }) {
+  const ui = useTranslations('MarketplaceNotifications');
   const { formatRelativeTime } = useRelativeTime();
   const detail = getWatchAlertDetail(alert);
   return (
@@ -365,7 +378,8 @@ function WatchAlertRow({ alert }: { alert: ReturnType<typeof useMarketplaceWatch
           {getWatchAlertHeadline(alert)}: {alert.title}
         </Typography>
         <Typography as="p" className="truncate text-xs text-muted-foreground">
-          {detail ? `${detail} · ` : ''}Observed {formatRelativeTime(new Date(alert.timestamp))} by this device
+          {detail ? `${detail} · ` : ''}
+          {ui('observed')} {formatRelativeTime(new Date(alert.timestamp))} {ui('byThisDevice')}
         </Typography>
       </div>
       {alert.isUnseen && <span className="size-2 shrink-0 rounded-full bg-brand" aria-hidden />}
@@ -384,13 +398,6 @@ function NotificationIcon({ type }: { type: MarketplaceNotification['type'] }) {
     default:
       return <HandCoins className="size-5" />;
   }
-}
-
-function notificationLabel(notification: MarketplaceNotification): string {
-  const digital = digitalDeliveryNotice(notification);
-  if (digital) return DIGITAL_DELIVERED_COPY[digital].label;
-  const bitcoin = bitcoinNotificationCopy(notification);
-  return bitcoin ? bitcoin.label : MARKETPLACE_ACTIVITY_LABELS[notification.type];
 }
 
 function notificationActorLabel(actorPubky: string): string {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
@@ -54,11 +56,14 @@ export function MarketplaceReturnStatus({
   isBuyer: boolean;
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceReturnStatus');
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const request = order.returnRequest;
   if (!request) return null;
-  const amount = formatCommerceMoney({ ...order.total, amountMinor: request.requestedAmountMinor });
+  const amount = formatCommerceMoney({ ...order.total, amountMinor: request.requestedAmountMinor }, displayLocale);
   const requestedAt = formatOrderInstant(request.requestedAt);
   const canCancel = isBuyer && order.state === 'return_requested' && request.state === 'requested';
 
@@ -75,12 +80,12 @@ export function MarketplaceReturnStatus({
   return (
     <section
       className="mt-3 grid gap-2 rounded-md border border-border/60 bg-card/50 p-4"
-      aria-label={RETURN_STATUS_COPY.title}
+      aria-label={productText('return')}
       data-testid="order-return-status"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Heading level={3} size="sm" className="text-base font-semibold">
-          {RETURN_STATUS_COPY.title}
+          {productText('return')}
         </Heading>
         <Badge variant="outline" data-testid="order-return-chip">
           {RETURN_STATUS_COPY.chip[request.state]}
@@ -94,7 +99,7 @@ export function MarketplaceReturnStatus({
       </Typography>
       {requestedAt && (
         <Typography as="p" className="text-xs text-muted-foreground">
-          Requested {requestedAt}
+          {ui('requested')} {requestedAt}
         </Typography>
       )}
       {canCancel && (
@@ -104,23 +109,23 @@ export function MarketplaceReturnStatus({
           className="justify-self-start rounded-full"
           onClick={() => setConfirming(true)}
         >
-          {RETURN_STATUS_COPY.cancel}
+          {productText('cancelReturn')}
         </Button>
       )}
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent className="w-full max-w-lg border-border bg-popover" centered>
           <DialogHeader>
-            <DialogTitle>{RETURN_STATUS_COPY.confirmTitle}</DialogTitle>
+            <DialogTitle>{productText('cancelThisReturn')}</DialogTitle>
           </DialogHeader>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {RETURN_STATUS_COPY.confirmBody}
+            {productText('youMayNotBeAbleToRequestAnotherOne')}
           </Typography>
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={() => setConfirming(false)}>
-              {RETURN_STATUS_COPY.keep}
+              {productText('keepReturn')}
             </Button>
             <Button className="rounded-full" disabled={cancelling} onClick={() => void cancel()}>
-              {cancelling ? RETURN_STATUS_COPY.cancelling : RETURN_STATUS_COPY.cancel}
+              {cancelling ? RETURN_STATUS_COPY.cancelling : productText('cancelReturn')}
             </Button>
           </DialogFooter>
         </DialogContent>

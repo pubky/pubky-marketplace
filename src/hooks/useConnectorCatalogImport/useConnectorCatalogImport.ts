@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import { useMarketplaceInventoryImport } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport';
@@ -62,6 +63,7 @@ function download(content: string, type: string, fileName: string) {
  * reach the store.
  */
 export function useConnectorCatalogImport(connection: ImportConnection | null) {
+  const ui = useTranslations('useConnectorCatalogImport');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky) ?? null;
   const importer = useMarketplaceInventoryImport(sellerPubky);
   const [stage, setStage] = useState<ConnectorImportStage>('idle');
@@ -199,7 +201,7 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
     } catch (error) {
       const failure = connectorErrorMessage(error, 'Try again in a moment.');
       setLinkState({ status: 'failed', message: failure });
-      toast({ variant: 'error', title: 'Could not link to your store', description: failure });
+      toast({ variant: 'error', title: ui('couldNotLinkToYourStore'), description: failure });
       return false;
     }
   };

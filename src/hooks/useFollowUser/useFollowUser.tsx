@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getProfileRoute, PROFILE_ROUTES } from '@/app/routes';
 import { getSocialHostUrl } from '@/config/social';
 import { UserController } from '@/controllers/user/user';
@@ -36,6 +37,7 @@ import { resolveFollowToastDisplayName } from './useFollowUser.utils';
  * ```
  */
 export function useFollowUser(): UseFollowUserResult {
+  const ui = useTranslations('useFollowUser');
   const { currentUserPubky } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
   const [loadingAction, setLoadingAction] = useState<UseFollowUserResult['loadingAction']>(null);
@@ -71,7 +73,9 @@ export function useFollowUser(): UseFollowUserResult {
         });
 
         toast({
-          title: isCurrentlyFollowing ? `Unfollowed ${username}` : `Following ${username}`,
+          title: isCurrentlyFollowing
+            ? ui('unfollowedUsername', { username: String(username) })
+            : ui('followingUsername', { username: String(username) }),
         });
 
         Logger.debug(`[useFollowUser] Successfully ${isCurrentlyFollowing ? 'unfollowed' : 'followed'} user`, {
@@ -85,8 +89,8 @@ export function useFollowUser(): UseFollowUserResult {
             variant: 'info',
             description: err.message,
             action: {
-              label: 'Open Pubky App',
-              altText: 'Open this profile in Pubky App',
+              label: ui('openPubkyApp'),
+              altText: ui('openThisProfileInPubkyApp'),
               onClick: () =>
                 window.open(
                   getSocialHostUrl(getProfileRoute(PROFILE_ROUTES.PROFILE, userId)),
@@ -113,7 +117,7 @@ export function useFollowUser(): UseFollowUserResult {
         setLoadingUserId(null);
       }
     },
-    [currentUserPubky],
+    [currentUserPubky, ui],
   );
 
   const isUserLoading = useCallback(

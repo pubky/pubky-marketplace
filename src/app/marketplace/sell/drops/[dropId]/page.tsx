@@ -1,3 +1,4 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { DropMissionControl } from '@/organisms/Marketplace/DropMissionControl';
@@ -14,10 +15,11 @@ export interface DropMissionControlPageProps {
  * surface, so previews never carry drop specifics.
  */
 export async function generateMetadata({ params }: DropMissionControlPageProps) {
+  const ui = await getTranslations('RouteMarketplaceSellDropsDropIdPage');
   const { dropId } = await params;
   return gatedMarketplaceMetadata(
-    'Drop mission control | Pubky Market',
-    'Run one of your timed, limited releases on Pubky Market.',
+    ui('dropMissionControlPubkyMarket'),
+    ui('runOneOfYourTimedLimitedReleasesOn'),
     `${MARKETPLACE_ROUTES.SELL_DROPS}/${dropId}`,
   );
 }

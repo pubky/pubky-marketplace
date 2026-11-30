@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getStoreSyncEnabled, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -216,6 +217,7 @@ async function mergePhotos(
  * before the change is resolved, and a listing that already equals the proposal is only resolved.
  */
 export function useConnectorChanges(connectionId: string | null) {
+  const ui = useTranslations('useConnectorChanges');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const enabled =
@@ -426,10 +428,11 @@ export function useConnectorChanges(connectionId: string | null) {
       setState({ status: 'ready', items, unsettled, waiting });
       if (appliedCount > 0) {
         toast({
-          title: `${appliedCount} ${appliedCount === 1 ? 'change' : 'changes'} from your store applied`,
-          description: leftPhotosOut
-            ? 'Some photos were not added because a listing holds as many as it can.'
-            : 'Your listings now match the store.',
+          title: ui('appliedcountValue2FromYourStoreApplied', {
+            appliedCount: String(appliedCount),
+            value2: String(appliedCount === 1 ? 'change' : 'changes'),
+          }),
+          description: leftPhotosOut ? ui('somePhotosWereNotAddedBecauseAListing') : ui('yourListingsNowMatchTheStore'),
         });
       }
     } catch (error) {
@@ -471,16 +474,16 @@ export function useConnectorChanges(connectionId: string | null) {
 
   const afterApply = async (item: ReviewItem, result: ApplyResult) => {
     if (result.ok) {
-      toast({ title: 'Listing updated from your store' });
+      toast({ title: ui('listingUpdatedFromYourStore') });
     } else if (result.reason === 'partial') {
       toast({
-        title: 'Listing updated from your store',
-        description: 'Some photos were not added because the listing holds as many as it can.',
+        title: ui('listingUpdatedFromYourStore'),
+        description: ui('somePhotosWereNotAddedBecauseTheListing'),
       });
     } else if (result.reason === 'failed') {
       toast({
         variant: 'error',
-        title: 'Could not apply this change',
+        title: ui('couldNotApplyThisChange'),
         description: CHANGE_FAILURE_COPY[result.failure],
       });
       setState((previous) =>
@@ -506,7 +509,7 @@ export function useConnectorChanges(connectionId: string | null) {
       } catch (error) {
         toast({
           variant: 'error',
-          title: 'Could not apply this change',
+          title: ui('couldNotApplyThisChange'),
           description: connectorErrorMessage(error, CHANGE_FAILURE_COPY.failed),
         });
       }
@@ -520,7 +523,7 @@ export function useConnectorChanges(connectionId: string | null) {
       } catch (error) {
         toast({
           variant: 'error',
-          title: 'Could not dismiss this change',
+          title: ui('couldNotDismissThisChange'),
           description: connectorErrorMessage(error, 'Try again in a moment.'),
         });
         return;
@@ -554,12 +557,16 @@ export function useConnectorChanges(connectionId: string | null) {
       const left = changedMeanwhile + failed;
       toast(
         left === 0
-          ? { title: `${dismissed} ${dismissed === 1 ? 'change' : 'changes'} dismissed` }
+          ? {
+              title: ui('dismissedValue2Dismissed', {
+                dismissed: String(dismissed),
+                value2: String(dismissed === 1 ? 'change' : 'changes'),
+              }),
+            }
           : {
               variant: 'warning',
-              title: `${dismissed} dismissed, ${left} left`,
-              description:
-                'Changes the store replaced meanwhile, or that could not be dismissed right now, stay in the review.',
+              title: ui('dismissedDismissedLeftLeft', { dismissed: String(dismissed), left: String(left) }),
+              description: ui('changesTheStoreReplacedMeanwhileOrThatCould'),
             },
       );
       await load();
@@ -576,11 +583,11 @@ export function useConnectorChanges(connectionId: string | null) {
       if (!connectionId || group === 'status') return;
       try {
         await ConnectorsController.commitListingSync(connectionId, listingId, { [group]: 'off' as const });
-        toast({ title: 'Detached from your store', description: 'This listing keeps its own value from now on.' });
+        toast({ title: ui('detachedFromYourStore'), description: ui('thisListingKeepsItsOwnValueFromNow') });
       } catch (error) {
         toast({
           variant: 'error',
-          title: 'Could not detach this listing',
+          title: ui('couldNotDetachThisListing'),
           description: connectorErrorMessage(error, 'Try again in a moment.'),
         });
         return;

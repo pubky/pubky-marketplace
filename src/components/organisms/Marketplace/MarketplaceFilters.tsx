@@ -23,6 +23,7 @@ import {
   Timer,
   Wallet,
 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card } from '@/atoms/Card/Card';
 import {
@@ -141,6 +142,7 @@ export function MarketplaceFilters({
   countryFacetPool = facetPool,
   paymentMethodOptions = [],
 }: MarketplaceFiltersProps) {
+  const ui = useTranslations('MarketplaceFilters');
   const hasActiveFilters = useCommerceStore((state) =>
     Boolean(
       state.query ||
@@ -198,11 +200,11 @@ export function MarketplaceFilters({
       : paymentMethodOptions;
 
   return (
-    <section aria-label="Market filters" className="flex flex-col gap-4">
+    <section aria-label={ui('marketFilters')} className="flex flex-col gap-4">
       <Card className="flex-row flex-wrap items-center gap-2 rounded-md p-6">
         {searchControl ?? (
           <Typography className="min-w-48 flex-1 text-sm text-muted-foreground">
-            {resultCount.toLocaleString('en-US')} {resultCount === 1 ? 'item' : 'items'}
+            {resultCount.toLocaleString('en-US')} {resultCount === 1 ? ui('item') : ui('items')}
           </Typography>
         )}
         <Button
@@ -211,12 +213,16 @@ export function MarketplaceFilters({
           className={cn(FILTER_TRIGGER_CLASS, 'sm:hidden')}
           aria-expanded={filtersOpen}
           aria-controls={filtersId}
-          aria-label={collapsedFilterCount > 0 ? `Filters, ${collapsedFilterCount} active` : 'Filters'}
+          aria-label={
+            collapsedFilterCount > 0
+              ? ui('filtersCollapsedfiltercountActive', { collapsedFilterCount: String(collapsedFilterCount) })
+              : ui('filters')
+          }
           onClick={() => setFiltersOpen((open) => !open)}
           data-testid="marketplace-filters-toggle"
         >
           <SlidersHorizontal aria-hidden="true" className="size-4" />
-          Filters
+          {ui('filters')}
           {collapsedFilterCount > 0 && (
             <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-semibold text-brand-foreground">
               {collapsedFilterCount}
@@ -230,25 +236,25 @@ export function MarketplaceFilters({
         {/* Phones: behind the Filters toggle, so the listings start higher. Wider screens: always shown. */}
         <div id={filtersId} className={cn(filtersOpen ? 'contents' : 'hidden', 'sm:contents')}>
           <Select value={saleFormat} onValueChange={(value) => setSaleFormat(value as CommerceSaleFormatFilter)}>
-            <SelectTrigger aria-label="Sale format" className={FILTER_TRIGGER_CLASS}>
+            <SelectTrigger aria-label={ui('saleFormat')} className={FILTER_TRIGGER_CLASS}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper" align="start" className={FILTER_MENU_CLASS}>
               <SelectItem className={FILTER_ITEM_CLASS} value="all">
                 <LayoutGrid aria-hidden="true" className="size-4" />
-                Type
+                {ui('type')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="fixed_price">
                 <Star aria-hidden="true" className="size-4" />
-                Buy now
+                {ui('buyNow')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="auction">
                 <Gavel aria-hidden="true" className="size-4" />
-                Auctions
+                {ui('auctions')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="drops">
                 <CalendarClock aria-hidden="true" className="size-4" />
-                Drops
+                {ui('drops')}
               </SelectItem>
             </SelectContent>
           </Select>
@@ -258,13 +264,13 @@ export function MarketplaceFilters({
             value={countryCode ?? 'anywhere'}
             onValueChange={(value) => setCountryCode(value === 'anywhere' ? null : value)}
           >
-            <SelectTrigger aria-label="Item location" className={FILTER_TRIGGER_CLASS}>
+            <SelectTrigger aria-label={ui('itemLocation')} className={FILTER_TRIGGER_CLASS}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper" align="start" className={FILTER_MENU_CLASS}>
               <SelectItem className={FILTER_ITEM_CLASS} value="anywhere">
                 <MapPin aria-hidden="true" className="size-4" />
-                Anywhere
+                {ui('anywhere')}
               </SelectItem>
               {countryOptions.map(([code, count]) => (
                 <SelectItem className={FILTER_ITEM_CLASS} key={code} value={code}>
@@ -280,13 +286,13 @@ export function MarketplaceFilters({
               value={paymentMethod ?? 'any'}
               onValueChange={(value) => setPaymentMethod(paymentOptions.find((option) => option === value) ?? null)}
             >
-              <SelectTrigger aria-label="Payment method" className={FILTER_TRIGGER_CLASS}>
+              <SelectTrigger aria-label={ui('paymentMethod')} className={FILTER_TRIGGER_CLASS}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent position="popper" align="start" className={FILTER_MENU_CLASS}>
                 <SelectItem className={FILTER_ITEM_CLASS} value="any">
                   <Wallet aria-hidden="true" className="size-4" />
-                  Any payment
+                  {ui('anyPayment')}
                 </SelectItem>
                 {paymentOptions.map((option) => {
                   const Icon = PAYMENT_FILTER_ICONS[option];
@@ -302,31 +308,31 @@ export function MarketplaceFilters({
           )}
 
           <Select value={sort} onValueChange={(value) => setSort(value as CommerceSort)}>
-            <SelectTrigger aria-label="Sort market" className={FILTER_TRIGGER_CLASS}>
+            <SelectTrigger aria-label={ui('sortMarket')} className={FILTER_TRIGGER_CLASS}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper" align="start" className={FILTER_MENU_CLASS}>
               <SelectItem className={FILTER_ITEM_CLASS} value="newest">
                 <Clock aria-hidden="true" className="size-4" />
-                Newest
+                {ui('newest')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="price_low">
                 <ArrowUpNarrowWide aria-hidden="true" className="size-4" />
-                Price: low
+                {ui('priceLow')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="price_high">
                 <ArrowDownWideNarrow aria-hidden="true" className="size-4" />
-                Price: high
+                {ui('priceHigh')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="ending_soon">
                 <Timer aria-hidden="true" className="size-4" />
-                Ending soon
+                {ui('endingSoon')}
               </SelectItem>
             </SelectContent>
           </Select>
           <Select value={layout} onValueChange={(value) => setLayout(value === 'list' ? 'list' : 'grid')}>
             <SelectTrigger
-              aria-label={`Listing layout: ${layout === 'list' ? 'List' : 'Grid'}`}
+              aria-label={ui('listingLayoutValue1', { value1: String(layout === 'list' ? 'List' : 'Grid') })}
               className={cn(FILTER_TRIGGER_CLASS, 'hidden sm:flex')}
             >
               {layout === 'list' ? (
@@ -338,11 +344,11 @@ export function MarketplaceFilters({
             <SelectContent position="popper" align="start" className={FILTER_MENU_CLASS}>
               <SelectItem className={FILTER_ITEM_CLASS} value="grid">
                 <Grip aria-hidden="true" className="size-4" />
-                Grid
+                {ui('grid')}
               </SelectItem>
               <SelectItem className={FILTER_ITEM_CLASS} value="list">
                 <Rows4 aria-hidden="true" className="size-4" />
-                List
+                {ui('list')}
               </SelectItem>
             </SelectContent>
           </Select>
@@ -355,7 +361,7 @@ export function MarketplaceFilters({
           }}
         >
           <SelectTrigger
-            aria-label={`Display currency: ${LISTING_CURRENCY_REGISTRY[displayCurrency].name}`}
+            aria-label={ui('displayCurrencyName', { name: String(LISTING_CURRENCY_REGISTRY[displayCurrency].name) })}
             className={FILTER_TRIGGER_CLASS}
           >
             <DisplayCurrencyGlyph code={displayCurrency} />
@@ -374,8 +380,8 @@ export function MarketplaceFilters({
             variant="dark-outline"
             size="icon"
             className="size-8 shrink-0 rounded-full border-border bg-glass text-foreground"
-            aria-label="Reset search and filters"
-            title="Reset search and filters"
+            aria-label={ui('resetSearchAndFilters')}
+            title={ui('resetSearchAndFilters')}
             onClick={resetFilters}
           >
             <RotateCcw className="size-4" />
@@ -401,14 +407,15 @@ function MarketplaceCategoryNavigation({
   categoryId: string | null;
   onSelect: (categoryId: string | null) => void;
 }) {
+  const ui = useTranslations('MarketplaceFilters');
   const selected = categoryId ? resolveCommerceCategory(categoryId) : null;
   const Icon = selected ? (MARKETPLACE_CATEGORY_ICONS[selected.node.label] ?? Package) : Layers;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" size="sm" className={FILTER_TRIGGER_CLASS} aria-label="Category">
+        <Button variant="secondary" size="sm" className={FILTER_TRIGGER_CLASS} aria-label={ui('category')}>
           <Icon aria-hidden="true" className="size-4" />
-          <span className="max-w-40 truncate">{selected?.node.label ?? 'Category'}</span>
+          <span className="max-w-40 truncate">{selected?.node.label ?? ui('category')}</span>
           <ChevronDown aria-hidden="true" className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
@@ -419,7 +426,7 @@ function MarketplaceCategoryNavigation({
           onSelect={() => onSelect(null)}
         >
           <Layers className="size-4" aria-hidden="true" />
-          All Categories
+          {ui('allCategories')}
           {!categoryId && <Check className="ml-auto size-4 text-foreground-strong" aria-hidden="true" />}
         </DropdownMenuItem>
         <CategoryMenuItems parentId={null} categoryId={categoryId} onSelect={onSelect} />
@@ -437,6 +444,7 @@ function CategoryMenuItems({
   categoryId: string | null;
   onSelect: (categoryId: string | null) => void;
 }) {
+  const ui = useTranslations('MarketplaceFilters');
   return commerceCategoryChildren(parentId).map((node) => {
     const Icon = MARKETPLACE_CATEGORY_ICONS[node.label] ?? Package;
     const selected = categoryId === node.id;
@@ -472,7 +480,7 @@ function CategoryMenuItems({
               onSelect={() => onSelect(node.id)}
             >
               <Icon className="size-4" aria-hidden="true" />
-              All {node.label}
+              {ui('all')} {node.label}
               {selected && <Check className="ml-auto size-4 text-foreground-strong" aria-hidden="true" />}
             </DropdownMenuItem>
             <CategoryMenuItems parentId={node.id} categoryId={categoryId} onSelect={onSelect} />
@@ -500,6 +508,7 @@ function MarketplaceAttributeFacets({
   attributeFilters: Record<string, string>;
   onToggle: (key: string, value: string | null) => void;
 }) {
+  const ui = useTranslations('MarketplaceFilters');
   if (!categoryId) return null;
   const categoryFacetKeys = commerceAttributeSetKeys(categoryId).filter((key) =>
     (FACET_KEYS as readonly string[]).includes(key),
@@ -551,7 +560,7 @@ function MarketplaceAttributeFacets({
         </div>
       ))}
       <Typography as="p" className="text-xs text-muted-foreground">
-        Item-specific filters cover listings whose full details are cached on this device.
+        {ui('itemSpecificFiltersCoverListingsWhoseFullDetails')}
       </Typography>
     </div>
   );

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HandCoins, LoaderCircle, ShoppingCart, WalletCards } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
 import { APP_ROUTES, getMarketplaceDropRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -24,7 +26,6 @@ import {
   isDurableCommerceMode,
   isLocksPaykitCommerceMode,
 } from '@/config/commerce';
-import { MARKETPLACE_DELIVERY_ADDRESS_DISCLOSURE } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { isMarketplaceAwardCheckoutEligible } from '@/core/services/marketplace/marketplace-projections';
 import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
@@ -68,21 +69,15 @@ import { commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
 import { PAYKIT_OUTAGE_COPY } from '@/libs/commerce/paykit-rail';
 import {
   CHECKOUT_SUBMIT_LABEL,
-  LOCKS_CHECKOUT_SUBMIT_LABEL,
   observedPaymentRail,
   orderMayPayInUsdt,
   paykitCheckoutCancellable,
   paykitPickerLabel,
   paykitRequirementCopy,
   sharedPaykitAssets,
-  STAGING_USDT_FUNDS_NOTE,
   unboundOrderMayPayInUsdt,
 } from '@/libs/commerce/paykit-rail';
 import {
-  BITCOIN_WALLET_FORK_REQUIRED_COPY,
-  BITCOIN_WALLET_FORK_REQUIRED_TITLE,
-  BITCOIN_WALLET_UNSUPPORTED_TITLE,
-  BITCOIN_WALLET_UNVERIFIED_TITLE,
   bitcoinWalletUnsupportedBody,
   bitcoinWalletUnsupportedPayReason,
   bitcoinWalletUnverifiedBody,
@@ -91,14 +86,7 @@ import {
 import { availablePaymentMethods, type PaymentMethodKind, sellerPaykitAssets } from '@/libs/commerce/payment-methods';
 import { formatUsdt, type PaymentAsset } from '@/libs/commerce/payment-options';
 import { sumMoneyByAsset } from '@/libs/commerce/pricing';
-import {
-  PAYKIT_USDT_FINALITY_EXPECTATION_COPY,
-  USDT_MULTI_SELLER_COPY,
-  USDT_NETWORK_LABEL,
-  USDT_WALLET_HINT,
-  usdtFulfilmentWaitsForFinality,
-  usdtParityMillionths,
-} from '@/libs/commerce/usdt-buyer-status';
+import { usdtFulfilmentWaitsForFinality, usdtParityMillionths } from '@/libs/commerce/usdt-buyer-status';
 import { usdtMissingOptionExplanation } from '@/libs/commerce/usdt-missing-option';
 import { navigateTop } from '@/libs/navigation/navigate-top';
 import { getDeployEnv } from '@/libs/runtime-config/runtime-config';
@@ -173,6 +161,9 @@ export function MarketplaceCheckout() {
 }
 
 function MarketplaceCartCheckout() {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceCheckout');
   const searchParams = useSearchParams();
   const router = useRouter();
   const offerReference = searchParams.get('offer');
@@ -417,7 +408,7 @@ function MarketplaceCartCheckout() {
   const listingRoute = award && getMarketplaceListingRoute(award.listing.sellerPubky, award.listing.listingId);
   const backHref =
     isDropCheckout && dropSeller && dropId ? getMarketplaceDropRoute(dropSeller, dropId) : MARKETPLACE_ROUTES.CART;
-  const backLabel = isDropCheckout ? 'Back to drop' : 'Back to cart';
+  const backLabel = isDropCheckout ? ui('backToDrop') : ui('backToCart');
 
   useEffect(() => {
     const sellers = sellerKey.length === 0 ? [] : sellerKey.split('|');
@@ -772,16 +763,16 @@ function MarketplaceCartCheckout() {
         <div className="grid items-end gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Checkout
+              {ui('checkout')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
               {showPaying
-                ? 'Review your items and payment status.'
+                ? ui('reviewYourItemsAndPaymentStatus')
                 : isOfferCheckout && offerEligible && award
-                  ? `Checkout window closes ${formatDateTime(new Date(award.convertBy))}`
-                  : `Enter delivery details and choose how to pay.${
-                      checkout.orderCount > 1 ? ' Each order requires a separate payment.' : ''
-                    }`}
+                  ? ui('checkoutWindowClosesValue1', { value1: String(formatDateTime(new Date(award.convertBy))) })
+                  : ui('enterDeliveryDetailsAndChooseHowToPay', {
+                      value1: String(checkout.orderCount > 1 ? ' Each order requires a separate payment.' : ''),
+                    })}
             </Typography>
           </div>
           <div className="w-full justify-self-end md:w-auto">
@@ -819,7 +810,7 @@ function MarketplaceCartCheckout() {
                 </Typography>
               )}
             {orders.isLoading && emptyPayingView ? (
-              <Skeleton className="h-40 w-full" aria-label="Loading checkout" />
+              <Skeleton className="h-40 w-full" aria-label={ui('loadingCheckout')} />
             ) : emptyPayingView ? (
               orders.error ? (
                 <div role="alert" className="rounded-md border border-destructive/40 p-4">
@@ -828,10 +819,10 @@ function MarketplaceCartCheckout() {
               ) : (
                 <Card className="rounded-md p-0">
                   <CardContent className="grid gap-3 p-6">
-                    <Typography as="p">This checkout is no longer waiting for payment.</Typography>
+                    <Typography as="p">{ui('thisCheckoutIsNoLongerWaitingForPayment')}</Typography>
                     <Button asChild className="w-fit rounded-full">
                       <Link href={MARKETPLACE_ROUTES.ORDERS} overrideDefaults>
-                        View orders
+                        {ui('viewOrders')}
                       </Link>
                     </Button>
                   </CardContent>
@@ -896,13 +887,13 @@ function MarketplaceCartCheckout() {
                 ))}
                 {hasUnidentifiedTarget && (
                   <div role="alert" className="rounded-md border border-destructive/40 p-4">
-                    Some orders could not be read. The payment status for this checkout may be incomplete.
+                    {ui('someOrdersCouldNotBeReadThePayment')}
                   </div>
                 )}
                 {(focusedPaying.length === 0 || hasUnidentifiedTarget) && (
                   <Button asChild className="w-fit rounded-full">
                     <Link href={MARKETPLACE_ROUTES.ORDERS} overrideDefaults>
-                      View orders
+                      {ui('viewOrders')}
                     </Link>
                   </Button>
                 )}
@@ -917,8 +908,8 @@ function MarketplaceCartCheckout() {
                 {focusedPaying.some(
                   ({ order }) => orderMayPayInUsdt(order) || unboundOrderMayPayInUsdt(order, resumeOfferedAssets),
                 )
-                  ? STAGING_USDT_FUNDS_NOTE
-                  : 'Staging environment. No real funds move.'}
+                  ? productText('stagingEnvironmentBitcoinPaymentsUseTestFundsUsdtIs')
+                  : ui('stagingEnvironmentNoRealFundsMove')}
               </Typography>
             )}
           </div>
@@ -928,21 +919,21 @@ function MarketplaceCartCheckout() {
           <Card className="rounded-md p-0">
             <CardContent className="grid gap-3 p-6">
               <Heading level={2} size="lg">
-                Checkout unavailable
+                {ui('checkoutUnavailable')}
               </Heading>
-              <Typography as="p">Checkout for this offer is unavailable right now.</Typography>
+              <Typography as="p">{ui('checkoutForThisOfferIsUnavailableRightNow')}</Typography>
               <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                Browse the market
+                {ui('browseTheMarket')}
               </Link>
             </CardContent>
           </Card>
         ) : dropLoadState === 'missing' || (!isOfferCheckout && checkoutItems.length === 0) ? (
           <div className="flex min-h-64 flex-col items-center justify-center rounded-md text-center">
             <Heading level={2} size="md">
-              Nothing to check out
+              {ui('nothingToCheckOut')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
-              {isDropCheckout ? 'This drop listing could not be loaded.' : 'Add items in your cart first.'}
+              {isDropCheckout ? ui('thisDropListingCouldNotBeLoaded') : ui('addItemsInYourCartFirst')}
             </Typography>
             <Button asChild className="mt-6 rounded-full">
               <Link href={backHref} overrideDefaults>
@@ -981,7 +972,7 @@ function MarketplaceCartCheckout() {
                   <section
                     key={group.sellerPubky}
                     className="grid gap-3"
-                    aria-label={`Items from ${group.sellerPubky}`}
+                    aria-label={ui('itemsFromSellerpubky', { sellerPubky: String(group.sellerPubky) })}
                     inert={checkout.checkoutBusy}
                     data-surface={isPickupGroup ? 'checkout-pickup-group' : undefined}
                   >
@@ -989,12 +980,12 @@ function MarketplaceCartCheckout() {
                       <Skeleton
                         className="h-16 w-full"
                         data-testid="pickup-capability-skeleton"
-                        aria-label="Checking pickup availability"
+                        aria-label={ui('checkingPickupAvailability')}
                       />
                     ) : null}
                     {!isPickupCapabilityLoading && fulfillmentOptions.length > 1 && fulfillment && (
                       <div className="flex flex-wrap items-center gap-3 rounded-md bg-card/60 px-4 py-3">
-                        <Label htmlFor={`fulfillment-${group.sellerPubky}`}>Fulfillment</Label>
+                        <Label htmlFor={`fulfillment-${group.sellerPubky}`}>{ui('fulfillment')}</Label>
                         <Select
                           value={fulfillment}
                           onValueChange={(value) => {
@@ -1007,16 +998,18 @@ function MarketplaceCartCheckout() {
                             theme="secondary"
                             id={`fulfillment-${group.sellerPubky}`}
                             className="w-56"
-                            aria-label={`Fulfillment for items from ${group.sellerPubky}`}
+                            aria-label={ui('fulfillmentForItemsFromSellerpubky', {
+                              sellerPubky: String(group.sellerPubky),
+                            })}
                           >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             {fulfillmentOptions.includes('shipping') && (
-                              <SelectItem value="shipping">Ship it</SelectItem>
+                              <SelectItem value="shipping">{ui('shipIt')}</SelectItem>
                             )}
                             {fulfillmentOptions.includes('pickup') && (
-                              <SelectItem value="pickup">Local pickup</SelectItem>
+                              <SelectItem value="pickup">{ui('localPickup')}</SelectItem>
                             )}
                           </SelectContent>
                         </Select>
@@ -1024,8 +1017,7 @@ function MarketplaceCartCheckout() {
                     )}
                     {!isPickupCapabilityLoading && isPickupGroup && (
                       <Typography as="p" className="rounded-md bg-card/60 px-4 py-3 text-sm text-muted-foreground">
-                        Local pickup — no delivery address or shipping for these items. The meeting point is revealed
-                        after payment confirms.
+                        {ui('localPickupNoDeliveryAddressOrShippingFor')}
                       </Typography>
                     )}
                     {!isPickupCapabilityLoading &&
@@ -1038,8 +1030,8 @@ function MarketplaceCartCheckout() {
                           className="rounded-md border border-destructive/40 px-4 py-3 text-sm"
                         >
                           {isOfferCheckout
-                            ? 'This listing is local pickup only, and pickup is unavailable on this deployment right now.'
-                            : "These items can't be checked out together: they don't share a fulfillment method this deployment supports (one ships while another is pickup-only). Remove one in the cart to continue."}
+                            ? ui('thisListingIsLocalPickupOnlyAndPickup')
+                            : ui('theseItemsCanTBeCheckedOutTogether')}
                         </Typography>
                       )}
                     {group.items.map((item) => {
@@ -1055,7 +1047,11 @@ function MarketplaceCartCheckout() {
                       return (
                         <Card key={item.id} className="rounded-md p-0">
                           <CardContent className="flex flex-wrap items-center gap-4 p-6">
-                            <Link href={listingRoute} overrideDefaults aria-label={`View ${item.listing.record.title}`}>
+                            <Link
+                              href={listingRoute}
+                              overrideDefaults
+                              aria-label={ui('viewTitle', { title: String(item.listing.record.title) })}
+                            >
                               <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand/15">
                                 <ShoppingCart className="size-7 text-brand" />
                                 {coverUrl && (
@@ -1080,12 +1076,12 @@ function MarketplaceCartCheckout() {
                                 <Typography as="p" className="text-sm text-muted-foreground">
                                   {variantLabel}
                                   {variantLabel && item.quantity > 1 ? ' · ' : ''}
-                                  {item.quantity > 1 ? `Quantity ${item.quantity}` : ''}
+                                  {item.quantity > 1 ? ui('quantityQuantity', { quantity: String(item.quantity) }) : ''}
                                 </Typography>
                               )}
                               {price && (
                                 <Typography as="p" className="mt-1 font-bold text-brand">
-                                  {formatCommerceMoney(price)}{' '}
+                                  {formatCommerceMoney(price, displayLocale)}{' '}
                                   {!hideBitcoinEstimate && (
                                     <MarketplaceIndicativePrice money={price} className="font-normal" />
                                   )}
@@ -1119,13 +1115,13 @@ function MarketplaceCartCheckout() {
                                 <SelectTrigger
                                   theme="secondary"
                                   className="w-full shrink-0 sm:w-44"
-                                  aria-label={`Delivery for ${item.listing.record.title}`}
+                                  aria-label={ui('deliveryForTitle', { title: String(item.listing.record.title) })}
                                 >
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="physical">{DIGITAL_CHECKOUT_COPY.physicalOption}</SelectItem>
-                                  <SelectItem value="digital">{DIGITAL_CHECKOUT_COPY.digitalOption}</SelectItem>
+                                  <SelectItem value="physical">{productText('physicalCopy')}</SelectItem>
+                                  <SelectItem value="digital">{productText('digitalDelivery')}</SelectItem>
                                 </SelectContent>
                               </Select>
                             )}
@@ -1142,7 +1138,7 @@ function MarketplaceCartCheckout() {
               {region.needsCountryField && (
                 <section
                   className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg"
-                  aria-label="Your country"
+                  aria-label={ui('yourCountry')}
                   inert={checkout.checkoutBusy}
                 >
                   <BuyerCountryField
@@ -1156,23 +1152,23 @@ function MarketplaceCartCheckout() {
               {checkout.requiresDeliveryAddress && (
                 <section
                   className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
-                  aria-label="Delivery address"
+                  aria-label={ui('deliveryAddress')}
                   inert={checkout.checkoutBusy}
                 >
                   <Heading level={2} size="sm" className="text-xl font-semibold">
-                    Delivery address
+                    {ui('deliveryAddress')}
                   </Heading>
                   <SettingsSectionContent>
                     {checkout.addresses.length > 0 && (
                       <div className="grid gap-2">
                         <div className="flex items-center justify-between gap-2">
-                          <Label htmlFor="checkout-address-picker">Saved addresses</Label>
+                          <Label htmlFor="checkout-address-picker">{ui('savedAddresses')}</Label>
                           <Link
                             href={MARKETPLACE_ROUTES.SETTINGS_ADDRESSES}
                             overrideDefaults
                             className="text-xs text-muted-foreground hover:text-foreground hover:underline"
                           >
-                            Manage
+                            {ui('manage')}
                           </Link>
                         </div>
                         <Select
@@ -1186,15 +1182,15 @@ function MarketplaceCartCheckout() {
                             {checkout.addresses.map((address) => (
                               <SelectItem key={address.id} value={address.id}>
                                 {address.label} · {address.city}
-                                {address.is_default ? ' (default)' : ''}
+                                {address.is_default ? ' ' + ui('default') : ''}
                               </SelectItem>
                             ))}
-                            <SelectItem value="new">New address</SelectItem>
+                            <SelectItem value="new">{ui('newAddress')}</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
                     )}
-                    <ControlledInputField name="name" control={checkout.form.control} label="Full name" />
+                    <ControlledInputField name="name" control={checkout.form.control} label={ui('fullName')} />
                     <MarketplaceAddressFields
                       control={checkout.form.control}
                       setValue={checkout.form.setValue}
@@ -1207,7 +1203,7 @@ function MarketplaceCartCheckout() {
                     />
                     <div className="grid gap-4">
                       <Typography as="p" className="text-sm text-muted-foreground">
-                        {MARKETPLACE_DELIVERY_ADDRESS_DISCLOSURE}
+                        {productText('yourAddressIsEncryptedOnThisDeviceToThe')}
                       </Typography>
                       {checkout.selectedAddressId === null && (
                         <div className="grid gap-3">
@@ -1217,7 +1213,7 @@ function MarketplaceCartCheckout() {
                             render={({ field }) => (
                               <Label className="items-start gap-3">
                                 <Checkbox checked={field.value} onCheckedChange={field.onChange} />
-                                <span>Save this address on this device for next time</span>
+                                <span>{ui('saveThisAddressOnThisDeviceForNext')}</span>
                               </Label>
                             )}
                           />
@@ -1225,8 +1221,8 @@ function MarketplaceCartCheckout() {
                             <ControlledInputField
                               name="saveLabel"
                               control={checkout.form.control}
-                              label="Label"
-                              placeholder="Home"
+                              label={ui('label')}
+                              placeholder={ui('home')}
                             />
                           )}
                         </div>
@@ -1237,9 +1233,12 @@ function MarketplaceCartCheckout() {
               )}
 
               {checkout.zoneShipping.hasZonedGroups && (
-                <section className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg" aria-label="Shipping rates">
+                <section
+                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg"
+                  aria-label={ui('shippingRates')}
+                >
                   <Heading level={2} size="sm" className="text-xl font-semibold">
-                    Shipping rates
+                    {ui('shippingRates')}
                   </Heading>
                   <MarketplaceCheckoutShippingRates
                     groups={checkout.zoneShipping.groups}
@@ -1252,21 +1251,21 @@ function MarketplaceCartCheckout() {
               {checkout.requiresDeliveryEmail && (
                 <section
                   className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
-                  aria-label={DIGITAL_CHECKOUT_COPY.emailHeading}
+                  aria-label={productText('emailForDelivery')}
                   data-surface="checkout-delivery-email"
                 >
                   <Heading level={2} size="sm" className="text-xl font-semibold">
-                    {DIGITAL_CHECKOUT_COPY.emailHeading}
+                    {productText('emailForDelivery')}
                   </Heading>
                   <Typography as="p" className="rounded-md bg-card/60 px-4 py-3 text-sm text-muted-foreground">
-                    {DIGITAL_CHECKOUT_COPY.emailDisclosure}
+                    {productText('theSellerOfThisItemSeesThisAfterYour')}
                   </Typography>
                   <SettingsSectionContent>
                     <ControlledInputField
                       name="deliveryEmail"
                       control={checkout.form.control}
-                      label="Email"
-                      placeholder="you@example.com"
+                      label={ui('email')}
+                      placeholder={ui('youExampleCom')}
                     />
                   </SettingsSectionContent>
                 </section>
@@ -1276,14 +1275,14 @@ function MarketplaceCartCheckout() {
             <div className="grid min-w-0 gap-4 lg:col-start-2 lg:row-start-1 lg:self-start">
               <Card className="h-fit rounded-md p-0 shadow-lg" data-testid="marketplace-checkout-summary">
                 <CardContent className="grid min-w-0 gap-6 p-6">
-                  <section className="grid min-w-0 gap-6" aria-label="Order summary">
+                  <section className="grid min-w-0 gap-6" aria-label={ui('orderSummary')}>
                     <Heading level={2} size="sm" className="text-xl font-semibold">
-                      Order summary
+                      {ui('orderSummary')}
                     </Heading>
                     <SettingsSectionContent>
                       <div className="grid gap-6">
                         <div className="flex justify-between">
-                          <Typography as="span">Items</Typography>
+                          <Typography as="span">{ui('items')}</Typography>
                           <div className="flex flex-col items-end">
                             {itemSubtotals.map((subtotal) => (
                               <Typography
@@ -1291,7 +1290,7 @@ function MarketplaceCartCheckout() {
                                 as="span"
                                 className="flex flex-col items-end font-bold"
                               >
-                                {formatCommerceMoney(subtotal)}
+                                {formatCommerceMoney(subtotal, displayLocale)}
                                 {!hideBitcoinEstimate && (
                                   <MarketplaceIndicativePrice money={subtotal} className="font-normal" />
                                 )}
@@ -1303,7 +1302,7 @@ function MarketplaceCartCheckout() {
                         <div className="grid gap-1">
                           <div className="flex justify-between">
                             <Typography as="span" className="text-foreground">
-                              {allDigital ? 'Delivery' : 'Shipping'}
+                              {allDigital ? ui('delivery') : ui('shipping')}
                             </Typography>
                             {shippingTotals.length > 0 && (
                               <div className="flex flex-col items-end">
@@ -1313,7 +1312,7 @@ function MarketplaceCartCheckout() {
                                     as="span"
                                     className="flex flex-col items-end font-bold"
                                   >
-                                    {formatCommerceMoney(subtotal)}
+                                    {formatCommerceMoney(subtotal, displayLocale)}
                                     {!hideBitcoinEstimate && (
                                       <MarketplaceIndicativePrice money={subtotal} className="font-normal" />
                                     )}
@@ -1328,19 +1327,19 @@ function MarketplaceCartCheckout() {
                             allDigital) && (
                             <Typography as="p" className="text-xs text-muted-foreground">
                               {shipping.hasCalculatedShipping || checkout.requiresDeliveryAddress
-                                ? 'Shipping is calculated at checkout.'
+                                ? ui('shippingIsCalculatedAtCheckout')
                                 : allPickup
-                                  ? 'No shipping — pickup is arranged with the seller after payment.'
+                                  ? ui('noShippingPickupIsArrangedWithTheSeller')
                                   : allDigital
-                                    ? DIGITAL_CHECKOUT_COPY.noShippingDigital
-                                    : DIGITAL_CHECKOUT_COPY.noShippingMixed}
+                                    ? productText('noShippingForDigitalItems')
+                                    : productText('noShippingForTheseItems')}
                             </Typography>
                           )}
                         </div>
                         <hr className="m-0 border-border" />
                         <div className="flex justify-between">
                           <Typography as="span" className="font-semibold">
-                            {isOfferCheckout ? 'Merchandise total' : 'Total'}
+                            {isOfferCheckout ? ui('merchandiseTotal') : ui('total')}
                           </Typography>
                           <div className="flex flex-col items-end">
                             {totalSubtotals.map((subtotal) => (
@@ -1349,7 +1348,7 @@ function MarketplaceCartCheckout() {
                                 as="span"
                                 className="flex flex-col items-end font-bold"
                               >
-                                {formatCommerceMoney(subtotal)}
+                                {formatCommerceMoney(subtotal, displayLocale)}
                                 {!hideBitcoinEstimate && (
                                   <MarketplaceIndicativePrice money={subtotal} className="font-normal" />
                                 )}
@@ -1364,17 +1363,17 @@ function MarketplaceCartCheckout() {
                   {!region.commerce.blocked && (
                     <section
                       className="grid min-w-0 gap-6"
-                      aria-label="Payment method"
+                      aria-label={ui('paymentMethod')}
                       data-testid="marketplace-checkout-payment-method"
                     >
                       <Heading level={2} size="sm" className="text-xl font-semibold">
-                        Payment method
+                        {ui('paymentMethod')}
                       </Heading>
                       <SettingsSectionContent className="gap-6">
                         {railsFailed ? (
                           <div role="alert" className="flex flex-wrap items-center gap-3">
                             <Typography as="p" className="text-sm text-muted-foreground">
-                              Couldn&apos;t load payment options.
+                              {ui('couldnTLoadPaymentOptions')}
                             </Typography>
                             <Button
                               type="button"
@@ -1384,25 +1383,25 @@ function MarketplaceCartCheckout() {
                               data-testid="marketplace-checkout-methods-retry"
                               onClick={() => setRailAttempt((attempt) => attempt + 1)}
                             >
-                              Retry
+                              {ui('retry')}
                             </Button>
                           </div>
                         ) : sharedMethods === null ? (
-                          <Skeleton className="h-11 w-full" aria-label="Loading payment methods" />
+                          <Skeleton className="h-11 w-full" aria-label={ui('loadingPaymentMethods')} />
                         ) : paykitOutageForCart && sharedMethods.length === 0 ? (
                           <PaykitOutageNotice audience="buyer" surface="checkout-paykit-outage" />
                         ) : sharedMethods.length === 0 && !isSandbox ? (
                           <Typography as="p" role="alert" className="text-sm text-muted-foreground">
                             {isMultiSeller
-                              ? 'These sellers do not share a payment method, so Pay stays disabled. Remove a seller in the cart or ask them to add a shared rail.'
-                              : "This seller hasn't set up a payment method this cart can use, so Pay stays disabled. Message the seller to ask them to add one."}
+                              ? ui('theseSellersDoNotShareAPaymentMethod')
+                              : ui('thisSellerHasnTSetUpAPayment')}
                           </Typography>
                         ) : (
                           <div
                             // A single method takes the whole row instead of half of it.
                             className={cn('grid gap-3', availableCheckoutMethods.length > 1 && 'grid-cols-2')}
                             role="group"
-                            aria-label="Payment method"
+                            aria-label={ui('paymentMethod')}
                           >
                             {availableCheckoutMethods.map((method) => (
                               <Button
@@ -1423,7 +1422,8 @@ function MarketplaceCartCheckout() {
                         )}
                         {paykitOutageForCart && sharedMethods !== null && sharedMethods.length > 0 && (
                           <Typography as="p" aria-live="polite" className="text-sm text-muted-foreground">
-                            {PAYKIT_OUTAGE_COPY.title} {PAYKIT_OUTAGE_COPY.buyerOthers}
+                            {productText('paykitIsTemporarilyUnreachableRetrying')}{' '}
+                            {productText('paykitReturnsOnItsOwnPaypalIsUnaffected')}
                           </Typography>
                         )}
                         {paykitChosen && (
@@ -1441,11 +1441,12 @@ function MarketplaceCartCheckout() {
                           <div className="grid gap-1" data-testid="marketplace-checkout-paykit-note">
                             {usdtMillionths !== null && (
                               <Typography as="p" className="text-sm" data-testid="marketplace-checkout-usdt-amount">
-                                {formatUsdt(usdtMillionths)} · {USDT_NETWORK_LABEL} if you pay in USDT
+                                {formatUsdt(usdtMillionths)} · {productText('usdt0OnArbitrumOne')}{' '}
+                                {ui('ifYouPayInUsdt')}
                               </Typography>
                             )}
                             <Typography as="p" className="text-xs text-muted-foreground">
-                              {USDT_WALLET_HINT}
+                              {productText('payWithABitkitVersionThatSupportsUsdt')}
                             </Typography>
                             {usdtFulfilmentWaitsForFinality(lineMethods) && (
                               <Typography
@@ -1453,7 +1454,7 @@ function MarketplaceCartCheckout() {
                                 className="text-xs text-muted-foreground"
                                 data-testid="marketplace-checkout-usdt-finality-note"
                               >
-                                {PAYKIT_USDT_FINALITY_EXPECTATION_COPY}
+                                {productText('ifYouPayInUsdtTheSellerShipsOnce')}
                               </Typography>
                             )}
                             {isMultiSeller && (
@@ -1462,14 +1463,14 @@ function MarketplaceCartCheckout() {
                                 className="text-xs text-muted-foreground"
                                 data-testid="marketplace-checkout-usdt-multi-seller-note"
                               >
-                                {USDT_MULTI_SELLER_COPY}
+                                {productText('youLlApproveOneRequestPerSellerInBitkit')}
                               </Typography>
                             )}
                           </div>
                         )}
                         {buyerWalletChecking && (
                           <Typography as="p" aria-live="polite" className="text-xs text-muted-foreground">
-                            Checking your Bitkit wallet…
+                            {ui('checkingYourBitkitWallet')}
                           </Typography>
                         )}
                         {buyerWalletMissing && (
@@ -1480,14 +1481,14 @@ function MarketplaceCartCheckout() {
                           >
                             <Typography as="p" className="text-sm font-medium">
                               {supportsBuyerConnectionGuide
-                                ? 'Connect Bitkit to pay with Paykit'
-                                : BITCOIN_WALLET_FORK_REQUIRED_TITLE}
+                                ? ui('connectBitkitToPayWithPaykit')
+                                : productText('aCompatibleBitkitWalletIsRequired')}
                             </Typography>
                             {supportsBuyerConnectionGuide && <BitkitDownloads compact />}
                             <Typography as="p" className="text-sm text-muted-foreground">
                               {supportsBuyerConnectionGuide
-                                ? 'Use your marketplace pubky in Bitkit to receive a payment request.'
-                                : BITCOIN_WALLET_FORK_REQUIRED_COPY}
+                                ? ui('useYourMarketplacePubkyInBitkitToReceive')
+                                : productText('bitcoinCheckoutDoesNotSupportBitkit26Or')}
                             </Typography>
                             <div className="flex flex-wrap gap-2">
                               {supportsBuyerConnectionGuide && (
@@ -1498,7 +1499,7 @@ function MarketplaceCartCheckout() {
                                   disabled={!currentUserPubky}
                                   onClick={() => checkBuyerConnection(true)}
                                 >
-                                  Connect Bitkit
+                                  {ui('connectBitkit')}
                                 </Button>
                               )}
                               <Button
@@ -1509,7 +1510,7 @@ function MarketplaceCartCheckout() {
                                 data-testid="marketplace-checkout-bitkit-recheck"
                                 onClick={() => checkBuyerConnection(false)}
                               >
-                                Check connection
+                                {ui('checkConnection')}
                               </Button>
                             </div>
                           </div>
@@ -1521,7 +1522,7 @@ function MarketplaceCartCheckout() {
                             data-testid="marketplace-checkout-bitkit-unsupported"
                           >
                             <Typography as="p" className="text-sm font-medium">
-                              {BITCOIN_WALLET_UNSUPPORTED_TITLE}
+                              {productText('bitcoinCheckoutDoesNotSupportBitkit26Yet')}
                             </Typography>
                             <Typography as="p" className="text-xs text-muted-foreground">
                               {bitcoinWalletUnsupportedBody(canPayWithPaypal)}
@@ -1535,7 +1536,7 @@ function MarketplaceCartCheckout() {
                             data-testid="marketplace-checkout-bitkit-unverified"
                           >
                             <Typography as="p" className="text-sm font-medium">
-                              {BITCOIN_WALLET_UNVERIFIED_TITLE}
+                              {productText('couldnTVerifyYourBitcoinWallet')}
                             </Typography>
                             <Typography as="p" className="text-xs text-muted-foreground">
                               {bitcoinWalletUnverifiedBody(canPayWithPaypal)}
@@ -1553,10 +1554,10 @@ function MarketplaceCartCheckout() {
                                 {buyerWallet.pending ? (
                                   <>
                                     <LoaderCircle className="size-4 animate-spin" />
-                                    Checking…
+                                    {ui('checking')}
                                   </>
                                 ) : (
-                                  'Check connection'
+                                  ui('checkConnection')
                                 )}
                               </Button>
                             </div>
@@ -1566,10 +1567,10 @@ function MarketplaceCartCheckout() {
                           <div className="grid gap-3" data-testid="marketplace-checkout-payment-notice-group">
                             <div className="grid gap-1">
                               <Typography as="p" className="text-sm font-medium">
-                                Local pickup
+                                {ui('localPickup')}
                               </Typography>
                               <Typography as="p" className="text-xs text-muted-foreground">
-                                No delivery address needed. Pickup location is shared once payment is confirmed.
+                                {ui('noDeliveryAddressNeededPickupLocationIsShared')}
                               </Typography>
                             </div>
                           </div>
@@ -1580,7 +1581,7 @@ function MarketplaceCartCheckout() {
                             className="text-xs text-muted-foreground"
                             data-testid="checkout-consent-instant"
                           >
-                            {DIGITAL_CHECKOUT_COPY.consentInstant}
+                            {productText('deliveryStartsAsSoonAsPaymentIsConfirmedDigital')}
                           </Typography>
                         )}
                         {checkout.hasManualDigitalLine && (
@@ -1589,7 +1590,7 @@ function MarketplaceCartCheckout() {
                             className="text-xs text-muted-foreground"
                             data-testid="checkout-consent-manual"
                           >
-                            {DIGITAL_CHECKOUT_COPY.consentManual}
+                            {productText('youCanAskToCancelUntilTheSellerMarks')}
                           </Typography>
                         )}
                         <DeliveryKeyBlockedNotice block={checkout.deliveryKeyBlock ?? offerPay.deliveryKeyBlock} />
@@ -1622,18 +1623,18 @@ function MarketplaceCartCheckout() {
                           {isPaying ? (
                             <>
                               <LoaderCircle className="size-4 animate-spin" />
-                              Paying
+                              {ui('paying')}
                             </>
                           ) : isSandbox ? (
-                            'Pay sandbox'
+                            ui('paySandbox')
                           ) : selectedMethod ? (
                             isLocksCheckout && selectedMethod === 'paykit' ? (
-                              LOCKS_CHECKOUT_SUBMIT_LABEL
+                              productText('continueToPayment')
                             ) : (
                               CHECKOUT_SUBMIT_LABEL[selectedMethod]
                             )
                           ) : (
-                            'Pay'
+                            ui('pay')
                           )}
                         </Button>
                         {isProduction && !isSandbox && (
@@ -1644,8 +1645,8 @@ function MarketplaceCartCheckout() {
                             data-testid="marketplace-checkout-payment-notice"
                           >
                             {isLocksPaykitCommerceMode(adapterMode)
-                              ? 'Payment goes directly to the seller. This marketplace never holds funds.'
-                              : 'No payment rails are live in this deployment, so no real funds move. This marketplace never holds funds.'}
+                              ? ui('paymentGoesDirectlyToTheSellerThisMarketplace')
+                              : ui('noPaymentRailsAreLiveInThisDeployment')}
                           </Typography>
                         )}
                         {region.refusal && <RegionRefusal message={region.refusal} testId="checkout-region-refusal" />}
@@ -1666,7 +1667,9 @@ function MarketplaceCartCheckout() {
                   role="note"
                   className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-notice-foreground"
                 >
-                  {stagingUsdtPossible ? STAGING_USDT_FUNDS_NOTE : 'Staging environment. No real funds move.'}
+                  {stagingUsdtPossible
+                    ? productText('stagingEnvironmentBitcoinPaymentsUseTestFundsUsdtIs')
+                    : ui('stagingEnvironmentNoRealFundsMove')}
                 </Typography>
               )}
             </div>
@@ -1689,13 +1692,14 @@ function dropCheckoutItem(listing: CommerceListingModelSchema, variantId: string
 }
 
 function MarketplaceAwardTerms({ award }: { award: NonNullable<MarketplaceOfferAward> }) {
+  const ui = useTranslations('MarketplaceCheckout');
   const listingRoute = getMarketplaceListingRoute(award.listing.sellerPubky, award.listing.listingId);
   const variantLabel = award.variant.options
     .map((item) => item.value)
     .filter(Boolean)
     .join(' · ');
   return (
-    <section className="grid gap-3" aria-label="Accepted offer">
+    <section className="grid gap-3" aria-label={ui('acceptedOffer')}>
       <Card className="rounded-md p-0">
         <CardContent className="grid gap-2 p-6">
           <Typography as="h2" className="truncate font-semibold">
@@ -1705,7 +1709,8 @@ function MarketplaceAwardTerms({ award }: { award: NonNullable<MarketplaceOfferA
           </Typography>
           <MarketplaceSellerLink sellerPubky={award.listing.sellerPubky} />
           <Typography as="p" className="text-sm text-muted-foreground">
-            {variantLabel ? `${variantLabel} · ` : ''}Quantity {award.quantity}
+            {variantLabel ? `${variantLabel} · ` : ''}
+            {ui('quantity')} {award.quantity}
           </Typography>
         </CardContent>
       </Card>
@@ -1726,15 +1731,18 @@ function MarketplaceAwardOutcome({
   listingRoute: string | null | undefined;
   onRetry: () => void;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceCheckout');
   if (outcome === 'success') {
     return (
       <Card className="rounded-md p-0">
         <CardContent className="grid gap-4 p-6">
           <Heading level={2} size="lg">
-            Checkout started
+            {ui('checkoutStarted')}
           </Heading>
           <Typography as="p">
-            Your agreed merchandise total is {award ? formatCommerceMoney(award.merchandiseTotal) : ''}.
+            {ui('yourAgreedMerchandiseTotalIs')}{' '}
+            {award ? formatCommerceMoney(award.merchandiseTotal, displayLocale) : ''}.
           </Typography>
         </CardContent>
       </Card>
@@ -1745,19 +1753,19 @@ function MarketplaceAwardOutcome({
       <Card className="rounded-md p-0">
         <CardContent className="grid gap-4 p-6">
           <Heading level={2} size="lg">
-            Offer expired
+            {ui('offerExpired')}
           </Heading>
-          <Typography as="p">This accepted offer expired before checkout. Nothing was reserved.</Typography>
+          <Typography as="p">{ui('thisAcceptedOfferExpiredBeforeCheckoutNothingWas')}</Typography>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="secondary" className="rounded-full">
               <Link href={MARKETPLACE_ROUTES.OFFERS} overrideDefaults>
-                View offers
+                {ui('viewOffers')}
               </Link>
             </Button>
             {listingRoute && (
               <Button asChild className="rounded-full">
                 <Link href={listingRoute} overrideDefaults>
-                  Buy at current price
+                  {ui('buyAtCurrentPrice')}
                 </Link>
               </Button>
             )}
@@ -1771,12 +1779,12 @@ function MarketplaceAwardOutcome({
       <Card className="rounded-md p-0">
         <CardContent className="grid gap-4 p-6">
           <Heading level={2} size="lg">
-            Offer already converted
+            {ui('offerAlreadyConverted')}
           </Heading>
-          <Typography as="p">This accepted offer has already been converted.</Typography>
+          <Typography as="p">{ui('thisAcceptedOfferHasAlreadyBeenConverted')}</Typography>
           <Button asChild className="w-fit rounded-full">
             <Link href={MARKETPLACE_ROUTES.ORDERS} overrideDefaults>
-              View orders
+              {ui('viewOrders')}
             </Link>
           </Button>
         </CardContent>
@@ -1788,11 +1796,11 @@ function MarketplaceAwardOutcome({
       <Card className="rounded-md p-0">
         <CardContent className="grid gap-3 p-6">
           <Heading level={2} size="lg">
-            Checkout unavailable
+            {ui('checkoutUnavailable')}
           </Heading>
-          <Typography as="p">This offer is no longer available.</Typography>
+          <Typography as="p">{ui('thisOfferIsNoLongerAvailable')}</Typography>
           <Link href={MARKETPLACE_ROUTES.OFFERS} overrideDefaults>
-            View offers
+            {ui('viewOffers')}
           </Link>
         </CardContent>
       </Card>
@@ -1805,11 +1813,11 @@ function MarketplaceAwardOutcome({
     <Card className="rounded-md p-0">
       <CardContent className="grid gap-4 p-6">
         <Heading level={2} size="lg">
-          Checkout could not be completed
+          {ui('checkoutCouldNotBeCompleted')}
         </Heading>
         <Typography as="p">{marketplaceOfferCheckoutFailureMessage(errorCode)}</Typography>
         <Button className="w-fit rounded-full" onClick={onRetry}>
-          Retry
+          {ui('retry')}
         </Button>
       </CardContent>
     </Card>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { MapPin } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -33,6 +34,7 @@ const WEEKDAY_LABELS: Record<MarketplacePickupAvailabilityWindow['day'], string>
  * never raw errors, never toasts.
  */
 export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrder }) {
+  const ui = useTranslations('MarketplacePickupRevealDialog');
   const [open, setOpen] = useState(false);
   const reveal = usePickupReveal(order.id);
 
@@ -50,17 +52,17 @@ export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrd
     <>
       <Button size="default" variant="secondary" className="rounded-full" onClick={() => handleOpenChange(true)}>
         <MapPin className="size-4" />
-        Meeting point
+        {ui('meetingPoint')}
       </Button>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="border-border bg-popover" data-surface="pickup-reveal-dialog">
           <DialogHeader>
-            <DialogTitle>Meeting point</DialogTitle>
+            <DialogTitle>{ui('meetingPoint')}</DialogTitle>
           </DialogHeader>
           <div data-sentry-mask className="grid gap-4">
             {reveal.state === 'loading' && (
               <Typography as="p" className="text-sm text-muted-foreground">
-                Checking your entitlement and loading the pinned meeting point…
+                {ui('checkingYourEntitlementAndLoadingThePinnedMeeting')}
               </Typography>
             )}
             {reveal.state === 'refused' && (
@@ -85,14 +87,12 @@ export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrd
                     )}
                     {line.updatedSincePayment && (
                       <Typography as="p" role="status" className="text-sm text-warning-foreground">
-                        Seller changed the pickup terms since you paid — you&apos;re seeing the terms pinned at your
-                        payment, and you can cancel this order instantly from the order actions.
+                        {ui('sellerChangedThePickupTermsSinceYouPaid')}
                       </Typography>
                     )}
                     {line.withdrawnBySeller && (
                       <Typography as="p" role="status" className="text-sm text-warning-foreground">
-                        Details withdrawn by seller — you&apos;re seeing the terms pinned at your payment, and you can
-                        cancel this order instantly from the order actions.
+                        {ui('detailsWithdrawnBySellerYouReSeeingThe')}
                       </Typography>
                     )}
                     {details.kind === 'spot' ? (
@@ -109,7 +109,7 @@ export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrd
                     )}
                     <div className="text-xs text-muted-foreground">
                       <Typography as="p" className="font-medium text-foreground">
-                        When the seller is usually around (read-only)
+                        {ui('whenTheSellerIsUsuallyAroundReadOnly')}
                       </Typography>
                       {details.availability.windows?.length ? (
                         <ul className="mt-1 list-disc pl-5">
@@ -121,23 +121,22 @@ export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrd
                         </ul>
                       ) : (
                         <Typography as="p" className="mt-1">
-                          No set windows — arrange a time with the seller.
+                          {ui('noSetWindowsArrangeATimeWithThe')}
                         </Typography>
                       )}
                       <Typography as="p" className="mt-1">
-                        Times are local to {details.availability.zone}.
+                        {ui('timesAreLocalTo')} {details.availability.zone}.
                       </Typography>
                     </div>
                     <Typography as="p" className="text-xs text-muted-foreground">
-                      Pinned as terms version {line.version} at payment · updated {line.updatedAt.slice(0, 10)}
+                      {ui('pinnedAsTermsVersion')} {line.version} {ui('atPaymentUpdated')} {line.updatedAt.slice(0, 10)}
                     </Typography>
                   </div>
                 );
               })}
             {reveal.state === 'ready' && (
               <Typography as="p" className="text-xs text-muted-foreground">
-                Shown only to you as the paying buyer, and only while this order is open. It is never stored on this
-                device — opening this dialog fetches it again.
+                {ui('shownOnlyToYouAsThePayingBuyer')}
               </Typography>
             )}
           </div>

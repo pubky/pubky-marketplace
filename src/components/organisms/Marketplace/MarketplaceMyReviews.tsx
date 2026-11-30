@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BadgeCheck, PenLine, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import {
   AlertDialog,
@@ -19,7 +20,7 @@ import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
-import { REVIEW_PENDING_COPY, REVIEW_REMOVAL_COPY } from '@/config/commerce-copy';
+import { REVIEW_PENDING_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRemoveOwnMarketplaceReview } from '@/hooks/useRemoveOwnMarketplaceReview/useRemoveOwnMarketplaceReview';
 import { formatReviewDate } from '@/libs/commerce/order-reviews';
@@ -45,6 +46,8 @@ import { useAuthStore } from '@/stores/auth/auth.store';
  * homeserver.
  */
 export function MarketplaceMyReviews({ orders = [], className }: { orders?: MarketplaceOrder[]; className?: string }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceMyReviews');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const [pendingRemoval, setPendingRemoval] = useState<{ orderId: string; withheld: boolean } | null>(null);
   const [removedOrderIds, setRemovedOrderIds] = useState<ReadonlySet<string>>(new Set());
@@ -109,7 +112,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
       <CardContent className="grid gap-6 p-6">
         <Typography as="h2" className="flex items-center gap-2 text-sm font-semibold">
           <PenLine className="size-4" />
-          My reviews
+          {ui('myReviews')}
         </Typography>
         <SettingsSectionContent>
           <ul className="flex flex-col gap-3">
@@ -133,13 +136,13 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                         overrideDefaults
                         className="text-xs font-medium text-foreground hover:underline"
                       >
-                        View listing
+                        {ui('viewListing')}
                       </Link>
                       <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
                         {formatReviewDate(item.updatedAt)}
                       </Typography>
                       <Badge variant="outline" className="text-amber-400 [.light_&]:text-amber-800">
-                        {REVIEW_PENDING_COPY.badge}
+                        {productText('pending')}
                       </Badge>
                     </div>
                     <Typography
@@ -171,7 +174,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                     data-cy="marketplace-my-review-remove"
                   >
                     <Trash2 />
-                    {REVIEW_REMOVAL_COPY.action}
+                    {productText('removeMyReview')}
                   </Button>
                 </div>
               </li>
@@ -195,7 +198,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                         overrideDefaults
                         className="text-xs font-medium text-foreground hover:underline"
                       >
-                        View listing
+                        {ui('viewListing')}
                       </Link>
                       <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
                         {formatReviewDate(review.record.updatedAt)}
@@ -203,20 +206,20 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                       {review.attestation_verified ? (
                         <Badge variant="secondary" className="gap-1 text-emerald-400 [.light_&]:text-emerald-800">
                           <BadgeCheck className="size-3" />
-                          Attested
+                          {ui('attested')}
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="text-muted-foreground">
-                          Unattested
+                          {ui('unattested')}
                         </Badge>
                       )}
                       {review.sync_status !== 'synced' && (
                         <Badge
                           variant="outline"
                           className="text-amber-400 [.light_&]:text-amber-800"
-                          title="Publication is pending. Reopening this page will retry."
+                          title={ui('publicationIsPendingReopeningThisPageWillRetry')}
                         >
-                          Publication pending
+                          {ui('publicationPending')}
                         </Badge>
                       )}
                     </div>
@@ -238,7 +241,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                     data-cy="marketplace-my-review-remove"
                   >
                     <Trash2 />
-                    {REVIEW_REMOVAL_COPY.action}
+                    {productText('removeMyReview')}
                   </Button>
                 </div>
               </li>
@@ -251,17 +254,17 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
             data-surface="marketplace-my-review-remove-dialog"
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>{REVIEW_REMOVAL_COPY.dialogTitle}</AlertDialogTitle>
+              <AlertDialogTitle>{productText('removeYourReview')}</AlertDialogTitle>
               <AlertDialogDescription>
                 {pendingRemoval?.withheld === true
-                  ? REVIEW_REMOVAL_COPY.dialogDescriptionWithheld
-                  : REVIEW_REMOVAL_COPY.dialogDescription}
+                  ? productText('thisWithdrawsYourReviewBeforeItIsPublishedSo')
+                  : productText('thisWithdrawsYourReviewAndDeletesTheCurrentPublic')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>{REVIEW_REMOVAL_COPY.cancel}</AlertDialogCancel>
+              <AlertDialogCancel>{productText('cancel')}</AlertDialogCancel>
               <AlertDialogAction variant="destructive" onClick={() => void confirmRemoval()}>
-                {REVIEW_REMOVAL_COPY.confirm}
+                {productText('removeReview')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

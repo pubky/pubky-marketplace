@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { HandCoins } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -50,6 +51,7 @@ export function MarketplaceOfferDialog({
   /** Commerce is blocked for this listing (its seller's country); the visitor's own region is read here. */
   regionHeld?: boolean;
 }) {
+  const ui = useTranslations('MarketplaceOfferDialog');
   const [open, setOpen] = useState(false);
   const commerce = useCommerceAvailability();
   const commerceHeld = regionHeld || commerce.held;
@@ -96,18 +98,19 @@ export function MarketplaceOfferDialog({
           disabled={isOwner || holdDisabled || commerceHeld || (expectedRevision === null && !isSessionRequired)}
         >
           <HandCoins className="size-4" />
-          {isOwner ? 'You cannot buy your own listing' : holdDisabled ? (holdLabel ?? 'Held') : 'Make offer'}
+          {isOwner ? ui('youCannotBuyYourOwnListing') : holdDisabled ? (holdLabel ?? ui('held')) : ui('makeOffer')}
         </Button>
       </DialogTrigger>
       <DialogContent className="border-border bg-popover">
         <DialogHeader>
-          <DialogTitle>Make a private offer</DialogTitle>
+          <DialogTitle>{ui('makeAPrivateOffer')}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-4">
           <ControlledInputField
+            decimal
             name="amount"
             control={offer.form.control}
-            label={`Offer amount (${amountInputUnitLabel(priceAsset)})`}
+            label={ui('offerAmountValue1', { value1: String(amountInputUnitLabel(priceAsset)) })}
             placeholder={amountInputExample(priceAsset, AMOUNT_EXAMPLES.offer)}
           />
           {(askingPriceLine || comparisonLine) && (
@@ -124,12 +127,12 @@ export function MarketplaceOfferDialog({
               )}
             </div>
           )}
-          <ControlledInputField name="quantity" control={offer.form.control} label="Quantity" placeholder="1" />
+          <ControlledInputField name="quantity" control={offer.form.control} label={ui('quantity')} placeholder="1" />
           <ControlledTextareaField
             name="message"
             control={offer.form.control}
-            label="Message (optional)"
-            placeholder="Add context for the seller"
+            label={ui('messageOptional')}
+            placeholder={ui('addContextForTheSeller')}
             rows={4}
           />
         </div>
@@ -138,10 +141,10 @@ export function MarketplaceOfferDialog({
         )}
         <DialogFooter>
           <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
           <Button className="rounded-full" onClick={submit} disabled={needsCountry}>
-            Send offer
+            {ui('sendOffer')}
           </Button>
         </DialogFooter>
       </DialogContent>

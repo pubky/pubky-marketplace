@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { type ConnectorConnection, connectorErrorMessage } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
 import {
@@ -28,9 +29,10 @@ export function useReplaceStoreCredentials(
   connection: Pick<ConnectorConnection, 'id' | 'provider'> | null,
   onReplaced?: () => void | Promise<void>,
 ): UseReplaceStoreCredentialsResult {
+  const ui = useTranslations('useReplaceStoreCredentials');
   const [isWorking, setIsWorking] = useState(false);
   const form = useForm<ReplaceCredentialsFormData>({
-    resolver: zodResolver(replaceCredentialsFormSchema),
+    resolver: useLocalizedFormResolver(replaceCredentialsFormSchema),
     defaultValues: replaceCredentialsFormDefaults,
     mode: 'onChange',
   });
@@ -44,13 +46,13 @@ export function useReplaceStoreCredentials(
         await ConnectorsController.commitReplaceCredentials(connection, { first: data.first, second: data.second });
         form.reset(replaceCredentialsFormDefaults);
         ok = true;
-        toast({ description: 'Keys replaced. Check the connection to confirm they work.' });
+        toast({ description: ui('keysReplacedCheckTheConnectionToConfirmThey') });
         await onReplaced?.();
       } catch (error) {
         form.reset(replaceCredentialsFormDefaults);
         toast({
           variant: 'error',
-          title: 'Could not replace the keys',
+          title: ui('couldNotReplaceTheKeys'),
           description: connectorErrorMessage(
             error,
             'The old keys are still in place. Check the new ones and try again.',

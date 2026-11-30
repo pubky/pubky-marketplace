@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { formatMoney } from '@/pipes/money/money.format';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
+import { decimalMark, displayDecimal, readDecimal } from './decimal-input';
+import { LANGUAGES } from './locales';
+
+describe('localized price entry', () => {
+  it.each(Object.keys(LANGUAGES))('preserves minor units and currency in %s', (locale) => {
+    const separator = decimalMark(locale);
+    const entered = displayDecimal('1024.03', separator);
+    expect(parseMajorAmountToMinor(readDecimal(entered, separator), 2)).toBe(102403);
+    expect(parseMajorAmountToMinor(readDecimal('1' + separator + '999', separator), 2)).toBeNull();
+    const money = { currency: 'EUR', exponent: 2, amountMinor: 102403 };
+    expect(formatMoney(money, locale)).toBe(
+      new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1024.03),
+    );
+    expect(formatMoney({ currency: 'BTC', exponent: 8, amountMinor: 102403 }, locale)).toBe(
+      '₿' + (102403).toLocaleString(locale),
+    );
+  });
+});

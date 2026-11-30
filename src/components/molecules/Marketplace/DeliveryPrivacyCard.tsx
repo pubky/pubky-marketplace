@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { SellerDeliveryKeyStatus } from '@/application/commerce/delivery-keys';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -33,6 +34,7 @@ const CUSTODY_COPY =
 
 /** Get Paid, Delivery privacy: create, publish and rotate the seller's delivery key. */
 export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, onPublish }: DeliveryPrivacyCardProps) {
+  const ui = useTranslations('DeliveryPrivacyCard');
   const [confirming, setConfirming] = useState(false);
   const local = status?.local ?? null;
   const published = status?.publication === 'matches';
@@ -49,51 +51,49 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
         <div>
           <div className="flex items-center gap-2">
             <Typography as="h2" className="text-xl font-semibold">
-              Delivery privacy
+              {ui('deliveryPrivacy')}
             </Typography>
-            {published && <Badge variant="secondary">Published</Badge>}
-            {local && !published && <Badge variant="secondary">Not published</Badge>}
+            {published && <Badge variant="secondary">{ui('published')}</Badge>}
+            {local && !published && <Badge variant="secondary">{ui('notPublished')}</Badge>}
           </div>
           <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-            Buyers encrypt their delivery address to your delivery key, so the marketplace service stores only
-            ciphertext. Without a published key, buyers cannot check out shipped items from you.
+            {ui('buyersEncryptTheirDeliveryAddressToYourDelivery')}
           </Typography>
         </div>
 
         {loadFailed && (
           <Typography as="p" role="alert" className="text-sm text-destructive">
-            Could not read your delivery key status. Check your connection and reload.
+            {ui('couldNotReadYourDeliveryKeyStatusCheck')}
           </Typography>
         )}
 
         {local ? (
           <div className="grid gap-1 text-sm">
             <Typography as="p" className="font-medium">
-              Key fingerprint (public, safe to share)
+              {ui('keyFingerprintPublicSafeToShare')}
             </Typography>
             <Typography as="p" className="font-mono break-all" data-testid="delivery-key-fingerprint">
               {formatDeliveryKeyFingerprint(local.keyId)}
             </Typography>
             <Typography as="p" className="text-muted-foreground">
-              Created {new Date(local.createdAt).toLocaleDateString()} on this device.
+              {ui('created')} {new Date(local.createdAt).toLocaleDateString()} {ui('onThisDevice')}
             </Typography>
             {status?.publication === 'different' && (
               <Typography as="p" className="text-muted-foreground">
-                Your homeserver publishes a different key. Publish this one so buyers use it.
+                {ui('yourHomeserverPublishesADifferentKeyPublishThis')}
               </Typography>
             )}
           </div>
         ) : status?.publication === 'different' ? (
           <Typography as="p" className="text-sm text-muted-foreground">
-            A delivery key is published for your pubky, but this device does not hold it. Orders sealed to it cannot be
-            opened here. Creating a new key replaces the published one for new orders.
+            {ui('aDeliveryKeyIsPublishedForYourPubky')}
           </Typography>
         ) : null}
 
         <div className="flex flex-wrap gap-2">
           {local && !published && (
             <Button className="rounded-full" disabled={isWorking} onClick={() => void onPublish()}>
-              Publish key
+              {ui('publishKey')}
             </Button>
           )}
           <Button
@@ -103,7 +103,7 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
             onClick={() => setConfirming(true)}
           >
             <KeyRound className="size-4" />
-            {rotating ? 'Rotate key' : 'Create delivery key'}
+            {rotating ? ui('rotateKey') : ui('createDeliveryKey')}
           </Button>
         </div>
       </CardContent>
@@ -111,20 +111,20 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
       <Dialog open={confirming} onOpenChange={(open) => !isWorking && setConfirming(open)}>
         <DialogContent hiddenTitle={rotating ? 'Rotate delivery key' : 'Create delivery key'}>
           <DialogHeader>
-            <DialogTitle>{rotating ? 'Rotate your delivery key?' : 'Create your delivery key?'}</DialogTitle>
+            <DialogTitle>{rotating ? ui('rotateYourDeliveryKey') : ui('createYourDeliveryKey')}</DialogTitle>
             <DialogDescription>{CUSTODY_COPY}</DialogDescription>
           </DialogHeader>
           {rotating && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              New orders use the new key. This device keeps your earlier keys so earlier orders still open.
+              {ui('newOrdersUseTheNewKeyThisDevice')}
             </Typography>
           )}
           <DialogFooter>
             <Button variant="outline" disabled={isWorking} onClick={() => setConfirming(false)}>
-              Cancel
+              {ui('cancel')}
             </Button>
             <Button disabled={isWorking} onClick={() => void confirm()}>
-              {rotating ? 'Rotate key' : 'Create key'}
+              {rotating ? ui('rotateKey') : ui('createKey')}
             </Button>
           </DialogFooter>
         </DialogContent>

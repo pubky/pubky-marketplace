@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { LoaderCircle, Printer, Ship } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
@@ -14,7 +15,7 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { MARKETPLACE_FAILURE_MESSAGES, shippingFailureMessage } from '@/libs/commerce/failure-messages';
 import type { ShippingLabel, ShippoRate } from '@/libs/commerce/shipping';
-import { isUsdtFulfilmentBlocked, PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
+import { isUsdtFulfilmentBlocked } from '@/libs/commerce/usdt-buyer-status';
 import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
@@ -37,6 +38,8 @@ export function MarketplaceShippingLabelDialog({
   order: MarketplaceOrder;
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceShippingLabelDialog');
   const [open, setOpen] = useState(false);
   const [weightGrams, setWeightGrams] = useState('');
   const [lengthMm, setLengthMm] = useState('');
@@ -73,7 +76,7 @@ export function MarketplaceShippingLabelDialog({
   const quote = async () => {
     const body = parcel();
     if (!body) {
-      toast({ description: 'Enter the parcel weight (g) and dimensions (mm) as whole numbers.' });
+      toast({ description: ui('enterTheParcelWeightGAndDimensionsMm') });
       return;
     }
     setPending('quote');
@@ -89,7 +92,7 @@ export function MarketplaceShippingLabelDialog({
     } catch (error) {
       Logger.error('Failed to quote shipping rates', { error });
       toast({
-        title: 'Could not quote rates',
+        title: ui('couldNotQuoteRates'),
         description: shippingFailureMessage(error, MARKETPLACE_FAILURE_MESSAGES.shippingRates),
       });
     } finally {
@@ -103,11 +106,16 @@ export function MarketplaceShippingLabelDialog({
       const purchased = await CommerceController.purchaseShippingLabel(order.id, rate.rateId);
       setLabel(purchased);
       setRates(null);
-      toast({ description: `Label purchased: ${purchased.carrier} ${purchased.servicelevel}.` });
+      toast({
+        description: ui('labelPurchasedCarrierServicelevel', {
+          carrier: String(purchased.carrier),
+          servicelevel: String(purchased.servicelevel),
+        }),
+      });
     } catch (error) {
       Logger.error('Failed to purchase the shipping label', { error });
       toast({
-        title: 'Label purchase failed',
+        title: ui('labelPurchaseFailed'),
         description: shippingFailureMessage(error, MARKETPLACE_FAILURE_MESSAGES.shippingLabel),
       });
     } finally {
@@ -139,17 +147,17 @@ export function MarketplaceShippingLabelDialog({
     <>
       <Button size="default" variant="secondary" className="rounded-full" onClick={() => void openDialog()}>
         <Ship className="size-4" />
-        Shipping label
+        {ui('shippingLabel')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Shipping label</DialogTitle>
+            <DialogTitle>{ui('shippingLabel')}</DialogTitle>
           </DialogHeader>
           {pending === 'load' ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" />
-              Checking for a purchased label…
+              {ui('checkingForAPurchasedLabel')}
             </div>
           ) : label ? (
             <div className="grid gap-3">
@@ -162,14 +170,14 @@ export function MarketplaceShippingLabelDialog({
                 </Badge>
               </div>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Tracking {label.trackingNumber}. The label was purchased through your own Shippo account and is
-                remembered on this device only. Keep it seller-side — the PDF shows the buyer&rsquo;s address.
+                {ui('tracking')} {label.trackingNumber}
+                {ui('theLabelWasPurchasedThroughYourOwnShippo')}
               </Typography>
               <div className="flex flex-wrap gap-2">
                 <Button asChild size="sm" className="rounded-full">
                   <a href={label.labelUrl} target="_blank" rel="noopener noreferrer">
                     <Printer className="size-4" />
-                    Print label
+                    {ui('printLabel')}
                   </a>
                 </Button>
                 {canShip && (
@@ -181,22 +189,20 @@ export function MarketplaceShippingLabelDialog({
                     onClick={() => void shipWithLabel()}
                   >
                     {pending === 'ship' ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                    Mark shipped with this tracking
+                    {ui('markShippedWithThisTracking')}
                   </Button>
                 )}
               </div>
               {canShip && fulfilmentBlocked && (
                 <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-payment-not-final">
-                  {PAYMENT_NOT_FINAL_COPY}
+                  {productText('waitToShipThisUsdtPaymentIsnTFinal')}
                 </Typography>
               )}
             </div>
           ) : (
             <div className="grid gap-3">
               <Typography as="p" className="text-sm text-muted-foreground">
-                Quote real rates from your own Shippo account for this order&rsquo;s delivery address. The address is
-                opened on this device and sent to Shippo to quote and print the label; the marketplace service never
-                sees it. Buying a label charges your Shippo account — this marketplace never touches the money.
+                {ui('quoteRealRatesFromYourOwnShippoAccount')}
               </Typography>
               {addressProblem && (
                 <Typography
@@ -233,7 +239,7 @@ export function MarketplaceShippingLabelDialog({
               </div>
               <Button size="sm" className="w-fit rounded-full" disabled={pending !== null} onClick={() => void quote()}>
                 {pending === 'quote' ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                Get rates
+                {ui('getRates')}
               </Button>
               {rates && (
                 <div className="grid gap-2">
@@ -245,7 +251,9 @@ export function MarketplaceShippingLabelDialog({
                         </Typography>
                         <Typography as="p" className="text-xs text-muted-foreground">
                           {rate.amount} {rate.currency}
-                          {rate.estimatedDays ? ` · ~${rate.estimatedDays} days` : ''}
+                          {rate.estimatedDays
+                            ? ui('estimateddaysDays', { estimatedDays: String(rate.estimatedDays) })
+                            : ''}
                         </Typography>
                       </div>
                       <Button
@@ -255,7 +263,7 @@ export function MarketplaceShippingLabelDialog({
                         onClick={() => void buy(rate)}
                       >
                         {pending === 'buy' ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                        Buy for {rate.amount} {rate.currency}
+                        {ui('buyFor')} {rate.amount} {rate.currency}
                       </Button>
                     </div>
                   ))}
@@ -265,7 +273,7 @@ export function MarketplaceShippingLabelDialog({
           )}
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-              Close
+              {ui('close')}
             </Button>
           </DialogFooter>
         </DialogContent>

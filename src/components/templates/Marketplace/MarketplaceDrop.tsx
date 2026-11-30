@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Archive, ArrowLeft, Bell, CalendarClock, Search, ShieldCheck, Store, Users } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, getMarketplaceDropRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -14,11 +15,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { withPublicPath } from '@/config/base-path';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCommerceShopFollow } from '@/hooks/useCommerceShopFollow/useCommerceShopFollow';
-import {
-  DROP_ENDED_DESCRIPTIONS,
-  DROP_ENDED_LABELS,
-  DROP_NO_FAKE_PROMISE,
-} from '@/hooks/useMarketplaceDrop/drop-display';
+import { DROP_ENDED_DESCRIPTIONS, DROP_ENDED_LABELS } from '@/hooks/useMarketplaceDrop/drop-display';
 import { useMarketplaceDrop } from '@/hooks/useMarketplaceDrop/useMarketplaceDrop';
 import { useMarketplaceDropClaim } from '@/hooks/useMarketplaceDropClaim/useMarketplaceDropClaim';
 import { useMarketplaceFirstMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
@@ -56,6 +53,8 @@ const DISPLAY_STATE_BADGES: Record<string, { label: string; variant: 'default' |
  * ended states show the archive with honest final-state copy.
  */
 export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceDrop');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const drop = useMarketplaceDrop(sellerPubky, dropId);
@@ -99,14 +98,14 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
         <Container className="min-h-96 items-center justify-center px-6 text-center">
           <CalendarClock className="mb-4 size-12 text-muted-foreground" />
           <Heading level={1} size="lg">
-            Drop unavailable
+            {ui('dropUnavailable')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            {drop.recordError ?? 'This drop could not be loaded.'}
+            {drop.recordError ?? ui('thisDropCouldNotBeLoaded')}
           </Typography>
           <Button asChild className="mt-6 rounded-full">
             <Link href={MARKETPLACE_ROUTES.DROPS} overrideDefaults>
-              Back to drops
+              {ui('backToDrops')}
             </Link>
           </Button>
         </Container>
@@ -131,7 +130,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
         className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" />
-        Drops
+        {ui('drops')}
       </Link>
 
       {teaserUrl ? (
@@ -139,7 +138,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           {/* eslint-disable-next-line @next/next/no-img-element -- homeserver media bypasses Next image optimization */}
           <img
             src={teaserUrl}
-            alt={`${record.title} teaser`}
+            alt={ui('titleTeaser', { title: String(record.title) })}
             className="absolute inset-0 size-full object-cover object-center"
           />
         </div>
@@ -155,9 +154,9 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           {projection && <DropStockDisplay projection={projection} />}
           <Badge variant="secondary">
             <Users className="mr-1 size-3" />
-            Limit {projection?.perBuyerLimit ?? record.perBuyerLimit} per buyer
+            {ui('limit')} {projection?.perBuyerLimit ?? record.perBuyerLimit} {ui('perBuyer')}
           </Badge>
-          <Badge variant="secondary">FCFS — first come, first served</Badge>
+          <Badge variant="secondary">{ui('fcfsFirstComeFirstServed')}</Badge>
         </div>
         <Heading level={1} size="xl" className="text-3xl leading-tight sm:text-5xl">
           {record.title}
@@ -171,7 +170,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
         <CardContent className="flex items-center justify-between gap-4 p-6">
           <div>
             <Typography as="p" className="text-sm text-muted-foreground">
-              Dropped by
+              {ui('droppedBy')}
             </Typography>
             <Typography as="p" className="font-semibold">
               {shopName ?? `${sellerPubky.slice(0, 10)}…`}
@@ -180,7 +179,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           <Button asChild variant="secondary" size="sm" className="rounded-full">
             <Link href={getMarketplaceShopRoute(sellerPubky)} overrideDefaults>
               <Store className="size-4" />
-              View shop
+              {ui('viewShop')}
             </Link>
           </Button>
         </CardContent>
@@ -191,7 +190,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           role="status"
           className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-notice-foreground"
         >
-          This drop cannot go live here. You can still view the announcement below.
+          {ui('thisDropCannotGoLiveHereYouCan')}
         </div>
       )}
 
@@ -200,7 +199,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           role="status"
           className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-notice-foreground"
         >
-          This drop is not ready yet. The start time is provisional, and availability is not confirmed.
+          {ui('thisDropIsNotReadyYetTheStart')}
         </div>
       )}
 
@@ -215,7 +214,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
 
       {state === 'announced' && projection && (
         <Typography as="p" className="text-xs text-muted-foreground">
-          Availability will update when the drop opens.
+          {ui('availabilityWillUpdateWhenTheDropOpens')}
         </Typography>
       )}
 
@@ -254,7 +253,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
       )}
 
       {isEnded && projection && (
-        <section aria-label="Drop archive" className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+        <section aria-label={ui('dropArchive')} className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
           <Heading level={2} size="md" className="flex items-center gap-2">
             <Archive className="size-5 text-muted-foreground" />
             {DROP_ENDED_LABELS[state as keyof typeof DROP_ENDED_LABELS]}
@@ -264,17 +263,17 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           </Typography>
           <SettingsSectionContent>
             <div className="grid gap-3 sm:grid-cols-3">
-              <ArchiveFact label="Total quantity" value={String(projection.totalQuantity)} />
-              <ArchiveFact label="Per-buyer limit" value={String(projection.perBuyerLimit)} />
+              <ArchiveFact label={ui('totalQuantity')} value={String(projection.totalQuantity)} />
+              <ArchiveFact label={ui('perBuyerLimit')} value={String(projection.perBuyerLimit)} />
               <ArchiveFact
-                label="Window"
+                label={ui('window')}
                 value={`${formatDateTime(new Date(projection.startsAt))}${
                   projection.endsAt ? ` → ${formatDateTime(new Date(projection.endsAt))}` : ' → sold out / cancelled'
                 }`}
               />
             </div>
             <Typography as="p" className="text-xs text-muted-foreground">
-              The final terms and outcome remain publicly available.
+              {ui('theFinalTermsAndOutcomeRemainPubliclyAvailable')}
             </Typography>
             <div className="flex flex-wrap gap-3">
               <Button
@@ -284,12 +283,12 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
                 onClick={shopFollow.toggle}
               >
                 <Bell className={shopFollow.isFollowing ? 'size-4 fill-brand text-brand' : 'size-4'} />
-                {shopFollow.isFollowing ? 'Watching seller' : 'Watch this seller'}
+                {shopFollow.isFollowing ? ui('watchingSeller') : ui('watchThisSeller')}
               </Button>
               <Button asChild className="rounded-full">
                 <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
                   <Search className="size-4" />
-                  Browse similar
+                  {ui('browseSimilar')}
                 </Link>
               </Button>
             </div>
@@ -300,7 +299,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
       <footer className="mt-4 flex items-start gap-2 rounded-md border border-dashed p-4">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
         <Typography as="p" className="text-xs text-muted-foreground">
-          {DROP_NO_FAKE_PROMISE}
+          {productText('thisPageNeverShowsFakeQueuesFakeStockOr')}
         </Typography>
       </footer>
     </DropPageShell>

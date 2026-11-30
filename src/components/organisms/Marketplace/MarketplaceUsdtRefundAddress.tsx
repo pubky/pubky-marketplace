@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Checkbox } from '@/atoms/Checkbox/Checkbox';
@@ -64,6 +65,7 @@ export function MarketplaceUsdtRefundAddress({
 }
 
 function AddressLine({ address, confirmedAt }: { address: string; confirmedAt?: string }) {
+  const ui = useTranslations('MarketplaceUsdtRefundAddress');
   const confirmed = formatOrderInstant(confirmedAt);
   return (
     <div className="grid gap-1" data-testid="usdt-refund-destination">
@@ -71,7 +73,8 @@ function AddressLine({ address, confirmedAt }: { address: string; confirmedAt?: 
         {address}
       </Typography>
       <Typography as="p" className="text-xs text-muted-foreground">
-        USDT on Arbitrum One{confirmed ? ` · confirmed ${confirmed}` : ''}
+        {ui('usdtOnArbitrumOne')}
+        {confirmed ? ui('confirmedConfirmed', { confirmed: String(confirmed) }) : ''}
       </Typography>
       <ArbiscanLookupLink kind="address" value={address} />
     </div>
@@ -91,6 +94,8 @@ function BuyerRefundAddress({
   unverified?: boolean;
   actOnOrder: ActOnOrder;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceUsdtRefundAddress');
   const [editing, setEditing] = useState(false);
   // Offer the USDT address the buyer's Paykit wallet publishes, when it does (pubky/pubky-marketplace#371).
   const [paykitAddress, setPaykitAddress] = useState<string | null>(null);
@@ -142,9 +147,9 @@ function BuyerRefundAddress({
   };
 
   return (
-    <section className={PANEL_CLASSNAME} aria-label={USDT_REFUND_COPY.buyerTitle} data-testid="usdt-refund-buyer">
+    <section className={PANEL_CLASSNAME} aria-label={productText('refundAddress')} data-testid="usdt-refund-buyer">
       <Heading level={3} size="sm" className="text-base font-semibold">
-        {USDT_REFUND_COPY.buyerTitle}
+        {productText('refundAddress')}
       </Heading>
       <Typography as="p" className="text-sm text-muted-foreground">
         {copy}
@@ -162,7 +167,7 @@ function BuyerRefundAddress({
               setEditing(true);
             }}
           >
-            Change address
+            {ui('changeAddress')}
           </Button>
         </div>
       )}
@@ -191,17 +196,21 @@ function BuyerRefundAddress({
                     <RadioGroupItem
                       value="payment"
                       variant="box"
-                      label={USDT_REFUND_COPY.originalAddressChoice}
+                      label={productText('sendItBackToTheAddressIPaidFrom')}
                       description={paymentAddress}
                     />
                   )}
-                  <RadioGroupItem value="another" variant="box" label={USDT_REFUND_COPY.anotherAddressChoice} />
+                  <RadioGroupItem
+                    value="another"
+                    variant="box"
+                    label={productText('sendItToAnotherArbitrumOneUsdtAddress')}
+                  />
                   {/* Last, so a lookup that finishes late doesn't move the choices under the cursor. */}
                   {paykitAddress && (
                     <RadioGroupItem
                       value="paykit"
                       variant="box"
-                      label={USDT_REFUND_COPY.paykitAddressChoice}
+                      label={productText('sendItToMyPaykitUsdtAddress')}
                       description={paykitAddress}
                     />
                   )}
@@ -213,12 +222,12 @@ function BuyerRefundAddress({
             <ControlledInputField
               name="address"
               control={form.control}
-              label="Arbitrum One USDT address"
-              placeholder="0x…"
+              label={ui('arbitrumOneUsdtAddress')}
+              placeholder={ui('0x')}
             />
           )}
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-refund-network-warning">
-            {USDT_REFUND_COPY.networkWarning}
+            {productText('ifThisIsAnExchangeDepositAddressCheckThat')}
           </Typography>
           <Controller
             name="networkConfirmed"
@@ -228,7 +237,7 @@ function BuyerRefundAddress({
                 <Checkbox
                   checked={field.value}
                   onCheckedChange={(checked) => field.onChange(checked === true)}
-                  label={USDT_REFUND_COPY.networkConfirmation}
+                  label={productText('thisAddressAcceptsUsdtOnArbitrumOne')}
                 />
                 {fieldState.error && (
                   <Typography as="p" role="alert" className="text-xs text-destructive">
@@ -240,7 +249,7 @@ function BuyerRefundAddress({
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" className="rounded-full" disabled={form.formState.isSubmitting}>
-              Confirm refund address
+              {ui('confirmRefundAddress')}
             </Button>
             {editing && (
               <Button
@@ -250,7 +259,7 @@ function BuyerRefundAddress({
                 className="rounded-full"
                 onClick={() => setEditing(false)}
               >
-                Cancel
+                {ui('cancel')}
               </Button>
             )}
           </div>
@@ -269,6 +278,8 @@ function SellerRefundAddress({
   phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified';
   paymentInReview: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceUsdtRefundAddress');
   const [copied, setCopied] = useState(false);
   const { copyToClipboard } = useCopyToClipboard({
     successTitle: 'Refund address copied',
@@ -293,9 +304,13 @@ function SellerRefundAddress({
           : USDT_REFUND_COPY.sellerAwaitingBuyer;
 
   return (
-    <section className={PANEL_CLASSNAME} aria-label={USDT_REFUND_COPY.sellerTitle} data-testid="usdt-refund-seller">
+    <section
+      className={PANEL_CLASSNAME}
+      aria-label={productText('buyerRefundAddress')}
+      data-testid="usdt-refund-seller"
+    >
       <Heading level={3} size="sm" className="text-base font-semibold">
-        {USDT_REFUND_COPY.sellerTitle}
+        {productText('buyerRefundAddress')}
       </Heading>
       <Typography as="p" className="text-sm text-muted-foreground">
         {copy}
@@ -305,7 +320,7 @@ function SellerRefundAddress({
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
           {dueUsdt && phase !== 'recorded' && phase !== 'unverified' && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
-              Refund amount: {dueUsdt}
+              {ui('refundAmount')} {dueUsdt}
             </Typography>
           )}
           <div>
@@ -316,7 +331,7 @@ function SellerRefundAddress({
               onClick={() => void copyToClipboard(destination.address)}
             >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              {copied ? 'Copied' : 'Copy address'}
+              {copied ? ui('copied') : ui('copyAddress')}
             </Button>
           </div>
         </>

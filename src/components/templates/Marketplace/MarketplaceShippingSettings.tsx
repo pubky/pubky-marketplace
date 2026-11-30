@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, ArrowRight, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { readMarketplaceListingComposerReturnTo } from '@/app/routes';
@@ -27,6 +28,7 @@ import {
 } from '@/hooks/useMarketplaceShippingPresets/useMarketplaceShippingPresets';
 import { shippingPresetMoney } from '@/hooks/useMarketplaceShippingPresets/useMarketplaceShippingPresets.types';
 import { useMyDeliveryKey } from '@/hooks/useMyDeliveryKey/useMyDeliveryKey';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import {
   consumeListingComposerReturnTo,
@@ -104,9 +106,10 @@ function shipFromToForm(shipFrom: ShipFromAddress): Omit<ShippoFormData, 'shippo
 
 /** The Shippo integration card: seller-owned token + ship-from address. */
 function ShippoIntegrationCard() {
+  const ui = useTranslations('MarketplaceShippingSettings');
   const shipping = useMarketplaceShippingIntegration();
   const form = useForm<ShippoFormData>({
-    resolver: zodResolver(shippoFormSchema),
+    resolver: useLocalizedFormResolver(shippoFormSchema),
     defaultValues: shippoFormDefaults,
     mode: 'onChange',
   });
@@ -145,16 +148,12 @@ function ShippoIntegrationCard() {
         <div>
           <div className="flex items-center gap-2">
             <Typography as="h2" className="text-xl font-semibold">
-              Shippo integration
+              {ui('shippoIntegration')}
             </Typography>
-            {shipping.config?.shippoApiKeySet && <Badge variant="secondary">Token saved</Badge>}
+            {shipping.config?.shippoApiKeySet && <Badge variant="secondary">{ui('tokenSaved')}</Badge>}
           </div>
           <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-            Buy real shipping labels for paid orders with your own Shippo account. The API token is yours (Shippo
-            settings → API). It stays on this device, encrypted, and is sent only to Shippo — never to the marketplace
-            service, which never sees it or your buyers&rsquo; addresses. These settings do not follow you to another
-            browser, and clearing this browser&rsquo;s data removes them. Labels are charged by Shippo to your account;
-            this marketplace never touches the money.
+            {ui('buyRealShippingLabelsForPaidOrdersWith')}
           </Typography>
         </div>
         <SettingsSectionContent>
@@ -165,45 +164,50 @@ function ShippoIntegrationCard() {
               <ControlledInputField
                 name="shippoApiKey"
                 control={form.control}
-                label={shipping.config?.shippoApiKeySet ? 'Replace Shippo API token (optional)' : 'Shippo API token'}
-                placeholder="shippo_live_…"
+                label={shipping.config?.shippoApiKeySet ? ui('replaceShippoApiTokenOptional') : ui('shippoApiToken')}
+                placeholder={ui('shippoLive')}
               />
               <Typography as="h3" className="mt-1 font-semibold">
-                Ship-from address
+                {ui('shipFromAddress')}
               </Typography>
               <div className="grid gap-4 sm:grid-cols-2">
                 <ControlledInputField
                   name="fromName"
                   control={form.control}
-                  label="Name"
-                  placeholder="Olive Grove Farm"
+                  label={ui('name')}
+                  placeholder={ui('oliveGroveFarm')}
                 />
                 <ControlledInputField
                   name="fromLine1"
                   control={form.control}
-                  label="Street"
-                  placeholder="Maslinska 1"
+                  label={ui('street')}
+                  placeholder={ui('maslinska1')}
                 />
-                <ControlledInputField name="fromLine2" control={form.control} label="Street line 2 (optional)" />
-                <ControlledInputField name="fromCity" control={form.control} label="City" placeholder="Split" />
-                <ControlledInputField name="fromRegion" control={form.control} label="Region/State (optional)" />
+                <ControlledInputField name="fromLine2" control={form.control} label={ui('streetLine2Optional')} />
+                <ControlledInputField
+                  name="fromCity"
+                  control={form.control}
+                  label={ui('city')}
+                  placeholder={ui('split')}
+                />
+                <ControlledInputField name="fromRegion" control={form.control} label={ui('regionStateOptional')} />
                 <ControlledInputField
                   name="fromPostalCode"
                   control={form.control}
-                  label="Postal code"
+                  label={ui('postalCode')}
                   placeholder="21000"
                 />
                 <ControlledInputField
                   name="fromCountryCode"
                   control={form.control}
-                  label="Country code"
+                  label={ui('countryCode')}
                   placeholder="HR"
                 />
-                <ControlledInputField name="fromPhone" control={form.control} label="Phone (optional)" />
-                <ControlledInputField name="fromEmail" control={form.control} label="Email (optional)" />
+                <ControlledInputField name="fromPhone" control={form.control} label={ui('phoneOptional')} />
+                <ControlledInputField name="fromEmail" control={form.control} label={ui('emailOptional')} />
               </div>
               <Button className="w-fit rounded-full" disabled={shipping.isSaving} onClick={() => void submit()}>
-                Save Shippo settings
+                {ui('saveShippoSettings')}
               </Button>
             </>
           )}
@@ -214,6 +218,7 @@ function ShippoIntegrationCard() {
 }
 
 function DeliveryPrivacySection({ returnPath }: { returnPath: string | null }) {
+  const ui = useTranslations('MarketplaceShippingSettings');
   const deliveryKey = useMyDeliveryKey();
   const keyPublished = deliveryKey.status?.publication === 'matches';
   return (
@@ -225,20 +230,20 @@ function DeliveryPrivacySection({ returnPath }: { returnPath: string | null }) {
         >
           <Typography as="p" className="text-sm">
             {keyPublished
-              ? 'Your delivery key is published. Your listing draft is waiting for you.'
-              : 'Create your delivery key here, then go back to your listing draft.'}
+              ? ui('yourDeliveryKeyIsPublishedYourListingDraft')
+              : ui('createYourDeliveryKeyHereThenGoBack')}
           </Typography>
           <Button asChild variant={keyPublished ? 'default' : 'secondary'} className="w-fit rounded-full">
             <Link href={returnPath} overrideDefaults onClick={() => consumeListingComposerReturnTo()}>
               {keyPublished ? (
                 <>
-                  Continue listing
+                  {ui('continueListing')}
                   <ArrowRight className="size-4" />
                 </>
               ) : (
                 <>
                   <ArrowLeft className="size-4" />
-                  Back to listing
+                  {ui('backToListing')}
                 </>
               )}
             </Link>
@@ -309,6 +314,8 @@ const presetFormDefaults: PresetFormData = {
 };
 
 export function MarketplaceShippingSettings() {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceShippingSettings');
   const searchParams = useSearchParams();
   const returnPath =
     readMarketplaceListingComposerReturnTo(searchParams.get('returnTo')) ??
@@ -327,7 +334,7 @@ export function MarketplaceShippingSettings() {
   // null: list only; 'new': creating; otherwise the composite id being edited.
   const [editingId, setEditingId] = useState<string | null>(null);
   const form = useForm<PresetFormData>({
-    resolver: zodResolver(presetFormSchema),
+    resolver: useLocalizedFormResolver(presetFormSchema),
     defaultValues: presetFormDefaults,
     mode: 'onChange',
   });
@@ -385,19 +392,19 @@ export function MarketplaceShippingSettings() {
     >
       <CardContent className="grid gap-6 p-6">
         <Typography as="h2" id="preset-form-heading" className="text-xl font-semibold">
-          {editingId === 'new' ? 'New preset' : 'Edit preset'}
+          {editingId === 'new' ? ui('newPreset') : ui('editPreset')}
         </Typography>
         <SettingsSectionContent>
           <ControlledInputField
             name="shippingLabel"
             control={form.control}
-            label="Shipping label"
-            placeholder="Standard shipping"
+            label={ui('shippingLabel')}
+            placeholder={ui('standardShipping')}
           />
           <div className="grid gap-4 sm:grid-cols-4">
             <Container className="gap-2">
               <Label htmlFor="preset-currency" className={FORM_LABEL_CLASSES}>
-                Currency
+                {ui('currency')}
               </Label>
               <Controller
                 name="currency"
@@ -419,20 +426,23 @@ export function MarketplaceShippingSettings() {
               />
             </Container>
             <ControlledInputField
+              decimal
               name="shippingPrice"
               control={form.control}
-              label={`Flat price (${amountInputUnitLabel(assetForListingCurrency(presetCurrency))})`}
+              label={ui('flatPriceValue1', {
+                value1: String(amountInputUnitLabel(assetForListingCurrency(presetCurrency))),
+              })}
               placeholder={amountInputExample(assetForListingCurrency(presetCurrency), AMOUNT_EXAMPLES.shipping)}
             />
-            <ControlledInputField name="shippingMinDays" control={form.control} label="Min days" placeholder="3" />
-            <ControlledInputField name="shippingMaxDays" control={form.control} label="Max days" placeholder="7" />
+            <ControlledInputField name="shippingMinDays" control={form.control} label={ui('minDays')} placeholder="3" />
+            <ControlledInputField name="shippingMaxDays" control={form.control} label={ui('maxDays')} placeholder="7" />
           </div>
           <div className="flex gap-2">
             <Button className="rounded-full" onClick={() => void submit()}>
-              Save preset
+              {ui('savePreset')}
             </Button>
             <Button variant="secondary" className="rounded-full" onClick={() => setEditingId(null)}>
-              Cancel
+              {ui('cancel')}
             </Button>
           </div>
         </SettingsSectionContent>
@@ -447,16 +457,16 @@ export function MarketplaceShippingSettings() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Shipping
+              {ui('shipping')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-xl text-muted-foreground">
-              Manage shipping labels and presets for your listings. Presets are saved on this device.
+              {ui('manageShippingLabelsAndPresetsForYourListings')}
             </Typography>
           </div>
           {editingId === null && (
             <Button ref={addPresetButtonRef} className="rounded-full" onClick={beginCreate}>
               <Plus className="size-4" />
-              Add preset
+              {ui('addPreset')}
             </Button>
           )}
         </div>
@@ -483,9 +493,9 @@ export function MarketplaceShippingSettings() {
                       {preset.label}
                     </Typography>
                     <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                      {formatCommerceMoney(shippingPresetMoney(preset))}{' '}
-                      <MarketplaceIndicativePrice money={shippingPresetMoney(preset)} className="font-normal" /> flat ·{' '}
-                      {preset.estimated_min_days}–{preset.estimated_max_days} days
+                      {formatCommerceMoney(shippingPresetMoney(preset), displayLocale)}{' '}
+                      <MarketplaceIndicativePrice money={shippingPresetMoney(preset)} className="font-normal" />{' '}
+                      {ui('flat')} {preset.estimated_min_days}–{preset.estimated_max_days} {ui('days')}
                     </Typography>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -493,7 +503,7 @@ export function MarketplaceShippingSettings() {
                       size="icon"
                       variant="ghost"
                       className="rounded-full"
-                      aria-label={`Edit ${preset.label}`}
+                      aria-label={ui('editLabel', { label: String(preset.label) })}
                       ref={(button) => {
                         if (button) editButtonRefs.current.set(preset.id, button);
                         else editButtonRefs.current.delete(preset.id);
@@ -506,7 +516,7 @@ export function MarketplaceShippingSettings() {
                       size="icon"
                       variant="ghost"
                       className="rounded-full"
-                      aria-label={`Delete ${preset.label}`}
+                      aria-label={ui('deleteLabel', { label: String(preset.label) })}
                       onClick={() => void remove(preset)}
                     >
                       <Trash2 className="size-4" />
@@ -520,10 +530,10 @@ export function MarketplaceShippingSettings() {
           <div className="flex min-h-48 flex-col items-center justify-center rounded-md text-center">
             <Package className="mb-3 size-10 text-muted-foreground" />
             <Heading level={2} size="md">
-              No shipping presets
+              {ui('noShippingPresets')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-md text-sm text-muted-foreground">
-              Create one here, or use &quot;Save as preset&quot; in the sell studio&apos;s shipping section.
+              {ui('createOneHereOrUseSaveAsPreset')}
             </Typography>
           </div>
         ) : null}

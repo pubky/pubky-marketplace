@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
@@ -46,6 +47,7 @@ const LOAD_FAILED_COPY = 'Your store connections could not be loaded. Try again 
  * because the service stops listing it.
  */
 export function useStoreConnections() {
+  const ui = useTranslations('useStoreConnections');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const enabled = isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(currentUserPubky);
@@ -103,12 +105,12 @@ export function useStoreConnections() {
       await ConnectorsController.commitDisconnect(connection.id);
       setConnections((current) => current.filter((entry) => entry.id !== connection.id));
       setDisconnected((current) => [...current.filter((entry) => entry.id !== connection.id), connection]);
-      toast({ description: 'Disconnected. Pubky deleted its keys for this store.' });
+      toast({ description: ui('disconnectedPubkyDeletedItsKeysForThisStore') });
       return true;
     } catch (disconnectError) {
       toast({
         variant: 'error',
-        title: 'Could not disconnect',
+        title: ui('couldNotDisconnect'),
         description: connectorErrorMessage(disconnectError, 'The connection is still active. Try again in a moment.'),
       });
       return false;
@@ -124,7 +126,7 @@ export function useStoreConnections() {
     } catch (dismissError) {
       toast({
         variant: 'error',
-        title: 'Could not dismiss',
+        title: ui('couldNotDismiss'),
         description: connectorErrorMessage(dismissError, 'Try again in a moment.'),
       });
     }
@@ -143,12 +145,12 @@ export function useStoreConnections() {
           ? { connectionId: updated.id, domain: updated.domain, listings: unmappedListings }
           : null,
       );
-      toast({ description: 'Setting saved. It applies to products you publish from now on.' });
+      toast({ description: ui('settingSavedItAppliesToProductsYouPublish') });
       return true;
     } catch (modeError) {
       toast({
         variant: 'error',
-        title: 'Could not change the setting',
+        title: ui('couldNotChangeTheSetting'),
         description: connectorErrorMessage(modeError, 'The setting is unchanged. Try again in a moment.'),
       });
       return false;

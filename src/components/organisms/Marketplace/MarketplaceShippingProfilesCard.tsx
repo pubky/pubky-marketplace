@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Globe, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Container } from '@/atoms/Container/Container';
@@ -74,6 +75,7 @@ function reachSummary(snapshot: ShippingProfileSnapshot): string {
 
 /** The seller's reusable shipping profiles: where they ship from, which countries they ship to, and what each zone charges. */
 export function MarketplaceShippingProfilesCard() {
+  const ui = useTranslations('MarketplaceShippingProfilesCard');
   const { state, save, remove } = useMarketplaceShippingProfiles();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -125,17 +127,16 @@ export function MarketplaceShippingProfilesCard() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <Typography as="h2" id="shipping-profiles-heading" className="text-xl font-semibold">
-              Shipping profiles
+              {ui('shippingProfiles')}
             </Typography>
             <Typography as="p" className="mt-1 max-w-xl text-sm text-muted-foreground">
-              A profile says where your goods ship from, which countries you ship to, and what each zone charges. Apply
-              one to any listing, or to every product you import. Buyers pick a rate at checkout.
+              {ui('aProfileSaysWhereYourGoodsShipFrom')}
             </Typography>
           </div>
           {draft === null && state.status === 'ready' && (
             <Button className="rounded-full" onClick={() => setDraft(newDraft())}>
               <Plus className="size-4" />
-              Add profile
+              {ui('addProfile')}
             </Button>
           )}
         </div>
@@ -144,24 +145,24 @@ export function MarketplaceShippingProfilesCard() {
           <div
             className="grid gap-4"
             role="group"
-            aria-label={draft.profileId ? 'Edit shipping profile' : 'New shipping profile'}
+            aria-label={draft.profileId ? ui('editShippingProfile') : ui('newShippingProfile')}
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <Container className="gap-2">
                 <Label htmlFor="shipping-profile-name" className={FORM_LABEL_CLASSES}>
-                  Profile name
+                  {ui('profileName')}
                 </Label>
                 <Input
                   theme="dashed"
                   id="shipping-profile-name"
                   value={draft.name}
-                  placeholder="Printful worldwide"
+                  placeholder={ui('printfulWorldwide')}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                 />
               </Container>
               <Container className="gap-2">
                 <Label htmlFor="shipping-profile-currency" className={FORM_LABEL_CLASSES}>
-                  Currency
+                  {ui('currency')}
                 </Label>
                 <Select
                   value={editingStored ? draft.currency : currency}
@@ -190,25 +191,25 @@ export function MarketplaceShippingProfilesCard() {
                 </Select>
                 {draft.profileId !== null && (
                   <Typography as="p" className="text-xs text-muted-foreground">
-                    A profile prices only listings in its own currency, so it keeps the currency it was made in.
+                    {ui('aProfilePricesOnlyListingsInItsOwn')}
                   </Typography>
                 )}
               </Container>
               <Container className="gap-2">
                 <Label htmlFor="shipping-profile-origins" className={FORM_LABEL_CLASSES}>
-                  Ships from (optional)
+                  {ui('shipsFromOptional')}
                 </Label>
                 <Input
                   theme="dashed"
                   id="shipping-profile-origins"
                   value={draft.origins}
-                  placeholder="US, DE"
+                  placeholder={ui('usDe')}
                   onChange={(event) => setDraft({ ...draft, origins: event.target.value })}
                 />
               </Container>
               <Container className="gap-2">
                 <Label htmlFor="shipping-profile-excluded" className={FORM_LABEL_CLASSES}>
-                  Never ship to (optional)
+                  {ui('neverShipToOptional')}
                 </Label>
                 <Input
                   theme="dashed"
@@ -235,7 +236,7 @@ export function MarketplaceShippingProfilesCard() {
             )}
             <div className="flex gap-2">
               <Button className="rounded-full" disabled={saving} onClick={() => void submit()}>
-                Save profile
+                {ui('saveProfile')}
               </Button>
               <Button
                 variant="secondary"
@@ -246,7 +247,7 @@ export function MarketplaceShippingProfilesCard() {
                   setProblems([]);
                 }}
               >
-                Cancel
+                {ui('cancel')}
               </Button>
             </div>
           </div>
@@ -255,7 +256,7 @@ export function MarketplaceShippingProfilesCard() {
         {state.status === 'loading' && <Skeleton className="h-20 w-full" />}
         {state.status === 'error' && (
           <Typography as="p" className="text-sm text-destructive" role="alert">
-            Your shipping profiles could not be loaded. Reload the page to try again.
+            {ui('yourShippingProfilesCouldNotBeLoadedReload')}
           </Typography>
         )}
         {state.status === 'ready' && (
@@ -270,7 +271,7 @@ export function MarketplaceShippingProfilesCard() {
                     {snapshot.record.name}
                   </Typography>
                   <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                    {snapshot.record.zones.length} {snapshot.record.zones.length === 1 ? 'zone' : 'zones'} ·{' '}
+                    {snapshot.record.zones.length} {snapshot.record.zones.length === 1 ? ui('zone') : ui('zones')} ·{' '}
                     {snapshot.record.currency} · {reachSummary(snapshot)}
                   </Typography>
                 </div>
@@ -279,7 +280,7 @@ export function MarketplaceShippingProfilesCard() {
                     size="icon"
                     variant="ghost"
                     className="rounded-full"
-                    aria-label={`Edit ${snapshot.record.name}`}
+                    aria-label={ui('editName', { name: String(snapshot.record.name) })}
                     onClick={() => {
                       setProblems([]);
                       setDraft(draftFromProfile(snapshot));
@@ -291,7 +292,7 @@ export function MarketplaceShippingProfilesCard() {
                     size="icon"
                     variant="ghost"
                     className="rounded-full"
-                    aria-label={`Delete ${snapshot.record.name}`}
+                    aria-label={ui('deleteName', { name: String(snapshot.record.name) })}
                     onClick={() => void remove(snapshot.record.profileId)}
                   >
                     <Trash2 className="size-4" />
@@ -301,14 +302,16 @@ export function MarketplaceShippingProfilesCard() {
             ))}
             {state.unreadable.map((profileId) => (
               <Typography key={profileId} as="p" className="text-sm text-destructive" role="alert">
-                The profile file &quot;{profileId}&quot; cannot be read as a shipping profile, so it prices nothing.
+                {ui('theProfileFile')}
+                {profileId}
+                {ui('cannotBeReadAsAShippingProfileSo')}
               </Typography>
             ))}
             {state.profiles.length === 0 && state.unreadable.length === 0 && draft === null && (
               <div className="flex min-h-32 flex-col items-center justify-center text-center">
                 <Globe className="mb-3 size-8 text-muted-foreground" />
                 <Typography as="p" className="max-w-md text-sm text-muted-foreground">
-                  No shipping profiles yet. Add one to ship to several countries with different rates.
+                  {ui('noShippingProfilesYetAddOneToShip')}
                 </Typography>
               </div>
             )}

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslations } from 'next-intl';
 import {
   type CommerceAdapterMode,
   getCommerceAdapterMode,
@@ -24,14 +25,10 @@ import {
   marketplaceErrorCode,
   marketplaceFailureMessage,
 } from '@/libs/commerce/failure-messages';
-import {
-  LOCKS_CANCEL_PAUSED_IN_PROGRESS_COPY,
-  LOCKS_TASK_LIVE_REFUSAL_REASON,
-} from '@/libs/commerce/locks-cancel-paused';
+import { LOCKS_TASK_LIVE_REFUSAL_REASON } from '@/libs/commerce/locks-cancel-paused';
 import { orderShowsCommandResult } from '@/libs/commerce/order-command-result';
 import { formatReviewDate, isReviewWindowClosedRefusal } from '@/libs/commerce/order-reviews';
 import { plainRefundRefusal } from '@/libs/commerce/partial-refund';
-import { CHECKOUT_CANCEL_PAYMENT_SEEN_COPY } from '@/libs/commerce/paykit-rail';
 import { pickupRefusalFailureMessage } from '@/libs/commerce/pickup';
 import { orderChangedMessage } from '@/libs/commerce/refund-copy';
 import {
@@ -40,7 +37,6 @@ import {
   classifyMarketplacePickupCommandRefusal,
   isMarketplaceRevisionConflict,
 } from '@/libs/commerce/transaction-commands';
-import { PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
 import { CONFIRM_REFUND_DESTINATION_KIND, usdtRefundRefusalMessage } from '@/libs/commerce/usdt-refund';
 import { isPaymentNotFinalRefusal } from '@/libs/commerce/usdt-settlement-contract';
 import { isMarketplaceCommandValidationError, isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
@@ -54,7 +50,6 @@ import type {
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import type { CommerceMarketplaceSession } from '@/stores/commerce/commerce.types';
-import { ORDER_COMMAND_UNSENDABLE_COPY } from '../useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 
 export interface MarketplaceOrderView {
   order: MarketplaceOrder;
@@ -102,6 +97,8 @@ const EMPTY_ORDER_LIST: OrderListState = { orders: [], parseErrors: [], error: n
  * (e.g. a test harness) drives it.
  */
 export function useMarketplaceOrders() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceOrders');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
@@ -166,7 +163,7 @@ export function useMarketplaceOrders() {
   ) => {
     // Re-checked at call time: the render-time flag can go stale if the mode changes.
     if (getCommerceAdapterMode() !== 'sandbox') {
-      toast({ variant: 'error', description: 'Simulated payments only exist on the sandbox service.' });
+      toast({ variant: 'error', description: ui('simulatedPaymentsOnlyExistOnTheSandboxService') });
       return false;
     }
     try {
@@ -184,7 +181,7 @@ export function useMarketplaceOrders() {
           await refresh();
           toast({
             variant: 'error',
-            description: MARKETPLACE_FAILURE_MESSAGES.paymentChanged,
+            description: productText('thisPaymentChangedSinceYouLoadedItTheLatest'),
           });
           return false;
         }
@@ -201,10 +198,10 @@ export function useMarketplaceOrders() {
         // Expiry mid-action must surface the reconnect affordance, not a
         // generic failure: the surface swaps to the session-required card.
         markSessionRequired();
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+        toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
         return false;
       }
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.sandboxPayment });
+      toast({ variant: 'error', description: productText('couldNotAdvanceTheSandboxPayment') });
       return false;
     }
   };
@@ -248,7 +245,7 @@ export function useMarketplaceOrders() {
           response.error.code === 'INVALID_STATE' &&
           response.error.reason === LOCKS_TASK_LIVE_REFUSAL_REASON
         ) {
-          toast({ variant: 'error', description: LOCKS_CANCEL_PAUSED_IN_PROGRESS_COPY });
+          toast({ variant: 'error', description: productText('cancellingIsPausedWhileThisPaymentIsStillIn') });
           return false;
         }
         // The service refuses a checkout cancel once it has seen a payment on the
@@ -261,7 +258,7 @@ export function useMarketplaceOrders() {
           const fresh = await readOrders();
           const current = fresh?.find((view) => view.order.id === order.id)?.order;
           if (current?.state === 'cancelled') return true;
-          toast({ variant: 'error', description: CHECKOUT_CANCEL_PAYMENT_SEEN_COPY });
+          toast({ variant: 'error', description: productText('weVeSeenAPaymentForThisOrderSo') });
           return false;
         }
         // The service's own words: a seller's review after the window is refused, not failed.
@@ -270,7 +267,7 @@ export function useMarketplaceOrders() {
           return false;
         }
         if (isPaymentNotFinalRefusal(response)) {
-          toast({ variant: 'error', description: PAYMENT_NOT_FINAL_COPY });
+          toast({ variant: 'error', description: productText('waitToShipThisUsdtPaymentIsnTFinal') });
           return false;
         }
         const pickupRefusal = classifyMarketplacePickupCommandRefusal(response);
@@ -303,14 +300,14 @@ export function useMarketplaceOrders() {
     } catch (actionError) {
       if (isMarketplaceSessionRequiredError(actionError)) {
         markSessionRequired();
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+        toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
         return false;
       }
       if (isMarketplaceCommandValidationError(actionError)) {
-        toast({ variant: 'error', description: ORDER_COMMAND_UNSENDABLE_COPY });
+        toast({ variant: 'error', description: productText('thisCouldNotBeSentTheShopRefusedThe') });
         return false;
       }
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.order });
+      toast({ variant: 'error', description: productText('couldNotUpdateThisOrder') });
       return false;
     }
   };

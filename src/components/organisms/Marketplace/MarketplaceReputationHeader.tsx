@@ -1,6 +1,7 @@
 'use client';
 
 import { BadgeCheck, Sparkles, Star } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Typography } from '@/atoms/Typography/Typography';
 import { REPUTATION_WEIGHTED_COPY, REVIEW_FILTER_COPY } from '@/config/commerce-copy';
@@ -62,6 +63,8 @@ export function MarketplaceReputationHeader({
   filterSummary = null,
   className,
 }: MarketplaceReputationHeaderProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceReputationHeader');
   const overview = useSellerReputation(sellerPubky);
   const ratedListings = useSellerRatedListingCount(sellerPubky);
 
@@ -72,10 +75,10 @@ export function MarketplaceReputationHeader({
       <div className={cn('flex items-center gap-2', className)} data-testid="marketplace-reputation-header">
         <Badge variant="secondary" className="gap-1">
           <Sparkles className="size-3" />
-          New seller
+          {ui('newSeller')}
         </Badge>
         <Typography as="span" className="text-xs text-muted-foreground">
-          No reviews yet
+          {ui('noReviewsYet')}
         </Typography>
       </div>
     );
@@ -95,12 +98,15 @@ export function MarketplaceReputationHeader({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="marketplace-reputation-seller-rating">
           <MarketplaceStarRating rating={counted.sellerRating} size={variant === 'full' ? 'md' : 'sm'} />
           <Typography as="span" className="text-sm text-muted-foreground">
-            {`seller rating · ${counted.sellerBuyers} ${counted.sellerBuyers === 1 ? 'buyer' : 'buyers'}`}
+            {ui('sellerRatingSellerbuyersValue2', {
+              sellerBuyers: String(counted.sellerBuyers),
+              value2: String(counted.sellerBuyers === 1 ? 'buyer' : 'buyers'),
+            })}
           </Typography>
         </div>
       ) : (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="marketplace-reputation-seller-rating">
-          {counted.itemRating !== null ? 'No seller rating yet' : 'No rating yet'}
+          {counted.itemRating !== null ? ui('noSellerRatingYet') : ui('noRatingYet')}
         </Typography>
       )}
       {counted.itemRating !== null && (
@@ -118,7 +124,7 @@ export function MarketplaceReputationHeader({
           as="p"
           className="text-xs text-muted-foreground"
           data-testid="marketplace-reputation-weighted"
-          title={REPUTATION_WEIGHTED_COPY.hint}
+          title={productText('eachBuyerSRatingCountsMoreTheHigherThe')}
         >
           {REPUTATION_WEIGHTED_COPY.line(counted.weightedItemRating)}
         </Typography>
@@ -142,6 +148,7 @@ function FilteredReputationHeader({
   variant: 'compact' | 'full';
   className?: string;
 }) {
+  const productText = useTranslations('ProductCopy');
   const size = variant === 'full' ? 'md' : 'sm';
   const sellerMatched =
     summary.state === 'ready' &&
@@ -169,7 +176,7 @@ function FilteredReputationHeader({
       )}
       <MarketplaceReviewFilterRating
         summary={summary}
-        label={sellerMatched !== null && itemsCounted ? REVIEW_FILTER_COPY.productsRated : undefined}
+        label={sellerMatched !== null && itemsCounted ? productText('productsRated') : undefined}
         size={sellerMatched === null ? size : 'sm'}
       />
     </div>
@@ -201,12 +208,13 @@ function LegacyReputationHeader({
   variant: 'compact' | 'full';
   className?: string;
 }) {
+  const ui = useTranslations('MarketplaceReputationHeader');
   const trustedVerifiedCount = trustedAttestedReviewCount(summary.attestors);
 
   return (
     <div className={cn('flex flex-col gap-1', className)} data-testid="marketplace-reputation-header">
       <Typography as="p" className="text-sm text-muted-foreground" data-testid="marketplace-reputation-seller-rating">
-        No rating yet
+        {ui('noRatingYet')}
       </Typography>
       {variant === 'full' && (
         <Typography as="p" className="flex items-center gap-1 text-xs text-muted-foreground">

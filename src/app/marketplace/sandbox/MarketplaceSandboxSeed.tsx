@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ArrowLeft, Database } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -14,6 +15,7 @@ import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceCon
 type SeedState = 'idle' | 'seeding' | 'seeded' | 'skipped' | 'error';
 
 export function MarketplaceSandboxSeed() {
+  const productText = useTranslations('ProductCopy');
   const [seedState, setSeedState] = useState<SeedState>('idle');
 
   const seedCatalog = async () => {
@@ -47,7 +49,7 @@ export function MarketplaceSandboxSeed() {
         <div className="flex flex-col items-start gap-3">
           <Button onClick={seedCatalog} disabled={seedState === 'seeding'} className="gap-2">
             <Database className="size-4" />
-            {seedState === 'seeding' ? 'Seeding…' : 'Seed sandbox catalog'}
+            {seedState === 'seeding' ? 'Seeding…' : productText('seedSandboxCatalog')}
           </Button>
 
           {seedState === 'seeded' && (

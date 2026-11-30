@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, CheckCircle2, LoaderCircle, RotateCcw, Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import type { OrderPushRow } from '@/application/connectors/connectors';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -29,6 +30,7 @@ function shortId(orderId: string): string {
 }
 
 function OrderLink({ orderId }: { orderId: string }) {
+  const ui = useTranslations('MarketplaceConnectorPushStatus');
   return (
     <Link
       href={getMarketplaceOrderRoute(orderId)}
@@ -36,7 +38,7 @@ function OrderLink({ orderId }: { orderId: string }) {
       overrideDefaults
       className="font-semibold underline-offset-2 hover:underline"
     >
-      Order {shortId(orderId)}
+      {ui('order')} {shortId(orderId)}
     </Link>
   );
 }
@@ -63,6 +65,7 @@ function StateBadge({ row }: { row: OrderPushRow }) {
  * Renders nothing for a seller with no connected store.
  */
 export function MarketplaceConnectorPushStatus() {
+  const ui = useTranslations('MarketplaceConnectorPushStatus');
   const status = useConnectorPushStatus();
   if (!status.visible) return null;
 
@@ -76,12 +79,12 @@ export function MarketplaceConnectorPushStatus() {
           <div className="flex items-center gap-3">
             <Store className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Orders in your store
+              {ui('ordersInYourStore')}
             </Heading>
           </div>
           <Button asChild variant="secondary" size="sm" className="rounded-full">
             <Link href={MARKETPLACE_ROUTES.SETTINGS_STORE_CONNECTIONS} overrideDefaults>
-              Store connections
+              {ui('storeConnections')}
             </Link>
           </Button>
         </div>
@@ -99,7 +102,10 @@ export function MarketplaceConnectorPushStatus() {
                   <div className="grid gap-1 text-sm">
                     <Typography as="p">
                       <OrderLink orderId={row.push.pubkyOrderId} />
-                      <span className="text-muted-foreground"> was not sent to {row.connection.domain}.</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        {ui('wasNotSentTo')} {row.connection.domain}.
+                      </span>
                     </Typography>
                     <Typography as="p" className="text-muted-foreground">
                       {quarantineReasonCopy(row.push.quarantineReason)}
@@ -118,7 +124,7 @@ export function MarketplaceConnectorPushStatus() {
                   ) : (
                     <RotateCcw className="size-4" aria-hidden="true" />
                   )}
-                  Retry
+                  {ui('retry')}
                 </Button>
               </li>
             ))}
@@ -153,14 +159,14 @@ export function MarketplaceConnectorPushStatus() {
                   {connectorAlertLinkRoute(alert) && (
                     <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-link">
                       <Link href={connectorAlertLinkRoute(alert) ?? ''} overrideDefaults>
-                        Link listing
+                        {ui('linkListing')}
                       </Link>
                     </Button>
                   )}
                   {connectorAlertCatalogRoute(alert) && (
                     <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-catalog">
                       <Link href={connectorAlertCatalogRoute(alert) ?? ''} overrideDefaults>
-                        Open the catalog
+                        {ui('openTheCatalog')}
                       </Link>
                     </Button>
                   )}
@@ -171,7 +177,7 @@ export function MarketplaceConnectorPushStatus() {
                     className="rounded-full"
                     onClick={() => void status.dismissAlert(alert.id)}
                   >
-                    Dismiss
+                    {ui('dismiss')}
                   </Button>
                 </div>
               </li>
@@ -191,7 +197,7 @@ export function MarketplaceConnectorPushStatus() {
                   <OrderLink orderId={row.push.pubkyOrderId} />
                   <span className="text-muted-foreground">
                     {' '}
-                    in {row.connection.domain} ({CONNECTOR_PROVIDER_LABELS[row.push.provider]}
+                    {ui('in')} {row.connection.domain} ({CONNECTOR_PROVIDER_LABELS[row.push.provider]}
                     {row.push.externalId ? `, #${row.push.externalId}` : ''})
                   </span>
                 </span>
@@ -202,7 +208,7 @@ export function MarketplaceConnectorPushStatus() {
         ) : (
           !hasIssues && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="store-push-empty">
-              Paid Pubky orders will appear here once they reach your store.
+              {ui('paidPubkyOrdersWillAppearHereOnceThey')}
             </Typography>
           )
         )}

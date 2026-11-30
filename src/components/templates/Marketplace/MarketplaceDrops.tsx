@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowLeft, CalendarClock, SearchX } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES } from '@/app/routes';
 import { Container } from '@/atoms/Container/Container';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -31,6 +32,8 @@ export const DROPS_INDEX_CAVEAT = 'Discover timed, limited releases. Open a drop
  * authoritative service projection on open.
  */
 export function MarketplaceDrops() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceDrops');
   const { buckets, isIndexed, isLoading, error, adapterMode } = useMarketplaceDrops();
   const totalCount = SECTION_ORDER.reduce((count, bucket) => count + buckets[bucket].length, 0);
 
@@ -43,21 +46,21 @@ export function MarketplaceDrops() {
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          Market
+          {ui('market')}
         </Link>
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Drops
+            {ui('drops')}
           </Heading>
           <Typography as="p" className="mt-2 max-w-2xl text-muted-foreground">
-            {DROPS_INDEX_CAVEAT}
+            {productText('discoverTimedLimitedReleasesOpenADropToCheck')}
           </Typography>
         </div>
 
         {!isDurableCommerceMode(adapterMode) ? (
           <EmptyState
             icon={<CalendarClock className="mb-3 size-10 text-muted-foreground" />}
-            title="Drops are not available here"
+            title={ui('dropsAreNotAvailableHere')}
             body="Drops are unavailable here."
           />
         ) : isLoading ? (
@@ -76,13 +79,13 @@ export function MarketplaceDrops() {
         ) : !isIndexed ? (
           <EmptyState
             icon={<SearchX className="mb-3 size-10 text-muted-foreground" />}
-            title="Drop discovery isn't indexed on this deployment yet"
+            title={ui('dropDiscoveryIsnTIndexedOnThisDeployment')}
             body="The Nexus here does not serve the drops stream, so there is no calendar to show — open a drop by link and it works normally, including the live claim."
           />
         ) : totalCount === 0 ? (
           <EmptyState
             icon={<CalendarClock className="mb-3 size-10 text-muted-foreground" />}
-            title="No drops indexed yet"
+            title={ui('noDropsIndexedYet')}
             body="When sellers announce drops, they appear here — upcoming first."
           />
         ) : (

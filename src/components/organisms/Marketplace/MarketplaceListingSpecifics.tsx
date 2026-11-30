@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Info } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES } from '@/app/routes';
 import { Heading } from '@/atoms/Heading/Heading';
 import {
@@ -25,6 +26,7 @@ export interface MarketplaceListingSpecificsProps {
  * a prettified label with the raw value — attributes are never dropped.
  */
 export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecificsProps) {
+  const ui = useTranslations('MarketplaceListingSpecifics');
   const router = useRouter();
   const categoryPath = resolveCommerceCategory(record.categoryId)?.path ?? [
     { id: record.categoryId, label: commerceCategoryLabel(record.categoryId) },
@@ -45,10 +47,10 @@ export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecif
       <Info className="size-5 shrink-0 text-brand" aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <Heading level={2} size="sm" className="text-sm leading-5 font-semibold">
-          Item specifics
+          {ui('itemSpecifics')}
         </Heading>
         <dl className="grid grid-cols-[minmax(80px,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&_dd]:break-words [&_dt]:break-words">
-          <dt className="text-muted-foreground">Category</dt>
+          <dt className="text-muted-foreground">{ui('category')}</dt>
           <dd className="flex flex-wrap items-center gap-x-1">
             {categoryPath.map(({ id, label }, index) => (
               <span key={id}>
@@ -60,7 +62,7 @@ export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecif
                 <button
                   type="button"
                   onClick={() => browseCategory(id)}
-                  aria-label={`Browse ${label}`}
+                  aria-label={ui('browseLabel', { label: String(label) })}
                   className="cursor-pointer rounded-sm text-left font-medium underline-offset-4 hover:text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {label}
@@ -73,7 +75,7 @@ export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecif
           ))}
           {record.description && (
             <>
-              <dt className="text-muted-foreground">Description</dt>
+              <dt className="text-muted-foreground">{ui('description')}</dt>
               <dd className="[overflow-wrap:anywhere] whitespace-pre-wrap">{record.description}</dd>
             </>
           )}

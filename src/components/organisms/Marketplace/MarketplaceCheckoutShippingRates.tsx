@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ShippingGroupView } from '@/hooks/useMarketplaceShippingGroups/useMarketplaceShippingGroups';
@@ -37,6 +39,8 @@ function message(state: Exclude<ShippingGroupView['state'], { status: 'ready' }>
 
 /** One rate choice per shipping group whose price depends on the delivery country. */
 export function MarketplaceCheckoutShippingRates({ groups, onChange, disabled = false }: Props) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceCheckoutShippingRates');
   if (groups.length === 0) return null;
   return (
     <div className="grid gap-4" data-testid="checkout-shipping-rates">
@@ -46,7 +50,7 @@ export function MarketplaceCheckoutShippingRates({ groups, onChange, disabled = 
         return (
           <div key={group.key} className="grid gap-1.5">
             <label htmlFor={selectId} className="text-sm font-medium">
-              Shipping for {group.label}
+              {ui('shippingFor')} {group.label}
             </label>
             {state.status === 'ready' ? (
               <Select
@@ -60,7 +64,8 @@ export function MarketplaceCheckoutShippingRates({ groups, onChange, disabled = 
                 <SelectContent>
                   {state.quotes.map((quote) => (
                     <SelectItem key={quote.rateId} value={quote.rateId}>
-                      {quote.label} · {formatCommerceMoney({ amountMinor: quote.amountMinor, ...group.asset })} ·{' '}
+                      {quote.label} ·{' '}
+                      {formatCommerceMoney({ amountMinor: quote.amountMinor, ...group.asset }, displayLocale)} ·{' '}
                       {estimate(quote)}
                     </SelectItem>
                   ))}

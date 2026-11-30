@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EyeOff, LinkIcon, PencilLine, Play, Star, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingEditRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -14,12 +15,7 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import { evaluateListingActivationGuards } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing';
 import { useDeleteMarketplaceListings } from '@/hooks/useDeleteMarketplaceListings/useDeleteMarketplaceListings';
 import type { AuctionPhase } from '@/libs/commerce/auction-phase';
-import {
-  AUCTION_UNLIST_BLOCKED_NOTE,
-  auctionDeleteBlockedNote,
-  bidsBlockingDelete,
-} from '@/libs/commerce/auction-removal';
-import { LISTING_DELETE_COPY } from '@/libs/commerce/listing-delete';
+import { auctionDeleteBlockedNote, bidsBlockingDelete } from '@/libs/commerce/auction-removal';
 import { LISTING_PUBLISH_BLOCK_COPY, listingPublishBlockToast } from '@/libs/commerce/listing-publish-guards';
 import { commerceListingProjectionIsStale, type CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { AuthErrorCode } from '@/libs/error/error.codes';
@@ -57,6 +53,8 @@ export function MarketplaceListingOwnerPanel({
   projection,
   auctionPhase,
 }: MarketplaceListingOwnerPanelProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceListingOwnerPanel');
   // Self-heal: listings published before durable-mode registration existed
   // (or while it failed) have no aggregate on the transaction service, which
   // makes them un-buyable. Registration is idempotent, so re-run it whenever
@@ -73,10 +71,10 @@ export function MarketplaceListingOwnerPanel({
     const registered = await CommerceController.ensureListingRegistered(record);
     setIsMutating(false);
     if (registered) {
-      toast({ title: 'Listing registered for checkout' });
+      toast({ title: ui('listingRegisteredForCheckout') });
       return;
     }
-    toast({ description: 'Published, but not yet registered for checkout — retry from your listing' });
+    toast({ description: ui('publishedButNotYetRegisteredForCheckoutRetry') });
   };
 
   const canRegister = CommerceController.canRegisterListings();
@@ -142,8 +140,8 @@ export function MarketplaceListingOwnerPanel({
       });
       toast(
         state === 'paused'
-          ? { title: 'Listing unlisted', description: 'Buyers can no longer purchase it. Relist it anytime.' }
-          : { title: 'Listing relisted', description: 'Buyers can purchase it again.' },
+          ? { title: ui('listingUnlisted'), description: ui('buyersCanNoLongerPurchaseItRelistIt') }
+          : { title: ui('listingRelisted'), description: ui('buyersCanPurchaseItAgain') },
       );
     } catch (error) {
       Logger.error('Failed to update a marketplace listing state', {
@@ -155,7 +153,7 @@ export function MarketplaceListingOwnerPanel({
       toast(
         isAppError(error) && error.code === AuthErrorCode.SESSION_EXPIRED
           ? { variant: 'error', description: LISTING_PUBLISH_BLOCK_COPY.session.title }
-          : { variant: 'error', description: 'Could not update the listing state.' },
+          : { variant: 'error', description: ui('couldNotUpdateTheListingState') },
       );
     } finally {
       setIsMutating(false);
@@ -179,9 +177,9 @@ export function MarketplaceListingOwnerPanel({
     const url = `${window.location.origin}${withPublicPath(getMarketplaceListingRoute(record.ownerPubky, record.listingId))}`;
     try {
       await navigator.clipboard.writeText(url);
-      toast({ title: 'Link copied', description: 'Share it anywhere — the listing page is public.' });
+      toast({ title: ui('linkCopied'), description: ui('shareItAnywhereTheListingPageIsPublic') });
     } catch {
-      toast({ variant: 'error', description: 'Could not copy the link.' });
+      toast({ variant: 'error', description: ui('couldNotCopyTheLink') });
     }
   };
 
@@ -192,7 +190,7 @@ export function MarketplaceListingOwnerPanel({
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex items-center gap-2">
             <Typography as="p" className="text-sm leading-5 font-semibold">
-              Your listing
+              {ui('yourListing')}
             </Typography>
             <Badge
               variant="secondary"
@@ -204,7 +202,7 @@ export function MarketplaceListingOwnerPanel({
           </div>
           {needsRegistration && !canRegister && (
             <Typography as="p" className="text-xs text-muted-foreground" data-testid="listing-registration-unsupported">
-              This browser can&apos;t register listings for checkout. Update it or use another browser.
+              {ui('thisBrowserCanTRegisterListingsForCheckout')}
             </Typography>
           )}
           <div className="flex flex-wrap gap-2">
@@ -216,13 +214,13 @@ export function MarketplaceListingOwnerPanel({
                 disabled={isMutating}
                 onClick={() => void retryRegistration()}
               >
-                Register for checkout
+                {ui('registerForCheckout')}
               </Button>
             )}
             <Button asChild size="sm" variant="secondary" className="rounded-full" disabled={isMutating}>
               <Link href={getMarketplaceListingEditRoute(record.ownerPubky, record.listingId)} overrideDefaults>
                 <PencilLine className="size-4" />
-                Edit
+                {ui('edit')}
               </Link>
             </Button>
             {canToggleVisibility &&
@@ -235,7 +233,7 @@ export function MarketplaceListingOwnerPanel({
                   onClick={() => void setListingState('paused')}
                 >
                   <EyeOff className="size-4" />
-                  Unlist
+                  {ui('unlist')}
                 </Button>
               ) : (
                 <Button
@@ -246,12 +244,12 @@ export function MarketplaceListingOwnerPanel({
                   onClick={() => void setListingState('active')}
                 >
                   <Play className="size-4" />
-                  Relist
+                  {ui('relist')}
                 </Button>
               ))}
             <Button size="sm" variant="secondary" className="rounded-full" onClick={() => void copyLink()}>
               <LinkIcon className="size-4" />
-              Link
+              {ui('link')}
             </Button>
             <Button
               size="sm"
@@ -265,7 +263,7 @@ export function MarketplaceListingOwnerPanel({
               }
             >
               <Trash2 className="size-4" aria-hidden="true" />
-              Delete
+              {ui('delete')}
             </Button>
           </div>
           {!hasHomeserverSession && (
@@ -274,12 +272,12 @@ export function MarketplaceListingOwnerPanel({
               className="text-xs text-muted-foreground"
               data-testid="listing-delete-waiting-for-session"
             >
-              {LISTING_DELETE_COPY.needsSession}
+              {productText('deleteIsAvailableOnceYourSessionIsRestored')}
             </Typography>
           )}
           {record.sale.format === 'auction' && displayState === 'active' && (
             <Typography as="p" className="text-xs text-muted-foreground" data-testid="listing-auction-unlist-note">
-              {AUCTION_UNLIST_BLOCKED_NOTE}
+              {productText('auctionsCannotBeUnlistedPublishedAuctionTermsStayLive')}
             </Typography>
           )}
           {blockingBids > 0 && (

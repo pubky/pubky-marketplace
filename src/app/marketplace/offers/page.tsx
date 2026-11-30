@@ -1,12 +1,14 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 
 export { MarketplaceOffers as default } from '@/templates/Marketplace/MarketplaceOffers';
 
-export function generateMetadata() {
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceOffersPage');
   return gatedMarketplaceMetadata(
-    'Offers | Pubky Market',
-    'Manage offers you have made and received on Pubky Market.',
+    ui('offersPubkyMarket'),
+    ui('manageOffersYouHaveMadeAndReceivedOn'),
     MARKETPLACE_ROUTES.OFFERS,
   );
 }

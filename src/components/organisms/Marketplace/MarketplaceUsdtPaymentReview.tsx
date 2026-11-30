@@ -1,6 +1,7 @@
 'use client';
 
 import { LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
@@ -48,6 +49,8 @@ export function SellerUsdtResolutionReview({
   onResolve: () => void;
   allowPaid?: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceUsdtPaymentReview');
   const outcome = form.watch('outcome');
   const refundReference = form.watch('externalRefundReference') ?? '';
   const refundAddress = usdtReviewRefundAddress(order);
@@ -62,25 +65,25 @@ export function SellerUsdtResolutionReview({
       data-testid="seller-usdt-resolution"
     >
       <Typography as="h3" id="usdt-resolution-title" className="font-semibold" data-testid="seller-usdt-resolve-prompt">
-        {USDT_PAYMENT_REVIEW_COPY.title}
+        {productText('resolveUsdtPaymentReview')}
       </Typography>
       <Typography as="p" className="text-sm text-muted-foreground">
-        {USDT_PAYMENT_REVIEW_COPY.intro}
+        {productText('thisPaymentIsHeldForManualReviewChooseAn')}
       </Typography>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
-        <ReviewFact label="Manual review entered" value={enteredAt ?? 'Not provided'} />
-        <ReviewFact label={USDT_PAYMENT_REVIEW_COPY.amountLabel} value={totalLine} testId="usdt-resolution-total" />
+        <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? 'Not provided'} />
+        <ReviewFact label={productText('orderTotal')} value={totalLine} testId="usdt-resolution-total" />
       </dl>
       <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-outcome">
-        Outcome
+        {ui('outcome')}
         <Controller
           control={form.control}
           name="outcome"
           render={({ field }) => (
             <select {...field} id="usdt-resolution-outcome" className={`${secondarySelectClasses()} w-full`}>
-              {allowPaid && <option value="paid">{USDT_PAYMENT_REVIEW_COPY.paidOutcome}</option>}
-              <option value="refunded">{USDT_PAYMENT_REVIEW_COPY.refundedOutcome}</option>
-              <option value="abandoned">{USDT_PAYMENT_REVIEW_COPY.abandonedOutcome}</option>
+              {allowPaid && <option value="paid">{productText('paid')}</option>}
+              <option value="refunded">{productText('refunded')}</option>
+              <option value="abandoned">{productText('abandoned')}</option>
             </select>
           )}
         />
@@ -89,9 +92,9 @@ export function SellerUsdtResolutionReview({
         <div className="grid gap-3" data-testid="usdt-resolution-refund">
           {refundAddress ? (
             <dl className="grid gap-2 text-sm">
-              <ReviewFact label={USDT_PAYMENT_REVIEW_COPY.refundAmountLabel} value={totalLine} />
+              <ReviewFact label={productText('refundToSend')} value={totalLine} />
               <ReviewFact
-                label={USDT_PAYMENT_REVIEW_COPY.refundAddressLabel}
+                label={productText('buyerRefundAddress')}
                 value={refundAddress}
                 testId="usdt-resolution-address"
                 mono
@@ -125,7 +128,7 @@ export function SellerUsdtResolutionReview({
                   {...field}
                   id="usdt-refund-reference"
                   maxLength={66}
-                  placeholder="0x…"
+                  placeholder={ui('0x')}
                   aria-describedby="usdt-resolution-reference-error usdt-resolution-error"
                   aria-invalid={!validRefundReference}
                   inputMode="text"
@@ -146,7 +149,7 @@ export function SellerUsdtResolutionReview({
             </Typography>
           )}
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-resolution-recorded-note">
-            {USDT_PAYMENT_REVIEW_COPY.refundRecordedBySeller}
+            {productText('theRefundIsRecordedByTheSellerWithThis')}
           </Typography>
         </div>
       )}
@@ -155,7 +158,7 @@ export function SellerUsdtResolutionReview({
         name="reason"
         render={({ field, fieldState }) => (
           <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-reason">
-            Reason (optional)
+            {ui('reasonOptional')}
             <Input theme="dashed" {...field} id="usdt-resolution-reason" maxLength={500} />
             {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
           </label>
@@ -168,7 +171,7 @@ export function SellerUsdtResolutionReview({
       )}
       <Button className="w-fit rounded-full" disabled={!canResolve} onClick={onResolve}>
         {isSubmitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-        Resolve payment
+        {ui('resolvePayment')}
       </Button>
     </section>
   );

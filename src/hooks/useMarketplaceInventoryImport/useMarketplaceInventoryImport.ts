@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, useWatch } from 'react-hook-form';
 import type {
   InventoryImportListingProgress,
@@ -14,6 +14,7 @@ import {
   readShippingProfilesNow,
   useMarketplaceShippingProfiles,
 } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { toast } from '@/molecules/Toaster/toast';
 import type {
   InventoryImportDryRunCounts,
@@ -55,6 +56,7 @@ function downloadText(content: BlobPart, type: string, fileName: string) {
 }
 
 export function useMarketplaceInventoryImport(sellerPubky: string | null) {
+  const ui = useTranslations('useMarketplaceInventoryImport');
   const [scene, setScene] = useState<InventoryImportScene>('upload');
   const [step, setStep] = useState(1);
   const [fileName, setFileName] = useState<string | undefined>();
@@ -83,7 +85,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const [publishGate, setPublishGate] = useState<ImportPublishGate | undefined>();
 
   const form = useForm<ImportSettingsFormData>({
-    resolver: zodResolver(importSettingsFormSchema),
+    resolver: useLocalizedFormResolver(importSettingsFormSchema),
     defaultValues: importSettingsFormDefaults,
     mode: 'onChange',
   });
@@ -99,7 +101,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   }, [sellerPubky]);
 
   const storeForm = useForm<ImportStoreUrlFormData>({
-    resolver: zodResolver(importStoreUrlFormSchema),
+    resolver: useLocalizedFormResolver(importStoreUrlFormSchema),
     defaultValues: importStoreUrlFormDefaults,
     mode: 'onSubmit',
   });
@@ -286,7 +288,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     if (!(await form.trigger())) return false;
     const planned = await plan(fileName ?? '');
     if (!planned) {
-      toast({ variant: 'error', description: 'The import could not be planned with these settings.' });
+      toast({ variant: 'error', description: ui('theImportCouldNotBePlannedWithThese') });
     }
     return planned;
   };
@@ -371,7 +373,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     } catch {
       toast({
         variant: 'error',
-        description: 'Photos could not be saved. Resume to load the rest; nothing is published for those listings yet.',
+        description: ui('photosCouldNotBeSavedResumeToLoad'),
       });
       setMessage(
         'Photos are paused after an error. Resume to load the rest; nothing is published for those listings yet.',
@@ -492,11 +494,14 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       if (!result.cleared) {
         toast({
           variant: 'error',
-          description: `${result.failedFiles} photo ${result.failedFiles === 1 ? 'file' : 'files'} could not be removed from your homeserver, so the import was kept. Try Discard again.`,
+          description: ui('failedfilesPhotoValue2CouldNotBeRemovedFrom', {
+            failedFiles: String(result.failedFiles),
+            value2: String(result.failedFiles === 1 ? 'file' : 'files'),
+          }),
         });
       }
     } catch {
-      toast({ variant: 'error', description: 'The import could not be discarded. Try again.' });
+      toast({ variant: 'error', description: ui('theImportCouldNotBeDiscardedTryAgain') });
     } finally {
       setBusy(false);
     }

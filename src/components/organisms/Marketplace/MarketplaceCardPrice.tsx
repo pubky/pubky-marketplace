@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale } from 'next-intl';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import type { CommerceMoney } from '@/libs/commerce/transaction-contracts';
 import { MarketplaceIndicativePrice } from '@/organisms/Marketplace/MarketplaceIndicativePrice';
@@ -9,9 +10,10 @@ import { MarketplaceIndicativePrice } from '@/organisms/Marketplace/MarketplaceI
  * buyer's optional converted hint beside it.
  */
 export function MarketplaceCardPrice({ money }: { money: CommerceMoney }) {
+  const displayLocale = useLocale();
   return (
     <span>
-      {formatCommerceMoney(money)}
+      {formatCommerceMoney(money, displayLocale)}
       <MarketplaceIndicativePrice money={money} className="ml-2 font-normal" />
     </span>
   );

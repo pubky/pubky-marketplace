@@ -2,6 +2,7 @@
 
 import { forwardRef, useImperativeHandle, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Controller, useFieldArray } from 'react-hook-form';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -67,6 +68,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
     revertListing?: () => Promise<boolean>;
   }
 >(function MarketplacePickupDetailsEditor({ listingId, disabled = false, persistListing, revertListing }, ref) {
+  const ui = useTranslations('MarketplacePickupDetailsEditor');
   const editor = usePickupDetailsForm(listingId, { persistListing, revertListing });
   useImperativeHandle(
     ref,
@@ -93,7 +95,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
   if (editor.capability === 'loading') {
     return (
       <Typography as="p" className="text-sm text-muted-foreground">
-        Checking whether this deployment supports local pickup…
+        {ui('checkingWhetherThisDeploymentSupportsLocalPickup')}
       </Typography>
     );
   }
@@ -102,12 +104,10 @@ export const MarketplacePickupDetailsEditor = forwardRef<
     return (
       <div className="grid gap-2 rounded-md p-4" data-testid="pickup-unavailable-note">
         <Typography as="p" className="text-sm font-medium">
-          Local pickup is not available on this deployment.
+          {ui('localPickupIsNotAvailableOnThisDeployment')}
         </Typography>
         <Typography as="p" className="text-xs text-muted-foreground">
-          Pickup details cannot be saved while the service runs without pickup encryption configured, or on a
-          sandbox-payments deployment. You can still publish the listing, but buyers will not get a meeting point —
-          choose Ship item instead, or publish pickup later from a deployment that supports it.
+          {ui('pickupDetailsCannotBeSavedWhileTheService')}
         </Typography>
       </div>
     );
@@ -116,7 +116,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
   if (editor.readState === 'loading') {
     return (
       <Typography as="p" className="text-sm text-muted-foreground">
-        Loading your saved pickup details…
+        {ui('loadingYourSavedPickupDetails')}
       </Typography>
     );
   }
@@ -125,11 +125,10 @@ export const MarketplacePickupDetailsEditor = forwardRef<
     return (
       <div className="grid gap-3 rounded-md p-4" data-testid="pickup-read-failed">
         <Typography as="p" className="text-sm text-muted-foreground">
-          The saved pickup details could not be read, so editing is blocked — saving blind could overwrite what another
-          device stored.
+          {ui('theSavedPickupDetailsCouldNotBeRead')}
         </Typography>
         <Button type="button" size="sm" variant="secondary" className="w-fit rounded-full" onClick={editor.reload}>
-          Retry
+          {ui('retry')}
         </Button>
       </div>
     );
@@ -146,15 +145,21 @@ export const MarketplacePickupDetailsEditor = forwardRef<
         {/* Copy adapted from the PR 22 (icota) listing-form note (credited prior
             art), reworded for the sealed meeting-point model. */}
         <Typography as="p" className="text-xs text-muted-foreground">
-          Buyers see only that this listing offers pickup. The meeting point below is revealed to a buyer on the order
-          page as soon as their payment confirms — it is never shown on the public listing.
+          {ui('buyersSeeOnlyThatThisListingOffersPickup')}
         </Typography>
         {/* The seller-visible version counter (§A3): monotonic per listing,
             surviving clears, so a terms change after payment is always
             detectable and a delete-and-recreate cannot reset it. */}
-        <Badge variant="outline" className="shrink-0" aria-label={`Pickup details version ${editor.lastVersion}`}>
-          {editor.currentVersion !== null ? `Saved as version ${editor.currentVersion}` : 'No details saved'} · counter
-          v{editor.lastVersion}
+        <Badge
+          variant="outline"
+          className="shrink-0"
+          aria-label={ui('pickupDetailsVersionLastversion', { lastVersion: String(editor.lastVersion) })}
+        >
+          {editor.currentVersion !== null
+            ? ui('savedAsVersionCurrentversion', { currentVersion: String(editor.currentVersion) })
+            : ui('noDetailsSaved')}{' '}
+          {ui('counterV')}
+          {editor.lastVersion}
         </Badge>
       </div>
 
@@ -165,21 +170,21 @@ export const MarketplacePickupDetailsEditor = forwardRef<
           <RadioGroup
             value={field.value}
             onValueChange={field.onChange}
-            aria-label="Meeting point kind"
+            aria-label={ui('meetingPointKind')}
             className="gap-2"
           >
             <RadioGroupItem
               value="spot"
               variant="box"
-              label="Pickup spot (recommended)"
-              description="A public place — “Central Station, north entrance”. You never have to share your home."
+              label={ui('pickupSpotRecommended')}
+              description={ui('aPublicPlaceCentralStationNorthEntranceYou')}
               disabled={disabled || editor.isSaving}
             />
             <RadioGroupItem
               value="address"
               variant="box"
-              label="An address"
-              description="A full address, revealed only to the paying buyer."
+              label={ui('anAddress')}
+              description={ui('aFullAddressRevealedOnlyToThePaying')}
               disabled={disabled || editor.isSaving}
             />
           </RadioGroup>
@@ -190,8 +195,8 @@ export const MarketplacePickupDetailsEditor = forwardRef<
         <ControlledInputField
           name={PICKUP_DETAILS_FORM_FIELDS.SPOT}
           control={editor.form.control}
-          label="Meeting point"
-          placeholder="Central Station, north entrance"
+          label={ui('meetingPoint')}
+          placeholder={ui('centralStationNorthEntrance')}
           disabled={disabled || editor.isSaving}
         />
       ) : (
@@ -199,8 +204,8 @@ export const MarketplacePickupDetailsEditor = forwardRef<
           <ControlledInputField
             name={PICKUP_DETAILS_FORM_FIELDS.NAME}
             control={editor.form.control}
-            label="Name"
-            placeholder="Front desk, Studio 4"
+            label={ui('name')}
+            placeholder={ui('frontDeskStudio4')}
             disabled={disabled || editor.isSaving}
           />
           <MarketplaceAddressFields
@@ -214,8 +219,8 @@ export const MarketplacePickupDetailsEditor = forwardRef<
       <ControlledTextareaField
         name={PICKUP_DETAILS_FORM_FIELDS.INSTRUCTIONS}
         control={editor.form.control}
-        label="Handoff instructions (optional)"
-        placeholder="Ring the bell twice; ask for Sam."
+        label={ui('handoffInstructionsOptional')}
+        placeholder={ui('ringTheBellTwiceAskForSam')}
         rows={3}
         disabled={disabled || editor.isSaving}
       />
@@ -230,7 +235,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
           disabled={!editor.canSave || disabled}
           onClick={() => void editor.save()}
         >
-          {editor.isSaving ? 'Saving…' : 'Save pickup details'}
+          {editor.isSaving ? ui('saving') : ui('savePickupDetails')}
         </Button>
         {editor.currentVersion !== null && (
           <Button
@@ -241,7 +246,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
             disabled={!editor.canClear || disabled}
             onClick={() => setClearOpen(true)}
           >
-            Remove pickup details
+            {ui('removePickupDetails')}
           </Button>
         )}
       </div>
@@ -252,16 +257,14 @@ export const MarketplacePickupDetailsEditor = forwardRef<
       <Dialog open={clearOpen} onOpenChange={setClearOpen}>
         <DialogContent className="border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Remove the pickup details?</DialogTitle>
+            <DialogTitle>{ui('removeThePickupDetails')}</DialogTitle>
           </DialogHeader>
           <Typography as="p" className="text-sm text-muted-foreground">
-            The meeting point is deleted from the service, and buyers with paid orders are notified. Buyers who already
-            paid keep the terms they were shown at payment, and each of them can cancel their order instantly. The
-            version counter keeps counting — it is never reused.
+            {ui('theMeetingPointIsDeletedFromTheService')}
           </Typography>
           <DialogFooter>
             <Button type="button" variant="secondary" className="rounded-full" onClick={() => setClearOpen(false)}>
-              Keep details
+              {ui('keepDetails')}
             </Button>
             <Button
               type="button"
@@ -272,7 +275,7 @@ export const MarketplacePickupDetailsEditor = forwardRef<
                 });
               }}
             >
-              Remove details
+              {ui('removeDetails')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -295,6 +298,7 @@ function PickupAvailabilityFields({
   editor: ReturnType<typeof usePickupDetailsForm>;
   disabled: boolean;
 }) {
+  const ui = useTranslations('MarketplacePickupDetailsEditor');
   const windows = useFieldArray({ control: editor.form.control, name: PICKUP_DETAILS_FORM_FIELDS.WINDOWS });
   const mode = editor.form.watch(PICKUP_DETAILS_FORM_FIELDS.AVAILABILITY_MODE);
   const windowsError = editor.form.formState.errors.windows;
@@ -307,15 +311,15 @@ function PickupAvailabilityFields({
         render={({ field }) => (
           <div className="grid gap-2">
             <Label htmlFor="pickup-availability-mode" className={FORM_LABEL_CLASSES}>
-              Availability
+              {ui('availability')}
             </Label>
             <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
               <SelectTrigger theme="secondary" id="pickup-availability-mode" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="arrange">Arrange with the buyer after payment</SelectItem>
-                <SelectItem value="windows">Weekly windows (shown read-only)</SelectItem>
+                <SelectItem value="arrange">{ui('arrangeWithTheBuyerAfterPayment')}</SelectItem>
+                <SelectItem value="windows">{ui('weeklyWindowsShownReadOnly')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -325,15 +329,14 @@ function PickupAvailabilityFields({
       {mode === 'windows' && (
         <>
           <Typography as="p" className="text-xs text-muted-foreground">
-            When you are usually around, shown to the buyer read-only after they pay — times are local to the pickup
-            timezone. Agreeing a specific time happens between you and the buyer.
+            {ui('whenYouAreUsuallyAroundShownToThe')}
           </Typography>
           <div className="grid gap-3">
             {windows.fields.map((window, index) => (
               <div key={window.id} className="flex flex-wrap items-end gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor={`pickup-window-day-${index}`} className={FORM_LABEL_CLASSES}>
-                    Day
+                    {ui('day')}
                   </Label>
                   <Controller
                     name={`${PICKUP_DETAILS_FORM_FIELDS.WINDOWS}.${index}.day`}
@@ -356,7 +359,7 @@ function PickupAvailabilityFields({
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor={`pickup-window-start-${index}`} className={FORM_LABEL_CLASSES}>
-                    From
+                    {ui('from')}
                   </Label>
                   <Input
                     theme="dashed"
@@ -370,7 +373,7 @@ function PickupAvailabilityFields({
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor={`pickup-window-end-${index}`} className={FORM_LABEL_CLASSES}>
-                    To
+                    {ui('to')}
                   </Label>
                   <Input
                     theme="dashed"
@@ -388,7 +391,7 @@ function PickupAvailabilityFields({
                     size="icon"
                     variant="ghost"
                     className="rounded-full"
-                    aria-label={`Remove window ${index + 1}`}
+                    aria-label={ui('removeWindowValue1', { value1: String(index + 1) })}
                     disabled={disabled}
                     onClick={() => windows.remove(index)}
                   >
@@ -411,12 +414,12 @@ function PickupAvailabilityFields({
           <div className="flex flex-wrap items-end gap-3">
             <div className="grid min-w-48 gap-2">
               <Label htmlFor="pickup-window-zone" className={FORM_LABEL_CLASSES}>
-                Timezone
+                {ui('timezone')}
               </Label>
               <Input
                 theme="dashed"
                 id="pickup-window-zone"
-                placeholder="Europe/Berlin"
+                placeholder={ui('europeBerlin')}
                 disabled={disabled}
                 aria-invalid={!!editor.form.formState.errors.zone}
                 {...editor.form.register(PICKUP_DETAILS_FORM_FIELDS.ZONE)}
@@ -431,7 +434,7 @@ function PickupAvailabilityFields({
               onClick={() => windows.append({ day: 'sat', start: '10:00', end: '14:00' })}
             >
               <Plus className="size-4" />
-              Add window
+              {ui('addWindow')}
             </Button>
           </div>
         </>

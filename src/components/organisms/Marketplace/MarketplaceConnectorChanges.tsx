@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, LoaderCircle, PackageSearch, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getStoreConnectionCatalogRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -80,6 +81,7 @@ function ChangeRow({
   changes: Changes;
   sellerPubky: string | null;
 }) {
+  const ui = useTranslations('MarketplaceConnectorChanges');
   const working = changes.workingId === item.change.id;
   const busy = changes.workingId !== null;
   const variantName = (listingId: string) => (variantId: string) => item.variantLabels[listingId]?.[variantId] ?? '';
@@ -118,7 +120,7 @@ function ChangeRow({
           return (
             <div key={listingId} className="grid gap-2 text-sm">
               <Typography as="p" className="text-muted-foreground">
-                {name} was changed here and in your store.
+                {name} {ui('wasChangedHereAndInYourStore')}
               </Typography>
               <ul className="grid list-none gap-2 p-0">
                 {evaluation.conflicts.map((conflict) => {
@@ -126,8 +128,12 @@ function ChangeRow({
                   return (
                     <li key={text.label} className="grid gap-0.5" data-testid="store-change-conflict">
                       <span className="font-semibold">{text.label}</span>
-                      <span>Yours: {text.yours}</span>
-                      <span>Your store: {text.store}</span>
+                      <span>
+                        {ui('yours')} {text.yours}
+                      </span>
+                      <span>
+                        {ui('yourStore')} {text.store}
+                      </span>
                     </li>
                   );
                 })}
@@ -141,7 +147,7 @@ function ChangeRow({
                   disabled={busy}
                   onClick={() => void changes.detach(item, listingId)}
                 >
-                  Stop following the store for this listing
+                  {ui('stopFollowingTheStoreForThisListing')}
                 </Button>
               )}
             </div>
@@ -150,7 +156,9 @@ function ChangeRow({
         if (evaluation.kind === 'needs_import') {
           return (
             <Typography key={listingId} as="p" className="text-sm text-muted-foreground">
-              {name}: new in your store, {newVariantsCopy(evaluation.variants)}. Import it to add it to the listing.
+              {name}
+              {ui('newInYourStore')} {newVariantsCopy(evaluation.variants)}
+              {ui('importItToAddItToTheListing')}
             </Typography>
           );
         }
@@ -193,7 +201,7 @@ function ChangeRow({
               onClick={() => void changes.apply(item, { takeStore: true })}
             >
               {working && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-              Use the store&apos;s
+              {ui('useTheStoreS')}
             </Button>
             <Button
               type="button"
@@ -203,7 +211,7 @@ function ChangeRow({
               disabled={busy}
               onClick={() => void changes.dismiss(item)}
             >
-              Keep mine
+              {ui('keepMine')}
             </Button>
           </>
         )}
@@ -211,7 +219,7 @@ function ChangeRow({
           <Button asChild size="sm" className="rounded-full">
             <Link href={getStoreConnectionCatalogRoute(connection.id)} overrideDefaults>
               <PackageSearch className="size-4" aria-hidden="true" />
-              Import it
+              {ui('importIt')}
             </Link>
           </Button>
         )}
@@ -224,7 +232,7 @@ function ChangeRow({
             disabled={busy}
             onClick={() => void changes.dismiss(item)}
           >
-            Dismiss
+            {ui('dismiss')}
           </Button>
         )}
       </div>
@@ -239,6 +247,7 @@ function ChangeRow({
  * Renders nothing while loading and when there is nothing to review.
  */
 export function MarketplaceConnectorChanges({ connection, changes }: MarketplaceConnectorChangesProps) {
+  const ui = useTranslations('MarketplaceConnectorChanges');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const [confirmingDismissAll, setConfirmingDismissAll] = useState(false);
   const { state } = changes;
@@ -263,7 +272,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
           onClick={() => void changes.refresh()}
         >
           <RefreshCw className="size-4" aria-hidden="true" />
-          Try again
+          {ui('tryAgain')}
         </Button>
       </div>
     );
@@ -281,11 +290,11 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
       <CardContent className="grid gap-4 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            Shopify changes{state.items.length > 0 ? ` (${state.items.length})` : ''}
+            {ui('shopifyChanges')}
+            {state.items.length > 0 ? ` (${state.items.length})` : ''}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Changes made in {connection.domain} that your listings have not taken yet. Nothing changes until you apply
-            it.
+            {ui('changesMadeIn')} {connection.domain} {ui('thatYourListingsHaveNotTakenYetNothing')}
           </Typography>
         </div>
         {state.unsettled > 0 && (
@@ -295,8 +304,8 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
             data-testid="store-changes-unsettled"
           >
             <span>
-              {state.unsettled} {state.unsettled === 1 ? 'change' : 'changes'} could not be checked against your
-              homeserver yet.
+              {state.unsettled} {state.unsettled === 1 ? ui('change') : ui('changes')}{' '}
+              {ui('couldNotBeCheckedAgainstYourHomeserverYet')}
             </span>
             <Button
               type="button"
@@ -306,7 +315,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
               onClick={() => void changes.refresh()}
             >
               <RefreshCw className="size-4" aria-hidden="true" />
-              Try again
+              {ui('tryAgain')}
             </Button>
           </div>
         )}
@@ -319,8 +328,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
             {state.items.length > 0 ? (
               <>
                 <span>
-                  More changes are waiting behind these, and the store gives them out a page at a time. Apply or dismiss
-                  some, or dismiss all {state.items.length} to reach the rest.
+                  {ui('moreChangesAreWaitingBehindTheseAndThe')} {state.items.length} {ui('toReachTheRest')}
                 </span>
                 <Button
                   type="button"
@@ -330,14 +338,11 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
                   disabled={changes.workingId !== null}
                   onClick={() => setConfirmingDismissAll(true)}
                 >
-                  Dismiss these {state.items.length}
+                  {ui('dismissThese')} {state.items.length}
                 </Button>
               </>
             ) : (
-              <span>
-                More changes are waiting behind the ones that could not be checked yet. They appear once those are
-                checked.
-              </span>
+              <span>{ui('moreChangesAreWaitingBehindTheOnesThat')}</span>
             )}
           </div>
         )}
@@ -347,7 +352,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
             className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             data-testid="store-changes-budget"
           >
-            <span>This visit has handled as many changes as it can at once, and more are waiting.</span>
+            <span>{ui('thisVisitHasHandledAsManyChangesAs')}</span>
             <Button
               type="button"
               size="sm"
@@ -356,7 +361,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
               onClick={() => void changes.refresh()}
             >
               <RefreshCw className="size-4" aria-hidden="true" />
-              Continue
+              {ui('continue')}
             </Button>
           </div>
         )}
@@ -375,12 +380,10 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
       <Dialog open={confirmingDismissAll} onOpenChange={setConfirmingDismissAll}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Dismiss these {state.items.length} changes?</DialogTitle>
-            <DialogDescription>
-              Your listings keep the values they have now. The store&apos;s values for these changes are not applied and
-              are not offered again unless the store changes them again. Then the changes waiting behind them are read,
-              and the ones that apply on their own are applied.
-            </DialogDescription>
+            <DialogTitle>
+              {ui('dismissThese')} {state.items.length} {ui('changes2')}
+            </DialogTitle>
+            <DialogDescription>{ui('yourListingsKeepTheValuesTheyHaveNow')}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -389,7 +392,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
               className="rounded-full"
               onClick={() => setConfirmingDismissAll(false)}
             >
-              Keep reviewing
+              {ui('keepReviewing')}
             </Button>
             <Button
               type="button"
@@ -403,7 +406,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
               {changes.workingId === DISMISS_ALL_KEY && (
                 <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
               )}
-              Dismiss and continue
+              {ui('dismissAndContinue')}
             </Button>
           </DialogFooter>
         </DialogContent>

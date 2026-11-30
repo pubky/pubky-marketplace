@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import type { ListingLinkResult } from '@/application/connectors/connectors';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -51,6 +52,7 @@ function resentCopy(resent: number): string {
  * is shown, and every link made is announced.
  */
 export function useConnectorListingLinks(connection: LinkConnection | null) {
+  const ui = useTranslations('useConnectorListingLinks');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const [state, setState] = useState<ListingLinksState>({ status: 'idle' });
   const [linkingId, setLinkingId] = useState<string | null>(null);
@@ -70,8 +72,12 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
     if (result.linked.length > 0) {
       const count = result.linked.length;
       toast({
-        title: `${count} ${count === 1 ? 'listing' : 'listings'} linked to ${store}`,
-        description: `Matched by SKU or product handle, so stock and orders now sync.${resentCopy(result.resent)}`,
+        title: ui('countValue2LinkedToStore', {
+          count: String(count),
+          value2: String(count === 1 ? 'listing' : 'listings'),
+          store: String(store),
+        }),
+        description: ui('matchedBySkuOrProductHandleSoStock', { value1: String(resentCopy(result.resent)) }),
       });
     }
   };
@@ -105,21 +111,24 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
     if (!isLive(connection) || state.status !== 'ready') return false;
     const mappings = mappingsFromPicks(listing, product, picks);
     if (!mappings) {
-      toast({ variant: 'warning', description: 'Choose a different store variant for each variant of the listing.' });
+      toast({ variant: 'warning', description: ui('chooseADifferentStoreVariantForEachVariant') });
       return false;
     }
     setLinkingId(listing.listingId);
     try {
       const { linked, resent } = await ConnectorsController.commitLinkListing(connection.id, mappings);
       if (!linked) {
-        toast({ variant: 'warning', description: 'This listing is not registered for checkout yet. Try again later.' });
+        toast({ variant: 'warning', description: ui('thisListingIsNotRegisteredForCheckoutYet') });
         return false;
       }
       setState({
         ...state,
         unlinked: state.unlinked.filter((row) => row.listing.listingId !== listing.listingId),
       });
-      toast({ title: `Linked to ${product.title}`, description: `Stock and orders now sync.${resentCopy(resent)}` });
+      toast({
+        title: ui('linkedToTitle', { title: String(product.title) }),
+        description: ui('stockAndOrdersNowSyncValue1', { value1: String(resentCopy(resent)) }),
+      });
       return true;
     } catch (error) {
       toast({ variant: 'error', description: connectorErrorMessage(error, LINK_FAILED) });

@@ -1,6 +1,8 @@
 'use client';
 
 import { Plus, Trash2 } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Checkbox } from '@/atoms/Checkbox/Checkbox';
 import { Container } from '@/atoms/Container/Container';
@@ -9,6 +11,7 @@ import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
+import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
 import { type CommerceAsset } from '@/libs/commerce/pricing';
 import { AMOUNT_EXAMPLES, amountInputExample, amountInputUnitLabel } from '@/libs/commerce/pricing';
 import { SHIPPING_MAX_RATES_PER_ZONE, SHIPPING_MAX_ZONES } from '@/libs/commerce/shipping-zones';
@@ -41,6 +44,8 @@ type Props = {
  * turns the result into the exact record, or says what to fix.
  */
 export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asset, disabled = false }: Props) {
+  const separator = decimalMark(useLocale());
+  const ui = useTranslations('MarketplaceShippingZonesEditor');
   const unit = amountInputUnitLabel(asset);
   const example = amountInputExample(asset, AMOUNT_EXAMPLES.shipping);
 
@@ -58,36 +63,38 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
         const zoneId = `${idPrefix}-zone-${zoneIndex}`;
         return (
           <fieldset key={zone.zoneId} className="grid gap-4 rounded-md border border-border p-4" disabled={disabled}>
-            <legend className="px-2 text-sm font-semibold">Zone {zoneIndex + 1}</legend>
+            <legend className="px-2 text-sm font-semibold">
+              {ui('zone')} {zoneIndex + 1}
+            </legend>
             <div className="grid gap-4 sm:grid-cols-2">
               <Container className="gap-2">
                 <Label htmlFor={`${zoneId}-name`} className={FORM_LABEL_CLASSES}>
-                  Zone name
+                  {ui('zoneName')}
                 </Label>
                 <Input
                   theme="dashed"
                   id={`${zoneId}-name`}
                   value={zone.name}
-                  placeholder="Europe"
+                  placeholder={ui('europe')}
                   onChange={(event) => updateZone(zoneIndex, { name: event.target.value })}
                 />
               </Container>
               <Container className="gap-2">
                 <Label htmlFor={`${zoneId}-countries`} className={FORM_LABEL_CLASSES}>
-                  Countries
+                  {ui('countries')}
                 </Label>
                 <Input
                   theme="dashed"
                   id={`${zoneId}-countries`}
                   value={zone.countries}
-                  placeholder="DE, FR, PT"
+                  placeholder={ui('deFrPt')}
                   onChange={(event) => updateZone(zoneIndex, { countries: event.target.value })}
                 />
               </Container>
             </div>
             <Checkbox
               id={`${zoneId}-rest`}
-              label="Every other country not named in another zone"
+              label={ui('everyOtherCountryNotNamedInAnotherZone')}
               checked={zone.restOfWorld}
               onCheckedChange={(checked) => updateZone(zoneIndex, { restOfWorld: checked === true })}
             />
@@ -99,19 +106,19 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Container className="gap-2">
                         <Label htmlFor={`${rateId}-label`} className={FORM_LABEL_CLASSES}>
-                          Rate label
+                          {ui('rateLabel')}
                         </Label>
                         <Input
                           theme="dashed"
                           id={`${rateId}-label`}
                           value={rate.label}
-                          placeholder="Standard"
+                          placeholder={ui('standard')}
                           onChange={(event) => updateRate(zoneIndex, rateIndex, { label: event.target.value })}
                         />
                       </Container>
                       <Container className="gap-2">
                         <Label htmlFor={`${rateId}-pricing`} className={FORM_LABEL_CLASSES}>
-                          Charged as
+                          {ui('chargedAs')}
                         </Label>
                         <Select
                           value={rate.pricing}
@@ -136,38 +143,45 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                       {rate.pricing !== 'free' && (
                         <Container className="gap-2">
                           <Label htmlFor={`${rateId}-amount`} className={FORM_LABEL_CLASSES}>
-                            {rate.pricing === 'per_item' ? `First item (${unit})` : `Price (${unit})`}
+                            {rate.pricing === 'per_item'
+                              ? ui('firstItemUnit', { unit: String(unit) })
+                              : ui('priceUnit', { unit: String(unit) })}
                           </Label>
                           <Input
                             theme="dashed"
                             id={`${rateId}-amount`}
                             inputMode="decimal"
-                            value={rate.amount}
-                            placeholder={example}
-                            onChange={(event) => updateRate(zoneIndex, rateIndex, { amount: event.target.value })}
+                            value={displayDecimal(rate.amount, separator)}
+                            placeholder={displayDecimal(example, separator)}
+                            onChange={(event) =>
+                              updateRate(zoneIndex, rateIndex, { amount: readDecimal(event.target.value, separator) })
+                            }
                           />
                         </Container>
                       )}
                       {rate.pricing === 'per_item' && (
                         <Container className="gap-2">
                           <Label htmlFor={`${rateId}-additional`} className={FORM_LABEL_CLASSES}>
-                            Each additional ({unit})
+                            {ui('eachAdditional')}
+                            {unit})
                           </Label>
                           <Input
                             theme="dashed"
                             id={`${rateId}-additional`}
                             inputMode="decimal"
-                            value={rate.additionalAmount}
-                            placeholder={example}
+                            value={displayDecimal(rate.additionalAmount, separator)}
+                            placeholder={displayDecimal(example, separator)}
                             onChange={(event) =>
-                              updateRate(zoneIndex, rateIndex, { additionalAmount: event.target.value })
+                              updateRate(zoneIndex, rateIndex, {
+                                additionalAmount: readDecimal(event.target.value, separator),
+                              })
                             }
                           />
                         </Container>
                       )}
                       <Container className="gap-2">
                         <Label htmlFor={`${rateId}-min`} className={FORM_LABEL_CLASSES}>
-                          Min days
+                          {ui('minDays')}
                         </Label>
                         <Input
                           theme="dashed"
@@ -179,7 +193,7 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                       </Container>
                       <Container className="gap-2">
                         <Label htmlFor={`${rateId}-max`} className={FORM_LABEL_CLASSES}>
-                          Max days
+                          {ui('maxDays')}
                         </Label>
                         <Input
                           theme="dashed"
@@ -197,13 +211,16 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                           variant="ghost"
                           size="sm"
                           className="rounded-full"
-                          aria-label={`Remove rate ${rateIndex + 1} of zone ${zoneIndex + 1}`}
+                          aria-label={ui('removeRateValue1OfZoneValue2', {
+                            value1: String(rateIndex + 1),
+                            value2: String(zoneIndex + 1),
+                          })}
                           onClick={() =>
                             updateZone(zoneIndex, { rates: zone.rates.filter((_, index) => index !== rateIndex) })
                           }
                         >
                           <Trash2 className="size-4" />
-                          Remove rate
+                          {ui('removeRate')}
                         </Button>
                       </div>
                     )}
@@ -220,12 +237,12 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                   className="rounded-full"
                   onClick={() =>
                     updateZone(zoneIndex, {
-                      rates: [...zone.rates, emptyShippingRate({ label: 'Express', minDays: '2', maxDays: '5' })],
+                      rates: [...zone.rates, emptyShippingRate({ label: ui('express'), minDays: '2', maxDays: '5' })],
                     })
                   }
                 >
                   <Plus className="size-4" />
-                  Add a rate
+                  {ui('addARate')}
                 </Button>
               )}
               {zones.length > 1 && (
@@ -234,11 +251,11 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                   variant="ghost"
                   size="sm"
                   className="rounded-full"
-                  aria-label={`Remove zone ${zoneIndex + 1}`}
+                  aria-label={ui('removeZoneValue1', { value1: String(zoneIndex + 1) })}
                   onClick={() => onChange(zones.filter((_, index) => index !== zoneIndex))}
                 >
                   <Trash2 className="size-4" />
-                  Remove zone
+                  {ui('removeZone')}
                 </Button>
               )}
             </div>
@@ -255,13 +272,12 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
             onClick={() => onChange([...zones, emptyShippingZone()])}
           >
             <Plus className="size-4" />
-            Add a zone
+            {ui('addAZone')}
           </Button>
         </div>
       )}
       <Typography as="p" className="text-xs text-muted-foreground">
-        A country named in a zone uses that zone, even when another zone covers the rest of the world. Prices are in{' '}
-        {unit}.
+        {ui('aCountryNamedInAZoneUsesThat')} {unit}.
       </Typography>
     </div>
   );

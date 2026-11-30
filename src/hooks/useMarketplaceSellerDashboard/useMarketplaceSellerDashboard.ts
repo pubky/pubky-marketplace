@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -49,6 +50,7 @@ const PROJECTION_READ_CONCURRENCY = 6;
 type LocalListing = Awaited<ReturnType<typeof CommerceController.getListingsBySeller>>[number];
 
 export function useMarketplaceSellerDashboard() {
+  const ui = useTranslations('useMarketplaceSellerDashboard');
   const [nowMs, setNowMs] = useState(0);
   const [catalogFetchState, setCatalogFetchState] = useState<'idle' | 'loading' | 'settled' | 'error'>('idle');
   const catalogFetchAttempted = useRef<string | null>(null);
@@ -233,10 +235,10 @@ export function useMarketplaceSellerDashboard() {
           }),
         ),
       );
-      toast({ title: state === 'active' ? 'Listings activated' : 'Listings paused' });
+      toast({ title: state === 'active' ? ui('listingsActivated') : ui('listingsPaused') });
       return true;
     } catch {
-      toast({ variant: 'error', description: 'Could not update selected listings.' });
+      toast({ variant: 'error', description: ui('couldNotUpdateSelectedListings') });
       return false;
     }
   };
@@ -288,14 +290,22 @@ export function useMarketplaceSellerDashboard() {
     }
     const registered = targets.length - failed.length;
     if (failed.length === 0) {
-      toast({ title: `${registered} ${registered === 1 ? 'listing' : 'listings'} registered for checkout` });
+      toast({
+        title: ui('registeredValue2RegisteredForCheckout', {
+          registered: String(registered),
+          value2: String(registered === 1 ? 'listing' : 'listings'),
+        }),
+      });
     } else {
       const shown = failed.slice(0, 3).join(', ');
       const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
       toast({
         variant: 'error',
-        title: `Registered ${registered} of ${targets.length} for checkout`,
-        description: `Could not register ${shown}${more}. Select them again to retry.`,
+        title: ui('registeredRegisteredOfLengthForCheckout', {
+          registered: String(registered),
+          length: String(targets.length),
+        }),
+        description: ui('couldNotRegisterShownMoreSelectThemAgain', { shown: String(shown), more: String(more) }),
       });
     }
     return { registered, failed };
@@ -307,8 +317,8 @@ export function useMarketplaceSellerDashboard() {
     const registered = await CommerceController.ensureListingRegistered(listing.record);
     toast(
       registered
-        ? { title: 'Listing registered for checkout' }
-        : { description: 'Published, but not yet registered for checkout — retry from your listing' },
+        ? { title: ui('listingRegisteredForCheckout') }
+        : { description: ui('publishedButNotYetRegisteredForCheckoutRetry') },
     );
     return registered;
   };
@@ -324,7 +334,7 @@ export function useMarketplaceSellerDashboard() {
       if (unsavedDraftId && !options.replaceUnsavedDraft) return false;
       const record = await CommerceController.getOrFetchListing(currentUserPubky, listingId);
       if (record.ownerPubky !== currentUserPubky) {
-        toast({ variant: 'error', description: 'You can only duplicate your own listings.' });
+        toast({ variant: 'error', description: ui('youCanOnlyDuplicateYourOwnListings') });
         return false;
       }
       const draftId = crypto.randomUUID().replaceAll('-', '');
@@ -340,7 +350,7 @@ export function useMarketplaceSellerDashboard() {
       }
       return true;
     } catch {
-      toast({ variant: 'error', description: 'Could not duplicate this listing.' });
+      toast({ variant: 'error', description: ui('couldNotDuplicateThisListing') });
       return false;
     }
   };
@@ -375,7 +385,7 @@ export function useMarketplaceSellerDashboard() {
     try {
       return await CommerceController.exportInventoryListingsCsv(currentUserPubky);
     } catch {
-      toast({ variant: 'error', description: 'Could not export your listings.' });
+      toast({ variant: 'error', description: ui('couldNotExportYourListings') });
       return null;
     }
   };

@@ -1,7 +1,8 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { orderRefundEntry, orderReturnEntry } from '@/libs/commerce/bitcoin-payment-code';
 import { buyerSellerRatings, reviewListingAggregateId, reviewsOfReviewer } from '@/libs/commerce/order-reviews';
 import { resolveTrackingCarrierName } from '@/libs/commerce/order-tracking';
@@ -25,6 +26,7 @@ export function useMarketplaceOrderAction(
   order: MarketplaceOrder,
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>,
 ) {
+  const ui = useTranslations('useMarketplaceOrderAction');
   const refundedMinor = paypalRefundedMinor(order);
   const refundEntry = orderRefundEntry(order);
   const returnEntry = orderReturnEntry(order);
@@ -37,7 +39,7 @@ export function useMarketplaceOrderAction(
         ? 'bitcoin'
         : 'other';
   const form = useForm<MarketplaceOrderActionData>({
-    resolver: zodResolver(marketplaceOrderActionSchemaFor(refundEntry, refundedMinor, rail)),
+    resolver: useLocalizedFormResolver(marketplaceOrderActionSchemaFor(refundEntry, refundedMinor, rail)),
     defaultValues: marketplaceOrderActionDefaults,
     mode: 'onChange',
   });
@@ -153,7 +155,7 @@ export function useMarketplaceOrderAction(
             seller.seller !== undefined &&
             (rated?.shipping !== seller.seller.shipping || rated?.communication !== seller.seller.communication);
           if (changed.length === 0 && !sellerChanged) {
-            toast({ variant: 'info', description: 'Nothing changed in your review.' });
+            toast({ variant: 'info', description: ui('nothingChangedInYourReview') });
             succeeded = true;
             break;
           }

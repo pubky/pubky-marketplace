@@ -1,10 +1,10 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import type { ConnectorShareChoice } from '@/application/commerce/commerce';
 import { Checkbox } from '@/atoms/Checkbox/Checkbox';
 import { Label } from '@/atoms/Label/Label';
 import { Typography } from '@/atoms/Typography/Typography';
-import { CONNECTOR_SHARE_CONSENT_COPY } from '@/config/commerce-copy';
 
 type MarketplaceCheckoutStoreShareProps = {
   stores: ReadonlyMap<string, ConnectorShareChoice>;
@@ -19,6 +19,7 @@ type MarketplaceCheckoutStoreShareProps = {
  * address and the seller copies it from Pubky.
  */
 export function MarketplaceCheckoutStoreShare({ stores, chosen, onChange }: MarketplaceCheckoutStoreShareProps) {
+  const productText = useTranslations('ProductCopy');
   if (stores.size === 0) return null;
   return (
     <div className="grid gap-3" data-testid="checkout-store-share">
@@ -32,10 +33,10 @@ export function MarketplaceCheckoutStoreShare({ stores, chosen, onChange }: Mark
                 checked={chosen.has(store.sellerPubky)}
                 onCheckedChange={(checked) => onChange(store.sellerPubky, checked === true)}
               />
-              <span>{CONNECTOR_SHARE_CONSENT_COPY.label(store.shopDomain)}</span>
+              <span>{productText('shareAddressWithStore', { shopDomain: store.shopDomain })}</span>
             </Label>
             <Typography as="p" className="pl-7 text-sm text-muted-foreground">
-              {CONNECTOR_SHARE_CONSENT_COPY.helper}
+              {productText('thisSellerShipsThroughTheirOwnOnlineStoreIf')}
             </Typography>
           </div>
         );

@@ -1,4 +1,5 @@
 import { Star } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { formatCountedBasis } from '@/libs/commerce/review-counting';
 import { cn } from '@/libs/utils/utils';
@@ -23,6 +24,7 @@ export interface MarketplaceStarRatingProps {
  * which must simply not render this component without real data.
  */
 export function MarketplaceStarRating({ rating, basis, size = 'sm', className }: MarketplaceStarRatingProps) {
+  const ui = useTranslations('MarketplaceStarRating');
   const starSize = size === 'sm' ? 'size-3.5' : 'size-4.5';
   const textSize = size === 'sm' ? 'text-[11px]' : 'text-sm';
   const clamped = Math.min(5, Math.max(0, rating));
@@ -32,7 +34,10 @@ export function MarketplaceStarRating({ rating, basis, size = 'sm', className }:
     <div
       className={cn('flex items-center gap-1.5', className)}
       role="img"
-      aria-label={`Rated ${clamped.toFixed(1)} out of 5${basis ? ` from ${formatCountedBasis(basis, ', ')}` : ''}`}
+      aria-label={ui('ratedValue1OutOf5Value2', {
+        value1: String(clamped.toFixed(1)),
+        value2: String(basis ? ` from ${formatCountedBasis(basis, ', ')}` : ''),
+      })}
     >
       <div className="relative inline-flex" aria-hidden="true">
         <div className="flex gap-0.5">

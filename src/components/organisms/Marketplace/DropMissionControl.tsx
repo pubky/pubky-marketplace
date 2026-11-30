@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Clock3, OctagonX, PackageOpen, RefreshCw, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -47,6 +48,7 @@ export interface DropMissionControlProps {
  * service's projection — never from the record's stated schedule.
  */
 export function DropMissionControl({ dropId }: DropMissionControlProps) {
+  const ui = useTranslations('DropMissionControl');
   const ownDrop = useOwnDrop(dropId);
 
   return (
@@ -58,13 +60,13 @@ export function DropMissionControl({ dropId }: DropMissionControlProps) {
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          Drops
+          {ui('drops')}
         </Link>
 
         <div>
-          <Badge className="mb-4">Mission control</Badge>
+          <Badge className="mb-4">{ui('missionControl')}</Badge>
           <Heading level={1} size="xl" className="text-3xl sm:text-5xl">
-            {ownDrop.record?.title ?? `Drop ${dropId}`}
+            {ownDrop.record?.title ?? ui('dropDropid', { dropId: String(dropId) })}
           </Heading>
         </div>
 
@@ -72,7 +74,7 @@ export function DropMissionControl({ dropId }: DropMissionControlProps) {
           <Card className="rounded-md p-0">
             <CardContent className="p-6">
               <Typography as="p" className="text-sm text-muted-foreground">
-                Drop management is unavailable here.
+                {ui('dropManagementIsUnavailableHere')}
               </Typography>
             </CardContent>
           </Card>
@@ -92,20 +94,19 @@ export function DropMissionControl({ dropId }: DropMissionControlProps) {
 }
 
 function DropMissionControlUnregistered({ ownDrop }: { ownDrop: UseOwnDropResult }) {
+  const ui = useTranslations('DropMissionControl');
   return (
     <div className="flex flex-col gap-6">
       <Card className="rounded-md p-0">
         <CardContent className="flex flex-col gap-3 p-6">
           <div className="flex items-center gap-2">
-            <Badge variant="outline">Unregistered</Badge>
+            <Badge variant="outline">{ui('unregistered')}</Badge>
             <Typography as="p" className="text-sm font-semibold">
-              This drop is not ready to launch.
+              {ui('thisDropIsNotReadyToLaunch')}
             </Typography>
           </div>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {ownDrop.record
-              ? 'Your announcement is saved, but launch setup is incomplete. The schedule and stock limits are not active yet.'
-              : 'This drop could not be loaded. It may have been deleted.'}
+            {ownDrop.record ? ui('yourAnnouncementIsSavedButLaunchSetupIs') : ui('thisDropCouldNotBeLoadedItMay')}
           </Typography>
           {ownDrop.record && (
             <Button
@@ -114,7 +115,7 @@ function DropMissionControlUnregistered({ ownDrop }: { ownDrop: UseOwnDropResult
               onClick={() => void ownDrop.syncRegistration()}
             >
               <RefreshCw className="size-4" />
-              {ownDrop.isActing ? 'Registering…' : 'Register with the service'}
+              {ownDrop.isActing ? ui('registering') : ui('registerWithTheService')}
             </Button>
           )}
         </CardContent>
@@ -125,6 +126,7 @@ function DropMissionControlUnregistered({ ownDrop }: { ownDrop: UseOwnDropResult
 }
 
 function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDropResult }) {
+  const ui = useTranslations('DropMissionControl');
   const router = useRouter();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -139,11 +141,11 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
     const outcome = await ownDrop.withdrawUnregistered();
     if (outcome.ok) {
       setIsDialogOpen(false);
-      toast({ title: 'Announcement withdrawn', description: 'The drop is deleted and leaves the Market.' });
+      toast({ title: ui('announcementWithdrawn'), description: ui('theDropIsDeletedAndLeavesTheMarket') });
       router.push(MARKETPLACE_ROUTES.SELL_DROPS);
     } else if (outcome.conflict) {
       setIsDialogOpen(false);
-      toast({ title: 'Announcement not withdrawn', description: outcome.message ?? undefined, variant: 'warning' });
+      toast({ title: ui('announcementNotWithdrawn'), description: outcome.message ?? undefined, variant: 'warning' });
     } else {
       setMessage(outcome.message);
     }
@@ -153,11 +155,11 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
     <Card className="rounded-md p-0 shadow-lg">
       <CardContent className="grid gap-6 p-6">
         <Typography as="h2" className="text-lg font-semibold">
-          Withdraw announcement
+          {ui('withdrawAnnouncement')}
         </Typography>
         <SettingsSectionContent>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Deletes this announcement. It was never registered, so nobody could buy from it.
+            {ui('deletesThisAnnouncementItWasNeverRegisteredSo')}
           </Typography>
           <Button
             variant="destructive"
@@ -166,7 +168,7 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
             onClick={() => setIsDialogOpen(true)}
           >
             <Trash2 className="size-4" />
-            Withdraw announcement
+            {ui('withdrawAnnouncement')}
           </Button>
         </SettingsSectionContent>
       </CardContent>
@@ -174,12 +176,12 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
       <Dialog open={isDialogOpen} onOpenChange={closeDialog}>
         <DialogContent className="border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Withdraw this announcement?</DialogTitle>
+            <DialogTitle>{ui('withdrawThisAnnouncement')}</DialogTitle>
             <DialogDescription asChild>
               <ul className="list-disc pl-5 text-sm">
-                <li>The drop is deleted from your homeserver and leaves the Market.</li>
-                <li>Your listings stay in your shop.</li>
-                <li>This cannot be undone. Announce a new drop to try again.</li>
+                <li>{ui('theDropIsDeletedFromYourHomeserverAnd')}</li>
+                <li>{ui('yourListingsStayInYourShop')}</li>
+                <li>{ui('thisCannotBeUndoneAnnounceANewDrop')}</li>
               </ul>
             </DialogDescription>
           </DialogHeader>
@@ -195,7 +197,7 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
               disabled={ownDrop.isActing}
               onClick={() => closeDialog(false)}
             >
-              Keep the announcement
+              {ui('keepTheAnnouncement')}
             </Button>
             <Button
               variant="destructive"
@@ -203,7 +205,7 @@ function DropMissionControlWithdrawUnregistered({ ownDrop }: { ownDrop: UseOwnDr
               disabled={ownDrop.isActing}
               onClick={() => void confirmWithdraw()}
             >
-              {ownDrop.isActing ? 'Withdrawing…' : 'Withdraw the announcement'}
+              {ownDrop.isActing ? ui('withdrawing') : ui('withdrawTheAnnouncement')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -233,6 +235,7 @@ const DROP_STATE_GUIDANCE: Record<DropState, string> = {
 };
 
 function DropMissionControlPanel({ ownDrop, drop }: { ownDrop: UseOwnDropResult; drop: MarketplaceSellerDrop }) {
+  const ui = useTranslations('DropMissionControl');
   const countdown = useDropStudioCountdown(drop.startsAt, drop.endsAt ?? null, ownDrop.offsetMs);
   const isEnded = DROP_ENDED_STATES.includes(drop.state);
   const isCancellable = DROP_CANCELLABLE_STATES.includes(drop.state);
@@ -261,9 +264,9 @@ function DropMissionControlPanel({ ownDrop, drop }: { ownDrop: UseOwnDropResult;
             </span>
             <span aria-live="polite" className="sr-only">
               {drop.state === 'announced'
-                ? `Drop starts in ${countdown.announcedLabel}`
+                ? ui('dropStartsInAnnouncedlabel', { announcedLabel: String(countdown.announcedLabel) })
                 : drop.state === 'live' && drop.endsAt
-                  ? `Drop ends in ${countdown.announcedLabel}`
+                  ? ui('dropEndsInAnnouncedlabel', { announcedLabel: String(countdown.announcedLabel) })
                   : countdownText}
             </span>
           </div>
@@ -272,16 +275,17 @@ function DropMissionControlPanel({ ownDrop, drop }: { ownDrop: UseOwnDropResult;
           </Typography>
 
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <DropMissionControlStat label="Remaining" value={drop.remaining.toLocaleString('en-US')} />
-            <DropMissionControlStat label="Paid units" value={drop.paidQuantity.toLocaleString('en-US')} />
-            <DropMissionControlStat label="Buyers" value={drop.buyerCount.toLocaleString('en-US')} />
-            <DropMissionControlStat label="Total" value={drop.totalQuantity.toLocaleString('en-US')} />
+            <DropMissionControlStat label={ui('remaining')} value={drop.remaining.toLocaleString('en-US')} />
+            <DropMissionControlStat label={ui('paidUnits')} value={drop.paidQuantity.toLocaleString('en-US')} />
+            <DropMissionControlStat label={ui('buyers')} value={drop.buyerCount.toLocaleString('en-US')} />
+            <DropMissionControlStat label={ui('total')} value={drop.totalQuantity.toLocaleString('en-US')} />
           </dl>
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-sm">
               <Typography as="span" className="text-sm text-muted-foreground">
-                Paid {drop.paidQuantity.toLocaleString('en-US')} of {drop.totalQuantity.toLocaleString('en-US')}
+                {ui('paid')} {drop.paidQuantity.toLocaleString('en-US')} {ui('of')}{' '}
+                {drop.totalQuantity.toLocaleString('en-US')}
               </Typography>
               <Typography as="span" className="text-sm text-muted-foreground">
                 {Math.round(paidShare * 100)}%
@@ -289,7 +293,7 @@ function DropMissionControlPanel({ ownDrop, drop }: { ownDrop: UseOwnDropResult;
             </div>
             <div
               role="progressbar"
-              aria-label="Paid units out of the drop total"
+              aria-label={ui('paidUnitsOutOfTheDropTotal')}
               aria-valuemin={0}
               aria-valuemax={drop.totalQuantity}
               aria-valuenow={drop.paidQuantity}
@@ -321,26 +325,28 @@ function DropMissionControlStat({ label, value }: { label: string; value: string
 }
 
 function DropMissionControlResults({ drop }: { drop: MarketplaceSellerDrop }) {
+  const ui = useTranslations('DropMissionControl');
   return (
     <Card className="rounded-md p-0 shadow-lg">
       <CardContent className="grid gap-6 p-6">
         <Typography as="h2" className="text-lg font-semibold">
-          Results
+          {ui('results')}
         </Typography>
         <SettingsSectionContent>
           <Typography as="p" className="text-sm">
-            Final paid count:{' '}
+            {ui('finalPaidCount')}{' '}
             <span className="font-semibold tabular-nums">{drop.paidQuantity.toLocaleString('en-US')}</span>
           </Typography>
           {drop.state === 'ended_sold_out' && (
             <Typography as="p" className="text-sm">
-              Sold out — {drop.paidQuantity.toLocaleString('en-US')}/{drop.totalQuantity.toLocaleString('en-US')} paid.
+              {ui('soldOut')} {drop.paidQuantity.toLocaleString('en-US')}/{drop.totalQuantity.toLocaleString('en-US')}{' '}
+              {ui('paid2')}
             </Typography>
           )}
           <Typography as="p" className="text-sm">
             {drop.paidQuantity > 0
-              ? `Editions 1–${drop.paidQuantity.toLocaleString('en-US')} issued.`
-              : 'No editions issued — editions number paid orders only.'}
+              ? ui('editions1Value1Issued', { value1: String(drop.paidQuantity.toLocaleString('en-US')) })
+              : ui('noEditionsIssuedEditionsNumberPaidOrdersOnly')}
           </Typography>
         </SettingsSectionContent>
       </CardContent>
@@ -349,12 +355,13 @@ function DropMissionControlResults({ drop }: { drop: MarketplaceSellerDrop }) {
 }
 
 function DropMissionControlRelease({ ownDrop }: { ownDrop: UseOwnDropResult }) {
+  const ui = useTranslations('DropMissionControl');
   const [message, setMessage] = useState<string | null>(null);
   const release = async () => {
     const outcome = await ownDrop.releaseListings();
     if (outcome.ok) {
       setMessage(null);
-      toast({ title: 'Listings released', description: 'The remaining unsold stock is back in your shop.' });
+      toast({ title: ui('listingsReleased'), description: ui('theRemainingUnsoldStockIsBackInYour') });
     } else {
       setMessage(outcome.message);
     }
@@ -363,15 +370,15 @@ function DropMissionControlRelease({ ownDrop }: { ownDrop: UseOwnDropResult }) {
     <Card className="rounded-md p-0 shadow-lg">
       <CardContent className="grid gap-6 p-6">
         <Typography as="h2" className="text-lg font-semibold">
-          Release listings
+          {ui('releaseListings')}
         </Typography>
         <SettingsSectionContent>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Returns the remaining unsold stock to your shop as ordinary listings.
+            {ui('returnsTheRemainingUnsoldStockToYourShop')}
           </Typography>
           <Button className="w-fit rounded-full" disabled={ownDrop.isActing} onClick={() => void release()}>
             <PackageOpen className="size-4" />
-            {ownDrop.isActing ? 'Releasing…' : 'Release listings'}
+            {ownDrop.isActing ? ui('releasing') : ui('releaseListings')}
           </Button>
           {message && (
             <Typography as="p" role="alert" className="text-sm text-destructive">
@@ -407,6 +414,7 @@ const KILL_SWITCH_COPY = {
 };
 
 function DropMissionControlKillSwitch({ ownDrop, state }: { ownDrop: UseOwnDropResult; state: DropState }) {
+  const ui = useTranslations('DropMissionControl');
   const copy = state === 'announced' ? KILL_SWITCH_COPY.announced : KILL_SWITCH_COPY.live;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
@@ -427,7 +435,7 @@ function DropMissionControlKillSwitch({ ownDrop, state }: { ownDrop: UseOwnDropR
       setIsDialogOpen(false);
       setConfirmText('');
       setMessage(null);
-      toast({ title: copy.toastTitle, description: 'The drop is ended; paid orders continue through fulfillment.' });
+      toast({ title: copy.toastTitle, description: ui('theDropIsEndedPaidOrdersContinueThrough') });
     } else {
       // CAS conflict included: fresh state was refetched by the hook — the
       // dialog stays open with the honest explanation so the seller can
@@ -445,8 +453,8 @@ function DropMissionControlKillSwitch({ ownDrop, state }: { ownDrop: UseOwnDropR
         <SettingsSectionContent>
           <Typography as="p" className="text-sm text-muted-foreground">
             {state === 'live'
-              ? 'Aborting a live drop refuses new checkouts immediately and ends the drop as cancelled.'
-              : 'Cancelling before launch ends the drop cleanly — it will never go live.'}
+              ? ui('abortingALiveDropRefusesNewCheckoutsImmediately')
+              : ui('cancellingBeforeLaunchEndsTheDropCleanlyIt')}
           </Typography>
           <Button
             variant="destructive"
@@ -466,21 +474,19 @@ function DropMissionControlKillSwitch({ ownDrop, state }: { ownDrop: UseOwnDropR
             <DialogTitle>{copy.dialogTitle}</DialogTitle>
             <DialogDescription asChild>
               <div className="flex flex-col gap-2">
-                <span>Honestly, what happens:</span>
+                <span>{ui('honestlyWhatHappens')}</span>
                 <ul className="list-disc pl-5 text-sm">
-                  <li>The drop ends as cancelled and new checkouts are refused immediately.</li>
-                  <li>
-                    Orders already paid continue through normal fulfillment — cancelling the drop does not cancel them.
-                  </li>
-                  <li>The public drop page shows the cancellation. No silent disappearing drops.</li>
-                  <li>This cannot be undone.</li>
+                  <li>{ui('theDropEndsAsCancelledAndNewCheckouts')}</li>
+                  <li>{ui('ordersAlreadyPaidContinueThroughNormalFulfillmentCancelling')}</li>
+                  <li>{ui('thePublicDropPageShowsTheCancellationNo')}</li>
+                  <li>{ui('thisCannotBeUndone')}</li>
                 </ul>
               </div>
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="drop-cancel-confirm" className="text-sm">
-              Type {CANCEL_CONFIRM_WORD} to confirm
+              {ui('type')} {CANCEL_CONFIRM_WORD} {ui('toConfirm')}
             </Label>
             <Input
               theme="dashed"
@@ -504,7 +510,7 @@ function DropMissionControlKillSwitch({ ownDrop, state }: { ownDrop: UseOwnDropR
               disabled={ownDrop.isActing}
               onClick={() => closeDialog(false)}
             >
-              Keep the drop
+              {ui('keepTheDrop')}
             </Button>
             <Button
               variant="destructive"

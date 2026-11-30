@@ -1,6 +1,7 @@
 'use client';
 import { useEffect } from 'react';
 import { Activity, SlidersHorizontal } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type React from 'react';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -36,6 +37,7 @@ export function MobileHeader({
   fixed = false,
   containerClassName,
 }: MobileHeaderProps) {
+  const ui = useTranslations('MobileHeader');
   const isAuthenticated = useAuthStore((state) => Boolean(state.session));
   const setShowSignInDialog = useAuthStore((state) => state.setShowSignInDialog);
   const { isPublicExploreRoute } = usePublicRoute();
@@ -95,7 +97,7 @@ export function MobileHeader({
               }
               onRightIconClick?.();
             }}
-            aria-label="Join Pubky"
+            aria-label={ui('joinPubky')}
           >
             <Activity className="size-6" />
           </Button>

@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { Bell, Eye, Gavel, Heart, RefreshCw } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -41,6 +43,7 @@ const SERVICE_AUCTION_KINDS = new Set(['outbid', 'auction_won', 'auction_ended']
 const WATCH_ALERTS_PAGE_LIMIT = 8;
 
 export function MarketplaceWatchlist() {
+  const ui = useTranslations('MarketplaceWatchlist');
   const { entries, isLoading, isSignedIn, watchlistSyncStatus, syncWatchlist } = useMarketplaceWatchlist();
   const alertFeed = useMarketplaceWatchAlertFeed();
   const serviceFeed = useMarketplaceNotificationFeed();
@@ -75,10 +78,10 @@ export function MarketplaceWatchlist() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Watchlist
+              {ui('watchlist')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
-              {entries.length} watched {entries.length === 1 ? 'item' : 'items'}.
+              {entries.length} {ui('watched')} {entries.length === 1 ? ui('item') : ui('items')}.
             </Typography>
           </div>
           {isSignedIn && entries.length > 0 && (
@@ -92,7 +95,7 @@ export function MarketplaceWatchlist() {
                 data-cy="watchlist-check-now"
               >
                 <RefreshCw className={`size-4 ${isCheckingNow ? 'animate-spin' : ''}`} />
-                Check now
+                {ui('checkNow')}
               </Button>
             </div>
           )}
@@ -102,11 +105,10 @@ export function MarketplaceWatchlist() {
           <Card className="rounded-md p-0" data-cy="watchlist-sync-unavailable-notice">
             <CardContent className="flex flex-col gap-1 p-6">
               <Typography as="p" className="font-medium">
-                Private sync is unavailable right now
+                {ui('privateSyncIsUnavailableRightNow')}
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Your watchlist keeps working on this device. It syncs encrypted through your homeserver once the
-                marketplace can provide your private data key again.
+                {ui('yourWatchlistKeepsWorkingOnThisDeviceIt')}
               </Typography>
             </CardContent>
           </Card>
@@ -116,11 +118,10 @@ export function MarketplaceWatchlist() {
           <Card className="rounded-md p-0" data-cy="watchlist-sync-unsupported-notice">
             <CardContent className="flex flex-col gap-1 p-6">
               <Typography as="p" className="font-medium">
-                This browser cannot sync your watchlist
+                {ui('thisBrowserCannotSyncYourWatchlist')}
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Your watchlist keeps working on this device. Syncing it across devices needs a browser that can
-                coordinate its open tabs, so no change is lost. Update this browser or use a current one to sync.
+                {ui('yourWatchlistKeepsWorkingOnThisDeviceSyncing')}
               </Typography>
             </CardContent>
           </Card>
@@ -131,22 +132,25 @@ export function MarketplaceWatchlist() {
             <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
               <Eye className="size-10 text-muted-foreground" />
               <Heading level={2} size="md">
-                Sign in to keep a watchlist
+                {ui('signInToKeepAWatchlist')}
               </Heading>
               <Typography as="p" className="max-w-md text-muted-foreground">
-                Watched items are stored for your pubky on this device and synced privately across your devices through
-                your homeserver. Alerts come from checks the app runs while you browse.
+                {ui('watchedItemsAreStoredForYourPubkyOn')}
               </Typography>
             </CardContent>
           </Card>
         ) : (
           <>
             {auctionNotifications.length > 0 && (
-              <section aria-label="Auction notifications" className="flex flex-col gap-3" data-cy="watchlist-alerts">
+              <section
+                aria-label={ui('auctionNotifications')}
+                className="flex flex-col gap-3"
+                data-cy="watchlist-alerts"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <Gavel className="size-4 text-brand" />
                   <Heading level={2} size="sm" className="text-lg">
-                    Auction notifications
+                    {ui('auctionNotifications')}
                   </Heading>
                 </div>
                 <Card className="rounded-md p-0">
@@ -168,7 +172,7 @@ export function MarketplaceWatchlist() {
             {isLoading ? (
               <Skeleton className="h-48 w-full" />
             ) : entries.length > 0 ? (
-              <section aria-label="Watched items" className="flex flex-col gap-3">
+              <section aria-label={ui('watchedItems')} className="flex flex-col gap-3">
                 {entries.map((entry) => (
                   <WatchlistItemRow key={entry.listingId} entry={entry} />
                 ))}
@@ -176,8 +180,8 @@ export function MarketplaceWatchlist() {
             ) : (
               <MarketplaceEmptyState
                 icon={Heart}
-                title="Nothing watched yet"
-                description="Tap the heart on a listing, or the bell on an auction, to watch it here."
+                title={ui('nothingWatchedYet')}
+                description={ui('tapTheHeartOnAListingOrThe')}
               />
             )}
           </>
@@ -193,7 +197,7 @@ export function MarketplaceWatchlist() {
               }
             >
               <Typography as="p" className="text-sm text-muted-foreground">
-                Have more devices?
+                {ui('haveMoreDevices')}
               </Typography>
               <MarketplaceReauthDialog
                 triggerLabel="Enable device sync"
@@ -211,15 +215,18 @@ export function MarketplaceWatchlist() {
 }
 
 function LastCheckedLabel({ checkedAt }: { checkedAt: number }) {
+  const ui = useTranslations('MarketplaceWatchlist');
   const { formatRelativeTime } = useRelativeTime();
   return (
     <Typography as="span" className="text-xs text-muted-foreground">
-      Checked {formatCheckedRelativeTime(formatRelativeTime(new Date(checkedAt)))}
+      {ui('checked')} {formatCheckedRelativeTime(formatRelativeTime(new Date(checkedAt)))}
     </Typography>
   );
 }
 
 function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceWatchlist');
   const { item, snapshot, sellerId, rawListingId, listingId } = entry;
   const isAuction = item ? item.saleFormat === 'auction' : snapshot?.auction_ends_at !== null;
   const watch = useCommerceFavorite(listingId);
@@ -245,14 +252,14 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
           price={
             item && (
               <>
-                {formatCommerceMoney(hasLiveBid ? bid.currentPrice : item.price)}
+                {formatCommerceMoney(hasLiveBid ? bid.currentPrice : item.price, displayLocale)}
                 <MarketplaceIndicativePrice
                   money={hasLiveBid ? bid.currentPrice : item.price}
                   className="font-normal"
                 />
                 {hasLiveBid && (
                   <span className="ml-2 text-xs font-normal text-muted-foreground">
-                    {bid.bidCount} {bid.bidCount === 1 ? 'bid' : 'bids'}
+                    {bid.bidCount} {bid.bidCount === 1 ? ui('bid') : ui('bids')}
                   </span>
                 )}
               </>
@@ -261,7 +268,7 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
         />
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Badge variant="outline">{isAuction ? 'Auction' : 'Buy now'}</Badge>
+            <Badge variant="outline">{isAuction ? ui('auction') : ui('buyNow')}</Badge>
             {state && (
               <Badge
                 variant="outline"
@@ -273,14 +280,14 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
             {endsAt && <EndsAtBadge endsAt={endsAt} />}
             {!item && (
               <Typography as="span" className="text-xs text-muted-foreground">
-                Not in the local catalog cache yet. Open the listing or wait for the next check.
+                {ui('notInTheLocalCatalogCacheYetOpen')}
               </Typography>
             )}
           </div>
           <Button
             size="icon"
             variant="ghost"
-            aria-label="Remove from watchlist"
+            aria-label={ui('removeFromWatchlist')}
             disabled={watch.isMutating}
             onClick={() => void watch.toggle()}
             data-cy="watchlist-item-unwatch"
@@ -298,18 +305,25 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
 }
 
 function EndsAtBadge({ endsAt }: { endsAt: string }) {
+  const ui = useTranslations('MarketplaceWatchlist');
   // Captured once per mount: the countdown label reflects when the row
   // rendered, matching the page's visit-triggered freshness model.
   const [nowMs] = useState(() => Date.now());
   const endsMs = Date.parse(endsAt);
   const remaining = endsMs - nowMs;
   if (remaining <= 0) {
-    return <Badge variant="outline">Ended</Badge>;
+    return <Badge variant="outline">{ui('ended')}</Badge>;
   }
   const label =
     remaining < 48 * 60 * 60 * 1_000
-      ? `Ends in ${formatRemaining(remaining)}`
-      : `Ends ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(endsMs))}`;
+      ? ui('endsInValue1', { value1: String(formatRemaining(remaining)) })
+      : ui('endsValue1', {
+          value1: String(
+            new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
+              new Date(endsMs),
+            ),
+          ),
+        });
   const isEndingSoon = remaining < 24 * 60 * 60 * 1_000;
   return (
     <Badge variant="outline" className={isEndingSoon ? 'border-amber-500/50 text-warning-foreground' : undefined}>

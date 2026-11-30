@@ -15,6 +15,7 @@ import {
   UserRound,
   UserRoundPlus,
 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, isNavItemActive, MARKETPLACE_ROUTES, PROFILE_ROUTES, SETTINGS_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -60,6 +61,7 @@ type FooterNavItem = {
  * following pubky-app pattern.
  */
 export function MobileFooter({ className }: MobileFooterProps) {
+  const ui = useTranslations('MobileFooter');
   const pathname = usePathname();
   const isAuthenticated = useAuthStore((state) => Boolean(state.session));
   const setShowSignInDialog = useAuthStore((state) => state.setShowSignInDialog);
@@ -92,7 +94,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
             href: APP_ROUTES.MARKETPLACE,
             activePrefix: APP_ROUTES.MARKETPLACE,
             icon: Store,
-            label: socialHostNav ? 'Shop' : 'Market',
+            label: socialHostNav ? ui('shop') : ui('market'),
           },
         ]
       : [];
@@ -100,28 +102,28 @@ export function MobileFooter({ className }: MobileFooterProps) {
     {
       href: APP_ROUTES.HOME,
       icon: Home,
-      label: 'Home',
+      label: ui('home'),
     },
     {
       href: APP_ROUTES.SEARCH,
       icon: Search,
-      label: 'Search',
+      label: ui('search'),
     },
     {
       href: APP_ROUTES.HOT,
       icon: Flame,
-      label: 'Hot',
+      label: ui('hot'),
     },
     ...marketplaceNavItems,
     {
       href: APP_ROUTES.COLLECTIONS,
       activePrefix: APP_ROUTES.COLLECTIONS,
       icon: Library,
-      label: 'Collections',
+      label: ui('collections'),
     },
   ];
   const navItems = socialHostNav
-    ? [...socialNavItems, { href: SETTINGS_ROUTES.ACCOUNT, icon: Settings, label: 'Settings' }]
+    ? [...socialNavItems, { href: SETTINGS_ROUTES.ACCOUNT, icon: Settings, label: ui('settings') }]
     : socialNavItems;
   // Hide footer for guests only on non-explore routes. Core explore and dynamic public
   // routes (/home, /post/..., /profile/...) use the public explore footer.
@@ -161,7 +163,11 @@ export function MobileFooter({ className }: MobileFooterProps) {
               aria-label={
                 marketplaceLabel ??
                 (itemBadgeCount > 0
-                  ? `${item.label}, ${itemBadgeCount} ${itemBadgeCount === 1 ? 'item' : 'items'} in cart`
+                  ? ui('labelItembadgecountValue3InCart', {
+                      label: String(item.label),
+                      itemBadgeCount: String(itemBadgeCount),
+                      value3: String(itemBadgeCount === 1 ? 'item' : 'items'),
+                    })
                   : item.label)
               }
               className={cn(
@@ -194,7 +200,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
           <a
             href={getSocialHostUrl(APP_ROUTES.PROFILE)}
             target="_top"
-            aria-label="Profile"
+            aria-label={ui('profile')}
             data-cy="footer-nav-profile-btn"
             className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full"
           >
@@ -204,7 +210,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
               fallbackSeed={currentUserPubky || avatarName}
               size="lg"
               className="h-10 w-10 cursor-pointer sm:h-12 sm:w-12"
-              alt="Profile"
+              alt={ui('profile')}
             />
           </a>
         ) : isAuthenticated ? (
@@ -214,7 +220,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
                 data-cy="footer-nav-profile-btn"
                 variant="ghost"
                 size="icon"
-                aria-label="Account menu"
+                aria-label={ui('accountMenu')}
                 className="relative size-12 shrink-0 rounded-full"
               >
                 <AvatarWithFallback
@@ -223,7 +229,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
                   fallbackSeed={currentUserPubky || avatarName}
                   size="lg"
                   className="cursor-pointer"
-                  alt={'Profile'}
+                  alt={ui('profile')}
                 />
                 {accountUnread > 0 && (
                   <Badge
@@ -250,13 +256,13 @@ export function MobileFooter({ className }: MobileFooterProps) {
                   className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
                 >
                   <UserRound className="size-5 shrink-0" aria-hidden="true" />
-                  Profile
+                  {ui('profile')}
                 </a>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href={MARKETPLACE_ROUTES.NOTIFICATIONS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
                   <Bell className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">Notifications</span>
+                  <span className="flex-1">{ui('notifications')}</span>
                   {unreadNotifications > 0 && (
                     <span className="text-brand">{unreadNotifications > 21 ? '21+' : unreadNotifications}</span>
                   )}
@@ -265,7 +271,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
               <DropdownMenuItem asChild>
                 <Link href={APP_ROUTES.MESSAGES} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
                   <MessageCircle className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">Messages</span>
+                  <span className="flex-1">{ui('messages')}</span>
                   {unreadMessages > 0 && (
                     <span className="text-brand">{unreadMessages > 21 ? '21+' : unreadMessages}</span>
                   )}
@@ -278,13 +284,13 @@ export function MobileFooter({ className }: MobileFooterProps) {
                   className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
                 >
                   <FileText className="size-5 shrink-0" aria-hidden="true" />
-                  My posts
+                  {ui('myPosts')}
                 </a>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href={MARKETPLACE_ROUTES.SETTINGS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
                   <Settings className="size-5 shrink-0" aria-hidden="true" />
-                  Settings
+                  {ui('settings')}
                 </Link>
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -297,7 +303,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
               'items-center justify-center border bg-glass',
               socialHostNav ? 'size-11 shrink-0 sm:size-12' : 'size-12',
             )}
-            aria-label="Join Pubky"
+            aria-label={ui('joinPubky')}
             onClick={() => setShowSignInDialog(true)}
           >
             <UserRoundPlus className="size-6" />

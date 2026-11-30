@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertCircle, Check, Clock } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ChatMessageView } from '@/controllers/chat/chat.types';
@@ -23,6 +24,7 @@ export function ChatMessageBubble({
   /** The thread shows a chip once per run of messages about the same listing or order. */
   showContext?: boolean;
 }) {
+  const ui = useTranslations('ChatMessageBubble');
   const mine = message.direction === 'sent';
   const shownAt = message.clock_skewed ? message.received_at : message.sent_at;
   return (
@@ -59,14 +61,14 @@ export function ChatMessageBubble({
           message.last_error === 'peer_not_enabled' ? (
             <Typography as="span" size="xs" className="flex items-center gap-1 text-muted-foreground">
               <Clock className="size-3" aria-hidden="true" />
-              Waiting for them to set up messages
+              {ui('waitingForThemToSetUpMessages')}
             </Typography>
           ) : (
-            <Clock className="size-3 text-muted-foreground" aria-label="Sending" />
+            <Clock className="size-3 text-muted-foreground" aria-label={ui('sending')} />
           )
         ) : null}
         {mine && message.status === 'sent' ? (
-          <Check className="size-3 text-muted-foreground" aria-label="Sent" />
+          <Check className="size-3 text-muted-foreground" aria-label={ui('sent')} />
         ) : null}
         {mine && message.status === 'failed' ? (
           <>
@@ -76,7 +78,7 @@ export function ChatMessageBubble({
               className="flex items-center gap-1 text-destructive [.light_&]:text-error-foreground"
             >
               <AlertCircle className="size-3" aria-hidden="true" />
-              Not sent
+              {ui('notSent')}
             </Typography>
             {onRetry ? (
               <Button
@@ -86,7 +88,7 @@ export function ChatMessageBubble({
                 className="h-auto rounded-none border-0 p-0 text-xs font-medium text-foreground underline shadow-none"
                 onClick={() => onRetry(message.id)}
               >
-                Retry
+                {ui('retry')}
               </Button>
             ) : null}
           </>

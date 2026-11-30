@@ -1,4 +1,5 @@
 import { Link2, ShieldCheck, ShoppingBag, Unplug } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -22,6 +23,8 @@ const DISCONNECT_REVOKE: Readonly<Record<ConnectorProvider, string>> = {
  * the WooCommerce wording changes only the store name and the revoke path.
  */
 export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccessNotesProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceStoreAccessNotes');
   const store = CONNECTOR_PROVIDER_LABELS[provider];
 
   return (
@@ -31,18 +34,15 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
           <div className="flex items-center gap-3">
             <ShieldCheck className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              What Pubky can do with this connection
+              {ui('whatPubkyCanDoWithThisConnection')}
             </Heading>
           </div>
           <ul className="grid list-disc gap-1 pl-12 text-sm text-muted-foreground">
+            <li>{ui('readYourProductsStockAndLocationsSoYou')}</li>
             <li>
-              Read your products, stock and locations, so you can choose what to list on Pubky and keep stock in sync.
+              {ui('createAnOrderInYour')} {store} {ui('storeWhenSomeoneBuysOnPubkyItArrives')}
             </li>
-            <li>
-              Create an order in your {store} store when someone buys on Pubky. It arrives already paid, your stock goes
-              down, and your usual fulfilment runs.
-            </li>
-            <li>Read fulfilments, so tracking reaches the buyer.</li>
+            <li>{ui('readFulfilmentsSoTrackingReachesTheBuyer')}</li>
           </ul>
         </section>
 
@@ -50,12 +50,12 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
           <div className="flex items-center gap-3">
             <ShoppingBag className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              What happens on a sale
+              {ui('whatHappensOnASale')}
             </Heading>
           </div>
           <Typography as="p" className="pl-9 text-sm text-muted-foreground">
-            When someone buys on Pubky, the order is created in your {store} store as paid, your stock goes down, and
-            your usual fulfilment runs. Pubky never takes payments through {store}, and refunds go back through Pubky.
+            {ui('whenSomeoneBuysOnPubkyTheOrderIs')} {store} {ui('storeAsPaidYourStockGoesDownAnd')} {store}
+            {ui('andRefundsGoBackThroughPubky')}
           </Typography>
         </section>
 
@@ -63,12 +63,11 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
           <div className="flex items-center gap-3">
             <Link2 className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Buyer addresses
+              {ui('buyerAddresses')}
             </Heading>
           </div>
           <Typography as="p" className="pl-9 text-sm text-muted-foreground">
-            Buyers can choose at checkout to share their shipping address with your store. If they don&apos;t, the order
-            arrives without it, and you copy the address from your Pubky orders.
+            {ui('buyersCanChooseAtCheckoutToShareTheir')}
           </Typography>
         </section>
 
@@ -76,15 +75,15 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
           <div className="flex items-center gap-3">
             <Unplug className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Disconnect
+              {ui('disconnect')}
             </Heading>
           </div>
           <Typography as="p" className="pl-9 text-sm text-muted-foreground">
-            Disconnect removes Pubky&apos;s access straight away. {DISCONNECT_REVOKE[provider]}
+            {ui('disconnectRemovesPubkySAccessStraightAway')} {DISCONNECT_REVOKE[provider]}
           </Typography>
           {provider === 'shopify' && (
             <Typography as="p" className="pl-9 text-sm text-muted-foreground" data-testid="disconnect-detail-line">
-              {SHOPIFY_DISCONNECT_DETAIL}
+              {productText('weDeleteYourStoreAccessAndBuyerAddressKey')}
             </Typography>
           )}
         </section>

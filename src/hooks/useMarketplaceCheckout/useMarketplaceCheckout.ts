@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { getCommerceAdapterMode, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -22,6 +22,7 @@ import {
   type ShippingGroupView,
   useMarketplaceShippingGroups,
 } from '@/hooks/useMarketplaceShippingGroups/useMarketplaceShippingGroups';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
   BIND_FAIL_CANCEL_REASON,
   listingAggregatesFromCheckoutLines,
@@ -44,7 +45,7 @@ import {
   marketplaceShippingRefusalMessage,
 } from '@/libs/commerce/failure-messages';
 import { tracksVariantStock } from '@/libs/commerce/listing-variants';
-import { LOCKS_MIXED_CHECKOUT_COPY, locksCheckoutRoute } from '@/libs/commerce/locks-payment';
+import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import {
   commerceListingFulfillmentMethods,
   commerceListingProjectionChargesRecordTerms,
@@ -249,6 +250,8 @@ export function useMarketplaceCheckout(
   deliveryKeyBlock: DeliveryKeyBlock | null;
   rememberAddress: () => Promise<void>;
 } {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceCheckout');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Connecting a session replaces this store object; the flag below clears so
   // the cart's session-required card disappears without a submit attempt.
@@ -277,7 +280,7 @@ export function useMarketplaceCheckout(
     blocked: deliveryKeyBlock,
   } = useDeliveryKeyGate();
   const form = useForm<MarketplaceCheckoutData>({
-    resolver: zodResolver(marketplaceCheckoutSchema),
+    resolver: useLocalizedFormResolver(marketplaceCheckoutSchema),
     defaultValues: marketplaceCheckoutDefaults,
     mode: 'onTouched',
   });
@@ -612,7 +615,7 @@ export function useMarketplaceCheckout(
     } catch {
       // The order already succeeded; failing to update the local address book
       // must not look like a failed checkout.
-      toast({ variant: 'error', description: 'Checkout completed, but the address could not be saved.' });
+      toast({ variant: 'error', description: ui('checkoutCompletedButTheAddressCouldNotBe') });
     }
   };
 
@@ -631,7 +634,7 @@ export function useMarketplaceCheckout(
     if (isMarketplaceSessionRequiredError(checkoutError)) {
       setNeedsSession(true);
       setSessionError(MARKETPLACE_FAILURE_MESSAGES.session);
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+      toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
       return;
     }
     if (checkoutError instanceof AppError) {
@@ -645,7 +648,7 @@ export function useMarketplaceCheckout(
       });
       return;
     }
-    toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.checkout });
+    toast({ variant: 'error', description: productText('checkoutCouldNotBeCompleted') });
   };
 
   const createCheckout = async (
@@ -734,12 +737,14 @@ export function useMarketplaceCheckout(
       toast({
         variant: 'error',
         description: sawRemovedListing
-          ? `${MARKETPLACE_FAILURE_MESSAGES.listingRemoved} Nothing was reserved.`
+          ? ui('listingremovedNothingWasReserved', {
+              listingRemoved: String(MARKETPLACE_FAILURE_MESSAGES.listingRemoved),
+            })
           : sawChangedListing
-            ? 'A listing changed while you were checking out. Review your cart and try again.'
+            ? ui('aListingChangedWhileYouWereCheckingOut')
             : sawUnsyncedLocksLine
-              ? 'A Locks item in your cart could not be confirmed with the marketplace. Nothing was reserved. Try again in a moment.'
-              : "A listing in your cart isn't available for checkout right now. Nothing was reserved.",
+              ? ui('aLocksItemInYourCartCouldNot')
+              : ui('aListingInYourCartIsnTAvailable'),
       });
       return { ok: false };
     }
@@ -869,7 +874,7 @@ export function useMarketplaceCheckout(
     try {
       await clearCart();
     } catch {
-      toast({ variant: 'error', description: 'Checkout completed, but your cart could not be cleared.' });
+      toast({ variant: 'error', description: ui('checkoutCompletedButYourCartCouldNotBe') });
     }
   };
 
@@ -905,7 +910,7 @@ export function useMarketplaceCheckout(
     if (!items.length || isPaying || checkoutInFlight.current) return empty;
     const route = locksCheckoutRoute(getCommerceAdapterMode(), getPaykitServerApi(), items);
     if (route === 'mixed') {
-      toast({ variant: 'error', description: LOCKS_MIXED_CHECKOUT_COPY });
+      toast({ variant: 'error', description: productText('checkOutDigitalItemsUnlockedThroughLocksOnTheir') });
       return empty;
     }
     let outcome = empty;
@@ -934,7 +939,7 @@ export function useMarketplaceCheckout(
             buyerPubky: currentUserPubky,
           });
           if (createdIds.length === 0) {
-            toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.checkout });
+            toast({ variant: 'error', description: productText('checkoutCouldNotBeCompleted') });
             return;
           }
           const mode = getCommerceAdapterMode();
@@ -950,7 +955,7 @@ export function useMarketplaceCheckout(
           }
           if (!method) {
             await cancelCreatedCheckouts(createdIds);
-            toast({ variant: 'error', description: 'Choose a payment method to pay.' });
+            toast({ variant: 'error', description: ui('chooseAPaymentMethodToPay') });
             return;
           }
           const boundOrders: MarketplaceOrder[] = [];

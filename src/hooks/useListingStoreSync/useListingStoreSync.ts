@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getStoreSyncEnabled, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
@@ -72,6 +73,7 @@ function connectionDirection(sync: ConnectorSync, group: ConnectorSyncGroup): Co
  * as `failed`: the editor keeps the save held and offers `retry`, because saving without knowing could
  * publish a field that follows the store. */
 export function useListingStoreSync(listingId: string) {
+  const ui = useTranslations('useListingStoreSync');
   const sellerPubky = useAuthStore((auth) => auth.currentUserPubky);
   const marketplaceSession = useCommerceStore((commerce) => commerce.marketplaceSession);
   const enabled = getStoreSyncEnabled() && isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(sellerPubky);
@@ -161,7 +163,7 @@ export function useListingStoreSync(listingId: string) {
     } catch (error) {
       toast({
         variant: 'error',
-        title: 'Could not save this setting',
+        title: ui('couldNotSaveThisSetting'),
         description: connectorErrorMessage(error, 'Try again in a moment.'),
       });
       return null;

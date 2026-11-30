@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { commerceAttributeFieldsFor } from '@/config/taxonomy/taxonomy';
@@ -31,6 +31,7 @@ import {
 } from '@/hooks/useListingMediaManager/useListingMediaManager';
 import { useMeasurementSystem } from '@/hooks/useMeasurementSystem/useMeasurementSystem';
 import { usePaykitRecovery } from '@/hooks/usePaykitRecovery/usePaykitRecovery';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import type { ConnectorSyncGroup } from '@/libs/commerce/connectors';
 import {
   evaluateDurableListingPublishGuards,
@@ -113,6 +114,7 @@ export function useEditMarketplaceListing(
   listingId: string,
   options: UseEditMarketplaceListingOptions = {},
 ): UseEditMarketplaceListingResult {
+  const ui = useTranslations('useEditMarketplaceListing');
   const follows = options.follows ?? NO_FOLLOWED_GROUPS;
   const storeSyncReady = options.storeSyncReady !== false;
   // A save that is already running reads these when it commits, not the values it started with: a group that
@@ -137,7 +139,7 @@ export function useEditMarketplaceListing(
   const guardInputsRef = useRef<string | null>(null);
   const [publishGuardReady, setPublishGuardReady] = useState(!durablePublish);
   const form = useForm<CreateMarketplaceListingData>({
-    resolver: zodResolver(createMarketplaceListingSchema),
+    resolver: useLocalizedFormResolver(createMarketplaceListingSchema),
     defaultValues: createMarketplaceListingDefaults,
     mode: 'onChange',
   });
@@ -221,7 +223,7 @@ export function useEditMarketplaceListing(
       if (!options?.silent) {
         toast({
           variant: 'error',
-          description: 'Your store connection is still being checked. Try again in a moment.',
+          description: ui('yourStoreConnectionIsStillBeingCheckedTry'),
         });
       }
       return null;
@@ -248,7 +250,7 @@ export function useEditMarketplaceListing(
         if (!(groups.price || groups.variants) || data.variants.length === record.variants.length) return false;
         toast({
           variant: 'error',
-          description: 'Variants cannot be added or removed here while they, or their prices, follow your store.',
+          description: ui('variantsCannotBeAddedOrRemovedHereWhile'),
         });
         return true;
       };
@@ -273,7 +275,7 @@ export function useEditMarketplaceListing(
           if (!options?.silent) {
             toast({
               variant: 'error',
-              description: 'Your store connection changed while saving. Try again in a moment.',
+              description: ui('yourStoreConnectionChangedWhileSavingTryAgain'),
             });
           }
           return;
@@ -294,19 +296,21 @@ export function useEditMarketplaceListing(
         savedListingId = `${currentUserPubky}:${updated.listingId}`;
         if (!options?.silent) {
           if (verified) {
-            toast({ title: 'Listing updated', description: `Revision ${updated.revision} is now published.` });
+            toast({
+              title: ui('listingUpdated'),
+              description: ui('revisionRevisionIsNowPublished', { revision: String(updated.revision) }),
+            });
           } else {
             // Acked write, read-back lagging — never "Could not save", which
             // sends the seller into a re-save that bumps the revision again.
             toast({
-              title: 'Changes saved — confirmation pending',
-              description:
-                'Your homeserver accepted the update but has not served it back yet. Check the listing in a moment before saving again.',
+              title: ui('changesSavedConfirmationPending'),
+              description: ui('yourHomeserverAcceptedTheUpdateButHasNot'),
             });
           }
         }
       } catch {
-        toast({ variant: 'error', description: 'Could not save these changes.' });
+        toast({ variant: 'error', description: ui('couldNotSaveTheseChanges') });
       }
     })();
 

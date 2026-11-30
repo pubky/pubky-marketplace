@@ -128,8 +128,7 @@ revision. Name skipped checks and their prerequisites. Local hooks do not replac
 
 ## Legacy and Removed Patterns
 
-- i18n infrastructure was removed. New copy is inline US English; do not restore `next-intl`, message catalogs,
-  `useTranslations` or a replacement message registry. Older branches follow `migrations/2305-i18n-conflict-guide.md`.
+- Keep user-facing product copy in the next-intl catalogs. Use the same message keys and interpolation arguments in every supported language. Preserve user-authored content. English (US) is the source. The manual selector belongs in Settings. The shared glossary lives in the Pubky App repository under `docs/localization.md`.
 - Some hooks still hand-roll local-read/fetch coordination. For new standard local-first reads, use the documented
   `useLocalFirstQuery` pattern; assess behavior before migrating an existing hook and keep unrelated migrations separate.
 - Historical cookie/vibe session documents describe old protocols. Current UI sign-in and App/Shop lifecycle rules live

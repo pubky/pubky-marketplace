@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { FooterLinks } from '@/atoms/FooterLinks/FooterLinks';
 import { Link } from '@/atoms/Link/Link';
 import { COMPLAINT_EMAIL, LEGAL_ENTITY_NAME } from '@/config/legal';
@@ -14,25 +15,27 @@ import { DialogTerms } from '@/organisms/DialogTerms/DialogTerms';
  * A top-level Shop renders nothing: the Terms, Privacy Policy and entity are in its Settings.
  */
 export function EmbeddedLegalFooter() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('EmbeddedLegalFooter');
   const isEmbedded = useIsEmbedded();
   if (!isEmbedded) return null;
 
   return (
     <footer
-      aria-label="Legal"
+      aria-label={ui('legal')}
       data-testid="embedded-legal-footer"
       className="m-auto flex w-full max-w-(--container-max-width) flex-col gap-1 px-6 pt-2 pb-8 xl:px-0"
     >
       <FooterLinks>
-        {`Pubky Market is provided by ${LEGAL_ENTITY_NAME} · `}
+        {ui('pubkyMarketIsProvidedByLegalEntityName', { LEGAL_ENTITY_NAME: String(LEGAL_ENTITY_NAME) })}
         <DialogTerms />
         {' · '}
         <DialogPrivacy />
       </FooterLinks>
       <FooterLinks>
-        {'Complaints: '}
-        <Link href={`mailto:${COMPLAINT_EMAIL}`}>{COMPLAINT_EMAIL}</Link>
-        {' · To report a listing, open it and choose Report listing.'}
+        {ui('complaints') + ' '}
+        <Link href={`mailto:${COMPLAINT_EMAIL}`}>{productText('reportSynonymTo')}</Link>
+        {' ' + ui('toReportAListingOpenItAndChoose')}
       </FooterLinks>
     </footer>
   );

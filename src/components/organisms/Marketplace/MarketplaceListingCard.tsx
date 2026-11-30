@@ -2,6 +2,7 @@
 
 import { type CSSProperties, useState } from 'react';
 import { Bell, Clock3, Gavel, Heart, PackageX, Star } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -13,7 +14,6 @@ import { useCommerceFavorite } from '@/hooks/useCommerceFavorite/useCommerceFavo
 import type { MarketplaceCatalogItem } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
 import { useMarketplaceLiveBid } from '@/hooks/useMarketplaceLiveBid/useMarketplaceLiveBid';
 import { useMarketplaceFirstMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
-import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import { formatCommerceCondition, formatCommerceMoney } from '@/libs/commerce/format';
 import { cn } from '@/libs/utils/utils';
 import { MarketplaceCategoryIcon } from '@/molecules/Marketplace/MarketplaceCategoryIcon';
@@ -55,6 +55,8 @@ export interface MarketplaceListingCardProps {
  * guessing.
  */
 export function MarketplaceListingCard({ listing, shopName, layout = 'grid', index = 0 }: MarketplaceListingCardProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceListingCard');
   const background = MEDIA_BACKGROUNDS[colorIndex(listing.listingId)];
   const isAuction = listing.saleFormat === 'auction';
   const {
@@ -90,7 +92,7 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
         } as CSSProperties
       }
       onMouseEnter={() => setHoverRotation(Math.random() * 14 - 7)}
-      aria-label={`View ${listing.title}`}
+      aria-label={ui('viewTitle', { title: String(listing.title) })}
     >
       <Card
         ref={liveBidRef}
@@ -130,11 +132,11 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
             ) : (
               <Star aria-hidden="true" className="size-3" />
             )}
-            {isAuction ? 'Auction' : isSoldOut ? 'Sold out' : isReserved ? 'Held' : 'Buy now'}
+            {isAuction ? ui('auction') : isSoldOut ? ui('soldOut') : isReserved ? ui('held') : ui('buyNow')}
           </Badge>
           <button
             type="button"
-            aria-label={watch.isFavorite ? 'Remove from watchlist' : 'Add to watchlist'}
+            aria-label={watch.isFavorite ? ui('removeFromWatchlist') : ui('addToWatchlist')}
             aria-pressed={watch.isFavorite}
             disabled={watch.isMutating}
             data-cy="marketplace-card-watch-toggle"
@@ -154,7 +156,7 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
           </button>
           {listing.auction && (
             <Badge variant="secondary" className="absolute right-3 bottom-3 bg-background/85 backdrop-blur-md">
-              Ends {formatAuctionEnd(listing.auction.endsAt)}
+              {ui('ends')} {formatAuctionEnd(listing.auction.endsAt)}
             </Badge>
           )}
         </div>
@@ -171,18 +173,18 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
               </Typography>
               {isAuction && (
                 <Typography as="span" className="text-xs text-secondary-foreground">
-                  {hasLiveBid ? 'Current bid' : 'Starting bid'}
+                  {hasLiveBid ? ui('currentBid') : ui('startingBid')}
                 </Typography>
               )}
               {hasLiveBid && (
                 <Typography as="span" className="text-xs text-secondary-foreground">
-                  {bid.bidCount} {bid.bidCount === 1 ? 'bid' : 'bids'}
+                  {bid.bidCount} {bid.bidCount === 1 ? ui('bid') : ui('bids')}
                 </Typography>
               )}
             </div>
             {listing.auction?.buyNowPrice && (
               <Typography as="p" className="text-xs text-secondary-foreground">
-                {`Buy now ${formatCommerceMoney(listing.auction.buyNowPrice)}`}
+                {ui('buyNowValue1', { value1: String(formatCommerceMoney(listing.auction.buyNowPrice)) })}
               </Typography>
             )}
           </div>
@@ -194,12 +196,12 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
               <MarketplaceSnippetRating snippet={listing.listingReputation} />
             ) : (
               <Typography as="p" className="text-xs text-secondary-foreground">
-                No rating yet
+                {ui('noRatingYet')}
               </Typography>
             )}
             {isReserved && (
               <Typography as="p" className="text-xs text-secondary-foreground">
-                {CHECKOUT_HOLD_COPY.listingReserved}
+                {productText('anotherBuyerIsCurrentlyPayingForThisItemIf')}
               </Typography>
             )}
           </div>

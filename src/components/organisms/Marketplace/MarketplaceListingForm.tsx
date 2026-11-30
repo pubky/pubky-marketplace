@@ -16,6 +16,8 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Controller, useFieldArray, type UseFormReturn, useWatch } from 'react-hook-form';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -70,15 +72,9 @@ import {
 } from '@/hooks/useMarketplaceShippingPresets/useMarketplaceShippingPresets.types';
 import { auctionDurationLabel, auctionDurationOptionLabel } from '@/libs/commerce/auction-duration';
 import type { ConnectorSyncGroup } from '@/libs/commerce/connectors';
-import { DIGITAL_DELIVERY_COPY } from '@/libs/commerce/digital';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { isListingDraftSectionId, type ListingDraftSectionId } from '@/libs/commerce/listing-drafts';
-import {
-  LISTING_PUBLISH_BLOCK_COPY,
-  LISTING_PUBLISH_GUARD_CHECKING,
-  type ListingPublishBlockReason,
-} from '@/libs/commerce/listing-publish-guards';
-import { PICKUP_NOTHING_PUBLISHED_TOAST, PICKUP_REVERT_FAILED_TOAST } from '@/libs/commerce/pickup';
+import { LISTING_PUBLISH_BLOCK_COPY, type ListingPublishBlockReason } from '@/libs/commerce/listing-publish-guards';
 import {
   AMOUNT_EXAMPLES,
   amountInputExample,
@@ -201,6 +197,8 @@ export function MarketplaceListingForm({
   onSessionConnected,
   sidebarFooter,
 }: MarketplaceListingFormProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceListingForm');
   const {
     items: mediaItems,
     maxPhotos,
@@ -442,7 +440,9 @@ export function MarketplaceListingForm({
     }
     toast({
       variant: 'error',
-      description: reverted ? PICKUP_NOTHING_PUBLISHED_TOAST : PICKUP_REVERT_FAILED_TOAST,
+      description: reverted
+        ? productText('theMeetingPointCouldNotBeSavedSoThe')
+        : productText('theMeetingPointCouldNotBeSavedRefreshThe'),
     });
   };
   const submitListing = async () => {
@@ -452,14 +452,14 @@ export function MarketplaceListingForm({
       if (editor.capability === 'loading' || editor.readState === 'loading') {
         toast({
           variant: 'error',
-          description: 'Wait for pickup details to finish loading before saving.',
+          description: ui('waitForPickupDetailsToFinishLoadingBefore'),
         });
         return;
       }
       if (editor.capability === 'available' && editor.readState === 'failed') {
         toast({
           variant: 'error',
-          description: 'The saved pickup details could not be read, so the listing was not saved.',
+          description: ui('theSavedPickupDetailsCouldNotBeRead'),
         });
         return;
       }
@@ -467,15 +467,14 @@ export function MarketplaceListingForm({
         if (!editor.hasSavedDetails && !editor.isDirty) {
           toast({
             variant: 'error',
-            description:
-              'Add a meeting point before saving a pickup listing. Buyers can otherwise place an order with nowhere to meet.',
+            description: ui('addAMeetingPointBeforeSavingAPickup'),
           });
           return;
         }
         if (editor.isDirty) {
           const valid = await editor.validate();
           if (!valid) {
-            toast({ variant: 'error', description: 'Fix the pickup details before saving the listing.' });
+            toast({ variant: 'error', description: ui('fixThePickupDetailsBeforeSavingTheListing') });
             return;
           }
         }
@@ -536,14 +535,14 @@ export function MarketplaceListingForm({
 
         <ListingFormSection
           id="listing-section-photos"
-          title="Photos"
-          description={`Up to ${media.maxPhotos} photos. The first photo is the cover buyers see everywhere. Metadata is stripped before publication.`}
+          title={ui('photos')}
+          description={ui('upToMaxphotosPhotosTheFirstPhotoIs', { maxPhotos: String(media.maxPhotos) })}
           complete={sectionStatuses['listing-section-photos']}
           dropZone={photoDrop}
         >
           {storeFollow('content')}
           {mediaItems.length > 0 && (
-            <ul className="flex flex-col gap-3" aria-label="Listing photos in display order">
+            <ul className="flex flex-col gap-3" aria-label={ui('listingPhotosInDisplayOrder')}>
               {mediaItems.map((item, index) => (
                 <ListingPhotoRow
                   key={item.key}
@@ -567,7 +566,8 @@ export function MarketplaceListingForm({
             onClick={choose}
           >
             <ImagePlus className="size-4" />
-            Add photos ({mediaItems.length}/{maxPhotos})
+            {ui('addPhotos')}
+            {mediaItems.length}/{maxPhotos})
           </Button>
           <input
             ref={inputRef}
@@ -586,24 +586,24 @@ export function MarketplaceListingForm({
 
         <ListingFormSection
           id="listing-section-item"
-          title="Item"
-          description="Describe what the buyer receives and classify it for marketplace discovery."
+          title={ui('item')}
+          description={ui('describeWhatTheBuyerReceivesAndClassifyIt')}
           complete={sectionStatuses['listing-section-item']}
         >
           <ControlledInputField
             name={CREATE_MARKETPLACE_LISTING_FIELDS.TITLE}
             markRequired={PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.TITLE)}
             control={form.control}
-            label="Title"
-            placeholder="What are you selling?"
+            label={ui('title')}
+            placeholder={ui('whatAreYouSelling')}
             disabled={isPublishing || followsContent}
           />
           <ControlledTextareaField
             name={CREATE_MARKETPLACE_LISTING_FIELDS.DESCRIPTION}
             markRequired={PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.DESCRIPTION)}
             control={form.control}
-            label="Description"
-            placeholder="Condition, provenance, measurements, and anything a buyer should know"
+            label={ui('description')}
+            placeholder={ui('conditionProvenanceMeasurementsAndAnythingABuyerShould')}
             rows={6}
             disabled={isPublishing || followsContent}
           />
@@ -625,29 +625,29 @@ export function MarketplaceListingForm({
             <FormSelect
               form={form}
               name={CREATE_MARKETPLACE_LISTING_FIELDS.CONDITION}
-              label="Condition"
+              label={ui('condition')}
               disabled={isPublishing}
               options={[
-                { value: 'new', label: 'New' },
-                { value: 'like_new', label: 'Like new' },
-                { value: 'excellent', label: 'Excellent' },
-                { value: 'good', label: 'Good' },
-                { value: 'fair', label: 'Fair' },
-                { value: 'for_parts', label: 'For parts' },
+                { value: 'new', label: ui('new') },
+                { value: 'like_new', label: ui('likeNew') },
+                { value: 'excellent', label: ui('excellent') },
+                { value: 'good', label: ui('good') },
+                { value: 'fair', label: ui('fair') },
+                { value: 'for_parts', label: ui('forParts') },
               ]}
             />
             <ControlledInputField
               name={CREATE_MARKETPLACE_LISTING_FIELDS.COUNTRY_CODE}
               markRequired={PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.COUNTRY_CODE)}
               control={form.control}
-              label="Country"
-              placeholder="Two-letter code"
+              label={ui('country')}
+              placeholder={ui('twoLetterCode')}
               disabled={isPublishing}
             />
             <ControlledInputField
               name={CREATE_MARKETPLACE_LISTING_FIELDS.REGION}
               control={form.control}
-              label="Region (optional)"
+              label={ui('regionOptional')}
               placeholder="NY"
               disabled={isPublishing}
             />
@@ -656,8 +656,8 @@ export function MarketplaceListingForm({
 
         <ListingFormSection
           id="listing-section-price"
-          title="Price & format"
-          description="Choose the sale format, price, and inventory options."
+          title={ui('priceFormat')}
+          description={ui('chooseTheSaleFormatPriceAndInventoryOptions')}
           complete={sectionStatuses['listing-section-price']}
         >
           {storeFollow('price')}
@@ -666,14 +666,16 @@ export function MarketplaceListingForm({
             <FormSelect
               form={form}
               name={CREATE_MARKETPLACE_LISTING_FIELDS.SALE_FORMAT}
-              label="Sale format"
+              label={ui('saleFormat')}
               disabled={isPublishing || isEdit}
               options={[
-                { value: 'fixed_price', label: 'Buy now' },
+                { value: 'fixed_price', label: ui('buyNow') },
                 {
                   value: 'auction',
                   label:
-                    auctionDurations.length === 1 ? `${auctionDurationLabel(auctionDurations[0])} auction` : 'Auction',
+                    auctionDurations.length === 1
+                      ? ui('value1Auction', { value1: String(auctionDurationLabel(auctionDurations[0])) })
+                      : ui('auction'),
                 },
               ]}
             />
@@ -681,7 +683,7 @@ export function MarketplaceListingForm({
               <FormSelect
                 form={form}
                 name={CREATE_MARKETPLACE_LISTING_FIELDS.AUCTION_DURATION}
-                label="Auction length"
+                label={ui('auctionLength')}
                 disabled={isPublishing}
                 options={auctionDurations.map((minutes) => ({
                   value: String(minutes),
@@ -692,7 +694,7 @@ export function MarketplaceListingForm({
             <FormSelect
               form={form}
               name={CREATE_MARKETPLACE_LISTING_FIELDS.CURRENCY}
-              label="Pricing currency"
+              label={ui('pricingCurrency')}
               disabled={isPublishing || saleTermsLocked || followsPrice}
               options={LISTING_CURRENCY_CODES.map((code) => ({
                 value: code,
@@ -700,43 +702,49 @@ export function MarketplaceListingForm({
               }))}
             />
             <ControlledInputField
+              decimal
               name={CREATE_MARKETPLACE_LISTING_FIELDS.PRICE}
               markRequired={PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PRICE)}
               control={form.control}
-              label={saleFormat === 'auction' ? `Starting price (${priceUnit})` : `Price (${priceUnit})`}
+              label={
+                saleFormat === 'auction'
+                  ? ui('startingPricePriceunit', { priceUnit: String(priceUnit) })
+                  : ui('pricePriceunit', { priceUnit: String(priceUnit) })
+              }
               placeholder={pricePlaceholder}
               disabled={isPublishing || saleTermsLocked || followsPrice}
             />
             {saleFormat === 'auction' && (
               <ControlledInputField
+                decimal
                 name={CREATE_MARKETPLACE_LISTING_FIELDS.RESERVE_PRICE}
                 control={form.control}
-                label={`Reserve price (${priceUnit})`}
-                placeholder="Optional"
+                label={ui('reservePricePriceunit', { priceUnit: String(priceUnit) })}
+                placeholder={ui('optional')}
                 disabled={isPublishing || saleTermsLocked}
               />
             )}
           </div>
           {currency === 'BTC' && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              Bitcoin prices are entered in whole base units: 150000 publishes as ₿150,000.
+              {ui('bitcoinPricesAreEnteredInWholeBaseUnits')}
             </Typography>
           )}
           {isEdit && (
             <Typography as="p" className="text-sm text-muted-foreground">
               {saleTermsLocked
-                ? 'Auction terms (format, starting price, and schedule) are fixed once the auction is published.'
-                : 'The sale format cannot change after publishing.'}
+                ? ui('auctionTermsFormatStartingPriceAndScheduleAre')
+                : ui('theSaleFormatCannotChangeAfterPublishing')}
             </Typography>
           )}
 
           <div className="flex items-center justify-between gap-4">
             <div>
               <Typography as="h3" className="font-semibold">
-                Variants and inventory
+                {ui('variantsAndInventory')}
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Up to three option dimensions with independent SKU, price, and quantity.
+                {ui('upToThreeOptionDimensionsWithIndependentSku')}
               </Typography>
             </div>
             <Button
@@ -764,7 +772,7 @@ export function MarketplaceListingForm({
               }
             >
               <Plus className="size-4" />
-              Add variant
+              {ui('addVariant')}
             </Button>
           </div>
 
@@ -774,36 +782,36 @@ export function MarketplaceListingForm({
                 <ControlledInputField
                   name={`variants.${index}.sku`}
                   control={form.control}
-                  label="Seller SKU"
-                  placeholder="BOOTS-42"
+                  label={ui('sellerSku')}
+                  placeholder={ui('boots42')}
                   disabled={isPublishing || followsVariants}
                 />
                 <ControlledInputField
                   name={`variants.${index}.size`}
                   control={form.control}
-                  label="Size"
+                  label={ui('size')}
                   placeholder="42"
                   disabled={isPublishing || followsVariants}
                 />
                 <ControlledInputField
                   name={`variants.${index}.color`}
                   control={form.control}
-                  label="Color"
-                  placeholder="Brown"
+                  label={ui('color')}
+                  placeholder={ui('brown')}
                   disabled={isPublishing || followsVariants}
                 />
                 <ControlledInputField
                   name={`variants.${index}.style`}
                   control={form.control}
-                  label="Style"
-                  placeholder="Classic"
+                  label={ui('style')}
+                  placeholder={ui('classic')}
                   disabled={isPublishing || followsVariants}
                 />
                 {fulfillment === 'digital' ? (
                   <div className="flex flex-col gap-3">
                     <Checkbox
                       id={`listing-variant-${index}-unlimited`}
-                      label="Unlimited"
+                      label={ui('unlimited')}
                       checked={formValues.variants[index]?.unlimited === true}
                       disabled={isPublishing}
                       onCheckedChange={(checked) => {
@@ -816,7 +824,7 @@ export function MarketplaceListingForm({
                     {formValues.variants[index]?.unlimited ? (
                       <Container className="gap-2">
                         <Label htmlFor={`variants.${index}.quantity`} className={FORM_LABEL_CLASSES}>
-                          Quantity
+                          {ui('quantity')}
                         </Label>
                         <Input
                           theme="dashed"
@@ -830,7 +838,7 @@ export function MarketplaceListingForm({
                       <ControlledInputField
                         name={`variants.${index}.quantity`}
                         control={form.control}
-                        label="Quantity"
+                        label={ui('quantity')}
                         placeholder="1"
                         disabled={isPublishing}
                       />
@@ -840,7 +848,7 @@ export function MarketplaceListingForm({
                   <ControlledInputField
                     name={`variants.${index}.quantity`}
                     control={form.control}
-                    label="Quantity"
+                    label={ui('quantity')}
                     placeholder="1"
                     disabled={isPublishing}
                   />
@@ -848,8 +856,8 @@ export function MarketplaceListingForm({
                 <ControlledInputField
                   name={`variants.${index}.priceOverride`}
                   control={form.control}
-                  label={`Price override (${priceUnit})`}
-                  placeholder="Optional"
+                  label={ui('priceOverridePriceunit', { priceUnit: String(priceUnit) })}
+                  placeholder={ui('optional')}
                   disabled={isPublishing || followsPrice}
                 />
                 {variants.fields.length > 1 && (
@@ -858,7 +866,7 @@ export function MarketplaceListingForm({
                     size="icon"
                     variant="ghost"
                     className="absolute top-2 right-2 rounded-full"
-                    aria-label={`Remove variant ${index + 1}`}
+                    aria-label={ui('removeVariantValue1', { value1: String(index + 1) })}
                     disabled={isPublishing || followsVariants || followsPrice}
                     onClick={() => variants.remove(index)}
                   >
@@ -872,8 +880,8 @@ export function MarketplaceListingForm({
 
         <ListingFormSection
           id="listing-section-shipping"
-          title="Delivery & returns"
-          description="Ship the item, offer local pickup, deliver it digitally, or any mix. Shipping requires the shipping details and package size; the other options skip those fields."
+          title={ui('deliveryReturns')}
+          description={ui('shipTheItemOfferLocalPickupDeliverIt')}
           complete={sectionStatuses['listing-section-shipping']}
         >
           <div className="grid gap-5 sm:grid-cols-2">
@@ -890,12 +898,12 @@ export function MarketplaceListingForm({
             <FormSelect
               form={form}
               name={CREATE_MARKETPLACE_LISTING_FIELDS.RETURN_DAYS}
-              label="Returns"
+              label={ui('returns')}
               disabled={isPublishing}
               options={[
-                { value: '30', label: '30 days' },
-                { value: '14', label: '14 days' },
-                { value: 'none', label: 'Final sale' },
+                { value: '30', label: ui('30Days') },
+                { value: '14', label: ui('14Days') },
+                { value: 'none', label: ui('finalSale') },
               ]}
             />
           </div>
@@ -903,22 +911,22 @@ export function MarketplaceListingForm({
             <Skeleton
               className="h-11 w-full"
               data-testid="pickup-capability-skeleton"
-              aria-label="Checking pickup availability"
+              aria-label={ui('checkingPickupAvailability')}
             />
           )}
           {saleFormat === 'auction' && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              {DIGITAL_DELIVERY_COPY.auctionsShipOnly}
+              {productText('auctionsShipOnlyPickupAndDigitalDeliveryAreAvailable')}
             </Typography>
           )}
           {pickupAvailable === false && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              Local pickup is not available on this deployment.
+              {ui('localPickupIsNotAvailableOnThisDeployment')}
             </Typography>
           )}
           {digitalAvailable === false && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              {DIGITAL_DELIVERY_COPY.unavailable}
+              {productText('digitalDeliveryIsnTAvailableOnThisDeployment')}
             </Typography>
           )}
           {/* The note above already says when the deployment cannot deliver. */}
@@ -933,7 +941,7 @@ export function MarketplaceListingForm({
           )}
           {delivery.digital && !isEdit && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              Publish first, then set how buyers receive it from the listing&apos;s edit page.
+              {ui('publishFirstThenSetHowBuyersReceiveIt')}
             </Typography>
           )}
           {delivery.digital && acceptsPaypal && (
@@ -943,7 +951,7 @@ export function MarketplaceListingForm({
               data-testid="listing-digital-paypal-warning"
               className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-notice-foreground"
             >
-              {DIGITAL_DELIVERY_COPY.paypalWarning}
+              {productText('paypalCanReversePaymentsAfterDeliveryAndDoesNot')}
             </Typography>
           )}
 
@@ -962,7 +970,7 @@ export function MarketplaceListingForm({
           )}
           {delivery.pickup && !isEdit && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              Publish first, then add your meeting point from the listing&apos;s edit page.
+              {ui('publishFirstThenAddYourMeetingPointFrom')}
             </Typography>
           )}
 
@@ -985,17 +993,18 @@ export function MarketplaceListingForm({
                     <ControlledInputField
                       name={CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_LABEL}
                       control={form.control}
-                      label="Shipping label"
-                      placeholder="Standard shipping"
+                      label={ui('shippingLabel')}
+                      placeholder={ui('standardShipping')}
                       disabled={isPublishing}
                     />
                     <div className="grid gap-2">
                       <ControlledInputField
+                        decimal
                         name={CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PRICE}
                         // A flat rate is required unless shipping is free.
                         markRequired={!freeShipping}
                         control={form.control}
-                        label={`Flat shipping (${priceUnit})`}
+                        label={ui('flatShippingPriceunit', { priceUnit: String(priceUnit) })}
                         placeholder={amountInputExample(assetForListingCurrency(currency), AMOUNT_EXAMPLES.shipping)}
                         disabled={isPublishing || freeShipping}
                       />
@@ -1007,21 +1016,21 @@ export function MarketplaceListingForm({
                           onCheckedChange={(checked) => setFreeShipping(checked === true)}
                         />
                         <Label htmlFor="listing-free-shipping" className="cursor-pointer text-sm">
-                          Free shipping
+                          {ui('freeShipping')}
                         </Label>
                       </div>
                     </div>
                     <ControlledInputField
                       name={CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MIN_DAYS}
                       control={form.control}
-                      label="Delivery estimate min (days)"
+                      label={ui('deliveryEstimateMinDays')}
                       placeholder="3"
                       disabled={isPublishing}
                     />
                     <ControlledInputField
                       name={CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MAX_DAYS}
                       control={form.control}
-                      label="Delivery estimate max (days)"
+                      label={ui('deliveryEstimateMaxDays')}
                       placeholder="7"
                       disabled={isPublishing}
                     />
@@ -1036,13 +1045,13 @@ export function MarketplaceListingForm({
                         aria-describedby="listing-save-delivery-preset-hint"
                       />
                       <Label htmlFor="listing-save-delivery-preset" className="cursor-pointer text-sm">
-                        Save delivery details as preset
+                        {ui('saveDeliveryDetailsAsPreset')}
                       </Label>
                     </div>
                     <Typography as="p" id="listing-save-delivery-preset-hint" className="text-sm text-muted-foreground">
                       {freeShipping
-                        ? 'Presets hold a paid flat rate; free shipping cannot be saved as one.'
-                        : 'Saves the shipping label, flat rate and delivery estimates on this device when you save the listing.'}
+                        ? ui('presetsHoldAPaidFlatRateFreeShipping')
+                        : ui('savesTheShippingLabelFlatRateAndDelivery')}
                     </Typography>
                   </div>
                 </>
@@ -1052,14 +1061,14 @@ export function MarketplaceListingForm({
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WEIGHT}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WEIGHT)}
                   control={form.control}
-                  label={`Weight (${weightUnitLabel(measurementSystem)})`}
+                  label={ui('weightValue1', { value1: String(weightUnitLabel(measurementSystem)) })}
                   placeholder={isImperial ? '42.3' : '1200'}
                   disabled={isPublishing}
                 />
               </div>
               <div className="flex items-center gap-2" data-cy="marketplace-package-units-toggle">
                 <Typography as="span" className="text-sm text-muted-foreground">
-                  Units
+                  {ui('units')}
                 </Typography>
                 <Button
                   type="button"
@@ -1070,7 +1079,7 @@ export function MarketplaceListingForm({
                   disabled={isPublishing}
                   onClick={() => switchMeasurementSystem('imperial')}
                 >
-                  in / oz
+                  {ui('inOz')}
                 </Button>
                 <Button
                   type="button"
@@ -1081,7 +1090,7 @@ export function MarketplaceListingForm({
                   disabled={isPublishing}
                   onClick={() => switchMeasurementSystem('metric')}
                 >
-                  cm / g
+                  {ui('cmG')}
                 </Button>
               </div>
               <div className="grid gap-5 sm:grid-cols-3">
@@ -1089,7 +1098,7 @@ export function MarketplaceListingForm({
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_LENGTH}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_LENGTH)}
                   control={form.control}
-                  label={`Length (${dimensionUnitLabel(measurementSystem)})`}
+                  label={ui('lengthValue1', { value1: String(dimensionUnitLabel(measurementSystem)) })}
                   placeholder={isImperial ? '13.8' : '35.0'}
                   disabled={isPublishing}
                 />
@@ -1097,7 +1106,7 @@ export function MarketplaceListingForm({
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WIDTH}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WIDTH)}
                   control={form.control}
-                  label={`Width (${dimensionUnitLabel(measurementSystem)})`}
+                  label={ui('widthValue1', { value1: String(dimensionUnitLabel(measurementSystem)) })}
                   placeholder={isImperial ? '9.8' : '25.0'}
                   disabled={isPublishing}
                 />
@@ -1105,13 +1114,15 @@ export function MarketplaceListingForm({
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_HEIGHT}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_HEIGHT)}
                   control={form.control}
-                  label={`Height (${dimensionUnitLabel(measurementSystem)})`}
+                  label={ui('heightValue1', { value1: String(dimensionUnitLabel(measurementSystem)) })}
                   placeholder={isImperial ? '5.9' : '15.0'}
                   disabled={isPublishing}
                 />
               </div>
               <Typography as="p" className="text-sm text-muted-foreground">
-                {`Package details are entered in ${isImperial ? 'inches and ounces' : 'centimeters and grams'} (your measurement preference) and stored exactly in millimeters and grams.`}
+                {ui('packageDetailsAreEnteredInValue1YourMeasurement', {
+                  value1: String(isImperial ? 'inches and ounces' : 'centimeters and grams'),
+                })}
               </Typography>
             </>
           )}
@@ -1119,8 +1130,8 @@ export function MarketplaceListingForm({
 
         <ListingFormSection
           id="listing-section-review"
-          title="Review & publish"
-          description="Publish is available after title, price, category, and at least one photo are ready."
+          title={ui('reviewPublish')}
+          description={ui('publishIsAvailableAfterTitlePriceCategoryAnd')}
           complete={sectionStatuses['listing-section-review']}
         >
           <ReviewPublishChecklist
@@ -1145,7 +1156,7 @@ export function MarketplaceListingForm({
           />
           {!publishGuardReady ? (
             <Typography id="listing-publish-guard" as="p" className="text-sm text-muted-foreground">
-              {LISTING_PUBLISH_GUARD_CHECKING}
+              {productText('checkingPaymentSettings')}
             </Typography>
           ) : publishBlocked ? (
             <ListingPublishGuardNotice
@@ -1165,7 +1176,13 @@ export function MarketplaceListingForm({
             disabled={isPublishing || !canPublish}
             aria-describedby={!publishGuardReady || publishBlocked ? 'listing-publish-guard' : undefined}
           >
-            {isEdit ? (isPublishing ? 'Saving…' : 'Save changes') : isPublishing ? 'Publishing…' : 'Publish listing'}
+            {isEdit
+              ? isPublishing
+                ? ui('saving')
+                : ui('saveChanges')
+              : isPublishing
+                ? ui('publishing')
+                : ui('publishListing')}
           </Button>
         </ListingFormSection>
         {sidebarFooter && <div className="border-t border-border pt-6 lg:hidden">{sidebarFooter}</div>}
@@ -1185,9 +1202,10 @@ function SectionProgressRail({
   sectionStatuses: Record<ListingFormSectionId, boolean>;
   onNavigate: (sectionId: ListingFormSectionId) => void;
 }) {
+  const ui = useTranslations('MarketplaceListingForm');
   return (
     <aside className="sticky top-(--header-offset-main) z-10 hidden h-fit flex-col gap-6 self-start rounded-xl bg-background/95 py-1 backdrop-blur lg:flex">
-      <nav aria-label="Listing sections" className="flex flex-col gap-2" data-testid="listing-section-rail">
+      <nav aria-label={ui('listingSections')} className="flex flex-col gap-2" data-testid="listing-section-rail">
         {LISTING_FORM_SECTIONS.map((section) => {
           const complete = sectionStatuses[section.id];
           const active = activeSectionId === section.id;
@@ -1200,7 +1218,7 @@ function SectionProgressRail({
             >
               <FilterItemIcon icon={section.icon} className="shrink-0" aria-hidden="true" />
               <FilterItemLabel>{section.label}</FilterItemLabel>
-              <span className="sr-only">{complete ? ' complete' : ' incomplete'}</span>
+              <span className="sr-only">{complete ? ' ' + ui('complete') : ' ' + ui('incomplete')}</span>
             </FilterItem>
           );
         })}
@@ -1219,6 +1237,7 @@ function MobileSectionStepper({
   sectionStatuses: Record<ListingFormSectionId, boolean>;
   onNavigate: (sectionId: ListingFormSectionId) => void;
 }) {
+  const ui = useTranslations('MarketplaceListingForm');
   const safeIndex = Math.max(0, activeSectionIndex);
   const activeSection = LISTING_FORM_SECTIONS[safeIndex];
   const previousSection = LISTING_FORM_SECTIONS[safeIndex - 1];
@@ -1235,7 +1254,7 @@ function MobileSectionStepper({
             as="p"
             className="text-[11px] leading-4 font-medium tracking-[1.2px] text-muted-foreground uppercase"
           >
-            Step {safeIndex + 1} of {LISTING_FORM_SECTIONS.length}
+            {ui('step')} {safeIndex + 1} {ui('of')} {LISTING_FORM_SECTIONS.length}
           </Typography>
           <Typography as="p" className="font-semibold">
             {activeSection.label}
@@ -1251,7 +1270,7 @@ function MobileSectionStepper({
             onClick={() => previousSection && onNavigate(previousSection.id)}
           >
             <ChevronLeft className="size-4" />
-            Back
+            {ui('back')}
           </Button>
           <Button
             type="button"
@@ -1261,12 +1280,12 @@ function MobileSectionStepper({
             disabled={!nextSection}
             onClick={() => nextSection && onNavigate(nextSection.id)}
           >
-            Next
+            {ui('next')}
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2" aria-label="Listing section anchors">
+      <div className="flex flex-wrap gap-2" aria-label={ui('listingSectionAnchors')}>
         {LISTING_FORM_SECTIONS.map((section, index) => (
           <a
             key={section.id}
@@ -1287,7 +1306,7 @@ function MobileSectionStepper({
             <span className="sr-only">
               {' '}
               {section.label}
-              {sectionStatuses[section.id] ? ' complete' : ' incomplete'}
+              {sectionStatuses[section.id] ? ' ' + ui('complete') : ' ' + ui('incomplete')}
             </span>
           </a>
         ))}
@@ -1354,6 +1373,7 @@ function ListingFormSection({
   children: ReactNode;
   dropZone?: ReturnType<typeof usePhotoFileDrop>;
 }) {
+  const ui = useTranslations('MarketplaceListingForm');
   // Below lg, a jump also clears the sticky mobile step bar (about 104px).
   return (
     <section
@@ -1378,7 +1398,7 @@ function ListingFormSection({
             className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-md bg-card/90"
           >
             <Typography as="p" size="sm" className="font-semibold text-brand">
-              Drop photos here
+              {ui('dropPhotosHere')}
             </Typography>
           </div>
         )}
@@ -1393,7 +1413,7 @@ function ListingFormSection({
               </Typography>
             </div>
             <Badge className={complete ? '' : 'bg-muted text-muted-foreground'}>
-              {complete ? 'Complete' : 'Incomplete'}
+              {complete ? ui('complete2') : ui('incomplete2')}
             </Badge>
           </div>
           <SettingsSectionContent>{children}</SettingsSectionContent>
@@ -1414,6 +1434,7 @@ function ReviewPublishChecklist({
   publishMinimumMet: boolean;
   onSelectRequired: (item: string) => void;
 }) {
+  const ui = useTranslations('MarketplaceListingForm');
   return (
     <div className="grid gap-4 rounded-md bg-card/60">
       <RequiredToPublishSummary
@@ -1427,7 +1448,7 @@ function ReviewPublishChecklist({
       />
       <div>
         <Typography as="p" className="font-semibold">
-          You can add these later
+          {ui('youCanAddTheseLater')}
         </Typography>
         {optionalLaterItems.length > 0 ? (
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -1437,7 +1458,7 @@ function ReviewPublishChecklist({
           </ul>
         ) : (
           <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-            All optional listing details are filled.
+            {ui('allOptionalListingDetailsAreFilled')}
           </Typography>
         )}
       </div>
@@ -1580,6 +1601,8 @@ function ListingDeliveryOptions({
   pickupAvailable: boolean;
   digitalAvailable: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceListingForm');
   const flags = fulfillmentFlags(value);
   const checkedCount = Number(flags.ship) + Number(flags.pickup) + Number(flags.digital);
   const available: ListingFulfillmentFlags = {
@@ -1589,7 +1612,7 @@ function ListingDeliveryOptions({
   };
   return (
     <fieldset className="grid gap-2" data-testid="listing-delivery-options">
-      <legend className={FORM_LABEL_CLASSES}>Delivery options</legend>
+      <legend className={FORM_LABEL_CLASSES}>{ui('deliveryOptions')}</legend>
       {DELIVERY_OPTIONS.map((option) => {
         const checked = flags[option.key];
         const isOnlyChecked = checked && checkedCount === 1;
@@ -1612,7 +1635,7 @@ function ListingDeliveryOptions({
         );
       })}
       <Typography as="p" className="text-xs text-muted-foreground">
-        {DIGITAL_DELIVERY_COPY.atLeastOneMethod}
+        {productText('chooseAtLeastOneDeliveryOption')}
       </Typography>
     </fieldset>
   );
@@ -1636,6 +1659,8 @@ function ListingShippingPresetRow({
   presets: ReturnType<typeof useMarketplaceShippingPresets>['presets'];
   listingCurrency: ListingCurrencyCode;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceListingForm');
   const rate = useIndicativeBtcRate(presets.length > 0);
   const snapshot = rate ? fxRateSnapshotFromBtcRate(rate) : null;
   const showFxEstimate = useMarketplaceDisplayStore((state) => state.showFxEstimate);
@@ -1649,7 +1674,11 @@ function ListingShippingPresetRow({
     if (!applied) {
       toast({
         variant: 'error',
-        description: `"${preset.label}" is priced in ${preset.currency} and could not be converted to ${listingCurrency} right now. Enter the shipping price yourself.`,
+        description: ui('labelIsPricedInCurrencyAndCouldNot', {
+          label: String(preset.label),
+          currency: String(preset.currency),
+          listingCurrency: String(listingCurrency),
+        }),
       });
       return;
     }
@@ -1683,19 +1712,22 @@ function ListingShippingPresetRow({
     <div className="flex flex-col gap-2">
       <Container className="min-w-48 flex-1 gap-2">
         <Label htmlFor="listing-shipping-preset" className={FORM_LABEL_CLASSES}>
-          Shipping preset
+          {ui('shippingPreset')}
         </Label>
         <Select onValueChange={applyPreset} disabled={isPublishing}>
           <SelectTrigger theme="secondary" id="listing-shipping-preset" className="w-full">
-            <SelectValue placeholder="Apply a saved preset" />
+            <SelectValue placeholder={ui('applyASavedPreset')} />
           </SelectTrigger>
           <SelectContent>
             {presets.map((preset) => {
               const price = shippingPresetMoney(preset);
-              const hint = showFxEstimate && snapshot ? indicativeHintLabel(price, displayCurrency, snapshot) : null;
+              const hint =
+                showFxEstimate && snapshot
+                  ? indicativeHintLabel(price, displayCurrency, snapshot, displayLocale)
+                  : null;
               return (
                 <SelectItem key={preset.id} value={preset.id}>
-                  {preset.label} · {formatCommerceMoney(price)}
+                  {preset.label} · {formatCommerceMoney(price, displayLocale)}
                   {hint ? ` ${hint}` : ''} · {preset.estimated_min_days}–{preset.estimated_max_days}d
                 </SelectItem>
               );
@@ -1705,8 +1737,10 @@ function ListingShippingPresetRow({
       </Container>
       {converted && converted.currency === listingCurrency && (
         <Typography as="p" role="status" className="text-sm text-muted-foreground">
-          Converted from {formatCommerceMoney(converted.from)} to {formatCommerceMoney(converted.to)} at the current
-          rate, because the listing is priced in {listingCurrency}. Check the amount before you publish.
+          {ui('convertedFrom')} {formatCommerceMoney(converted.from, displayLocale)} {ui('to')}{' '}
+          {formatCommerceMoney(converted.to, displayLocale)} {ui('atTheCurrentRateBecauseTheListingIs')}{' '}
+          {listingCurrency}
+          {ui('checkTheAmountBeforeYouPublish')}
         </Typography>
       )}
     </div>
@@ -1730,6 +1764,7 @@ function ListingPhotoRow({
   onRemove: (key: string) => void;
   onAltTextChange: (key: string, altText: string) => void;
 }) {
+  const ui = useTranslations('MarketplaceListingForm');
   const position = `Photo ${index + 1} of ${count}`;
   return (
     <li className="flex flex-col gap-3 rounded-md bg-card/60 p-6 sm:flex-row sm:items-center">
@@ -1744,17 +1779,17 @@ function ListingPhotoRow({
             <Film aria-hidden="true" className="size-8 text-muted-foreground" />
           </span>
         )}
-        {index === 0 && <Badge className="absolute bottom-1 left-1 px-1.5 py-0 text-[10px]">Cover</Badge>}
+        {index === 0 && <Badge className="absolute bottom-1 left-1 px-1.5 py-0 text-[10px]">{ui('cover')}</Badge>}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Label htmlFor={`listing-photo-alt-${item.key}`} className={FORM_LABEL_CLASSES}>
-          Photo description
+          {ui('photoDescription')}
         </Label>
         <Input
           theme="dashed"
           id={`listing-photo-alt-${item.key}`}
           value={item.altText}
-          placeholder="Describe this photo for people using screen readers"
+          placeholder={ui('describeThisPhotoForPeopleUsingScreenReaders')}
           disabled={isPublishing}
           onChange={(event) => onAltTextChange(item.key, event.target.value)}
         />
@@ -1765,7 +1800,7 @@ function ListingPhotoRow({
           size="icon"
           variant="ghost"
           className="rounded-full"
-          aria-label={`Move photo ${index + 1} earlier`}
+          aria-label={ui('movePhotoValue1Earlier', { value1: String(index + 1) })}
           disabled={isPublishing || index === 0}
           onClick={() => onMove(item.key, -1)}
         >
@@ -1776,7 +1811,7 @@ function ListingPhotoRow({
           size="icon"
           variant="ghost"
           className="rounded-full"
-          aria-label={`Move photo ${index + 1} later`}
+          aria-label={ui('movePhotoValue1Later', { value1: String(index + 1) })}
           disabled={isPublishing || index === count - 1}
           onClick={() => onMove(item.key, 1)}
         >
@@ -1787,7 +1822,7 @@ function ListingPhotoRow({
           size="icon"
           variant="ghost"
           className="rounded-full"
-          aria-label={`Remove photo ${index + 1}`}
+          aria-label={ui('removePhotoValue1', { value1: String(index + 1) })}
           disabled={isPublishing}
           onClick={() => onRemove(item.key)}
         >

@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, PackageSearch } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getStoreConnectionCatalogRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Link } from '@/atoms/Link/Link';
@@ -25,6 +26,7 @@ export function MarketplaceUnmappedListingsNotice({
   sellerPubky,
   onDismiss,
 }: MarketplaceUnmappedListingsNoticeProps) {
+  const ui = useTranslations('MarketplaceUnmappedListingsNotice');
   return (
     <div
       role="status"
@@ -35,11 +37,9 @@ export function MarketplaceUnmappedListingsNotice({
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="grid gap-2">
-          <Typography as="p">
-            These listings were combined, so they&apos;re no longer linked. Re-import them from the catalog or end them.
-          </Typography>
+          <Typography as="p">{ui('theseListingsWereCombinedSoTheyReNo')}</Typography>
           <Typography as="p" className="text-xs text-muted-foreground">
-            Store: {notice.domain}
+            {ui('store')} {notice.domain}
           </Typography>
           <ul className="grid list-none gap-1 p-0" data-testid="store-connections-unmapped-list">
             {notice.listings.map((listing) => {
@@ -67,11 +67,11 @@ export function MarketplaceUnmappedListingsNotice({
         <Button asChild size="sm" className="rounded-full">
           <Link href={getStoreConnectionCatalogRoute(notice.connectionId)} overrideDefaults>
             <PackageSearch className="size-4" aria-hidden="true" />
-            Open the catalog
+            {ui('openTheCatalog')}
           </Link>
         </Button>
         <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={onDismiss}>
-          Dismiss
+          {ui('dismiss')}
         </Button>
       </div>
     </div>

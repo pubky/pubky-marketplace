@@ -1,7 +1,7 @@
 'use client';
 
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { getCommercePollIntervalMs } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -10,6 +10,7 @@ import {
   marketplaceOfferDefaults,
   marketplaceOfferSchema,
 } from '@/hooks/useMarketplaceOffer/useMarketplaceOffer.types';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
@@ -27,6 +28,8 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 export function useMarketplaceOffers() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceOffers');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
@@ -36,7 +39,7 @@ export function useMarketplaceOffers() {
   const [error, setError] = useState<string | null>(null);
   const [needsSession, setNeedsSession] = useState(false);
   const form = useForm<MarketplaceOfferData>({
-    resolver: zodResolver(marketplaceOfferSchema),
+    resolver: useLocalizedFormResolver(marketplaceOfferSchema),
     defaultValues: marketplaceOfferDefaults,
     mode: 'onChange',
   });
@@ -75,7 +78,7 @@ export function useMarketplaceOffers() {
           await refresh();
           toast({
             variant: 'error',
-            description: MARKETPLACE_FAILURE_MESSAGES.offerChanged,
+            description: productText('thisOfferChangedSinceYouLoadedItTheLatest'),
           });
           return false;
         }
@@ -93,7 +96,7 @@ export function useMarketplaceOffers() {
         const convertBy = refreshed?.find(({ id }) => id === offer.id)?.award?.convertBy;
         toast({ title: offerAcceptedTitle(convertBy) });
       } else if (kind === 'offer.reject') {
-        toast({ title: 'Offer declined.' });
+        toast({ title: ui('offerDeclined') });
       }
       return true;
     } catch (actionError) {
@@ -102,10 +105,10 @@ export function useMarketplaceOffers() {
         // generic failure: the surface swaps to the session-required card.
         setNeedsSession(true);
         setError(MARKETPLACE_FAILURE_MESSAGES.session);
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+        toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
         return false;
       }
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.offer });
+      toast({ variant: 'error', description: productText('couldNotUpdateThisOffer') });
       return false;
     }
   };
@@ -141,7 +144,7 @@ export function useMarketplaceOffers() {
             await refresh();
             toast({
               variant: 'error',
-              description: MARKETPLACE_FAILURE_MESSAGES.offerChanged,
+              description: productText('thisOfferChangedSinceYouLoadedItTheLatest'),
             });
             return;
           }
@@ -161,10 +164,10 @@ export function useMarketplaceOffers() {
         if (isMarketplaceSessionRequiredError(actionError)) {
           setNeedsSession(true);
           setError(MARKETPLACE_FAILURE_MESSAGES.session);
-          toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+          toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
           return;
         }
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.counterOffer });
+        toast({ variant: 'error', description: productText('couldNotSendThisCounteroffer') });
       }
     })();
     return succeeded;

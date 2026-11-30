@@ -54,9 +54,9 @@ export function satoshiCount(money: CommerceMoney | null | undefined): number | 
   return null;
 }
 
-export function formatBitcoinAwareMoney(money: CommerceMoney): string {
+export function formatBitcoinAwareMoney(money: CommerceMoney, locale?: string): string {
   const sats = satoshiCount(money);
-  return sats === null ? formatCommerceMoney(money) : formatBitcoinAmount(sats);
+  return sats === null ? formatCommerceMoney(money, locale) : formatBitcoinAmount(sats, locale);
 }
 
 export type OrderAmountEntry = {

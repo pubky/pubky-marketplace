@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowLeft, Rocket } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -29,6 +30,7 @@ const NEW_DROP_ANCHOR = 'new-drop';
  * renders the affordance as unavailable, labeled.
  */
 export function DropStudioHome() {
+  const ui = useTranslations('DropStudioHome');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const drops = useOwnDrops();
   const studio = useDropStudio();
@@ -51,21 +53,21 @@ export function DropStudioHome() {
             className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
-            Sell
+            {ui('sell')}
           </Link>
           {studio.isDurable && currentUserPubky ? (
             <Button asChild variant="secondary" className="shrink-0">
-              <a href={`#${NEW_DROP_ANCHOR}`}>New drop</a>
+              <a href={`#${NEW_DROP_ANCHOR}`}>{ui('newDrop')}</a>
             </Button>
           ) : null}
         </div>
 
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Drops
+            {ui('drops')}
           </Heading>
           <Typography as="p" className="mt-3 max-w-2xl text-muted-foreground">
-            Create timed releases of your listings with limited quantities.
+            {ui('createTimedReleasesOfYourListingsWithLimited')}
           </Typography>
         </div>
 
@@ -73,10 +75,10 @@ export function DropStudioHome() {
           <Card className="rounded-md p-0">
             <CardContent className="flex flex-col gap-2 p-6">
               <Typography as="p" className="font-semibold">
-                Drops are unavailable in this mode
+                {ui('dropsAreUnavailableInThisMode')}
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Creating and managing drops is unavailable here.
+                {ui('creatingAndManagingDropsIsUnavailableHere')}
               </Typography>
             </CardContent>
           </Card>
@@ -84,7 +86,7 @@ export function DropStudioHome() {
           <Card className="rounded-md p-0">
             <CardContent className="p-6">
               <Typography as="p" className="text-sm text-muted-foreground">
-                Sign in to compose and run drops.
+                {ui('signInToComposeAndRunDrops')}
               </Typography>
             </CardContent>
           </Card>
@@ -97,7 +99,7 @@ export function DropStudioHome() {
                 className="flex flex-col gap-3 rounded-md p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <Typography as="p" className="text-sm">
-                  Connect a marketplace session to read drop status.
+                  {ui('connectAMarketplaceSessionToReadDropStatus')}
                 </Typography>
                 <MarketplaceSessionConnectDialog
                   triggerLabel="Connect market session"
@@ -108,7 +110,7 @@ export function DropStudioHome() {
 
             <section className="flex flex-col gap-3">
               <Typography as="h2" className="text-xl font-semibold">
-                Your drops
+                {ui('yourDrops')}
               </Typography>
               {drops.isLoading && drops.rows.length === 0 ? (
                 <div className="flex flex-col gap-2">
@@ -119,7 +121,7 @@ export function DropStudioHome() {
                 <Card className="rounded-md p-0">
                   <CardContent className="p-6">
                     <Typography as="p" className="text-sm text-muted-foreground">
-                      No drops published yet — compose your first one below.
+                      {ui('noDropsPublishedYetComposeYourFirstOne')}
                     </Typography>
                   </CardContent>
                 </Card>
@@ -131,7 +133,7 @@ export function DropStudioHome() {
                 </ul>
               )}
               <Typography as="p" className="text-xs text-muted-foreground">
-                Drops published from any device appear here.
+                {ui('dropsPublishedFromAnyDeviceAppearHere')}
               </Typography>
             </section>
 
@@ -139,7 +141,7 @@ export function DropStudioHome() {
               <div className="flex items-center gap-2">
                 <Rocket className="size-5 text-brand" aria-hidden />
                 <Typography as="h2" className="text-xl font-semibold">
-                  New drop
+                  {ui('newDrop')}
                 </Typography>
               </div>
               <DropStudioComposer studio={studio} />
@@ -160,6 +162,7 @@ const DROP_STATE_LABELS: Record<DropState, string> = {
 };
 
 function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => void }) {
+  const ui = useTranslations('DropStudioHome');
   const startsAtMs = row.record ? Date.parse(row.record.startsAt) : null;
   const endsAtMs = row.record?.endsAt !== undefined ? Date.parse(row.record.endsAt) : null;
   const projection = row.projection;
@@ -172,12 +175,19 @@ function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => v
         className="flex min-w-0 flex-1 flex-col gap-1 hover:text-foreground"
       >
         <Typography as="p" className="truncate font-medium">
-          {row.record?.title ?? `Drop ${row.dropId}`}
+          {row.record?.title ?? ui('dropDropid', { dropId: String(row.dropId) })}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
           {startsAtMs !== null
-            ? `Launch ${formatDateTime(new Date(startsAtMs))}${endsAtMs !== null ? ` → ends ${formatDateTime(new Date(endsAtMs))}` : ' → runs until sell-out or cancel'}`
-            : 'This drop could not be loaded.'}
+            ? ui('launchValue1Value2', {
+                value1: String(formatDateTime(new Date(startsAtMs))),
+                value2: String(
+                  endsAtMs !== null
+                    ? ` → ends ${formatDateTime(new Date(endsAtMs))}`
+                    : ' → runs until sell-out or cancel',
+                ),
+              })
+            : ui('thisDropCouldNotBeLoaded')}
         </Typography>
         {statusLine ? (
           <Typography as="p" className="text-sm text-muted-foreground">
@@ -190,10 +200,10 @@ function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => v
           {DROP_STATE_LABELS[projection.drop.state]}
         </Badge>
       ) : projection.status === 'unregistered' ? (
-        <Badge variant="outline">Draft</Badge>
+        <Badge variant="outline">{ui('draft')}</Badge>
       ) : projection.status === 'unavailable' ? (
         <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-          Retry
+          {ui('retry')}
         </Button>
       ) : null}
     </li>

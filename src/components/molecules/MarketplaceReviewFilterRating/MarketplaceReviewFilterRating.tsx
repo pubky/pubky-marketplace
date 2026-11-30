@@ -1,3 +1,4 @@
+import { useTranslations } from 'next-intl';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { REVIEW_FILTER_COPY } from '@/config/commerce-copy';
@@ -26,6 +27,7 @@ export function MarketplaceReviewFilterRating({
   size = 'sm',
   className,
 }: MarketplaceReviewFilterRatingProps) {
+  const productText = useTranslations('ProductCopy');
   const textClass = size === 'sm' ? 'text-xs' : 'text-sm';
 
   if (summary.state === 'loading') {
@@ -38,7 +40,7 @@ export function MarketplaceReviewFilterRating({
         className={cn(textClass, 'text-muted-foreground', className)}
         data-testid="marketplace-review-filter-rating"
       >
-        {REVIEW_FILTER_COPY.unscored}
+        {productText('noRatingForThisFilter')}
       </Typography>
     );
   }

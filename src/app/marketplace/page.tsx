@@ -1,8 +1,9 @@
 import type { Metadata as NextMetadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 import { APP_ROUTES } from '@/app/routes';
+import { localizedMetadata } from '@/i18n/metadata';
 import { MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
 import { fetchMarketplaceCatalogForSsr } from '@/libs/og/ogCatalogData';
-import { Metadata } from '@/molecules/Metadata/Metadata';
 import { Marketplace } from '@/templates/Marketplace/Marketplace';
 
 /**
@@ -18,17 +19,19 @@ export const revalidate = 300;
  * (`omitImages`); auth-gated nested routes reference the same image route
  * explicitly via `gatedMarketplaceMetadata`.
  */
-export function generateMetadata(): NextMetadata {
-  const { openGraph, twitter, alternates } = Metadata({
+export async function generateMetadata(): Promise<NextMetadata> {
+  const t = await getTranslations('SiteMetadata');
+  const description = t('description');
+  const { openGraph, twitter, alternates } = await localizedMetadata({
     title: MARKETPLACE_STATIC_SEO.title,
-    description: MARKETPLACE_STATIC_SEO.description,
+    description,
     url: APP_ROUTES.MARKETPLACE,
     omitImages: true,
   });
 
   return {
     title: MARKETPLACE_STATIC_SEO.title,
-    description: MARKETPLACE_STATIC_SEO.description,
+    description,
     openGraph,
     twitter,
     alternates,

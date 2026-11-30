@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -84,6 +85,7 @@ export function MarketplaceConnectorImportSettings({
   onChooseFreeShipping,
   onBack,
 }: MarketplaceConnectorImportSettingsProps) {
+  const ui = useTranslations('MarketplaceConnectorImportSettings');
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const minDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MIN_DAYS });
   const maxDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MAX_DAYS });
@@ -98,12 +100,12 @@ export function MarketplaceConnectorImportSettings({
       <CardContent className="grid gap-5 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            Publish on Pubky
+            {ui('publishOnPubky')}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {productCount} {productCount === 1 ? 'product' : 'products'} from {domain} ({store}). These settings apply
-            to every one of them. Prices stay in {currency}: nothing is converted. Nothing is published until you
-            confirm the dry-run.
+            {productCount} {productCount === 1 ? ui('product') : ui('products')} {ui('from')} {domain} ({store}
+            {ui('theseSettingsApplyToEveryOneOfThem')} {currency}
+            {ui('nothingIsConvertedNothingIsPublishedUntilYou')}
           </Typography>
         </div>
 
@@ -113,17 +115,22 @@ export function MarketplaceConnectorImportSettings({
         >
           <div className="grid gap-1">
             <Typography as="label" htmlFor="connector-import-variant-mode" className="text-sm font-semibold">
-              One listing per size or variant
+              {ui('oneListingPerSizeOrVariant')}
             </Typography>
             <Typography as="p" className="text-sm" data-testid="connector-import-variant-mode-state">
               {variantMode === 'split'
-                ? `Every size or variant becomes its own listing: ${variantCount} ${variantCount === 1 ? 'listing' : 'listings'}.`
-                : `Sizes and colours stay together as one listing: ${productCount} ${productCount === 1 ? 'listing' : 'listings'}${variantCount > productCount ? ` with ${variantCount} variants` : ''}.`}
+                ? ui('everySizeOrVariantBecomesItsOwnListing', {
+                    variantCount: String(variantCount),
+                    value2: String(variantCount === 1 ? 'listing' : 'listings'),
+                  })
+                : ui('sizesAndColoursStayTogetherAsOneListing', {
+                    productCount: String(productCount),
+                    value2: String(productCount === 1 ? 'listing' : 'listings'),
+                    value3: String(variantCount > productCount ? ` with ${variantCount} variants` : ''),
+                  })}
             </Typography>
             <Typography as="p" className="text-xs text-muted-foreground">
-              {onVariantMode
-                ? 'This is the setting of this store in Store connections; changing it here changes it there. It applies to the products you publish from now on.'
-                : 'This is the setting of this store in Store connections.'}
+              {onVariantMode ? ui('thisIsTheSettingOfThisStoreIn') : ui('thisIsTheSettingOfThisStoreIn2')}
             </Typography>
           </div>
           {onVariantMode && (
@@ -132,7 +139,7 @@ export function MarketplaceConnectorImportSettings({
               checked={variantMode === 'split'}
               disabled={variantModeBusy || busy}
               onCheckedChange={(checked) => void onVariantMode(checked ? 'split' : 'native')}
-              aria-label="One listing per size or variant"
+              aria-label={ui('oneListingPerSizeOrVariant')}
             />
           )}
         </div>
@@ -150,7 +157,7 @@ export function MarketplaceConnectorImportSettings({
               control={control}
               render={({ field, fieldState }) => (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="connector-import-country">Ships from (country code)</Label>
+                  <Label htmlFor="connector-import-country">{ui('shipsFromCountryCode')}</Label>
                   <Input
                     {...field}
                     id="connector-import-country"
@@ -161,7 +168,7 @@ export function MarketplaceConnectorImportSettings({
                     aria-invalid={fieldState.error ? true : undefined}
                   />
                   <Typography as="p" className="text-xs text-muted-foreground">
-                    Required. Filled in from your shop location when it has one.
+                    {ui('requiredFilledInFromYourShopLocationWhen')}
                   </Typography>
                   <FieldError message={fieldState.error?.message} />
                 </div>
@@ -173,26 +180,26 @@ export function MarketplaceConnectorImportSettings({
               control={control}
               render={({ field, fieldState }) => (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="connector-import-shipping">Shipping</Label>
+                  <Label htmlFor="connector-import-shipping">{ui('shipping')}</Label>
                   <Select value={field.value} onValueChange={field.onChange}>
                     <SelectTrigger
                       theme="secondary"
                       id="connector-import-shipping"
                       className="w-full"
-                      aria-label="Shipping"
+                      aria-label={ui('shipping')}
                     >
-                      <SelectValue placeholder="Choose shipping" />
+                      <SelectValue placeholder={ui('chooseShipping')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="free">Free shipping</SelectItem>
-                      <SelectItem value="flat">Flat rate</SelectItem>
-                      <SelectItem value="profile">Shipping profile</SelectItem>
+                      <SelectItem value="free">{ui('freeShipping')}</SelectItem>
+                      <SelectItem value="flat">{ui('flatRate')}</SelectItem>
+                      <SelectItem value="profile">{ui('shippingProfile')}</SelectItem>
                     </SelectContent>
                   </Select>
                   {field.value === '' && (
                     <>
                       <Typography as="p" className="text-xs text-muted-foreground">
-                        Required. You have no shipping option yet, and none is chosen for you.
+                        {ui('requiredYouHaveNoShippingOptionYetAnd')}
                       </Typography>
                       <div>
                         <Button
@@ -203,7 +210,8 @@ export function MarketplaceConnectorImportSettings({
                           disabled={busy || variantModeBusy}
                           onClick={onChooseFreeShipping}
                         >
-                          Use free shipping ({minDays}–{maxDays} days)
+                          {ui('useFreeShipping')}
+                          {minDays}–{maxDays} {ui('days')}
                         </Button>
                       </div>
                     </>
@@ -219,7 +227,10 @@ export function MarketplaceConnectorImportSettings({
                 control={control}
                 render={({ field, fieldState }) => (
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="connector-import-shipping-price">Flat rate ({currency})</Label>
+                    <Label htmlFor="connector-import-shipping-price">
+                      {ui('flatRate2')}
+                      {currency})
+                    </Label>
                     <Input
                       {...field}
                       id="connector-import-shipping-price"
@@ -249,7 +260,7 @@ export function MarketplaceConnectorImportSettings({
                   control={control}
                   render={({ field, fieldState }) => (
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="connector-import-shipping-min">Delivery, fewest days</Label>
+                      <Label htmlFor="connector-import-shipping-min">{ui('deliveryFewestDays')}</Label>
                       <Input
                         {...field}
                         id="connector-import-shipping-min"
@@ -268,7 +279,7 @@ export function MarketplaceConnectorImportSettings({
                   control={control}
                   render={({ field, fieldState }) => (
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="connector-import-shipping-max">Delivery, most days</Label>
+                      <Label htmlFor="connector-import-shipping-max">{ui('deliveryMostDays')}</Label>
                       <Input
                         {...field}
                         id="connector-import-shipping-max"
@@ -289,13 +300,13 @@ export function MarketplaceConnectorImportSettings({
               control={control}
               render={({ field, fieldState }) => (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="connector-import-condition">Condition</Label>
+                  <Label htmlFor="connector-import-condition">{ui('condition')}</Label>
                   <Select value={field.value} onValueChange={field.onChange}>
                     <SelectTrigger
                       theme="secondary"
                       id="connector-import-condition"
                       className="w-full"
-                      aria-label="Condition"
+                      aria-label={ui('condition')}
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -314,9 +325,9 @@ export function MarketplaceConnectorImportSettings({
 
             {madeToOrderVariants > 0 && (
               <Typography as="p" className="text-sm text-muted-foreground" data-testid="connector-import-made-to-order">
-                {madeToOrderVariants} {madeToOrderVariants === 1 ? 'variant is' : 'variants are'} made to order in your
-                store (for example print-on-demand). On Pubky {madeToOrderVariants === 1 ? 'it stays' : 'they stay'}{' '}
-                available without a stock count, and every sale goes to your store to be made and shipped.
+                {madeToOrderVariants} {madeToOrderVariants === 1 ? ui('variantIs') : ui('variantsAre')}{' '}
+                {ui('madeToOrderInYourStoreForExample')} {madeToOrderVariants === 1 ? ui('itStays') : ui('theyStay')}{' '}
+                {ui('availableWithoutAStockCountAndEverySale')}
               </Typography>
             )}
 
@@ -326,7 +337,7 @@ export function MarketplaceConnectorImportSettings({
                 control={control}
                 render={({ field, fieldState }) => (
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="connector-import-stock">Quantity where your store has no count</Label>
+                    <Label htmlFor="connector-import-stock">{ui('quantityWhereYourStoreHasNoCount')}</Label>
                     <Input
                       {...field}
                       id="connector-import-stock"
@@ -340,8 +351,8 @@ export function MarketplaceConnectorImportSettings({
                       className="text-xs text-muted-foreground"
                       data-testid="connector-import-untracked"
                     >
-                      {untrackedVariants} {untrackedVariants === 1 ? 'variant does' : 'variants do'} not track stock in
-                      your store. Each one is listed in the loss report as &quot;stock unknown, set to N&quot;.
+                      {untrackedVariants} {untrackedVariants === 1 ? ui('variantDoes') : ui('variantsDo')}{' '}
+                      {ui('notTrackStockInYourStoreEachOne')}
                     </Typography>
                     <FieldError message={fieldState.error?.message} />
                   </div>
@@ -359,10 +370,10 @@ export function MarketplaceConnectorImportSettings({
           <div className="flex flex-wrap gap-2">
             <Button type="submit" className="rounded-full" disabled={busy || variantModeBusy}>
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-              Review import
+              {ui('reviewImport')}
             </Button>
             <Button type="button" variant="secondary" className="rounded-full" onClick={onBack}>
-              Back to products
+              {ui('backToProducts')}
             </Button>
           </div>
         </form>

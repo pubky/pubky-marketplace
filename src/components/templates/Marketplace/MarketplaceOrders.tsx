@@ -3,6 +3,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ExternalLink, ReceiptText } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -16,7 +18,6 @@ import { isTransactionalCommerceMode } from '@/config/commerce';
 import { type MarketplaceOrderView, useMarketplaceOrders } from '@/hooks/useMarketplaceOrders/useMarketplaceOrders';
 import { useMarkMarketplaceOrdersSeen } from '@/hooks/useMarkMarketplaceOrdersSeen/useMarkMarketplaceOrdersSeen';
 import { useNowMs } from '@/hooks/useNowMs/useNowMs';
-import { CHAT_COPY } from '@/libs/chat/copy';
 import {
   getMarketplaceOrderRoute,
   orderAnchorId,
@@ -29,7 +30,6 @@ import {
   bitcoinPaymentHasBeenSeen,
   buyerCheckoutBadgeLabel,
   buyerCheckoutProgressCopy,
-  PAYMENT_SEEN_LABEL,
   sellerBitcoinDecision,
 } from '@/libs/commerce/bitcoin-buyer-status';
 import { bitcoinPaymentBreakdown, formatBitcoinAwareMoney } from '@/libs/commerce/bitcoin-payment-code';
@@ -110,6 +110,9 @@ const ORDER_TABS: { id: OrdersTab; label: string }[] = [
 ];
 
 export function MarketplaceOrders() {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceOrders');
   const router = useRouter();
   const searchParams = useSearchParams();
   const anchorOrderId = readLinkedOrderId(searchParams);
@@ -260,12 +263,10 @@ export function MarketplaceOrders() {
         <MarketplaceSectionNav />
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Orders
+            {ui('orders')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            {isSandbox
-              ? 'Track your simulated purchases and sales. No real funds move.'
-              : 'Track your purchases and sales.'}
+            {isSandbox ? ui('trackYourSimulatedPurchasesAndSalesNoReal') : ui('trackYourPurchasesAndSales')}
           </Typography>
         </div>
 
@@ -275,10 +276,10 @@ export function MarketplaceOrders() {
           <div className="flex min-h-64 flex-col items-center justify-center rounded-md px-6 text-center">
             <ReceiptText className="mb-3 size-10 text-muted-foreground" />
             <Heading level={2} size="md">
-              Order timelines are not available here
+              {ui('orderTimelinesAreNotAvailableHere')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-lg text-sm text-muted-foreground">
-              Order history is unavailable here.
+              {ui('orderHistoryIsUnavailableHere')}
             </Typography>
           </div>
         ) : isLoading ? (
@@ -288,8 +289,8 @@ export function MarketplaceOrders() {
           // the orders load once the session is approved again.
           <MarketplaceEmptyState
             icon={ReceiptText}
-            title="Approve the marketplace to see your orders"
-            description="Your purchases and sales show here after one approval."
+            title={ui('approveTheMarketplaceToSeeYourOrders')}
+            description={ui('yourPurchasesAndSalesShowHereAfterOne')}
             action={<MarketplaceSessionConnectDialog triggerLabel="Approve" onConnected={refresh} />}
           />
         ) : error ? (
@@ -311,7 +312,7 @@ export function MarketplaceOrders() {
             {linkedUnlistedOrder && (
               <div className="grid gap-3" data-testid="marketplace-linked-order">
                 <Heading level={2} size="sm" className="text-xl font-semibold">
-                  From Activity
+                  {ui('fromActivity')}
                 </Heading>
                 <Card id={orderAnchorId(linkedUnlistedOrder.id)} className="scroll-mt-24 rounded-md p-0">
                   <CardContent className="grid min-w-0 gap-4 p-6">
@@ -329,7 +330,7 @@ export function MarketplaceOrders() {
                     ))}
                     <div className="flex flex-wrap gap-2">
                       <Badge variant="outline">
-                        {currentUserPubky === linkedUnlistedOrder.buyerPubky ? 'Your purchase' : 'Your sale'}
+                        {currentUserPubky === linkedUnlistedOrder.buyerPubky ? ui('yourPurchase') : ui('yourSale')}
                       </Badge>
                       <Badge variant="outline" data-testid="marketplace-linked-order-state">
                         {unlistedOrderStateLabel(linkedUnlistedOrder)}
@@ -342,7 +343,7 @@ export function MarketplaceOrders() {
             {buyerCheckouts.length > 0 && (
               <div className="grid gap-3" data-testid="marketplace-continue-checkout">
                 <Heading level={2} size="sm" className="text-xl font-semibold">
-                  Checkout in progress
+                  {ui('checkoutInProgress')}
                 </Heading>
                 {buyerCheckouts.map(({ order, payment }) => (
                   <Card key={order.id} id={orderAnchorId(order.id)} className="scroll-mt-24 rounded-md p-0">
@@ -369,7 +370,7 @@ export function MarketplaceOrders() {
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
                           <Link href={getMarketplaceCheckoutRoute(order.id)} overrideDefaults>
-                            {bitcoinPaymentHasBeenSeen(order, payment) ? 'View payment' : 'Continue checkout'}
+                            {bitcoinPaymentHasBeenSeen(order, payment) ? ui('viewPayment') : ui('continueCheckout')}
                           </Link>
                         </Button>
                       </div>
@@ -381,7 +382,7 @@ export function MarketplaceOrders() {
             {sellerReservations.length > 0 && (
               <div className="grid gap-3" data-testid="marketplace-reservations">
                 <Heading level={2} size="sm" className="text-xl font-semibold">
-                  Reservations
+                  {ui('reservations')}
                 </Heading>
                 {sellerReservations.map(({ order, payment }) => {
                   const decision =
@@ -392,8 +393,8 @@ export function MarketplaceOrders() {
                       <CardContent className="grid min-w-0 gap-4 p-6">
                         <MarketplaceOrderReference order={order} isBuyer={false} showPlacedAt />
                         <div className="flex flex-wrap gap-2">
-                          <Badge variant="outline">Reservation</Badge>
-                          <Badge variant="outline">{decision ? PAYMENT_SEEN_LABEL : 'Held'}</Badge>
+                          <Badge variant="outline">{ui('reservation')}</Badge>
+                          <Badge variant="outline">{decision ? productText('paymentSeen') : ui('held')}</Badge>
                         </div>
                         {order.lines.map((line, index) => (
                           <MarketplaceCheckoutItem
@@ -403,7 +404,7 @@ export function MarketplaceOrders() {
                           />
                         ))}
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          {decision ? PAYMENT_SEEN_LABEL : sellerReservationCopy(order.holdExpiresAt)}
+                          {decision ? productText('paymentSeen') : sellerReservationCopy(order.holdExpiresAt)}
                         </Typography>
                         {!decision && <MarketplaceUsdtPaymentSummary order={order} payment={payment} isBuyer={false} />}
                         {decision && (
@@ -428,7 +429,7 @@ export function MarketplaceOrders() {
                   ref={tabListRef}
                   className="flex flex-nowrap gap-2 overflow-x-auto pb-2 sm:flex-wrap sm:overflow-visible"
                   role="tablist"
-                  aria-label="Order filters"
+                  aria-label={ui('orderFilters')}
                 >
                   {orderTabs.map((tab) => (
                     <Button
@@ -493,19 +494,21 @@ export function MarketplaceOrders() {
                             ) : (
                               nextActorBadge
                             )}
-                            <Badge variant="outline">{isBuyer ? 'Bought' : 'Sold'}</Badge>
+                            <Badge variant="outline">{isBuyer ? ui('bought') : ui('sold')}</Badge>
                             <Badge variant="outline">
                               {isPendingPaymentState(order.state)
                                 ? isBuyer
                                   ? buyerCheckoutBadgeLabel(order, payment)
-                                  : 'Held'
+                                  : ui('held')
                                 : orderStateLabel(order)}
                             </Badge>
-                            {order.fulfillment === 'pickup' && <Badge variant="outline">Local pickup</Badge>}
-                            {order.fulfillment === 'digital' && <Badge variant="outline">Digital delivery</Badge>}
+                            {order.fulfillment === 'pickup' && <Badge variant="outline">{ui('localPickup')}</Badge>}
+                            {order.fulfillment === 'digital' && (
+                              <Badge variant="outline">{ui('digitalDelivery')}</Badge>
+                            )}
                             <DropEditionBadge order={order} />
                             {order.pricedFrom === 'offer' && (
-                              <Badge variant="outline">Priced from your accepted offer</Badge>
+                              <Badge variant="outline">{ui('pricedFromYourAcceptedOffer')}</Badge>
                             )}
                           </div>
                           {order.lines.map((line, index) => (
@@ -523,16 +526,20 @@ export function MarketplaceOrders() {
                               >
                                 {bitcoinBreakdown
                                   ? formatBitcoinAwareMoney(bitcoinBreakdown.payable)
-                                  : formatCommerceMoney(order.total)}{' '}
+                                  : formatCommerceMoney(order.total, displayLocale)}{' '}
                                 <MarketplaceOrderBitcoinAmount order={order} />
                               </Typography>
                               {bitcoinBreakdown ? (
                                 <MarketplaceBitcoinAmountBreakdown order={order} className="mt-1" />
                               ) : (
                                 <div className="mt-1 grid gap-1 text-xs text-muted-foreground">
-                                  <span>Items: {formatCommerceMoney(order.subtotal)}</span>
+                                  <span>
+                                    {ui('items')} {formatCommerceMoney(order.subtotal, displayLocale)}
+                                  </span>
                                   {order.fulfillment !== 'digital' && (
-                                    <span>Shipping: {formatCommerceMoney(order.shipping)}</span>
+                                    <span>
+                                      {ui('shipping')} {formatCommerceMoney(order.shipping, displayLocale)}
+                                    </span>
                                   )}
                                 </div>
                               )}
@@ -570,8 +577,7 @@ export function MarketplaceOrders() {
                                 role="status"
                               >
                                 <Typography as="p" className="text-sm text-notice-foreground">
-                                  The seller changed the pickup terms since you paid. Show the meeting point to see the
-                                  terms you paid against — you can cancel this order instantly from the order actions.
+                                  {ui('theSellerChangedThePickupTermsSinceYou')}
                                 </Typography>
                               </div>
                             )}
@@ -580,7 +586,9 @@ export function MarketplaceOrders() {
                                 className="mt-3 [&:not([open])>:not(summary)]:!hidden"
                                 data-testid="order-receipt-details"
                               >
-                                <summary className="cursor-pointer text-sm text-muted-foreground">Receipt</summary>
+                                <summary className="cursor-pointer text-sm text-muted-foreground">
+                                  {ui('receipt')}
+                                </summary>
                                 <MarketplaceBitcoinAmountBreakdown order={order} className="mt-2" />
                                 {usdtPaidAsLine(order) && (
                                   <Typography as="p" className="mt-2 text-sm" data-testid="order-receipt-usdt-paid-as">
@@ -592,7 +600,7 @@ export function MarketplaceOrders() {
                                   data-testid="order-receipt-hash"
                                 >
                                   <ReceiptText className="size-4 shrink-0 text-brand" />
-                                  Receipt integrity {receipt.contentHash.slice(0, 12)}…
+                                  {ui('receiptIntegrity')} {receipt.contentHash.slice(0, 12)}…
                                 </div>
                               </details>
                             )}
@@ -600,7 +608,7 @@ export function MarketplaceOrders() {
                             {receipt && receiptsPublicationStatus === 'needs_reauth' && (
                               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <Typography as="p" className="text-sm text-muted-foreground">
-                                  Receipt not saved to your private storage yet — reconnect to save it
+                                  {ui('receiptNotSavedToYourPrivateStorageYet')}
                                 </Typography>
                                 <MarketplaceReauthDialog
                                   triggerLabel="Sign in again"
@@ -612,7 +620,7 @@ export function MarketplaceOrders() {
                             {receipt && receiptsPublicationStatus === 'needs_marketplace_approval' && (
                               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <Typography as="p" className="text-sm text-muted-foreground">
-                                  Receipt not saved to your private storage yet — approve the marketplace to save it
+                                  {ui('receiptNotSavedToYourPrivateStorageYet2')}
                                 </Typography>
                                 <MarketplaceReauthDialog
                                   triggerLabel="Approve private storage"
@@ -644,7 +652,7 @@ export function MarketplaceOrders() {
                                           overrideDefaults
                                           className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
                                         >
-                                          Track package
+                                          {ui('trackPackage')}
                                           <ExternalLink className="size-3.5" />
                                         </Link>
                                       )}
@@ -656,8 +664,7 @@ export function MarketplaceOrders() {
                             {order.deliveryAssumed && (
                               <div className="mt-3 rounded-md bg-brand/5 p-3">
                                 <Typography as="p" className="text-sm text-foreground">
-                                  Marked delivered automatically after the delivery window; tell the seller if it
-                                  hasn&apos;t arrived.
+                                  {ui('markedDeliveredAutomaticallyAfterTheDeliveryWindowTell')}
                                 </Typography>
                               </div>
                             )}
@@ -728,7 +735,7 @@ export function MarketplaceOrders() {
             {abandonedCheckouts.length > 0 && (
               <div className="grid gap-3" data-testid="marketplace-abandoned-checkouts">
                 <Heading level={2} size="sm" className="text-xl font-semibold">
-                  Abandoned
+                  {ui('abandoned')}
                 </Heading>
                 {abandonedCheckouts.map(({ order }) => (
                   <Card key={order.id} className="rounded-md p-0">
@@ -746,7 +753,7 @@ export function MarketplaceOrders() {
                         />
                       ))}
                       <Typography as="p" className="text-sm text-muted-foreground">
-                        Checkout ended before payment.
+                        {ui('checkoutEndedBeforePayment')}
                       </Typography>
                     </CardContent>
                   </Card>
@@ -757,8 +764,8 @@ export function MarketplaceOrders() {
         ) : (
           <MarketplaceEmptyState
             icon={ReceiptText}
-            title="No orders yet"
-            description="Your purchases and sales will appear here."
+            title={ui('noOrdersYet')}
+            description={ui('yourPurchasesAndSalesWillAppearHere')}
           />
         )}
 
@@ -769,6 +776,7 @@ export function MarketplaceOrders() {
 }
 
 function MarketplaceOrderMessageCta({ order }: { order: MarketplaceOrder }) {
+  const productText = useTranslations('ProductCopy');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   if (!currentUserPubky) return null;
   const peerPubky = currentUserPubky === order.sellerPubky ? order.buyerPubky : order.sellerPubky;
@@ -777,7 +785,7 @@ function MarketplaceOrderMessageCta({ order }: { order: MarketplaceOrder }) {
       <ChatEntryButton
         peerPubky={peerPubky}
         context={{ orderId: order.id, listingId: listingIdFromOrder(order) ?? undefined }}
-        label={CHAT_COPY.orderCta}
+        label={productText('messageAboutThisOrder')}
         size="default"
         className="w-full rounded-full sm:w-auto"
       />
@@ -791,6 +799,8 @@ function showsLineEstimate(order: MarketplaceOrder): boolean {
 }
 
 function MarketplaceOrderBitcoinAmount({ order }: { order: MarketplaceOrder }): ReactNode {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceOrders');
   if (bitcoinPaymentBreakdown(order)) return null;
   // A USDT payment settles in USDT; a bitcoin estimate would mislead.
   const rail = observedPaymentRail(order);
@@ -799,9 +809,9 @@ function MarketplaceOrderBitcoinAmount({ order }: { order: MarketplaceOrder }): 
   if (quote?.quotedSats !== null && quote?.quotedSats !== undefined) {
     return (
       <Typography as="span" className="text-sm font-normal">
-        Locked Bitcoin amount: {formatBitcoinAmount(quote.quotedSats)}
+        {ui('lockedBitcoinAmount')} {formatBitcoinAmount(quote.quotedSats, displayLocale)}
         {order.state === 'pending_payment' && isMarketplaceBitcoinQuoteExpired(quote.expiresAt)
-          ? ' · Bitcoin quote expired'
+          ? ' ' + ui('bitcoinQuoteExpired')
           : ''}
       </Typography>
     );

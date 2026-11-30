@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { isMarketplaceAwardCheckoutEligible } from '@/core/services/marketplace/marketplace-projections';
 import { useDeliveryKeyGate } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
@@ -34,6 +35,8 @@ export type MarketplaceOfferCheckoutResult =
   | { ok: false; code: string | null; paykitUnavailable?: boolean };
 
 export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | void) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceOfferCheckout');
   const submittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const {
@@ -62,18 +65,18 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
         currentOffer = (await CommerceController.getMarketplaceOffers()).find(({ id }) => id === offer.id);
       } catch (error) {
         if (isMarketplaceSessionRequiredError(error)) {
-          toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+          toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
           return { ok: false, code: 'SESSION_REQUIRED' };
         }
         throw error;
       }
       if (!currentOffer) {
-        toast({ variant: 'error', description: 'This offer is no longer available.' });
+        toast({ variant: 'error', description: ui('thisOfferIsNoLongerAvailable') });
         return { ok: false, code: 'AWARD_UNAVAILABLE' };
       }
       const award: MarketplaceOfferAward | undefined = currentOffer.award;
       if (!award || award.state !== 'active' || !isMarketplaceAwardCheckoutEligible(award)) {
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.offerCheckoutUnavailable });
+        toast({ variant: 'error', description: productText('checkoutForThisOfferIsUnavailable') });
         return { ok: false, code: 'AWARD_UNAVAILABLE' };
       }
       const commandId = crypto.randomUUID();
@@ -172,14 +175,14 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
         return { ok: true, orderId, boundOrder };
       } catch (error) {
         if (isMarketplaceSessionRequiredError(error)) {
-          toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+          toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
           return { ok: false, code: 'SESSION_REQUIRED' };
         }
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.checkout });
+        toast({ variant: 'error', description: productText('checkoutCouldNotBeCompleted') });
         return { ok: false, code: null };
       }
     } catch {
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.offerCheckoutUnavailable });
+      toast({ variant: 'error', description: productText('checkoutForThisOfferIsUnavailable') });
       return { ok: false, code: 'AWARD_UNAVAILABLE' };
     } finally {
       submittingRef.current = false;

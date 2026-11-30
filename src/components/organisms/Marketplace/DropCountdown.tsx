@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { dropClockTickMs, formatDropCountdown, readDropClock } from '@/libs/commerce/drop-clock';
 import { cn } from '@/libs/utils/utils';
@@ -48,6 +49,7 @@ export function DropCountdown({
   hideWhenExpired,
   announcePhaseLabel = true,
 }: DropCountdownProps) {
+  const ui = useTranslations('DropCountdown');
   const reducedMotion = useReducedMotion();
   const offset = clockOffsetMs ?? 0;
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -78,7 +80,7 @@ export function DropCountdown({
     return (
       <div className={className}>
         <Typography as="p" className="text-sm text-muted-foreground" role="status">
-          Checking availability…
+          {ui('checkingAvailability')}
         </Typography>
       </div>
     );

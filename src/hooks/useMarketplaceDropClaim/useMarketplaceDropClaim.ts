@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { type PendingDeliveryKeyChange, useDeliveryKeyGate } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
@@ -66,6 +67,7 @@ export interface UseMarketplaceDropClaimResult {
  * client-owned copy.
  */
 export function useMarketplaceDropClaim(onClaimed?: () => void | Promise<void>): UseMarketplaceDropClaimResult {
+  const ui = useTranslations('useMarketplaceDropClaim');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Connecting a session replaces this store object; the session-required
   // affordance clears without a failed claim attempt.
@@ -215,10 +217,10 @@ export function useMarketplaceDropClaim(onClaimed?: () => void | Promise<void>):
         setClaimDeadlines((current) => new Map(current).set(compositeId, projectionDeadline));
       }
       toast({
-        title: 'Claimed',
+        title: ui('claimed'),
         description: responseDeadline
-          ? `Reserved while you pay. Continue checkout by ${formatDeadline(responseDeadline)}.`
-          : 'Reserved. Continue checkout to pay.',
+          ? ui('reservedWhileYouPayContinueCheckoutByValue1', { value1: String(formatDeadline(responseDeadline)) })
+          : ui('reservedContinueCheckoutToPay'),
       });
       await Promise.resolve(onClaimed?.()).catch(() => {});
       return true;

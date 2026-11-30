@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getStoreSyncEnabled, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
@@ -28,6 +29,7 @@ const LOAD_FAILED = 'The sync settings could not be loaded. Try again in a momen
  * change reviewed under the old setting can never apply under the new one.
  */
 export function useConnectorSync(connectionId: string | null, options: { onSaved?: () => void } = {}) {
+  const ui = useTranslations('useConnectorSync');
   const sellerPubky = useAuthStore((auth) => auth.currentUserPubky);
   const marketplaceSession = useCommerceStore((commerce) => commerce.marketplaceSession);
   const enabled =
@@ -74,14 +76,14 @@ export function useConnectorSync(connectionId: string | null, options: { onSaved
       setState({ status: 'ready', sync });
       toast({
         title: `${SYNC_GROUP_LABELS[group]}: ${direction === 'from_store' ? 'from your store' : 'off'}`,
-        description: 'Changes waiting in the review for this setting were cleared.',
+        description: ui('changesWaitingInTheReviewForThisSetting'),
       });
       options.onSaved?.();
       return true;
     } catch (error) {
       toast({
         variant: 'error',
-        title: 'Could not save this setting',
+        title: ui('couldNotSaveThisSetting'),
         description: connectorErrorMessage(error, 'Try again in a moment.'),
       });
       return false;

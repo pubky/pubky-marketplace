@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
   type ConnectorCatalogProduct,
@@ -30,6 +31,7 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * refuses to drop them.
  */
 export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> | null) {
+  const ui = useTranslations('useConnectorCatalog');
   const connectionId = connection?.id ?? null;
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const [products, setProducts] = useState<ConnectorCatalogProduct[]>([]);
@@ -174,12 +176,12 @@ export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> 
       const nextSet = new Set(next);
       setSaved(nextSet);
       setChosen(nextSet);
-      toast({ description: 'Your choice is saved.' });
+      toast({ description: ui('yourChoiceIsSaved') });
       return true;
     } catch (saveError) {
       toast({
         variant: 'error',
-        title: 'Could not save your choice',
+        title: ui('couldNotSaveYourChoice'),
         description: connectorErrorMessage(saveError, 'Try again in a moment.'),
       });
       return false;

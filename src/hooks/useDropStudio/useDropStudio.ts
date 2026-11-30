@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { type FieldErrors, useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { COMMERCE_CONTRACT_VERSION, getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { isAuctionSaleEnded } from '@/libs/commerce/auction-phase';
 import { type CommerceDropRecord, commerceDropRecordSchema } from '@/libs/commerce/marketplace-records';
 import type { CommerceListingModelSchema } from '@/models/commerce/commerce.schema';
@@ -46,6 +47,7 @@ export interface UseDropStudioResult {
 }
 
 export function useDropStudio(): UseDropStudioResult {
+  const ui = useTranslations('useDropStudio');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isDurable = isDurableCommerceMode(getCommerceAdapterMode());
   const [catalog, setCatalog] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
@@ -80,7 +82,7 @@ export function useDropStudio(): UseDropStudioResult {
   }, [catalogRefresh, currentUserPubky]);
 
   const form = useForm<DropStudioData>({
-    resolver: zodResolver(dropStudioSchema),
+    resolver: useLocalizedFormResolver(dropStudioSchema),
     defaultValues: dropStudioDefaults,
     mode: 'onBlur',
     reValidateMode: 'onBlur',
@@ -129,7 +131,7 @@ export function useDropStudio(): UseDropStudioResult {
       setRegistration((previous) => ({ ...previous, [listingId]: projection ? 'registered' : 'unregistered' }));
     } catch {
       setRegistration((previous) => ({ ...previous, [listingId]: 'unknown' }));
-      toast({ variant: 'error', description: 'Could not register this listing with the transaction service.' });
+      toast({ variant: 'error', description: ui('couldNotRegisterThisListingWithTheTransaction') });
     }
   };
 
@@ -143,11 +145,11 @@ export function useDropStudio(): UseDropStudioResult {
       const response = await CommerceController.syncDropRegistration(owner, dropId);
       setPublishStatus((previous) => ({ ...previous, sync: response.ok ? 'ok' : 'failed' }));
       if (!response.ok) {
-        toast({ variant: 'error', description: 'The record is on your homeserver, but service registration failed.' });
+        toast({ variant: 'error', description: ui('theRecordIsOnYourHomeserverButService') });
       }
     } catch {
       setPublishStatus((previous) => ({ ...previous, sync: 'failed' }));
-      toast({ variant: 'error', description: 'The record is on your homeserver, but service registration failed.' });
+      toast({ variant: 'error', description: ui('theRecordIsOnYourHomeserverButService') });
     }
   };
 
@@ -178,7 +180,7 @@ export function useDropStudio(): UseDropStudioResult {
         rememberOwnDrop(currentUserPubky, built.record.dropId);
         setPublishedDropId(built.record.dropId);
         setPublishStatus({ record: 'ok', sync: 'idle' });
-        toast({ title: 'Drop record published', description: 'The seller-signed announcement is on your homeserver.' });
+        toast({ title: ui('dropRecordPublished'), description: ui('theSellerSignedAnnouncementIsOnYourHomeserver') });
         await runSync(currentUserPubky, built.record.dropId);
       },
       (errors) => {

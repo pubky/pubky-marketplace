@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { connectorErrorMessage } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
 import {
@@ -49,14 +50,15 @@ export function useConnectWooCommerce({
   navigate = defaultNavigate,
   onKeysSaved,
 }: UseConnectWooCommerceOptions = {}): UseConnectWooCommerceResult {
+  const ui = useTranslations('useConnectWooCommerce');
   const [isWorking, setIsWorking] = useState(false);
   const oneClickForm = useForm<WooOneClickFormData>({
-    resolver: zodResolver(wooOneClickFormSchema),
+    resolver: useLocalizedFormResolver(wooOneClickFormSchema),
     defaultValues: wooOneClickFormDefaults,
     mode: 'onChange',
   });
   const keysForm = useForm<WooKeysFormData>({
-    resolver: zodResolver(wooKeysFormSchema),
+    resolver: useLocalizedFormResolver(wooKeysFormSchema),
     defaultValues: wooKeysFormDefaults,
     mode: 'onChange',
   });
@@ -72,7 +74,7 @@ export function useConnectWooCommerce({
       } catch (error) {
         toast({
           variant: 'error',
-          title: 'Could not connect',
+          title: ui('couldNotConnect'),
           description: connectorErrorMessage(error, START_FAILED),
         });
       } finally {
@@ -100,7 +102,7 @@ export function useConnectWooCommerce({
         keysForm.setValue('consumerSecret', '');
         toast({
           variant: 'error',
-          title: 'Could not save the keys',
+          title: ui('couldNotSaveTheKeys'),
           description: connectorErrorMessage(error, KEYS_FAILED),
         });
       } finally {

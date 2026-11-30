@@ -1,7 +1,6 @@
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
-  USDT_NETWORK_LABEL,
-  USDT_RECHECKING_NEXT_STEP_COPY,
   usdtAmountLabel,
   usdtPaidAsLine,
   usdtPhaseCopy,
@@ -30,6 +29,8 @@ export function MarketplaceUsdtPaymentSummary({
   isBuyer: boolean;
   className?: string;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceUsdtPaymentSummary');
   const phase = usdtSettlementPhase(order, payment);
   if (phase === null) return null;
   const amount = usdtAmountLabel(order);
@@ -45,7 +46,7 @@ export function MarketplaceUsdtPaymentSummary({
     <div className={cn('grid gap-1', className)} data-testid="usdt-payment-summary">
       {awaiting && isBuyer && amount ? (
         <Typography as="p" className="text-lg font-semibold text-brand" data-testid="usdt-amount-due">
-          Pay exactly {amount}
+          {ui('payExactly')} {amount}
         </Typography>
       ) : null}
       {!awaiting && paidAs ? (
@@ -55,7 +56,7 @@ export function MarketplaceUsdtPaymentSummary({
       ) : null}
       {amount ? (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-network">
-          {USDT_NETWORK_LABEL}
+          {productText('usdt0OnArbitrumOne')}
         </Typography>
       ) : null}
       {showCopy && copy ? (
@@ -65,7 +66,7 @@ export function MarketplaceUsdtPaymentSummary({
       ) : null}
       {phase === 'rechecking' && !isBuyer ? (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="usdt-recheck-next-step">
-          {USDT_RECHECKING_NEXT_STEP_COPY}
+          {productText('ifThePaymentDoesnTComeBackCheckBitkit')}
         </Typography>
       ) : null}
     </div>

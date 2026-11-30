@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent } from 'react';
 import { SendHorizontal } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Controller } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Textarea } from '@/atoms/Textarea/Textarea';
@@ -28,6 +29,7 @@ export function ChatComposer({
   placeholder: string;
   onSent?: () => void;
 }) {
+  const ui = useTranslations('ChatComposer');
   const { form, submit, bytesUsed, isOverLimit } = useChatComposerForm(peerPubky, context);
   const isSubmitting = form.formState.isSubmitting;
 
@@ -75,7 +77,7 @@ export function ChatComposer({
               placeholder={placeholder}
               disabled={disabled}
               rows={1}
-              aria-label="Message"
+              aria-label={ui('message')}
               aria-invalid={Boolean(error) || isOverLimit}
               className="max-h-40 min-h-11 flex-1 resize-none rounded-2xl px-4 py-2.5"
             />
@@ -87,7 +89,7 @@ export function ChatComposer({
           size="icon"
           className="size-11 shrink-0 rounded-full"
           disabled={disabled || isSubmitting || isOverLimit}
-          aria-label="Send"
+          aria-label={ui('send')}
           data-testid="chat-send"
         >
           <SendHorizontal className="size-5" aria-hidden="true" />
@@ -99,7 +101,11 @@ export function ChatComposer({
           size="xs"
           className={cn('px-1', error || isOverLimit ? 'text-destructive' : 'text-muted-foreground')}
         >
-          {error ?? `${bytesUsed.toLocaleString()} / ${CHAT_BODY_MAX_BYTES.toLocaleString()} bytes`}
+          {error ??
+            ui('value1Value2Bytes', {
+              value1: String(bytesUsed.toLocaleString()),
+              value2: String(CHAT_BODY_MAX_BYTES.toLocaleString()),
+            })}
         </Typography>
       ) : null}
     </form>

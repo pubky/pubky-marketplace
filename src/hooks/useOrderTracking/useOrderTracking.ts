@@ -1,13 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceOrderTrackingController } from '@/controllers/commerce/order-tracking';
-import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
-import { ORDER_TRACKING_COPY, resolveTrackingCarrierName, trackingFormValuesFor } from '@/libs/commerce/order-tracking';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
+import { resolveTrackingCarrierName, trackingFormValuesFor } from '@/libs/commerce/order-tracking';
 import { isMarketplaceRevisionConflict } from '@/libs/commerce/transaction-commands';
-import { PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
 import { isPaymentNotFinalRefusal } from '@/libs/commerce/usdt-settlement-contract';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
@@ -32,9 +31,10 @@ export function useOrderTracking(
   order: MarketplaceOrder,
   onChanged: () => Promise<void> | void,
 ): UseOrderTrackingResult {
+  const productText = useTranslations('ProductCopy');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const form = useForm<OrderTrackingFormData>({
-    resolver: zodResolver(orderTrackingFormSchema),
+    resolver: useLocalizedFormResolver(orderTrackingFormSchema),
     defaultValues: trackingFormValuesFor(order.shipment),
     mode: 'onChange',
   });
@@ -54,25 +54,25 @@ export function useOrderTracking(
         );
         if (response.ok) {
           succeeded = true;
-          toast({ title: ORDER_TRACKING_COPY.saved });
+          toast({ title: productText('trackingSaved') });
           await onChanged();
           return;
         }
         if (isMarketplaceRevisionConflict(response)) {
           await onChanged();
-          toast({ variant: 'error', description: ORDER_TRACKING_COPY.changed });
+          toast({ variant: 'error', description: productText('thisOrderChangedSinceYouLoadedItTheLatest') });
           return;
         }
         toast({
           variant: 'error',
           description: isPaymentNotFinalRefusal(response)
-            ? PAYMENT_NOT_FINAL_COPY
-            : response.error.message || MARKETPLACE_FAILURE_MESSAGES.order,
+            ? productText('waitToShipThisUsdtPaymentIsnTFinal')
+            : response.error.message || productText('couldNotUpdateThisOrder'),
         });
       } catch (error) {
         toast({
           variant: 'error',
-          description: isMarketplaceSessionRequiredError(error) ? error.message : ORDER_TRACKING_COPY.failed,
+          description: isMarketplaceSessionRequiredError(error) ? error.message : productText('couldNotSaveTracking'),
         });
       } finally {
         setIsSubmitting(false);

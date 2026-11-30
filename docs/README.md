@@ -97,9 +97,8 @@ Single source of truth for all project standards, conventions, and architectural
 
 #### Migrations
 
-| File                                     | Description                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `migrations/2305-i18n-conflict-guide.md` | Resolving branch conflicts against the i18n removal (delete after the open-PR wave clears) |
+| File | Description |
+| ---- | ----------- |
 
 ### Architecture Decision Records
 

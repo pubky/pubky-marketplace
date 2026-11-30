@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { CheckCircle, Circle, Key, Loader2, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -114,6 +115,8 @@ const SignInBothSigners = ({
   withoutKeys: boolean;
   onWithoutKeys: () => void;
 }) => {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('SignIn');
   const offersWithoutKeys = !withoutKeys && isPrivKeysRequested();
   return (
     <Container size="container">
@@ -128,11 +131,11 @@ const SignInBothSigners = ({
         >
           <div className="flex flex-col gap-3">
             <Typography as="h2" size="lg">
-              Sovereign &amp; Secure
+              {ui('sovereignSecure')}
             </Typography>
             <Typography className="text-secondary-foreground opacity-80">
-              <span className="hidden md:inline">{SIGN_IN_SIGNER_COPY.hint}</span>
-              <span className="md:hidden">Authorize with Pubky Ring or Bitkit.</span>
+              <span className="hidden md:inline">{productText('scanWithPubkyRingOrBitkit')}</span>
+              <span className="md:hidden">{ui('authorizeWithPubkyRingOrBitkit')}</span>
             </Typography>
           </div>
           <div className="flex flex-col items-start gap-4">
@@ -167,7 +170,7 @@ const SignInBothSigners = ({
                 onClick={onWithoutKeys}
                 data-testid="sign-in-without-keys-button"
               >
-                Your signer can&apos;t share private-data keys? Sign in without them.
+                {ui('yourSignerCanTSharePrivateDataKeys')}
               </Button>
             )}
           </div>
@@ -179,9 +182,11 @@ const SignInBothSigners = ({
         >
           <div className="flex flex-col gap-3">
             <Typography as="h2" size="lg">
-              Quick &amp; Easy
+              {ui('quickEasy')}
             </Typography>
-            <Typography className="text-secondary-foreground opacity-80">Use your existing sign-in methods.</Typography>
+            <Typography className="text-secondary-foreground opacity-80">
+              {ui('useYourExistingSignInMethods')}
+            </Typography>
           </div>
           <PassportSignInButton />
         </IllustratedCard>
@@ -191,6 +196,7 @@ const SignInBothSigners = ({
 };
 
 export const SignInContent = () => {
+  const ui = useTranslations('SignIn');
   const [withoutKeys, setWithoutKeys] = useState(false);
   const auth = useMobileAuth(withoutKeys ? { withPrivKeys: false } : {});
   const { url, isLoading, isExpired, fetchUrl, copyAuthUrl, isOpeningRing, onAuthorizeClick } = auth;
@@ -205,18 +211,18 @@ export const SignInContent = () => {
     <>
       <Loader2 className="mr-2 size-4 animate-spin" />
       <Typography as="span" overrideDefaults aria-live="polite">
-        {isOpeningRing ? 'Opening Pubky Ring...' : 'Generating...'}
+        {isOpeningRing ? ui('openingPubkyRing') : ui('generating')}
       </Typography>
     </>
   ) : isExpired ? (
     <>
       <RefreshCw className="mr-2 size-4" />
-      {'Click to reload'}
+      {ui('clickToReload')}
     </>
   ) : (
     <>
       <Key className="mr-2 size-4" />
-      {'Authorize'}
+      {ui('authorize')}
     </>
   );
 
@@ -226,7 +232,7 @@ export const SignInContent = () => {
       className="group relative flex size-48 cursor-pointer items-center justify-center rounded-md bg-foreground p-2 [.light_&]:bg-white"
       onClick={isExpired ? fetchUrl : handleQRClick}
       disabled={isLoading || (!url && !isExpired)}
-      aria-label={isExpired ? 'Reload sign-in QR code' : 'Copy authentication link'}
+      aria-label={isExpired ? ui('reloadSignInQrCode') : ui('copyAuthenticationLink')}
     >
       <QrCodeSlot
         isLoading={isLoading}
@@ -263,7 +269,7 @@ export const SignInContent = () => {
             <Image
               priority
               src="/images/scan.webp"
-              alt="Pubky Ring phone scanning a QR code"
+              alt={ui('pubkyRingPhoneScanningAQrCode')}
               width={192}
               height={192}
               className="size-48"
@@ -281,7 +287,7 @@ export const SignInContent = () => {
           <Container className="flex-col items-center justify-center gap-6">
             <Image
               src="/images/logo-pubky-ring.svg"
-              alt="Pubky Ring"
+              alt={ui('pubkyRing')}
               width={137}
               height={30}
               className="[.light_&]:invert"
@@ -303,27 +309,25 @@ export const SignInContent = () => {
   );
 };
 export const SignInFooter = () => {
+  const ui = useTranslations('SignIn');
   const authUrlResolved = useSignInStore((state) => state.authUrlResolved);
   if (authUrlResolved) return null;
-  return (
-    <FooterLinks className="py-6">
-      {'Not able to sign in with a keychain? Use the recovery phrase or encrypted file to restore your account.'}
-    </FooterLinks>
-  );
+  return <FooterLinks className="py-6">{ui('notAbleToSignInWithAKeychain')}</FooterLinks>;
 };
 export const SignInHeader = ({ signer = 'ring' }: { signer?: 'ring' | 'both' }) => {
+  const ui = useTranslations('SignIn');
   return (
     <PageHeader>
       <PageTitle size="large">
-        {'Sign in to '}
-        <span className="text-brand">{'Pubky.'}</span>
+        {ui('signInTo') + ' '}
+        <span className="text-brand">{ui('pubky')}</span>
       </PageTitle>
       <PageSubtitle>
         {signer === 'both' ? (
-          'Choose your preferred sign-in method.'
+          ui('chooseYourPreferredSignInMethod')
         ) : (
           <>
-            Authorize with <span className="text-brand">Pubky Ring</span> to sign in.
+            {ui('authorizeWith')} <span className="text-brand">{ui('pubkyRing')}</span> {ui('toSignIn')}
           </>
         )}
       </PageSubtitle>
@@ -331,11 +335,12 @@ export const SignInHeader = ({ signer = 'ring' }: { signer?: 'ring' | 'both' }) 
   );
 };
 const SignInProgressHeader = () => {
+  const ui = useTranslations('SignIn');
   return (
     <PageHeader>
       <Logo className="py-6 lg:hidden" />
-      <PageTitle size="large">{'Signing in.'}</PageTitle>
-      <PageSubtitle>{'Please wait while your Pubky experience loads.'}</PageSubtitle>
+      <PageTitle size="large">{ui('signingIn')}</PageTitle>
+      <PageSubtitle>{ui('pleaseWaitWhileYourPubkyExperienceLoads')}</PageSubtitle>
     </PageHeader>
   );
 };

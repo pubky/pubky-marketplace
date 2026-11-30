@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
 import { usePackingSlipAddress } from '@/hooks/usePackingSlipAddress/usePackingSlipAddress';
 import { bitcoinPaymentBreakdown, formatBitcoinAwareMoney } from '@/libs/commerce/bitcoin-payment-code';
-import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { formatPublicKey } from '@/libs/utils/utils';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
@@ -27,6 +28,9 @@ import { useAuthStore } from '@/stores/auth/auth.store';
  * `globals.css` keyed on `data-packing-slip`) — no PDF dependency.
  */
 export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrder }) {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplacePackingSlipDialog');
   const [open, setOpen] = useState(false);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const { deliveryAddress, clear } = usePackingSlipAddress({ order, enabled: open });
@@ -55,7 +59,7 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
         size="icon"
         variant="secondary"
         className="rounded-full"
-        aria-label="Packing slip"
+        aria-label={ui('packingSlip')}
         onClick={() => setOpen(true)}
       >
         <Printer className="size-4" />
@@ -63,7 +67,7 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="max-w-2xl border-border bg-popover" centered>
           <DialogHeader>
-            <DialogTitle>Packing slip</DialogTitle>
+            <DialogTitle>{ui('packingSlip')}</DialogTitle>
           </DialogHeader>
           <div
             data-packing-slip
@@ -71,22 +75,28 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
           >
             <div className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4">
               <div>
-                <p className="text-lg font-bold tracking-wide uppercase">Packing slip</p>
-                <p className="mt-1">Order {order.id.slice(0, 8)}</p>
+                <p className="text-lg font-bold tracking-wide uppercase">{ui('packingSlip')}</p>
+                <p className="mt-1">
+                  {ui('order')} {order.id.slice(0, 8)}
+                </p>
                 <p className="text-neutral-600">{order.id}</p>
               </div>
               <div className="text-right">
-                <p>Ordered {order.createdAt.slice(0, 10)}</p>
-                <p className="mt-1">Buyer {formatPublicKey({ key: order.buyerPubky, length: 12 })}</p>
+                <p>
+                  {ui('ordered')} {order.createdAt.slice(0, 10)}
+                </p>
+                <p className="mt-1">
+                  {ui('buyer')} {formatPublicKey({ key: order.buyerPubky, length: 12 })}
+                </p>
               </div>
             </div>
 
             <table className="mt-4 w-full border-collapse">
               <thead>
                 <tr className="border-b border-neutral-300 text-left">
-                  <th className="py-1 pr-2 font-semibold">Qty</th>
-                  <th className="py-1 pr-2 font-semibold">Item</th>
-                  <th className="py-1 text-right font-semibold">Subtotal</th>
+                  <th className="py-1 pr-2 font-semibold">{ui('qty')}</th>
+                  <th className="py-1 pr-2 font-semibold">{ui('item')}</th>
+                  <th className="py-1 text-right font-semibold">{ui('subtotal')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -102,9 +112,11 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
                           {line.variantOptions.map(({ name, value }) => `${name}: ${value}`).join(' · ')}
                         </span>
                       ) : null}
-                      <span className="block text-xs text-neutral-600">{formatCommerceMoney(line.unitPrice)} each</span>
+                      <span className="block text-xs text-neutral-600">
+                        {formatCommerceMoney(line.unitPrice, displayLocale)} {ui('each')}
+                      </span>
                     </td>
-                    <td className="py-1.5 text-right">{formatCommerceMoney(line.subtotal)}</td>
+                    <td className="py-1.5 text-right">{formatCommerceMoney(line.subtotal, displayLocale)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -112,23 +124,37 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
             <div className="mt-2 ml-auto w-fit text-right">
               {bitcoinBreakdown ? (
                 <>
-                  <p>Items {formatBitcoinAwareMoney(bitcoinBreakdown.items)}</p>
-                  <p>Shipping {formatBitcoinAwareMoney(bitcoinBreakdown.shipping)}</p>
-                  <p>Payment code {formatBitcoinAwareMoney(bitcoinBreakdown.paymentCode)}</p>
-                  <p className="font-bold">Total {formatBitcoinAwareMoney(bitcoinBreakdown.payable)}</p>
+                  <p>
+                    {ui('items')} {formatBitcoinAwareMoney(bitcoinBreakdown.items)}
+                  </p>
+                  <p>
+                    {ui('shipping')} {formatBitcoinAwareMoney(bitcoinBreakdown.shipping)}
+                  </p>
+                  <p>
+                    {ui('paymentCode')} {formatBitcoinAwareMoney(bitcoinBreakdown.paymentCode)}
+                  </p>
+                  <p className="font-bold">
+                    {ui('total')} {formatBitcoinAwareMoney(bitcoinBreakdown.payable)}
+                  </p>
                 </>
               ) : (
                 <>
-                  <p>Items {formatCommerceMoney(order.subtotal)}</p>
-                  <p>Shipping {formatCommerceMoney(order.shipping)}</p>
-                  <p className="font-bold">Total {formatCommerceMoney(order.total)}</p>
+                  <p>
+                    {ui('items')} {formatCommerceMoney(order.subtotal, displayLocale)}
+                  </p>
+                  <p>
+                    {ui('shipping')} {formatCommerceMoney(order.shipping, displayLocale)}
+                  </p>
+                  <p className="font-bold">
+                    {ui('total')} {formatCommerceMoney(order.total, displayLocale)}
+                  </p>
                 </>
               )}
             </div>
 
             {order.shipment && (
               <div className="mt-4 border-t border-neutral-300 pt-3">
-                <p className="font-semibold">Shipment</p>
+                <p className="font-semibold">{ui('shipment')}</p>
                 <p>
                   {order.shipment.carrier} · {order.shipment.trackingNumber}
                 </p>
@@ -136,10 +162,10 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
             )}
 
             <div className="mt-4 border-t border-neutral-300 pt-3">
-              <p className="font-semibold">Deliver to</p>
+              <p className="font-semibold">{ui('deliverTo')}</p>
               {isPickup ? (
                 <p className="mt-1 text-xs leading-relaxed text-neutral-700">
-                  Local pickup — meeting point is only visible to the buyer in the app.
+                  {ui('localPickupMeetingPointIsOnlyVisibleTo')}
                 </p>
               ) : serviceAddress ? (
                 <div className="mt-1" data-sentry-mask>
@@ -153,14 +179,16 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
                 </div>
               ) : deliveryAddress.status === 'undecryptable' ? (
                 <p className="mt-1 text-xs leading-relaxed text-neutral-700" role="alert">
-                  {DELIVERY_KEY_COPY.undecryptable}
+                  {productText('thisDeliveryAddressCannotBeOpenedOnThisDevice')}
                 </p>
               ) : deliveryAddress.status === 'loading' ? (
-                <p className="mt-1 text-xs leading-relaxed text-neutral-700">{DELIVERY_KEY_COPY.addressLoading}</p>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-700">
+                  {productText('openingTheDeliveryAddressOnThisDevice')}
+                </p>
               ) : (
                 <>
                   <p className="mt-1 text-xs leading-relaxed text-neutral-700">
-                    {DELIVERY_KEY_COPY.addressUnavailable}
+                    {productText('theDeliveryAddressIsNotAvailableForThisOrder')}
                   </p>
                   <div className="mt-3 space-y-4" aria-hidden="true">
                     <div className="border-b border-neutral-400" />
@@ -172,7 +200,7 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
             </div>
 
             <div className="mt-4 border-t border-neutral-300 pt-3">
-              <p className="font-semibold">Notes</p>
+              <p className="font-semibold">{ui('notes')}</p>
               <div className="mt-3 space-y-4" aria-hidden="true">
                 <div className="border-b border-neutral-400" />
                 <div className="border-b border-neutral-400" />
@@ -181,11 +209,11 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
           </div>
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={() => handleOpenChange(false)}>
-              Close
+              {ui('close')}
             </Button>
             <Button className="rounded-full" onClick={() => window.print()}>
               <Printer className="size-4" />
-              Print
+              {ui('print')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -31,6 +32,7 @@ export interface MarketplaceConnectorSyncSettingsProps {
  * a server with no store connections.
  */
 export function MarketplaceConnectorSyncSettings({ connection, sync }: MarketplaceConnectorSyncSettingsProps) {
+  const ui = useTranslations('MarketplaceConnectorSyncSettings');
   if (sync.state.status === 'failed') {
     return (
       <div
@@ -50,7 +52,7 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
           onClick={() => void sync.reload()}
         >
           <RefreshCw className="size-4" aria-hidden="true" />
-          Try again
+          {ui('tryAgain')}
         </Button>
       </div>
     );
@@ -63,10 +65,10 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
       <CardContent className="grid gap-4 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            Sync with {connection.domain}
+            {ui('syncWith')} {connection.domain}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Choose where each part of your linked listings comes from. Stock always follows your store.
+            {ui('chooseWhereEachPartOfYourLinkedListings')}
           </Typography>
         </div>
         <ul className="grid list-none gap-3 p-0">
@@ -81,7 +83,7 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
                   {SYNC_GROUP_LABELS[group.fieldGroup]}
                 </Typography>
                 <Typography as="p" className="text-xs text-muted-foreground">
-                  {group.direction === 'from_store' ? SYNC_GROUP_HELP[group.fieldGroup] : 'Not synced.'}
+                  {group.direction === 'from_store' ? SYNC_GROUP_HELP[group.fieldGroup] : ui('notSynced')}
                 </Typography>
               </div>
               <Select
@@ -104,8 +106,7 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
           ))}
         </ul>
         <Typography as="p" className="text-xs text-muted-foreground">
-          A product your store stops selling always pauses its listing, whatever these say, because an order for it
-          could not reach your store.
+          {ui('aProductYourStoreStopsSellingAlwaysPauses')}
         </Typography>
       </CardContent>
     </Card>

@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ChatMessageView } from '@/controllers/chat/chat.types';
@@ -47,6 +48,7 @@ export function ChatThread({
   emptyHint?: string;
   className?: string;
 }) {
+  const ui = useTranslations('ChatThread');
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -133,7 +135,7 @@ export function ChatThread({
         {hasMore ? (
           <div className="flex justify-center">
             <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={requestOlder}>
-              Load older messages
+              {ui('loadOlderMessages')}
             </Button>
           </div>
         ) : null}
@@ -173,7 +175,7 @@ export function ChatThread({
           onClick={jumpToBottom}
         >
           <ArrowDown className="size-4" aria-hidden="true" />
-          {unseen === 1 ? '1 new message' : `${unseen} new messages`}
+          {unseen === 1 ? ui('1NewMessage') : ui('unseenNewMessages', { unseen: String(unseen) })}
         </Button>
       ) : null}
     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
@@ -64,6 +65,7 @@ export interface MarketplaceListingFilterBarProps {
 }
 
 export function MarketplaceListingFilterBar({ table, counts, states, sourcesReady }: MarketplaceListingFilterBarProps) {
+  const ui = useTranslations('MarketplaceListingTableControls');
   const { query, update } = table;
   const sortValue = `${query.sort}:${query.dir}`;
   return (
@@ -76,56 +78,56 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
           />
           <Input
             type="search"
-            aria-label="Search listings by title or SKU"
-            placeholder="Search title or SKU"
+            aria-label={ui('searchListingsByTitleOrSku')}
+            placeholder={ui('searchTitleOrSku')}
             className="h-8 pl-9 text-sm"
             value={table.searchText}
             onChange={(event) => table.setSearchText(event.target.value)}
           />
         </div>
         <FilterSelect
-          label="State"
+          label={ui('state')}
           value={query.state}
           onChange={(state) => update({ state })}
           options={states.map((state) => ({ value: state, label: stateLabel(state), count: counts.state[state] ?? 0 }))}
         />
         <FilterSelect
-          label="Format"
+          label={ui('format')}
           value={query.format}
           onChange={(format) => update({ format: format as typeof query.format })}
           options={[
-            { value: 'fixed_price', label: 'Fixed price', count: counts.format.fixed_price },
-            { value: 'auction', label: 'Auction', count: counts.format.auction },
+            { value: 'fixed_price', label: ui('fixedPrice'), count: counts.format.fixed_price },
+            { value: 'auction', label: ui('auction'), count: counts.format.auction },
           ]}
         />
         <FilterSelect
-          label="Checkout"
+          label={ui('checkout')}
           value={query.checkout}
           onChange={(checkout) => update({ checkout: checkout as typeof query.checkout })}
           options={[
-            { value: 'ready', label: 'Registered', count: counts.checkout.ready },
-            { value: 'needs', label: 'Needs registration', count: counts.checkout.needs },
+            { value: 'ready', label: ui('registered'), count: counts.checkout.ready },
+            { value: 'needs', label: ui('needsRegistration'), count: counts.checkout.needs },
           ]}
         />
         {sourcesReady && (
           <FilterSelect
-            label="Source"
+            label={ui('source')}
             value={query.source}
             onChange={(source) => update({ source: source as typeof query.source })}
             options={[
-              { value: 'shopify', label: 'Shopify', count: counts.source.shopify },
-              { value: 'woocommerce', label: 'WooCommerce', count: counts.source.woocommerce },
-              { value: 'manual', label: 'Made here', count: counts.source.manual },
+              { value: 'shopify', label: ui('shopify'), count: counts.source.shopify },
+              { value: 'woocommerce', label: ui('woocommerce'), count: counts.source.woocommerce },
+              { value: 'manual', label: ui('madeHere'), count: counts.source.manual },
             ]}
           />
         )}
         <FilterSelect
-          label="Stock"
+          label={ui('stock')}
           value={query.stock}
           onChange={(stock) => update({ stock: stock as typeof query.stock })}
           options={[
-            { value: 'in', label: 'In stock', count: counts.stock.in },
-            { value: 'out', label: 'Out of stock', count: counts.stock.out },
+            { value: 'in', label: ui('inStock'), count: counts.stock.in },
+            { value: 'out', label: ui('outOfStock'), count: counts.stock.out },
           ]}
         />
         <Select
@@ -135,7 +137,7 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
             update({ sort, dir });
           }}
         >
-          <SelectTrigger aria-label="Sort listings" className={TRIGGER_CLASS}>
+          <SelectTrigger aria-label={ui('sortListings')} className={TRIGGER_CLASS}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">
@@ -151,7 +153,7 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
         {table.hasFilters && (
           <Button size="sm" variant="ghost" className="rounded-full text-xs" onClick={table.clearFilters}>
             <X className="size-4" aria-hidden="true" />
-            Clear filters
+            {ui('clearFilters')}
           </Button>
         )}
       </div>
@@ -217,6 +219,7 @@ export function ListingSelectionBanner({
   onSelectAllMatching,
   onClear,
 }: SelectionBannerProps) {
+  const ui = useTranslations('MarketplaceListingTableControls');
   if (selected === 0) return null;
   const offerAll = !allMatchingSelected && pageSelected === pageSize && matching > pageSize;
   return (
@@ -227,16 +230,19 @@ export function ListingSelectionBanner({
     >
       <span>
         {allMatchingSelected
-          ? `All ${matching} matching listings are selected.`
-          : `${selected} ${selected === 1 ? 'listing' : 'listings'} selected.`}
+          ? ui('allMatchingMatchingListingsAreSelected', { matching: String(matching) })
+          : ui('selectedValue2Selected', {
+              selected: String(selected),
+              value2: String(selected === 1 ? 'listing' : 'listings'),
+            })}
       </span>
       {offerAll && (
         <Button size="sm" variant="ghost" className="h-7 rounded-full px-3 text-xs" onClick={onSelectAllMatching}>
-          Select all {matching} matching
+          {ui('selectAll')} {matching} {ui('matching')}
         </Button>
       )}
       <Button size="sm" variant="ghost" className="h-7 rounded-full px-3 text-xs" onClick={onClear}>
-        Clear selection
+        {ui('clearSelection')}
       </Button>
     </div>
   );
@@ -248,15 +254,16 @@ export interface ListingPaginationProps {
 }
 
 export function ListingPagination({ page, onPage }: ListingPaginationProps) {
+  const ui = useTranslations('MarketplaceListingTableControls');
   if (page.total === 0) return null;
   return (
     <nav
-      aria-label="Listing pages"
+      aria-label={ui('listingPages')}
       className="flex flex-wrap items-center justify-between gap-2"
       data-testid="listing-pagination"
     >
       <Typography as="p" className="text-sm text-muted-foreground">
-        Showing {page.from}–{page.to} of {page.total}
+        {ui('showing')} {page.from}–{page.to} {ui('of')} {page.total}
       </Typography>
       {page.pageCount > 1 && (
         <div className="flex items-center gap-2">
@@ -268,10 +275,10 @@ export function ListingPagination({ page, onPage }: ListingPaginationProps) {
             onClick={() => onPage(page.page - 1)}
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
-            Previous
+            {ui('previous')}
           </Button>
           <Typography as="span" className="text-sm text-muted-foreground">
-            Page {page.page} of {page.pageCount}
+            {ui('page')} {page.page} {ui('of')} {page.pageCount}
           </Typography>
           <Button
             size="sm"
@@ -280,7 +287,7 @@ export function ListingPagination({ page, onPage }: ListingPaginationProps) {
             disabled={page.page >= page.pageCount}
             onClick={() => onPage(page.page + 1)}
           >
-            Next
+            {ui('next')}
             <ChevronRight className="size-4" aria-hidden="true" />
           </Button>
         </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { type MarketplaceCartItem, priceForCartItem } from '@/hooks/useMarketplaceCart/useMarketplaceCart';
 import { canonicalCountryCode } from '@/libs/commerce/postal-address';
@@ -72,6 +73,7 @@ export function zonedLinesOf(items: readonly MarketplaceCartItem[]): ZonedLine[]
  * rate.
  */
 export function useMarketplaceShippingGroups(shippedItems: readonly MarketplaceCartItem[], destinationInput: string) {
+  const ui = useTranslations('useMarketplaceShippingGroups');
   const destination = canonicalCountryCode(destinationInput);
   const groups = useMemo(() => shippingGroups(zonedLinesOf(shippedItems)), [shippedItems]);
   const [cards, setCards] = useState<Record<string, CardState>>({});
@@ -135,7 +137,7 @@ export function useMarketplaceShippingGroups(shippedItems: readonly MarketplaceC
         const asset = { currency: price?.currency ?? '', exponent: price?.exponent ?? 0 };
         const card = cardFor(group);
         const label =
-          card.status === 'ready' && card.name !== '' ? card.name : (first?.listing.record.title ?? 'Shipping');
+          card.status === 'ready' && card.name !== '' ? card.name : (first?.listing.record.title ?? ui('shipping'));
         const view = (state: ShippingGroupView['state']): ShippingGroupView => ({
           key: group.key,
           sellerPubky: group.sellerPubky,
@@ -169,7 +171,7 @@ export function useMarketplaceShippingGroups(shippedItems: readonly MarketplaceC
           amount: { amountMinor: quote.amountMinor, ...asset },
         });
       }),
-    [groups, shippedItems, cardFor, destination, picked],
+    [groups, shippedItems, cardFor, destination, picked, ui],
   );
 
   const setRate = useCallback((groupKey: string, rateId: string) => {
