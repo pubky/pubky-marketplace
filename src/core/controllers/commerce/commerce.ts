@@ -2126,6 +2126,7 @@ export class CommerceController {
    * Throws when Paykit cannot answer (rate limited, unavailable); never read that as "not held".
    */
   static async isPaykitCreatorHeld(creator: unknown): Promise<boolean> {
+    this.assertSellsHere();
     return await CommerceApplication.isPaykitCreatorHeld(CommerceRecordNormalizer.pubky(creator));
   }
 
