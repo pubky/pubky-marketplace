@@ -16,6 +16,8 @@ source "$DIR/heavy-lock.sh"
 
 pids=""
 bg_pids=""
+trial_pid=""
+trial_child_pids=""
 track() { pids="$pids $1"; }
 track_pid_only() { bg_pids="$bg_pids $1"; }
 
@@ -31,6 +33,13 @@ cleanup() {
     kill -9 "$p" 2>/dev/null || true
   done
   for p in $bg_pids; do
+    kill -9 "$p" 2>/dev/null || true
+  done
+  if [ -n "$trial_pid" ]; then
+    kill -9 -- "-$trial_pid" 2>/dev/null || true
+    kill -9 "$trial_pid" 2>/dev/null || true
+  fi
+  for p in $trial_child_pids; do
     kill -9 "$p" 2>/dev/null || true
   done
   wait 2>/dev/null || true
@@ -546,6 +555,477 @@ if command -v python3 >/dev/null 2>&1; then
   echo "python3 supervisor exit codes ok"
 fi
 
+# Inherited descriptor regression: caller-passed FDs (such as FD 3 or a make
+# jobserver pipe) must remain open in the wrapped command under both flock
+# (--close) and python3 (O_CLOEXEC + close_fds=False), while the lock FD stays
+# private to the supervisor and is never inherited by background descendants.
+inherited_fd_preserved() {
+  local backend="$1"
+  local logdir fd_out sleeper_pid elapsed_ms deadline t0 t1 elapsed
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+  fd_out="$logdir/fd3.out"
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node bash -c '
+      printf inherited-ok >&3
+      sleep 5 </dev/null >/dev/null 2>&1 3>&- &
+      printf "%s\n" "$!" > "$1"
+    ' _ "$logdir/sleeper.pid" 3>"$fd_out" \
+    >"$logdir/first.out" 2>"$logdir/first.err" \
+    || fail "inherited-fd ($backend): run_heavy failed: $(cat "$logdir/first.err")"
+
+  [ "$(cat "$fd_out")" = "inherited-ok" ] \
+    || fail "inherited-fd ($backend): expected inherited-ok on FD 3, got '$(cat "$fd_out")'"
+
+  sleeper_pid="$(tr -cd '0-9' < "$logdir/sleeper.pid")"
+  [ -n "$sleeper_pid" ] || fail "inherited-fd ($backend): missing sleeper pid"
+  trial_child_pids="$sleeper_pid"
+  if process_gone "$sleeper_pid"; then
+    fail "inherited-fd ($backend): background sleeper $sleeper_pid exited too early"
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    elapsed_ms="$(
+      HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+        python3 - "$DIR/heavy-lock.sh" "$logdir/second" <<'PY'
+import subprocess, sys, time
+script, out_path = sys.argv[1], sys.argv[2]
+t0 = time.monotonic()
+res = subprocess.run(
+    [
+        "bash",
+        "-c",
+        """source "$1"; run_heavy node bash -c 'printf ran > "$1"' _ "$2" """,
+        "_",
+        script,
+        out_path,
+    ],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+    check=False,
+)
+elapsed_ms = int((time.monotonic() - t0) * 1000)
+if res.returncode != 0:
+    sys.stderr.write(f"second run_heavy failed rc={res.returncode}: {res.stderr}\n")
+    sys.exit(res.returncode)
+print(elapsed_ms)
+PY
+    )" || fail "inherited-fd ($backend): second run_heavy failed"
+    [ "$elapsed_ms" -lt 2000 ] \
+      || fail "inherited-fd ($backend): second run_heavy waited ${elapsed_ms}ms (>=2000ms) for background sleeper"
+  else
+    t0=$(date +%s)
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      run_heavy node bash -c 'printf ran > "$1"' _ "$logdir/second" \
+      >"$logdir/second.out" 2>"$logdir/second.err"
+    t1=$(date +%s)
+    elapsed=$((t1 - t0))
+    [ "$elapsed" -lt 2 ] \
+      || fail "inherited-fd ($backend): second run_heavy waited ${elapsed}s (>=2s) for background sleeper"
+  fi
+
+  [ -f "$logdir/second" ] || fail "inherited-fd ($backend): second command did not run"
+  if process_gone "$sleeper_pid"; then
+    fail "inherited-fd ($backend): background sleeper $sleeper_pid exited before assertion"
+  fi
+
+  kill "$sleeper_pid" 2>/dev/null || true
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$sleeper_pid"; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      kill -9 "$sleeper_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.05
+  done
+  trial_child_pids=""
+  echo "inherited-fd ($backend) ok"
+}
+
+echo "test: caller-passed FD 3 is preserved while lock FD stays closed in descendants"
+if command -v flock >/dev/null 2>&1; then
+  inherited_fd_preserved flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  inherited_fd_preserved python3
+fi
+
+# SIG_IGN parity regression: ignored signals (trap "" INT) must stay SIG_IGN
+# across execve under both flock and python3 backends.
+sig_ign_preserved() {
+  local backend="$1"
+  local logdir lockf out
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+  lockf="$HEAVY_LOCK_DIR/sigign.lock"
+  out="$logdir/survived"
+
+  HEAVY_LOCK_BACKEND="$backend" bash -c '
+    source "$1"
+    trap "" INT
+    heavy_with_lock try "$2" bash -c '\''
+      kill -s INT "$$"
+      printf survived > "$1"
+    '\'' _ "$3"
+  ' _ "$DIR/heavy-lock.sh" "$lockf" "$out" \
+    >"$logdir/out" 2>"$logdir/err" \
+    || fail "sig-ign ($backend): command failed under trap \"\" INT: $(cat "$logdir/err")"
+  [ -s "$out" ] && [ "$(cat "$out")" = "survived" ] \
+    || fail "sig-ign ($backend): SIG_IGN was not preserved across exec"
+  echo "sig-ign ($backend) ok"
+}
+
+echo "test: SIG_IGN (trap \"\" INT) is preserved under flock and python3"
+if command -v flock >/dev/null 2>&1; then
+  sig_ign_preserved flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  sig_ign_preserved python3
+fi
+
+# Cancellation no-continuation regression: snapshot descendants and signal
+# parents before children so a waiting shell cannot wake from a terminated
+# foreground pipeline child and run the next command in its payload. Uses a
+# two-child pipeline (sleep 10 | cat) so any regression back to child-before-
+# parent signaling fails deterministically on Linux as well as macOS.
+all_pids_gone() {
+  local p
+  for p in "$@"; do
+    if ! process_gone "$p"; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+cancel_wrapper_no_continuation() {
+  local backend="$1" trials="${2:-15}"
+  local logdir i pidf ready leaked wrapper_pid payload_pid child_pids child_count wait_i st deadline
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  i=1
+  while [ "$i" -le "$trials" ]; do
+    pidf="$logdir/payload.${i}.pid"
+    ready="$logdir/ready.${i}"
+    leaked="$logdir/leaked.${i}"
+    rm -f "$pidf" "$ready" "$leaked"
+
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      bash -c '
+        source "$1"
+        run_heavy vrt bash -c '\''
+          printf "%s\n" "$$" > "$1"
+          printf ready > "$2"
+          sleep 10 | cat
+          printf leaked > "$3"
+        '\'' _ "$2" "$3" "$4"
+      ' _ "$DIR/heavy-lock.sh" "$pidf" "$ready" "$leaked" \
+      >"$logdir/out.${i}" 2>"$logdir/err.${i}" &
+    wrapper_pid=$!
+    trial_pid="$wrapper_pid"
+
+    payload_pid=""
+    child_pids=""
+    child_count=0
+    wait_i=0
+    while [ "$wait_i" -lt 150 ]; do
+      if [ -s "$ready" ] && [ -s "$pidf" ]; then
+        payload_pid="$(tr -cd '0-9' < "$pidf")"
+        if [ -n "$payload_pid" ]; then
+          child_pids="$(pgrep -P "$payload_pid" 2>/dev/null | tr '\n' ' ' || true)"
+          set -- $child_pids
+          child_count=$#
+          if [ "$child_count" -ge 2 ]; then
+            break
+          fi
+        fi
+      fi
+      sleep 0.02
+      wait_i=$((wait_i + 1))
+    done
+    [ -n "$payload_pid" ] && [ "$child_count" -ge 2 ] \
+      || fail "no-continuation ($backend trial $i): payload/pipeline did not start (children: $child_pids)"
+    trial_child_pids="$payload_pid $child_pids"
+
+    kill -s TERM "$wrapper_pid" 2>/dev/null || true
+    set +e
+    wait "$wrapper_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    [ "$st" -eq 143 ] \
+      || fail "no-continuation ($backend trial $i): expected exit 143, got $st"
+
+    deadline=$(( $(date +%s) + 2 ))
+    while ! all_pids_gone "$payload_pid" $child_pids; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "no-continuation ($backend trial $i): payload $payload_pid or children ($child_pids) still alive"
+      sleep 0.02
+    done
+    trial_child_pids=""
+    [ ! -e "$leaked" ] \
+      || fail "no-continuation ($backend trial $i): canceled payload executed next command"
+    i=$((i + 1))
+  done
+  echo "no-continuation wrapper ($backend, ${trials} trials) ok"
+}
+
+cancel_tree_direct_no_continuation() {
+  local trials="${1:-15}"
+  local logdir i pidf ready leaked root_pid child_pids child_count wait_i deadline
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  i=1
+  while [ "$i" -le "$trials" ]; do
+    pidf="$logdir/tree.${i}.pid"
+    ready="$logdir/tree-ready.${i}"
+    leaked="$logdir/tree-leaked.${i}"
+    rm -f "$pidf" "$ready" "$leaked"
+
+    bash -c '
+      printf "%s\n" "$$" > "$1"
+      printf ready > "$2"
+      sleep 10 | cat
+      printf leaked > "$3"
+    ' _ "$pidf" "$ready" "$leaked" \
+      >"$logdir/tree-out.${i}" 2>"$logdir/tree-err.${i}" &
+    root_pid=$!
+    trial_pid="$root_pid"
+
+    child_pids=""
+    child_count=0
+    wait_i=0
+    while [ "$wait_i" -lt 150 ]; do
+      if [ -s "$ready" ]; then
+        child_pids="$(pgrep -P "$root_pid" 2>/dev/null | tr '\n' ' ' || true)"
+        set -- $child_pids
+        child_count=$#
+        if [ "$child_count" -ge 2 ]; then
+          break
+        fi
+      fi
+      sleep 0.02
+      wait_i=$((wait_i + 1))
+    done
+    [ "$child_count" -ge 2 ] \
+      || fail "no-continuation tree (trial $i): pipeline children did not start (children: $child_pids)"
+    trial_child_pids="$child_pids"
+
+    heavy_signal_tree TERM "$root_pid"
+    wait "$root_pid" 2>/dev/null || true
+    trial_pid=""
+
+    deadline=$(( $(date +%s) + 2 ))
+    while ! all_pids_gone "$root_pid" $child_pids; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "no-continuation tree (trial $i): root $root_pid or children ($child_pids) still alive"
+      sleep 0.02
+    done
+    trial_child_pids=""
+    [ ! -e "$leaked" ] \
+      || fail "no-continuation tree (trial $i): signaled shell executed next command"
+    i=$((i + 1))
+  done
+  echo "no-continuation heavy_signal_tree (${trials} trials) ok"
+}
+
+# Verify direct SIGTERM to the python3 supervisor spawned inside run_heavy
+# terminates the wrapped payload directly (no intermediate marker shell)
+# without executing subsequent payload commands.
+cancel_python3_supervisor_no_continuation() {
+  local trials="${1:-10}"
+  local logdir i pidf ready leaked wrapper_pid py_pid payload_pid payload_ppid child_pids child_count wait_i st deadline p
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  i=1
+  while [ "$i" -le "$trials" ]; do
+    pidf="$logdir/sup.${i}.pid"
+    ready="$logdir/sup-ready.${i}"
+    leaked="$logdir/sup-leaked.${i}"
+    rm -f "$pidf" "$ready" "$leaked"
+
+    HEAVY_LOCK_BACKEND=python3 HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      bash -c '
+        source "$1"
+        run_heavy vrt bash -c '\''
+          printf "%s\n" "$$" > "$1"
+          printf ready > "$2"
+          sleep 10 | cat
+          printf leaked > "$3"
+        '\'' _ "$2" "$3" "$4"
+      ' _ "$DIR/heavy-lock.sh" "$pidf" "$ready" "$leaked" \
+      >"$logdir/sup-out.${i}" 2>"$logdir/sup-err.${i}" &
+    wrapper_pid=$!
+    trial_pid="$wrapper_pid"
+
+    py_pid=""
+    payload_pid=""
+    child_pids=""
+    child_count=0
+    wait_i=0
+    while [ "$wait_i" -lt 150 ]; do
+      if [ -s "$ready" ] && [ -s "$pidf" ]; then
+        payload_pid="$(tr -cd '0-9' < "$pidf")"
+        py_pid="$(pgrep -P "$wrapper_pid" 2>/dev/null | head -n 1 || true)"
+        if [ -n "$payload_pid" ] && [ -n "$py_pid" ]; then
+          child_pids="$(pgrep -P "$payload_pid" 2>/dev/null | tr '\n' ' ' || true)"
+          set -- $child_pids
+          child_count=$#
+          if [ "$child_count" -ge 2 ]; then
+            break
+          fi
+        fi
+      fi
+      sleep 0.02
+      wait_i=$((wait_i + 1))
+    done
+    [ -n "$py_pid" ] && [ -n "$payload_pid" ] && [ "$child_count" -ge 2 ] \
+      || fail "no-continuation python3-supervisor (trial $i): process tree did not start"
+    trial_child_pids="$payload_pid $child_pids"
+
+    payload_ppid="$(ps -o ppid= -p "$payload_pid" 2>/dev/null | tr -d '[:space:]' || true)"
+    [ "$payload_ppid" = "$py_pid" ] \
+      || fail "no-continuation python3-supervisor (trial $i): payload ppid=$payload_ppid expected py_pid=$py_pid"
+
+    kill -s TERM "$py_pid" 2>/dev/null || true
+    set +e
+    wait "$wrapper_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    [ "$st" -eq 143 ] \
+      || fail "no-continuation python3-supervisor (trial $i): expected exit 143, got $st"
+
+    for p in $child_pids; do
+      kill "$p" 2>/dev/null || true
+    done
+    deadline=$(( $(date +%s) + 2 ))
+    while ! all_pids_gone "$payload_pid" $child_pids; do
+      if [ "$(date +%s)" -gt "$deadline" ]; then
+        for p in $child_pids; do
+          kill -9 "$p" 2>/dev/null || true
+        done
+        break
+      fi
+      sleep 0.02
+    done
+    trial_child_pids=""
+    [ ! -e "$leaked" ] \
+      || fail "no-continuation python3-supervisor (trial $i): payload executed next command"
+    i=$((i + 1))
+  done
+  echo "no-continuation python3 supervisor in run_heavy (${trials} trials) ok"
+}
+
+# Graceful SIGTERM cleanup regression: when run_heavy receives SIGTERM while
+# the wrapped command traps SIGTERM for brief cleanup, the lock supervisor
+# (flock or python3) must keep the slot lock held until the payload finishes
+# cleanup and exits.
+graceful_term_holds_slot_lock() {
+  local backend="$1"
+  local logdir pidf ready cleaned wrapper_pid payload_pid wait_i try_rc after_rc wp_rc
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+  pidf="$logdir/graceful.pid"
+  ready="$logdir/graceful.ready"
+  cleaned="$logdir/graceful.cleaned"
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      source "$1"
+      run_heavy vrt python3 -c '\''
+import os, signal, sys, time
+pidf, ready, cleaned = sys.argv[1:4]
+open(pidf, "w").write(str(os.getpid()) + "\n")
+def handle_term(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(0.35)
+    open(cleaned, "w").write("cleaned\n")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, handle_term)
+open(ready, "w").write("ready\n")
+while True:
+    time.sleep(1)
+'\'' "$2" "$3" "$4"
+    ' _ "$DIR/heavy-lock.sh" "$pidf" "$ready" "$cleaned" \
+    >"$logdir/out" 2>"$logdir/err" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+
+  payload_pid=""
+  wait_i=0
+  while [ "$wait_i" -lt 150 ]; do
+    if [ -s "$ready" ] && [ -s "$pidf" ]; then
+      payload_pid="$(tr -cd '0-9' < "$pidf")"
+      [ -n "$payload_pid" ] && break
+    fi
+    sleep 0.02
+    wait_i=$((wait_i + 1))
+  done
+  [ -n "$payload_pid" ] || fail "graceful-term ($backend): payload did not start"
+  trial_child_pids="$payload_pid"
+
+  kill -s TERM "$wrapper_pid" 2>/dev/null || true
+  sleep 0.12
+
+  if process_gone "$payload_pid"; then
+    fail "graceful-term ($backend): payload exited before cleanup window"
+  fi
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" heavy_with_lock try "$HEAVY_LOCK_DIR/vrt.1.lock" true
+  try_rc=$?
+  set -e
+  [ "$try_rc" -eq 75 ] \
+    || fail "graceful-term ($backend): slot lock was released while payload still running (try_rc=$try_rc)"
+
+  set +e
+  wait "$wrapper_pid"
+  wp_rc=$?
+  set -e
+  trial_pid=""
+  trial_child_pids=""
+  [ "$wp_rc" -eq 143 ] || fail "graceful-term ($backend): expected wrapper exit 143, got $wp_rc"
+  [ -s "$cleaned" ] || fail "graceful-term ($backend): payload cleanup did not complete"
+  process_gone "$payload_pid" || fail "graceful-term ($backend): payload still alive after wrapper exit"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" heavy_with_lock try "$HEAVY_LOCK_DIR/vrt.1.lock" true
+  after_rc=$?
+  set -e
+  [ "$after_rc" -eq 0 ] \
+    || fail "graceful-term ($backend): slot lock not released after payload finished (after_rc=$after_rc)"
+  echo "graceful-term slot lock ($backend) ok"
+}
+
+echo "test: canceling active wrapper never continues to next payload command"
+if command -v flock >/dev/null 2>&1; then
+  cancel_wrapper_no_continuation flock 15
+fi
+if command -v python3 >/dev/null 2>&1; then
+  cancel_wrapper_no_continuation python3 15
+  cancel_python3_supervisor_no_continuation 10
+fi
+cancel_tree_direct_no_continuation 15
+
+echo "test: SIGTERM during graceful payload cleanup keeps slot lock held until payload exits"
+if command -v python3 >/dev/null 2>&1; then
+  if command -v flock >/dev/null 2>&1; then
+    graceful_term_holds_slot_lock flock
+  fi
+  graceful_term_holds_slot_lock python3
+fi
+
 echo "test: a SIGKILL ticket expires so the next gate proceeds"
 reset_lock_dir
 logdir="$HEAVY_LOCK_DIR/logs"
@@ -673,6 +1153,16 @@ st=$?
 set -e
 [ "$st" != 0 ] || fail "symlink lockdir: run_heavy succeeded"
 grep -q "refusing symlink" "$HEAVY_LOCK_DIR/sym1.err" || fail "symlink lockdir: wrong error: $(cat "$HEAVY_LOCK_DIR/sym1.err")"
+
+for sym_trailing in "${sym_lockdir}/" "${sym_lockdir}///"; do
+  set +e
+  HEAVY_LOCK_DIR="$sym_trailing" run_heavy node true 2>"$HEAVY_LOCK_DIR/sym1-slash.err"
+  st=$?
+  set -e
+  [ "$st" != 0 ] || fail "symlink lockdir trailing slash ($sym_trailing): run_heavy succeeded"
+  grep -q "refusing symlink" "$HEAVY_LOCK_DIR/sym1-slash.err" \
+    || fail "symlink lockdir trailing slash ($sym_trailing): wrong error: $(cat "$HEAVY_LOCK_DIR/sym1-slash.err")"
+done
 
 qsym_dir="$HEAVY_LOCK_DIR/qsym"
 mkdir -m 700 -p "$qsym_dir"

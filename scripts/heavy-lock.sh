@@ -69,6 +69,9 @@ heavy_dir_mode() {
 
 heavy_verify_dir() {
   local dir="$1" parent mode perm
+  while [ "$dir" != "/" ] && [ "${dir%/}" != "$dir" ]; do
+    dir="${dir%/}"
+  done
   if [ -z "$dir" ] || [ -L "$dir" ]; then
     echo "heavy-lock: refusing symlink or empty lock directory: $dir" >&2
     return 1
@@ -109,7 +112,13 @@ heavy_check_lockfile() {
 }
 
 heavy_with_lock() {
-  local mode="$1" lockfile="$2" backend="${HEAVY_LOCK_BACKEND:-auto}"
+  local do_exec=0 mode lockfile backend="${HEAVY_LOCK_BACKEND:-auto}"
+  if [ "${1:-}" = "--exec" ]; then
+    do_exec=1
+    shift
+  fi
+  mode="$1"
+  lockfile="$2"
   shift 2
   heavy_check_lockfile "$lockfile" || return 1
   if [ "$backend" = auto ]; then
@@ -129,13 +138,13 @@ heavy_with_lock() {
       fi
       heavy_check_lockfile "$lockfile" || return 1
       if [ "$mode" = try ]; then
-        flock -n -E 75 --close -- "$lockfile" "$@"
+        set -- flock -n -E 75 --close -- "$lockfile" "$@"
       else
-        flock --close -- "$lockfile" "$@"
+        set -- flock --close -- "$lockfile" "$@"
       fi
       ;;
     python3)
-      python3 -c '
+      set -- python3 -c '
 import errno, fcntl, os, signal, stat, subprocess, sys
 
 def main():
@@ -171,11 +180,12 @@ def main():
             else:
                 pending_sig = signum
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, forward)
+            if signal.getsignal(sig) != signal.SIG_IGN:
+                signal.signal(sig, forward)
         if pending_sig is not None:
             return 128 + pending_sig
         try:
-            proc = subprocess.Popen(cmd, close_fds=True)
+            proc = subprocess.Popen(cmd, close_fds=False)
         except FileNotFoundError:
             return 127
         except PermissionError:
@@ -210,6 +220,11 @@ sys.exit(main())
       return 1
       ;;
   esac
+  if [ "$do_exec" = 1 ]; then
+    exec "$@"
+  else
+    "$@"
+  fi
 }
 
 # 0 when every configured mounted volume has at least the floor free.
@@ -299,14 +314,44 @@ heavy_pid_gone() {
 }
 
 heavy_signal_tree() {
-  local sig="$1" pid="$2" child
-  if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$((10#$pid))" -le 0 ]; then
+  local sig="$1" root="$2" skip_root="${3:-0}"
+  local pid child seen idx=0 start=0
+  local -a pids=()
+  if ! [[ "$root" =~ ^[0-9]+$ ]] || [ "$((10#$root))" -le 0 ]; then
     return 0
   fi
-  for child in $(pgrep -P "$pid" 2>/dev/null || true); do
-    heavy_signal_tree "$sig" "$child"
+  root="$((10#$root))"
+  pids=("$root")
+  seen=" ${root} "
+  # Snapshot all descendants in breadth-first (parent-before-child) order
+  # before sending any signal so children are not missed after a parent exits
+  # and waiting shells receive the signal before a dying child wakes wait.
+  while [ "$idx" -lt "${#pids[@]}" ]; do
+    pid="${pids[$idx]}"
+    idx=$((idx + 1))
+    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+      if ! [[ "$child" =~ ^[0-9]+$ ]] || [ "$((10#$child))" -le 0 ]; then
+        continue
+      fi
+      child="$((10#$child))"
+      case "$seen" in
+        *" ${child} "*) continue ;;
+      esac
+      seen="${seen}${child} "
+      pids+=("$child")
+    done
   done
-  kill -s "$sig" "$pid" 2>/dev/null || true
+  # When skip_root=1 (for the lock-holder supervisor), signal descendants only
+  # when any exist so the supervisor stays alive holding the slot lock until
+  # its foreground child exits (including graceful SIGTERM cleanup).
+  if [ "$skip_root" = 1 ] && [ "${#pids[@]}" -gt 1 ]; then
+    start=1
+  fi
+  idx="$start"
+  while [ "$idx" -lt "${#pids[@]}" ]; do
+    kill -s "$sig" "${pids[$idx]}" 2>/dev/null || true
+    idx=$((idx + 1))
+  done
 }
 
 # Installed only while this shell owns a ticket. Previous handlers are put
@@ -336,14 +381,14 @@ heavy_finish_signal() {
   fi
   heavy_release
   if [ -n "$holder_pid" ]; then
-    heavy_signal_tree "$child_sig" "$holder_pid"
+    heavy_signal_tree "$child_sig" "$holder_pid" 1
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
       if heavy_pid_gone "$holder_pid"; then
         break
       fi
       sleep 0.05
       if [ "$i" -eq 4 ] || [ "$i" -eq 10 ]; then
-        heavy_signal_tree "$child_sig" "$holder_pid"
+        heavy_signal_tree "$child_sig" "$holder_pid" 1
       fi
     done
     if heavy_pid_gone "$holder_pid"; then
@@ -354,6 +399,9 @@ heavy_finish_signal() {
     fi
   fi
   for child in $(pgrep -P "$self" 2>/dev/null || true); do
+    if [ -n "$holder_pid" ] && [ "$child" = "$holder_pid" ]; then
+      continue
+    fi
     heavy_signal_tree "$child_sig" "$child"
   done
   trap - EXIT INT TERM
@@ -553,12 +601,12 @@ heavy_run_in_slot() {
       set +m 2>/dev/null || true
       ;;
   esac
-  heavy_with_lock try "$slotfile" bash -c '
+  heavy_with_lock --exec try "$slotfile" bash -c '
     printf 1 > "$1"
     shift
     printf "%s\n" "$1" >&2
     shift
-    "$@"
+    exec "$@"
   ' _ "$marker" "$hold_msg" "$@" <&0 &
   holder_pid=$!
   if [ "$had_m" = 1 ]; then
