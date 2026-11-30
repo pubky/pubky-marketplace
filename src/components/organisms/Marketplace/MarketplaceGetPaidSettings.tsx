@@ -883,6 +883,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                       : 'Connect Bitkit'
                 }
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-to-custom-protocols"
+                allow="clipboard-write"
                 referrerPolicy="no-referrer"
                 className={
                   // Upstream Paykit's page is only its 192px QR panel (a 60px Bitkit button on touch screens).
