@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Controller, useWatch } from 'react-hook-form';
 import type { AwaitingReleaseReview } from '@/application/commerce/commerce';
 import { Button } from '@/atoms/Button/Button';
@@ -33,7 +34,12 @@ import {
   reviewWindowClosesAtMs,
   unreviewedListings,
 } from '@/libs/commerce/order-reviews';
-import { buyerCancelOffered, observedPaymentRail, paykitCheckoutCancellable } from '@/libs/commerce/paykit-rail';
+import {
+  buyerCancelOffered,
+  isUnverifiedUpstreamPayment,
+  observedPaymentRail,
+  paykitCheckoutCancellable,
+} from '@/libs/commerce/paykit-rail';
 import { formatUsdt } from '@/libs/commerce/payment-options';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { isUsdtFulfilmentBlocked, PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
@@ -50,9 +56,10 @@ import { MarketplaceBitcoinAmountBreakdown } from '@/organisms/Marketplace/Marke
 import { MarketplacePackingSlipDialog } from '@/organisms/Marketplace/MarketplacePackingSlipDialog';
 import { MarketplacePickupRevealDialog } from '@/organisms/Marketplace/MarketplacePickupRevealDialog';
 import { MarketplaceReviewFields } from '@/organisms/Marketplace/MarketplaceReviewFields';
+import { MarketplaceReviewRemovalCheck } from '@/organisms/Marketplace/MarketplaceReviewRemovalCheck';
 import { MarketplaceShippingLabelDialog } from '@/organisms/Marketplace/MarketplaceShippingLabelDialog';
 import { MarketplaceTrackingDialog } from '@/organisms/Marketplace/MarketplaceTrackingDialog';
-import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
+import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 
 // Paykit cannot withdraw a request Bitkit already shows, so it stays payable after the cancel.
 const PAYKIT_CANCEL_UNPAID_REQUEST_COPY =
@@ -60,6 +67,7 @@ const PAYKIT_CANCEL_UNPAID_REQUEST_COPY =
 
 export function MarketplaceOrderActions({
   order,
+  payment = order.payment,
   isBuyer,
   canEditReview,
   actOnOrder,
@@ -69,6 +77,7 @@ export function MarketplaceOrderActions({
   messageAction,
 }: {
   order: MarketplaceOrder;
+  payment?: MarketplacePayment | null;
   isBuyer: boolean;
   cancelButtonSize?: 'sm' | 'default';
   /** The checkout gives its cancel the full width, under the pay instructions. */
@@ -126,6 +135,11 @@ export function MarketplaceOrderActions({
   const [ownReviewRecords, setOwnReviewRecords] = useState<CommerceReviewModelSchema[] | null>(null);
   const ownReviewerPubkyForRecord = isBuyer ? order.buyerPubky : order.sellerPubky;
   const hasOwnReview = order.reviews?.some(({ reviewerPubky }) => reviewerPubky === ownReviewerPubkyForRecord);
+  const manualRemovals: (string | null)[] = useLiveQuery(
+    () => (hasOwnReview ? CommerceController.getManualReviewRemovals(order) : []),
+    [order.id, hasOwnReview, ownReviewerPubkyForRecord],
+    [],
+  );
   const ownReviewCount = reviewsOfReviewer(order, ownReviewerPubkyForRecord).length;
   useEffect(() => {
     if (!hasOwnReview) return;
@@ -209,8 +223,10 @@ export function MarketplaceOrderActions({
   // `refund.record_external` is accepted from these states whether or not
   // PayPal already recorded partial refunds; the record must cover them.
   // Digital orders are refunded from delivered or completed too: there is no return to receive (§6 E9).
+  const unverifiedUpstreamPayment = isUnverifiedUpstreamPayment(order, payment);
   const canRecordRefund =
     !isBuyer &&
+    !(payment?.state === 'manual_review' && unverifiedUpstreamPayment) &&
     (['return_received', 'cancelled'].includes(order.state) ||
       (order.fulfillment === 'digital' && ['delivered', 'completed'].includes(order.state)));
   const refundedMinor = paypalRefundedMinor(order);
@@ -496,7 +512,7 @@ export function MarketplaceOrderActions({
           Press when the buyer has brought it back
         </p>
       )}
-      {awaitingUsdtRefundAddress && (
+      {awaitingUsdtRefundAddress && !unverifiedUpstreamPayment && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="usdt-refund-address-hint">
           {USDT_REFUND_COPY.sellerWaiting}
         </p>
@@ -538,11 +554,23 @@ export function MarketplaceOrderActions({
                 ownReviewRecords?.find((candidate) =>
                   listing === undefined ? ownReviews.length === 1 : candidate.record.listingId === listing.listingId,
                 ) ?? null;
+              const pendingRemoval =
+                listing !== undefined && (manualRemovals.includes(listing.listingId) || manualRemovals.includes(null));
               return (
-                <p key={aggregateId ?? review.createdAt}>
-                  {ownReviews.length > 1 && listing ? `${listing.title}: ` : ''}
-                  {review.publicRemoved === true ? REVIEW_REMOVAL_COPY.removedStatus : reviewRecordStatus(record)}
-                </p>
+                <div key={aggregateId ?? review.createdAt}>
+                  <p>
+                    {ownReviews.length > 1 && listing ? `${listing.title}: ` : ''}
+                    {review.publicRemoved === true ? REVIEW_REMOVAL_COPY.removedStatus : reviewRecordStatus(record)}
+                  </p>
+                  {listing && (review.publicRemoved === true || pendingRemoval) && (
+                    <MarketplaceReviewRemovalCheck
+                      key={`${order.id}:${order.revision}:${ownReviewerPubkyForRecord}`}
+                      orderId={order.id}
+                      listingId={listing.listingId}
+                      pendingRemoval={pendingRemoval}
+                    />
+                  )}
+                </div>
               );
             })}
         </div>

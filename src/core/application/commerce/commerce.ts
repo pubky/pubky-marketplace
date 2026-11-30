@@ -16,7 +16,6 @@ import {
   getUsdtPaymentsEnabled,
   isDurableCommerceMode,
   isTransactionalCommerceMode,
-  MARKETPLACE_FOLLOWED_SHELF_MAX_SELLER_FETCHES,
 } from '@/config/commerce';
 import { CONNECTOR_SHARE_CONSENT_VERSION } from '@/config/commerce-copy';
 import { BASE_UNITS_PER_BITCOIN } from '@/config/currencies';
@@ -198,7 +197,6 @@ import type {
   CommerceWatchAlertModelSchema,
   CommerceWatchSnapshotModelSchema,
 } from '@/models/commerce/commerce.schema';
-import { selectFollowedSellersToRefresh } from '@/pipes/commerce/commerce.discovery';
 import {
   type CommerceDeliveryAddressInput,
   CommerceRecordNormalizer,
@@ -256,7 +254,7 @@ import {
   type MarketplaceSessionEndedEvent,
   MarketplaceSessionService,
 } from '@/services/marketplace/marketplace-session';
-import { NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
+import { type MarketplaceTagPage, NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
 import type {
   NexusListingCondition,
   NexusListingDetails,
@@ -426,6 +424,8 @@ const WATCHLIST_PRIV_ENTRY_ID = 'watchlist';
 
 /** Plaintext receipts moved per orders load; the rest move on later loads. */
 const RECEIPT_MIGRATION_BATCH = 100;
+/** Pages one migration pass may list past the seller receipts a store leaves in place. */
+const RECEIPT_MIGRATION_MAX_PAGES = 5;
 
 /**
  * Read-back retries for an acked listing write (see
@@ -527,13 +527,18 @@ type OwnReviewRead =
 export type OwnReviewDeleteOutcome = 'removed' | 'queued' | 'absent';
 
 const OWN_REVIEW_WITHDRAW_ATTEMPTS = 3;
-
 const ownReviewRemovalPayloadSchema = z.object({
   url: z.string().min(1),
   orderId: z.string().min(1),
+  reviewUpdatedAt: z.string().optional(),
+  recordHash: z.string().optional(),
   /** The reviewed listing the record rates; absent on a job staged before per-item reviews, which covers the order. */
   listingId: z.string().min(1).optional(),
 });
+
+function reviewRemovalHash(record: CommerceReviewModelSchema['record']): string {
+  return bytesToHex(blake3(new TextEncoder().encode(canonicalJson(record))));
+}
 
 /**
  * The `client_reference` the service minted in `payment.prepare_locks` and
@@ -572,16 +577,6 @@ function readPreparedLockTerms(result: unknown): PreparedLockTerms {
     );
   }
   return { lockResourceHash, criterionId };
-}
-
-function ownReviewRemovalUrl(payload: unknown): string | null {
-  const parsed = ownReviewRemovalPayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data.url : null;
-}
-
-function ownReviewRemovalTarget(payload: unknown): { orderId: string; listingId?: string } | null {
-  const parsed = ownReviewRemovalPayloadSchema.safeParse(payload);
-  return parsed.success ? { orderId: parsed.data.orderId, listingId: parsed.data.listingId } : null;
 }
 
 /**
@@ -828,40 +823,39 @@ export class CommerceApplication {
   }
 
   /**
-   * Fetches the community tag aggregate for a marketplace target from the
-   * marketplace Nexus and merges it into the local cache.
-   *
-   * Honest degradation: the tag endpoints only exist once the marketplace
-   * Nexus deploys tag aggregation. A 404 means "aggregation not available",
-   * so this returns an empty array WITHOUT touching the local cache — the
-   * viewer's own locally written tags keep rendering, and nothing fake is
-   * shown. Any other error propagates.
+   * Reconciles the social Nexus resource tags or merges the legacy Market projection.
+   * A missing legacy endpoint preserves the cache. A transient read failure
+   * propagates so the open page can retry.
    *
    * @param params.kind - `TagKind.LISTING` or `TagKind.SHOP`
    * @param params.taggedId - Composite `seller:listingId` for listings, owner pubky for shops
    * @param params.viewerId - Viewer pubky for relationship data, if signed in
+   * @param params.isCurrent - Checks whether the viewer still owns this cache update
    * @param params.skip - Number of tags to skip (pagination)
    * @param params.limit - Maximum number of tags to return
-   * @returns Tags returned by Nexus; empty when the endpoint is not deployed (404)
+   * @returns The fetched tags, or an empty array when the viewer changes or the legacy endpoint is absent
    */
   static async fetchMarketplaceTags({
     kind,
     taggedId,
     viewerId,
+    isCurrent,
     skip,
     limit,
   }: {
     kind: MarketplaceTagKind;
     taggedId: string;
     viewerId?: string;
+    isCurrent: () => boolean;
     skip?: number;
     limit?: number;
   }): Promise<NexusTag[]> {
-    let nexusTags: NexusTag[];
+    if (!isCurrent()) return [];
+    let page: MarketplaceTagPage;
     try {
       if (kind === TagKind.LISTING) {
         const [sellerId, listingId] = taggedId.split(':');
-        nexusTags = await NexusMarketplaceService.fetchListingTags({
+        page = await NexusMarketplaceService.fetchListingTags({
           seller_id: sellerId,
           listing_id: listingId,
           skip_tags: skip,
@@ -869,7 +863,7 @@ export class CommerceApplication {
           viewer_id: viewerId,
         });
       } else {
-        nexusTags = await NexusMarketplaceService.fetchShopTags({
+        page = await NexusMarketplaceService.fetchShopTags({
           seller_id: taggedId,
           skip_tags: skip,
           limit_tags: limit,
@@ -883,15 +877,19 @@ export class CommerceApplication {
       throw error;
     }
 
-    if (nexusTags.length > 0) {
+    if (!isCurrent()) return [];
+    if (page.completeResource || page.tags.length) {
       await LocalMarketplaceTagService.mergeTags({
         taggedId: buildMarketplaceTagRowId(kind, taggedId),
-        tags: nexusTags,
+        tags: page.tags,
         viewerId: viewerId ?? null,
+        clearMissing: page.completeResource,
+        isCurrent,
       });
     }
 
-    return nexusTags;
+    if (page.probeFailure && isCurrent()) throw page.probeFailure;
+    return isCurrent() ? page.tags : [];
   }
 
   static async getListingsBySeller(sellerPubky: string) {
@@ -1848,6 +1846,10 @@ export class CommerceApplication {
 
   private static clearSessionScopedState(): void {
     this.publishedReceiptUrls.clear();
+    this.plaintextSellerReceiptUrls.clear();
+    this.receiptMigrationCursors.clear();
+    this.receiptMigrationFailedCycles.clear();
+    this.receiptMigrationRuns.clear();
     this.ownReviewHomeserverMisses.clear();
     this.deletedOwnReviews.clear();
     CommercePrivKeyringApplication.clear();
@@ -1907,11 +1909,13 @@ export class CommerceApplication {
    * end-to-end encrypted, no service writer can attest them, and a row naming
    * a sender would show who wrote without the mute list being consulted.
    * Durable messaging is surfaced only by the inbox, which applies it.
+   * Without `sellerSide`, a released review is retried only when the actor
+   * wrote it as the buyer.
    */
-  static async getMarketplaceNotifications(actorPubky: string) {
+  static async getMarketplaceNotifications(actorPubky: string, { sellerSide = true }: { sellerSide?: boolean } = {}) {
     const notifications = await MarketplaceGatewayService.getNotifications(actorPubky);
     if (!isDurableCommerceMode(getCommerceAdapterMode())) return notifications;
-    this.retryReleasedReviews(actorPubky, notifications);
+    this.retryReleasedReviews(actorPubky, notifications, { sellerSide });
     return notifications.filter((notification) => notification.type !== 'message_received');
   }
 
@@ -1930,14 +1934,18 @@ export class CommerceApplication {
    * next orders load. The retry runs beside the notification read, never in
    * front of it, and a failure is logged inside the retry.
    */
-  private static retryReleasedReviews(actorPubky: string, notifications: MarketplaceNotificationEntry[]): void {
+  private static retryReleasedReviews(
+    actorPubky: string,
+    notifications: MarketplaceNotificationEntry[],
+    { sellerSide }: { sellerSide: boolean },
+  ): void {
     for (const notification of notifications) {
       if (!isRecognizedMarketplaceNotification(notification) || notification.type !== 'review_released') continue;
       const orderId = orderIdFromMarketplaceAggregateId(notification.aggregateId);
       const seen = `${actorPubky}|${notification.id}`;
       if (orderId === null || this.releaseNotificationsSeen.has(seen)) continue;
       this.releaseNotificationsSeen.add(seen);
-      void this.resumeAwaitingReleaseReviews(actorPubky, orderId).catch((error) => {
+      void this.resumeAwaitingReleaseReviews(actorPubky, orderId, { sellerSide }).catch((error) => {
         Logger.warn('Retrying a released review failed', { orderId, error });
       });
     }
@@ -1945,6 +1953,10 @@ export class CommerceApplication {
 
   static async getMarketplaceNotificationPreferences(actorPubky: string) {
     return await MarketplaceGatewayService.getNotificationPreferences(actorPubky);
+  }
+
+  static async fetchMarketplaceOrderList(actorPubky: string) {
+    return await MarketplaceGatewayService.getOrderList(actorPubky);
   }
 
   static async getMarketplaceOrders(actorPubky: string) {
@@ -2153,6 +2165,31 @@ export class CommerceApplication {
 
   static async getMarketplaceOrder(actorPubky: string, orderId: string) {
     return await MarketplaceGatewayService.getOrder(actorPubky, orderId);
+  }
+
+  /**
+   * The buyer and seller of one of the actor's orders, or null when the actor has no such order. The
+   * durable service reads it by id; sandbox has no single-order read, so it is found in the actor's
+   * orders.
+   */
+  static async getMarketplaceOrderParties(
+    actorPubky: string,
+    orderId: string,
+  ): Promise<{ buyerPubky: string; sellerPubky: string } | null> {
+    if (getCommerceAdapterMode() === 'sandbox') {
+      return (await MarketplaceGatewayService.getOrders(actorPubky)).find(({ id }) => id === orderId) ?? null;
+    }
+    return await MarketplaceGatewayService.getOrder(actorPubky, orderId);
+  }
+
+  /** Whether the actor is the buyer of an order; false when the order does not read. */
+  private static async boughtOrder(actorPubky: string, orderId: string): Promise<boolean> {
+    try {
+      return (await this.getMarketplaceOrderParties(actorPubky, orderId))?.buyerPubky === actorPubky;
+    } catch (error) {
+      Logger.warn('An order did not read; its review removal waits for the next orders load', { orderId, error });
+      return false;
+    }
   }
 
   static async uploadMarketplaceAttachment(actorPubky: string, recipientPubky: string, file: File) {
@@ -2612,8 +2649,10 @@ export class CommerceApplication {
    * browser without the Web Locks API gets `unsupported` and a refused lock
    * gets `error`; neither touches the homeserver.
    *
-   * Once `signal` aborts, the round writes nothing more, locally or remotely,
-   * and rejects with the abort reason.
+   * Once `signal` aborts, the round writes nothing more, locally or remotely.
+   * It then either rejects with the abort reason or resolves with the status
+   * of a step that returned early (no keys, for one); callers whose scope
+   * ended ignore that status.
    */
   static async syncWatchlist(ownerPubky: string, signal?: AbortSignal): Promise<CommerceWatchlistSyncStatus> {
     signal?.throwIfAborted();
@@ -2757,8 +2796,8 @@ export class CommerceApplication {
         });
         // Validate through the vendored specs builder before sealing, the
         // same guarantee every other marketplace record gets.
-        const { PubkySpecsBuilder } = await import('pubky-app-specs');
-        const built = new PubkySpecsBuilder(ownerPubky).createWatchlist(body);
+        const { buildWatchlist } = await import('pubky-market-specs');
+        const built = buildWatchlist(ownerPubky, body);
         const record = CommerceRecordNormalizer.watchlistRecord(built.watchlist.toJson());
         signal?.throwIfAborted();
         try {
@@ -2809,9 +2848,22 @@ export class CommerceApplication {
    */
   private static publishedReceiptUrls = new Set<string>();
 
-  /** Test support: clears the session-scoped published-receipt memo. */
+  /** Plaintext seller receipts a pass without the seller side left in place, so later passes skip them unread. */
+  private static plaintextSellerReceiptUrls = new Set<string>();
+
+  /** Where the last pass without the seller side stopped listing plaintext receipts, by owner. */
+  private static receiptMigrationCursors = new Map<string, string>();
+
+  /** Owners whose current migration cycle included a receipt or listing failure. */
+  private static receiptMigrationFailedCycles = new Set<string>();
+
+  /** Test support: clears the session-scoped published-receipt and migration memos. */
   static resetReceiptPublicationMemo(): void {
     this.publishedReceiptUrls.clear();
+    this.plaintextSellerReceiptUrls.clear();
+    this.receiptMigrationCursors.clear();
+    this.receiptMigrationFailedCycles.clear();
+    this.receiptMigrationRuns.clear();
   }
 
   /**
@@ -2823,28 +2875,102 @@ export class CommerceApplication {
    * overwritten, and both copies stay. One bounded batch per call; a file
    * that does not parse, or names another receipt than its path, stays in
    * place and leaves the pass incomplete.
+   *
+   * Without `sellerSide`, seller receipts stay in place and do not count
+   * toward the batch: the pass lists on past them (up to
+   * RECEIPT_MIGRATION_MAX_PAGES pages) and the next pass resumes where it
+   * stopped, so buyer receipts behind any number of seller receipts move. A
+   * cycle that reaches the end is done only when none of its passes failed;
+   * after a failed cycle, the next pass starts again from the beginning.
    */
-  private static async migratePlaintextReceipts(
+  private static migratePlaintextReceipts(
     ownerPubky: string,
     keyring: PrivKeyring,
+    sellerSide: boolean,
   ): Promise<'done' | 'incomplete' | 'needs_reauth'> {
-    let urls: string[];
-    try {
-      urls = await CommerceHomeserverService.list(
-        CommerceRecordNormalizer.orderReceiptDirectoryUri(ownerPubky),
-        RECEIPT_MIGRATION_BATCH,
-        PRIV_V1_LOG_PATH,
+    const key = `${ownerPubky}\0${sellerSide}`;
+    const active = this.receiptMigrationRuns.get(key);
+    if (active) return active;
+    const run = this.runPlaintextReceiptMigration(ownerPubky, keyring, sellerSide).finally(() => {
+      if (this.receiptMigrationRuns.get(key) === run) this.receiptMigrationRuns.delete(key);
+    });
+    this.receiptMigrationRuns.set(key, run);
+    return run;
+  }
+
+  /** One pass per owner and side at a time: every orders load starts one, and overlapping passes would race on the cycle's memos. */
+  private static receiptMigrationRuns = new Map<string, Promise<'done' | 'incomplete' | 'needs_reauth'>>();
+
+  private static async runPlaintextReceiptMigration(
+    ownerPubky: string,
+    keyring: PrivKeyring,
+    sellerSide: boolean,
+  ): Promise<'done' | 'incomplete' | 'needs_reauth'> {
+    const directory = CommerceRecordNormalizer.orderReceiptDirectoryUri(ownerPubky);
+    let cursor = sellerSide ? undefined : this.receiptMigrationCursors.get(ownerPubky);
+    let incomplete = false;
+    let moved = 0;
+    for (let page = 1; ; page += 1) {
+      let urls: string[];
+      try {
+        urls = await CommerceHomeserverService.list(directory, RECEIPT_MIGRATION_BATCH, PRIV_V1_LOG_PATH, cursor);
+      } catch (error) {
+        if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
+        if (!sellerSide) this.receiptMigrationFailedCycles.add(ownerPubky);
+        Logger.warn(
+          'Listing plaintext order receipts failed; the move retries on the next orders load',
+          privErrorSummary(error),
+        );
+        return 'incomplete';
+      }
+      const result = await this.migratePlaintextReceiptPage(
+        ownerPubky,
+        keyring,
+        sellerSide,
+        urls,
+        RECEIPT_MIGRATION_BATCH - moved,
       );
-    } catch (error) {
-      if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
-      Logger.warn(
-        'Listing plaintext order receipts failed; the move retries on the next orders load',
-        privErrorSummary(error),
-      );
-      return 'incomplete';
+      if (result === 'needs_reauth') return 'needs_reauth';
+      if (result === 'revoked') {
+        if (!sellerSide) this.receiptMigrationFailedCycles.add(ownerPubky);
+        return 'incomplete';
+      }
+      moved += result.moved;
+      incomplete ||= result.incomplete;
+      if (result.incomplete && !sellerSide) this.receiptMigrationFailedCycles.add(ownerPubky);
+      if (result.processed === urls.length && urls.length < RECEIPT_MIGRATION_BATCH) {
+        this.receiptMigrationCursors.delete(ownerPubky);
+        if (!sellerSide) {
+          const failed = this.receiptMigrationFailedCycles.delete(ownerPubky);
+          return failed || incomplete ? 'incomplete' : 'done';
+        }
+        break;
+      }
+      cursor = urls[result.processed - 1];
+      if (sellerSide || moved >= RECEIPT_MIGRATION_BATCH || page >= RECEIPT_MIGRATION_MAX_PAGES) {
+        if (!sellerSide) this.receiptMigrationCursors.set(ownerPubky, cursor);
+        incomplete = true;
+        break;
+      }
     }
-    let incomplete = urls.length >= RECEIPT_MIGRATION_BATCH;
+    return incomplete ? 'incomplete' : 'done';
+  }
+
+  /** Counts inspected URLs separately from receipts charged to the budget so the next pass resumes mid-page. */
+  private static async migratePlaintextReceiptPage(
+    ownerPubky: string,
+    keyring: PrivKeyring,
+    sellerSide: boolean,
+    urls: string[],
+    remaining: number,
+  ): Promise<{ moved: number; processed: number; incomplete: boolean } | 'needs_reauth' | 'revoked'> {
+    let moved = 0;
+    let incomplete = false;
+    let processed = 0;
     for (const url of urls) {
+      if (moved === remaining) break;
+      processed += 1;
+      if (!sellerSide && this.plaintextSellerReceiptUrls.has(url)) continue;
       const receiptId = url.slice(url.lastIndexOf('/') + 1);
       try {
         const sealedUrl = privEntryUrl(keyring, 'order_receipt', receiptId);
@@ -2855,6 +2981,11 @@ export class CommerceApplication {
           incomplete = true;
           continue;
         }
+        if (!sellerSide && legacy.role === 'seller') {
+          this.plaintextSellerReceiptUrls.add(url);
+          continue;
+        }
+        moved += 1;
         const sealed = await CommercePrivStoreService.read(keyring, 'order_receipt', receiptId);
         if (sealed === null) {
           await CommercePrivStoreService.write(keyring, 'order_receipt', receiptId, { ...legacy });
@@ -2870,7 +3001,7 @@ export class CommerceApplication {
         }
       } catch (error) {
         if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
-        if (isPrivKeyringRevoked(error)) return 'incomplete';
+        if (isPrivKeyringRevoked(error)) return 'revoked';
         Logger.warn(
           'Moving a plaintext order receipt failed; it retries on the next orders load',
           privErrorSummary(error),
@@ -2878,7 +3009,7 @@ export class CommerceApplication {
         incomplete = true;
       }
     }
-    return incomplete ? 'incomplete' : 'done';
+    return { moved, processed, incomplete };
   }
 
   /** Whether a decrypted sealed receipt is exactly the validated plaintext one. */
@@ -2936,10 +3067,14 @@ export class CommerceApplication {
    * `needs_reauth` instead of returning without a trace. Without a key
    * nothing is written; a sealed entry that does not decrypt is never
    * overwritten.
+   *
+   * Without `sellerSide` (a store the owner does not sell in) only receipts of
+   * its purchases are published or moved; those of its sales stay as they are.
    */
   static async publishOrderReceipts(
     ownerPubky: string,
     orders: MarketplaceOrder[],
+    { sellerSide = true }: { sellerSide?: boolean } = {},
   ): Promise<CommerceReceiptPublicationStatus> {
     if (!isDurableCommerceMode(getCommerceAdapterMode())) return 'skipped';
     if (!HomeserverService.hasActiveSession()) return 'skipped';
@@ -2957,12 +3092,13 @@ export class CommerceApplication {
     }
     if (keys.kind !== 'keys') return keys.kind === 'needs_reauth' ? 'needs_marketplace_approval' : keys.kind;
     const { keyring } = keys;
-    const migration = await this.migratePlaintextReceipts(ownerPubky, keyring);
+    const migration = await this.migratePlaintextReceipts(ownerPubky, keyring, sellerSide);
     if (migration === 'needs_reauth') return 'needs_reauth';
 
     const eligible = orders.filter(
       (order) =>
-        typeof order.receiptId === 'string' && (order.buyerPubky === ownerPubky || order.sellerPubky === ownerPubky),
+        typeof order.receiptId === 'string' &&
+        (order.buyerPubky === ownerPubky || (sellerSide && order.sellerPubky === ownerPubky)),
     );
 
     // Derived now, while the keyring is known live; a revoked keyring stops here.
@@ -3046,8 +3182,8 @@ export class CommerceApplication {
               }
             : {}),
         };
-        const { PubkySpecsBuilder } = await import('pubky-app-specs');
-        const provisional = new PubkySpecsBuilder(ownerPubky).createMarketplaceOrderReceipt(wireBody);
+        const { buildOrderReceipt } = await import('pubky-market-specs');
+        const provisional = buildOrderReceipt(ownerPubky, wireBody);
         const provisionalRecord = CommerceRecordNormalizer.orderReceiptRecord(provisional.order_receipt.toJson());
         const verifiedClaims = verifyOrderReceiptClaims({ ...provisionalRecord });
         if (
@@ -3097,7 +3233,7 @@ export class CommerceApplication {
               }
             : {}),
         };
-        const built = new PubkySpecsBuilder(ownerPubky).createMarketplaceOrderReceipt(verifiedBody);
+        const built = buildOrderReceipt(ownerPubky, verifiedBody);
         const record = CommerceRecordNormalizer.orderReceiptRecord(built.order_receipt.toJson());
         if (verifiedClaims.v === 2) record.settlementTotal = verifiedClaims.settlementTotal;
         if (verifyOwnOrderReceipt({ ...record }) === null) {
@@ -3178,8 +3314,11 @@ export class CommerceApplication {
    * claim, and the baseline stays where it was. The whole pass is bounded to
    * {@link COMMERCE_WATCH_CHECK_MAX_ITEMS} items and the caller enforces
    * spacing between passes — there is no background daemon.
+   *
+   * Once `signal` aborts, the pass starts no observation, saves nothing and
+   * reports no alerts.
    */
-  static async runWatchlistDetection(ownerPubky: string): Promise<{ alertCount: number }> {
+  static async runWatchlistDetection(ownerPubky: string, signal?: AbortSignal): Promise<{ alertCount: number }> {
     const adapterMode = getCommerceAdapterMode();
     const favorites = await LocalCommerceService.getFavorites(ownerPubky);
     const watched = favorites.slice(-COMMERCE_WATCH_CHECK_MAX_ITEMS).reverse();
@@ -3188,6 +3327,7 @@ export class CommerceApplication {
     const baselines = new Map(
       (await LocalCommerceService.getWatchSnapshots(ownerPubky)).map((snapshot) => [snapshot.listing_id, snapshot]),
     );
+    if (signal?.aborted) return { alertCount: 0 };
     const now = Date.now();
     const freshEntries: CommerceCatalogEntryModelSchema[] = [];
 
@@ -3217,8 +3357,10 @@ export class CommerceApplication {
       alerts.push(...result.alerts);
     }
 
+    if (signal?.aborted) return { alertCount: 0 };
     if (freshEntries.length > 0) {
       await LocalCommerceService.bulkUpsertCatalogEntries(freshEntries);
+      if (signal?.aborted) return { alertCount: 0 };
     }
     await LocalCommerceService.saveWatchDetection(ownerPubky, snapshots, alerts);
     return { alertCount: alerts.length };
@@ -3567,74 +3709,6 @@ export class CommerceApplication {
     });
   }
 
-  /**
-   * Refreshes the catalog cache with recent active listings from the sellers
-   * a viewer follows, for the home-feed "From sellers you follow" shelf.
-   *
-   * Cost model — the Nexus listing stream accepts one `seller_id` per
-   * request, so intersecting a follow graph with the index can never be one
-   * query. This method bounds the cost instead of hiding it:
-   *
-   * 1. ONE shared global page of the newest active listings (the same read
-   *    the catalog grid does) — it both refreshes the cache and cheaply
-   *    discovers followed accounts that recently listed something.
-   * 2. Per-seller refreshes ONLY for follows already known to sell (cached
-   *    shop record or cached index entry), capped at
-   *    {@link MARKETPLACE_FOLLOWED_SHELF_MAX_SELLER_FETCHES} — never a
-   *    request per follow (see {@link selectFollowedSellersToRefresh}).
-   *
-   * Degradation: a failed global page falls back to refreshing cache-known
-   * sellers; failed per-seller refreshes are logged and skipped
-   * (`allSettled`) so one unreachable seller cannot empty the shelf; when
-   * everything fails the shelf renders whatever the cache honestly holds.
-   * Sandbox catalogs are seeded locally and never read from Nexus.
-   */
-  static async fetchFollowedSellerCatalogListings(followedPubkys: string[]): Promise<void> {
-    if (getCommerceAdapterMode() === 'sandbox') return;
-    if (followedPubkys.length === 0) return;
-
-    try {
-      const payload = await NexusMarketplaceService.fetchListingStream({
-        state: 'active',
-        limit: NEXUS_LISTINGS_PER_PAGE,
-      });
-      await LocalCommerceService.bulkUpsertCatalogEntries(CommerceRecordNormalizer.nexusListingStream(payload));
-    } catch (error) {
-      Logger.warn('Failed to refresh the global listing page for the followed-sellers shelf; using cache only', {
-        error,
-      });
-    }
-
-    const [entries, shops] = await Promise.all([
-      LocalCommerceService.getAllCatalogEntries(),
-      LocalCommerceService.getAllShops(),
-    ]);
-    const knownSellerIds = new Set([
-      ...entries.map(({ seller_id }) => seller_id),
-      ...shops.map(({ owner_id }) => owner_id),
-    ]);
-    const sellersToRefresh = selectFollowedSellersToRefresh(
-      followedPubkys,
-      knownSellerIds,
-      MARKETPLACE_FOLLOWED_SHELF_MAX_SELLER_FETCHES,
-    );
-    if (sellersToRefresh.length === 0) return;
-
-    const results = await Promise.allSettled(
-      sellersToRefresh.map((sellerId) => this.fetchSellerCatalogListings(sellerId)),
-    );
-    results.forEach((result, index) => {
-      if (result.status === 'rejected') {
-        Logger.warn('Failed to refresh a followed seller for the shelf; keeping their cached listings', {
-          sellerId: sellersToRefresh[index],
-          error: result.reason,
-        });
-      }
-    });
-
-    await this.hydrateDiscoveredShops(sellersToRefresh);
-  }
-
   private static async hydrateDiscoveredShops(sellerIds: string[]): Promise<void> {
     const shopResults = await Promise.allSettled(sellerIds.map((sellerId) => this.getOrFetchShop(sellerId)));
     shopResults.forEach((result, index) => {
@@ -3833,11 +3907,12 @@ export class CommerceApplication {
   static async getOwnMarketplaceReview(
     actorPubky: string,
     order: MarketplaceOrder,
+    signal?: AbortSignal,
   ): Promise<CommerceReviewModelSchema | null> {
     const local = (await LocalCommerceService.getOwnReviewByOrder(actorPubky, order.id)) ?? null;
     if (local !== null) return local;
     if (this.ownReviewHomeserverMisses.has(this.ownReviewMissKey(actorPubky, order.id))) return null;
-    return await this.hydrateOwnReviewFromHomeserver(actorPubky, order);
+    return await this.hydrateOwnReviewFromHomeserver(actorPubky, order, signal);
   }
 
   /** `listing:<sellerPubky>_<listingId>` on the first order line, or null. */
@@ -3864,8 +3939,8 @@ export class CommerceApplication {
     role: 'buyer_reviewing_seller' | 'seller_reviewing_buyer';
     orderRef?: string;
   }): Promise<string> {
-    const { PubkySpecsBuilder } = await import('pubky-app-specs');
-    const built = new PubkySpecsBuilder(input.actorPubky).createMarketplaceReview({
+    const { buildReview } = await import('pubky-market-specs');
+    const built = buildReview(input.actorPubky, {
       schemaVersion: 1,
       recordType: 'review',
       ownerPubky: input.actorPubky,
@@ -3887,15 +3962,15 @@ export class CommerceApplication {
 
   /**
    * Rebuilds the local own-review row from the reviewer's homeserver after
-   * a cache miss. The only write to the homeserver is the one-time republish
-   * of a review no record carries
-   * ({@link republishOverwrittenOwnReview}). A 404 or identity mismatch stays
-   * unresolved (the order card's waiting copy), never a false published
-   * or unpublished claim.
+   * a cache miss. Homeserver writes are limited to the overwrite repair
+   * ({@link republishOverwrittenOwnReview}) alone. A 404 or
+   * identity mismatch stays unresolved (the order card's waiting copy), never
+   * a false published or unpublished claim.
    */
   private static async hydrateOwnReviewFromHomeserver(
     actorPubky: string,
     order: MarketplaceOrder,
+    signal?: AbortSignal,
   ): Promise<CommerceReviewModelSchema | null> {
     const hydrateIdentity = actorPubky;
     if (!this.liveIdentityMatches(hydrateIdentity)) return null;
@@ -3915,8 +3990,15 @@ export class CommerceApplication {
     try {
       // The user removed this review: a record still served (a DEL owed, or
       // not yet visible) must not be shown again.
-      if (await this.ownReviewWithdrawn(actorPubky, order, read.model.record.listingId)) {
-        this.ownReviewHomeserverMisses.add(this.ownReviewMissKey(actorPubky, order.id));
+      const withdrawalState = await this.ownReviewWithdrawalState(
+        actorPubky,
+        order,
+        read.model.record.listingId,
+        signal,
+      );
+      if (withdrawalState !== 'live') {
+        if (withdrawalState !== 'unknown')
+          this.ownReviewHomeserverMisses.add(this.ownReviewMissKey(actorPubky, order.id));
         return null;
       }
       await LocalCommerceService.upsertOwnReview(read.model);
@@ -3982,41 +4064,63 @@ export class CommerceApplication {
     });
   }
 
+  /** Fresh order for a removal decision, or null when unreadable or no longer in the actor's live scope. */
+  private static async fetchOwnReviewOrder(
+    actorPubky: string,
+    orderId: string,
+    listingId: string,
+    signal?: AbortSignal,
+  ): Promise<MarketplaceOrder | null> {
+    try {
+      if (signal?.aborted || !this.liveIdentityMatches(actorPubky)) return null;
+      const fresh = await MarketplaceGatewayService.getOrder(actorPubky, orderId, { signal });
+      return signal?.aborted || !this.liveIdentityMatches(actorPubky) ? null : fresh;
+    } catch (error) {
+      Logger.warn('Could not read the order to check whether its review was removed', { orderId, listingId, error });
+      return null;
+    }
+  }
+
   /**
    * Whether the service holds the actor's review of one listing of the order
-   * as withdrawn, read fresh. `unknown` when the read fails or finds no
-   * order: a caller about to publish must treat that as "do not".
+   * as withdrawn, read fresh. `unknown` when the read fails, finds no order,
+   * or the scope is stale: a caller about to publish must treat that as "do not".
    */
   private static async fetchOwnReviewRemovalState(
     actorPubky: string,
     orderId: string,
     listingId: string,
+    signal?: AbortSignal,
   ): Promise<'removed' | 'live' | 'unknown'> {
-    try {
-      const fresh = await MarketplaceGatewayService.getOrder(actorPubky, orderId);
-      if (fresh === null) return 'unknown';
-      return reviewOfListing(fresh, actorPubky, listingId)?.publicRemoved === true ? 'removed' : 'live';
-    } catch (error) {
-      Logger.warn('Could not read the order to check whether its review was removed', { orderId, listingId, error });
-      return 'unknown';
-    }
+    const fresh = await this.fetchOwnReviewOrder(actorPubky, orderId, listingId, signal);
+    if (fresh === null) return 'unknown';
+    return reviewOfListing(fresh, actorPubky, listingId)?.publicRemoved === true ? 'removed' : 'live';
   }
 
   /**
-   * True when the user removed their review of this listing of the order: an
-   * owed removal on this device, or a withdrawal the service holds for that
-   * listing (confirmed fresh when the order data says so, since that data may
-   * predate a later edit). An old service sends no flag, which reads as not
-   * removed.
+   * The withdrawal state of this listing: an owed removal on this device, a
+   * freshly confirmed service withdrawal, an unreadable fresh order, or a
+   * live review. An old service sends no flag, which reads as live.
    */
+  private static async ownReviewWithdrawalState(
+    actorPubky: string,
+    order: MarketplaceOrder,
+    listingId: string,
+    signal?: AbortSignal,
+  ): Promise<'owed' | 'removed' | 'unknown' | 'live'> {
+    if (await LocalCommerceService.hasOwedOwnReviewRemoval(actorPubky, order.id, listingId)) return 'owed';
+    if (reviewOfListing(order, actorPubky, listingId)?.publicRemoved !== true) return 'live';
+    return await this.fetchOwnReviewRemovalState(actorPubky, order.id, listingId, signal);
+  }
+
+  /** True unless this listing's review is live; an unreadable fresh order stays hidden. */
   private static async ownReviewWithdrawn(
     actorPubky: string,
     order: MarketplaceOrder,
     listingId: string,
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    if (await LocalCommerceService.hasOwedOwnReviewRemoval(actorPubky, order.id, listingId)) return true;
-    if (reviewOfListing(order, actorPubky, listingId)?.publicRemoved !== true) return false;
-    return (await this.fetchOwnReviewRemovalState(actorPubky, order.id, listingId)) !== 'live';
+    return (await this.ownReviewWithdrawalState(actorPubky, order, listingId, signal)) !== 'live';
   }
 
   /**
@@ -4140,12 +4244,14 @@ export class CommerceApplication {
    * reviewed but that has no local row (wiped with identity, or published
    * from another device) is hydrated from the reviewer's homeserver: the
    * order's per-listing attestations name each `order_ref`, and each record
-   * is read from its deterministic path. GET only, never PUT; a missing
-   * record stays unresolved instead of claiming unpublished.
+   * is read from its deterministic path. A missing record stays unresolved
+   * instead of claiming unpublished. Homeserver writes are limited to the
+   * overwrite repair ({@link republishOverwrittenOwnReview}) alone.
    */
   static async getOwnMarketplaceOrderReviews(
     actorPubky: string,
     order: MarketplaceOrder,
+    signal?: AbortSignal,
   ): Promise<CommerceReviewModelSchema[]> {
     const local = await LocalCommerceService.getOwnReviewsByOrder(actorPubky, order.id);
     const reviewed = reviewsOfReviewer(order, actorPubky).flatMap((review) => {
@@ -4165,6 +4271,7 @@ export class CommerceApplication {
             actorPubky,
             order,
             missing.map(({ listingId }) => listingId),
+            signal,
           );
     const lineOrder = orderReviewListings(order).map(({ listingId }) => listingId);
     return [...local, ...hydrated].sort(
@@ -4178,12 +4285,15 @@ export class CommerceApplication {
 
   /**
    * Rebuilds the local rows of the listings that have none, from one read of
-   * the order's review attestations and one GET per record. Never a PUT.
+   * the order's review attestations and one GET per record. Homeserver writes
+   * are limited to the overwrite repair ({@link republishOverwrittenOwnReview})
+   * alone.
    */
   private static async hydrateOwnReviewItemsFromHomeserver(
     actorPubky: string,
     order: MarketplaceOrder,
     listingIds: string[],
+    signal?: AbortSignal,
   ): Promise<CommerceReviewModelSchema[]> {
     if (!this.liveIdentityMatches(actorPubky)) return [];
     let attestations: MarketplaceItemAttestation[];
@@ -4229,8 +4339,10 @@ export class CommerceApplication {
         }
         // The user removed this item's review: a record still served (a DEL
         // owed, or not yet visible) must not be shown again.
-        if (await this.ownReviewWithdrawn(actorPubky, order, listingId)) {
-          this.ownReviewHomeserverMisses.add(this.ownReviewItemMissKey(actorPubky, order.id, listingId));
+        const withdrawalState = await this.ownReviewWithdrawalState(actorPubky, order, listingId, signal);
+        if (withdrawalState !== 'live') {
+          if (withdrawalState !== 'unknown')
+            this.ownReviewHomeserverMisses.add(this.ownReviewItemMissKey(actorPubky, order.id, listingId));
           continue;
         }
         await LocalCommerceService.upsertOwnReview(read.model);
@@ -4307,61 +4419,84 @@ export class CommerceApplication {
    * Removes the actor's published reviews of one order. The local rows go at
    * once (one per reviewed listing), each with its own `remove` job in the
    * outbox, in one transaction per row. Then, one item at a time, the
-   * service records that item's withdrawal (`review.withdraw` naming the
-   * listing) and only then the homeserver DEL of its record; a failed step
-   * keeps the job, and {@link resumeOwnReviewRemovals} retries both (each is
-   * idempotent) instead of leaving a record public or republishable.
+   * service records that item's withdrawal. Only the explicit user operation
+   * sends a single DELETE at an order-specific address. An outstanding job lets
+   * the owner finish clearing the public copy after any interruption.
    * Returns `removed` once every record was withdrawn and deleted (one
    * already gone counts), `queued` while any removal is still owed, and
    * `absent` when there was no local review to remove. A review still
    * withheld by a double-blind window counts as one. The service keeps the
    * reviews themselves; this never re-opens the order for a new review.
    */
-  static async commitDeleteOwnReview(actorPubky: string, orderId: string): Promise<OwnReviewDeleteOutcome> {
+  static async commitDeleteOwnReview(
+    actorPubky: string,
+    orderId: string,
+    signal?: AbortSignal,
+  ): Promise<OwnReviewDeleteOutcome> {
     return await this.withOwnReviewLock(actorPubky, orderId, async () => {
       const rows = await LocalCommerceService.getOwnReviewsByOrder(actorPubky, orderId);
       // A review still withheld by a double-blind window has no record: its
       // held terms are marked withdrawn first (so a release never publishes
       // them), and the service withdrawal follows below.
-      const [withheld] = await LocalCommerceService.getAwaitingReleaseReviewJobs(actorPubky, orderId);
-      if (rows.length === 0 && withheld === undefined) return 'absent';
+      const [held] = await LocalCommerceService.getAwaitingReleaseReviewJobs(actorPubky, orderId);
+      const heldTerms = awaitingReleasePayloadSchema.safeParse(held?.payload);
+      // A previously interrupted withdrawal requires the owner to confirm the current service revision.
+      const alreadyWithdrawn = heldTerms.success && heldTerms.data.withdrawn === true;
+      const withheld = alreadyWithdrawn ? undefined : held;
+      if (rows.length === 0 && withheld === undefined) return alreadyWithdrawn ? 'queued' : 'absent';
       if (withheld !== undefined) {
-        const held = awaitingReleasePayloadSchema.safeParse(withheld.payload);
         await LocalCommerceService.stageAwaitingReleaseReview({
           ...withheld,
-          payload: {
-            ...(held.success
-              ? held.data
-              : { orderId, sellerPubky: '', firstListingId: null, releaseAt: null, result: {} }),
-            withdrawn: true,
-          } as CommerceJsonValue,
+          // No future publication needs the user's held text once they withdraw it.
+          payload: { orderId, sellerPubky: '', firstListingId: null, releaseAt: null, result: {}, withdrawn: true },
           updated_at: Math.max(Date.now(), withheld.updated_at + 1),
         });
       }
-      const removals: { jobId: string; url: string; listingId: string }[] = [];
+      const removals: { jobId: string; url: string; listingId: string; orderScoped: boolean }[] = [];
       for (const local of rows) {
         const listingId = local.record.listingId;
         const url = CommerceRecordNormalizer.reviewUri(actorPubky, local.review_id);
+        const orderScoped =
+          local.record.orderRef !== undefined &&
+          local.review_id ===
+            (await this.ownReviewPathId({
+              actorPubky,
+              listingOwnerPubky: local.record.listingOwnerPubky,
+              listingId,
+              subjectPubky: local.record.subjectPubky,
+              role: local.record.role,
+              orderRef: local.record.orderRef,
+            }));
         const job = this.createSyncJob({
           ownerId: actorPubky,
           entityType: 'review',
           entityId: local.review_id,
           operation: 'remove',
-          payload: { url, orderId, listingId },
+          payload: {
+            url,
+            orderId,
+            listingId,
+            reviewUpdatedAt: local.record.updatedAt,
+            recordHash: reviewRemovalHash(local.record),
+          },
           now: Date.now(),
         });
         this.deletedOwnReviews.add(local.id);
         await LocalCommerceService.stageOwnReviewRemoval(local, job);
-        removals.push({ jobId: job.id, url, listingId });
+        removals.push({ jobId: job.id, url, listingId, orderScoped });
       }
       // Every item is cleared locally and owed before the first network call,
       // so an interrupted removal resumes from the outbox. Then one item at a
       // time: its withdrawal, then its DEL.
-      let outcome: OwnReviewDeleteOutcome = 'removed';
-      for (const { jobId, url, listingId } of removals) {
-        if (!(await this.sendOwnReviewRemoval(actorPubky, jobId, url, orderId, listingId))) outcome = 'queued';
+      let outcome: OwnReviewDeleteOutcome = alreadyWithdrawn ? 'queued' : 'removed';
+      for (const { jobId, url, listingId, orderScoped } of removals) {
+        if (!(await this.sendOwnReviewRemoval(actorPubky, jobId, url, orderId, listingId, orderScoped, signal)))
+          outcome = 'queued';
       }
-      if (withheld !== undefined && !(await this.finishWithdrawnAwaitingReview(actorPubky, withheld.id, orderId))) {
+      if (
+        withheld !== undefined &&
+        !(await this.finishWithdrawnAwaitingReview(actorPubky, withheld.id, orderId, signal))
+      ) {
         outcome = 'queued';
       }
       return outcome;
@@ -4369,36 +4504,40 @@ export class CommerceApplication {
   }
 
   /**
-   * Sends one staged removal in its fixed order: the service records the
-   * withdrawal FIRST, then the homeserver DEL. A repair that PUT before the
-   * withdrawal is erased by the DEL that follows; one that PUT after the DEL
-   * sees the withdrawal and retracts its own record. Both steps are
-   * idempotent (a withdrawal already recorded and a 404 both count as done),
-   * so the job simply retries from the top. Any other failure keeps the job,
-   * with its attempt count and cause recorded.
+   * The user confirmed removing the current public copy for this order. Send its
+   * withdrawal first, then one DELETE at its order-specific path. A shared legacy
+   * address, a failed request or a departing session leaves the job for reconciliation.
+   * A delayed DELETE could erase a different write even after a successful GET.
    */
   private static async sendOwnReviewRemoval(
     actorPubky: string,
     jobId: string,
     url: string,
     orderId: string,
-    listingId?: string,
+    listingId: string,
+    orderScoped: boolean,
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    const withdrawal = await this.withdrawOwnReviewAtService(actorPubky, orderId, listingId);
+    if (signal?.aborted) return false;
+    const withdrawal = await this.withdrawOwnReviewAtService(actorPubky, orderId, listingId, signal);
+    if (signal?.aborted) return false;
     if (withdrawal !== null) {
       Logger.warn('Own review withdrawal failed; the outbox job stays and retries', { jobId, code: withdrawal });
       await LocalCommerceService.recordSyncJobFailure(jobId, withdrawal);
       return false;
     }
+    if (!orderScoped || !this.liveIdentityMatches(actorPubky)) return false;
     try {
-      await CommerceHomeserverService.delete(url);
+      await CommerceHomeserverService.delete(url, undefined, { singleAttempt: true });
     } catch (error) {
+      if (signal?.aborted) return false;
       if (!(isAppError(error) && isNotFound(error))) {
         Logger.warn('Own review removal failed; the outbox job stays and retries', { jobId, error });
         await LocalCommerceService.recordSyncJobFailure(jobId, isAppError(error) ? String(error.code) : null);
         return false;
       }
     }
+    if (signal?.aborted) return false;
     await LocalCommerceService.completeSyncJob(jobId);
     return true;
   }
@@ -4411,21 +4550,28 @@ export class CommerceApplication {
    * carries the order's current revision, and a revision conflict re-reads
    * and tries again. `listing_id` is sent only when the service names the
    * listing of its review. Returns `null` when the withdrawal stands, else a
-   * short failure code.
+   * short failure code. Once `signal` aborts, no command is sent.
    */
   private static async withdrawOwnReviewAtService(
     actorPubky: string,
     orderId: string,
     listingId?: string,
+    signal?: AbortSignal,
+    reviewUpdatedAt?: string,
   ): Promise<string | null> {
     try {
       for (let attempt = 0; attempt < OWN_REVIEW_WITHDRAW_ATTEMPTS; attempt += 1) {
+        if (signal?.aborted) return 'ABORTED';
         const order = await MarketplaceGatewayService.getOrder(actorPubky, orderId);
+        if (signal?.aborted) return 'ABORTED';
         if (order === null) return 'ORDER_NOT_FOUND';
         const own =
           listingId === undefined
             ? reviewsOfReviewer(order, actorPubky)
             : [reviewOfListing(order, actorPubky, listingId)].filter((review) => review !== undefined);
+        if (reviewUpdatedAt !== undefined && own.some((row) => (row.updatedAt ?? row.createdAt) !== reviewUpdatedAt)) {
+          return 'SUPERSEDED';
+        }
         if (own.length === 0 || own.every(({ publicRemoved }) => publicRemoved === true)) return null;
         const itemListingId =
           listingId !== undefined && own[0]?.listingAggregateId !== undefined ? listingId : undefined;
@@ -4452,32 +4598,202 @@ export class CommerceApplication {
   }
 
   /**
-   * Retries every removal whose service withdrawal or homeserver DEL never
-   * landed. Each job is
-   * re-read under its order's lock first, so two tabs retrying one job send
-   * one DEL. Returns the number of removals that completed.
+   * Reconciles outstanding removals under each order's lock. Returns the number
+   * settled. A scope change leaves the remaining jobs for the owner.
    */
-  static async resumeOwnReviewRemovals(actorPubky: string): Promise<number> {
+  static async resumeOwnReviewRemovals(
+    actorPubky: string,
+    { sellerSide = true, signal }: { sellerSide?: boolean; signal?: AbortSignal } = {},
+  ): Promise<number> {
+    if (signal?.aborted) return 0;
     const jobs = await LocalCommerceService.getOwnReviewRemovalJobs(actorPubky);
     let removed = 0;
     for (const queued of jobs) {
-      const target = ownReviewRemovalTarget(queued.payload);
-      if (target === null) continue;
-      const { orderId, listingId } = target;
+      if (signal?.aborted) break;
+      const target = ownReviewRemovalPayloadSchema.safeParse(queued.payload);
+      if (!target.success) continue;
+      const { orderId } = target.data;
+      if (!sellerSide && !(await this.boughtOrder(actorPubky, orderId))) continue;
       removed += await this.withOwnReviewLock(actorPubky, orderId, async () => {
         const job = await LocalCommerceService.getSyncJob(queued.id);
-        const url = job ? ownReviewRemovalUrl(job.payload) : null;
-        if (!job || url === null) return 0;
-        return (await this.sendOwnReviewRemoval(actorPubky, job.id, url, orderId, listingId)) ? 1 : 0;
+        if (!job || signal?.aborted || !this.liveIdentityMatches(actorPubky)) return 0;
+        const parsed = ownReviewRemovalPayloadSchema.safeParse(job.payload);
+        if (!parsed.success) return 0;
+        return await this.reconcileInterruptedReviewRemoval(actorPubky, job, parsed.data, signal);
       });
     }
     return removed;
   }
 
   /**
+   * Reconcile the service withdrawal and inspect the original URL. An unchanged file stays
+   * owed until its owner removes it. A missing file or another order at the same address
+   * completes the job. No delayed job authorizes a homeserver DELETE: even a WebDAV lock
+   * permits a tokenless PUT admitted before acquisition to finish during the lock.
+   */
+  private static async reconcileInterruptedReviewRemoval(
+    actorPubky: string,
+    job: CommerceSyncJobModelSchema,
+    payload: z.infer<typeof ownReviewRemovalPayloadSchema>,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    const { orderId, listingId, reviewUpdatedAt } = payload;
+    if (payload.url !== CommerceRecordNormalizer.reviewUri(actorPubky, job.entity_id)) return 0;
+    const order = await this.fetchOwnReviewOrder(actorPubky, orderId, listingId ?? '', signal);
+    if (!order || signal?.aborted || !this.liveIdentityMatches(actorPubky)) return 0;
+    const item = listingId ?? this.listingIdFromOrder(order);
+    if (!item) return 0;
+    const review = reviewOfListing(order, actorPubky, item);
+    if (review && reviewUpdatedAt && (review.updatedAt ?? review.createdAt) !== reviewUpdatedAt) {
+      await LocalCommerceService.completeSyncJob(job.id);
+      return 1;
+    }
+    if (review && !review.publicRemoved) {
+      // Older jobs lack the reviewed version. The owner can confirm the current version in Orders.
+      if (!reviewUpdatedAt) return 0;
+      const failure = await this.withdrawOwnReviewAtService(actorPubky, orderId, listingId, signal, reviewUpdatedAt);
+      if (failure || signal?.aborted || !this.liveIdentityMatches(actorPubky)) return 0;
+    }
+    try {
+      const current = await CommerceHomeserverService.fetchJsonIfFound(payload.url);
+      if (signal?.aborted || !this.liveIdentityMatches(actorPubky)) return 0;
+      if (current.found) {
+        const record = commerceReviewRecordSchema.safeParse(current.json);
+        if (!record.success) return 0;
+        if (payload.recordHash) {
+          if (reviewRemovalHash(record.data) === payload.recordHash) return 0;
+        } else {
+          // Older jobs have no fingerprint. Only absence or another order's attestation settles their file.
+          const attestation = await this.ownReviewItemAttestation(actorPubky, order, item);
+          if (!attestation || attestation === 'withheld' || signal?.aborted || !this.liveIdentityMatches(actorPubky))
+            return 0;
+          if (record.data.eligibilityAttestation === attestation.jws) return 0;
+        }
+      }
+      await LocalCommerceService.completeSyncJob(job.id);
+      return 1;
+    } catch {
+      return 0;
+    }
+  }
+
+  private static async ownReviewItemAttestation(actorPubky: string, order: MarketplaceOrder, listingId: string) {
+    const first = listingId === this.listingIdFromOrder(order);
+    const raw = first
+      ? await MarketplaceGatewayService.getReviewAttestation(actorPubky, order.id)
+      : await MarketplaceGatewayService.getReviewAttestations(actorPubky, order.id);
+    if (readReviewAttestationPending(raw) !== null) return 'withheld' as const;
+    if (first) {
+      const result = marketplaceAttestationSchema.safeParse(raw);
+      return result.success ? result.data : null;
+    }
+    return extractReviewAttestations({ attestations: raw }).find((item) => item.listingId === listingId) ?? null;
+  }
+
+  /** Listings with an outstanding owner removal; an older job may cover the order. */
+  static async getManualReviewRemovals(actorPubky: string, orderId: string): Promise<(string | null)[]> {
+    const [jobs, held] = await Promise.all([
+      LocalCommerceService.getOwnReviewRemovalJobs(actorPubky, orderId),
+      LocalCommerceService.getAwaitingReleaseReviewJobs(actorPubky, orderId),
+    ]);
+    const withdrawnHeld = held.some((job) => {
+      const parsed = awaitingReleasePayloadSchema.safeParse(job.payload);
+      return parsed.success && parsed.data.withdrawn;
+    });
+    if (withdrawnHeld) return [null];
+    return jobs.flatMap((job) => {
+      const target = ownReviewRemovalPayloadSchema.safeParse(job.payload);
+      if (!target.success || target.data.orderId !== orderId) return [];
+      return [target.data.listingId ?? null];
+    });
+  }
+
+  /** Checks the order-specific and legacy addresses. No public or local writes. */
+  static async fetchReviewRemovalCopy(actorPubky: string, orderId: string, listingId: string, signal: AbortSignal) {
+    const order = await this.fetchOwnReviewOrder(actorPubky, orderId, listingId, signal);
+    if (!order || signal.aborted || !this.liveIdentityMatches(actorPubky)) return { kind: 'unknown' } as const;
+    const review = reviewOfListing(order, actorPubky, listingId);
+    const attestation = await this.ownReviewItemAttestation(actorPubky, order, listingId);
+    if (!review || !attestation || signal.aborted) return { kind: 'unknown' } as const;
+    if (attestation === 'withheld')
+      return {
+        kind: 'checked',
+        withdrawn: review.publicRemoved === true,
+        reviewUpdatedAt: review.updatedAt ?? review.createdAt,
+        copy: null,
+      } as const;
+    const jobs = await LocalCommerceService.getOwnReviewRemovalJobs(actorPubky, orderId);
+    const target = jobs.flatMap((job) => {
+      const parsed = ownReviewRemovalPayloadSchema.safeParse(job.payload);
+      if (
+        !parsed.success ||
+        (parsed.data.listingId ?? this.listingIdFromOrder(order)) !== listingId ||
+        parsed.data.url !== CommerceRecordNormalizer.reviewUri(actorPubky, job.entity_id)
+      )
+        return [];
+      return [{ id: job.entity_id, hash: parsed.data.recordHash }];
+    })[0];
+    if (signal.aborted || !this.liveIdentityMatches(actorPubky)) return { kind: 'unknown' } as const;
+    // Follow an existing job's actual address even when this order also has a newer per-order file.
+    const read = await this.readOwnReviewFromHomeserver(actorPubky, order, {
+      knownReviewId: target?.id,
+      listingId,
+      attestations: [{ listingId, ...attestation }],
+    });
+    if (signal.aborted || !this.liveIdentityMatches(actorPubky) || read.kind === 'unresolved')
+      return { kind: 'unknown' } as const;
+    let copy: { uri: string; text: string; attestation: string } | null = null;
+    if (read.kind === 'found' && read.model.record.eligibilityAttestation === attestation.jws) {
+      // An attestation binds the purchase, not the review text. A later public
+      // version may be independent of the service and still carry that attestation.
+      const record = read.model.record;
+      const matches = target?.hash
+        ? reviewRemovalHash(record) === target.hash
+        : record.text === review.text &&
+          record.ratings.overall === review.rating &&
+          (record.ratings.shipping ?? null) === (review.shipping ?? null) &&
+          (record.ratings.communication ?? null) === (review.communication ?? null) &&
+          record.createdAt === review.createdAt &&
+          record.updatedAt === (review.updatedAt ?? review.createdAt);
+      if (!matches) return { kind: 'changed' } as const;
+      copy = {
+        uri: CommerceRecordNormalizer.reviewUri(actorPubky, read.model.review_id),
+        text: record.text,
+        attestation: attestation.jws,
+      };
+    }
+    return {
+      kind: 'checked',
+      withdrawn: review.publicRemoved === true,
+      reviewUpdatedAt: review.updatedAt ?? review.createdAt,
+      copy,
+    } as const;
+  }
+
+  /** Explicit confirmation for an older outstanding job whose original service revision was never stored. */
+  static async confirmReviewWithdrawal(
+    actorPubky: string,
+    orderId: string,
+    listingId: string,
+    reviewUpdatedAt: string,
+    signal: AbortSignal,
+  ) {
+    return await this.withOwnReviewLock(actorPubky, orderId, async () => {
+      const manual = await this.getManualReviewRemovals(actorPubky, orderId);
+      if (
+        (!manual.includes(listingId) && !manual.includes(null)) ||
+        signal.aborted ||
+        !this.liveIdentityMatches(actorPubky)
+      )
+        return false;
+      return (await this.withdrawOwnReviewAtService(actorPubky, orderId, listingId, signal, reviewUpdatedAt)) === null;
+    });
+  }
+
+  /**
    * Publishes the reviewer-owned public review record after a successful
    * `review.create`/`review.update` (trust & reputation plan P1.6): builds
-   * the `PubkyAppMarketplaceReview` via the specs builder (deterministic
+   * the `PubkyMarketReview` via the specs builder (deterministic
    * hash ID), embeds the service-issued purchase attestation verbatim in
    * `eligibilityAttestation`, and PUTs it to the reviewer's homeserver with
    * the staged-job outbox pattern listing publication established — a failed
@@ -4632,8 +4948,8 @@ export class CommerceApplication {
         : {};
 
     const build = async (revision: number, createdAt: string) => {
-      const { PubkySpecsBuilder } = await import('pubky-app-specs');
-      const built = new PubkySpecsBuilder(actorPubky).createMarketplaceReview({
+      const { buildReview } = await import('pubky-market-specs');
+      const built = buildReview(actorPubky, {
         schemaVersion: 1,
         recordType: 'review',
         ownerPubky: actorPubky,
@@ -4651,7 +4967,7 @@ export class CommerceApplication {
         ...(orderRef === undefined ? {} : { orderRef }),
       });
       return {
-        record: commerceReviewRecordSchema.parse(built.marketplace_review.toJson()),
+        record: commerceReviewRecordSchema.parse(built.review.toJson()),
         reviewId: built.meta.id,
       };
     };
@@ -4699,12 +5015,12 @@ export class CommerceApplication {
     await CommerceHomeserverService.putJson(url, { ...record });
     if (input.repair === true) {
       // A withdrawal sets its flag before its DEL, so a flag that appeared
-      // during the PUT means the DEL may have missed this record: take it
-      // back. A check that cannot answer leaves the row pending; the retry
+      // during the PUT means the DEL may have missed this record. Clear only
+      // the local publication; the owner can inspect the public file in Orders. A check that cannot answer leaves the row pending; the retry
       // checks again before it writes anything.
       const after = await this.fetchOwnReviewRemovalState(actorPubky, order.id, listingId);
       if (after === 'removed') {
-        await this.retractRepublishedOwnReview(model, url);
+        await LocalCommerceService.abandonOwnReviewPublication(model);
         return null;
       }
       if (after === 'unknown') return model;
@@ -4717,36 +5033,22 @@ export class CommerceApplication {
   }
 
   /**
-   * Takes back a publication a withdrawal overtook: DELs the record (a 404
-   * counts) and drops the row and its jobs. A failed DEL leaves the pending
-   * row for the next retry, which finds the withdrawal again.
-   */
-  private static async retractRepublishedOwnReview(row: CommerceReviewModelSchema, url: string): Promise<void> {
-    try {
-      await CommerceHomeserverService.delete(url);
-    } catch (error) {
-      if (!(isAppError(error) && isNotFound(error))) {
-        Logger.warn('Could not take back a review that was removed meanwhile; it stays pending', {
-          reviewId: row.review_id,
-          error,
-        });
-        return;
-      }
-    }
-    await LocalCommerceService.abandonOwnReviewPublication(row);
-  }
-
-  /**
    * Retries every own-review record whose homeserver PUT never landed (the
    * visible retryable outbox): re-publishes the staged record verbatim and
    * marks it synced, and re-reads the attestations of reviews a double-blind
    * window still withheld ({@link resumeAwaitingReleaseReviews}). Called when
    * the orders surface loads, so a failed publication heals on the next visit
-   * instead of rotting silently.
+   * instead of rotting silently. Without `sellerSide` only reviews written as
+   * the order's buyer are retried.
    */
-  static async resumeOwnReviewPublications(actorPubky: string): Promise<number> {
-    const pending = await LocalCommerceService.getPendingOwnReviews(actorPubky);
-    let published = await this.resumeAwaitingReleaseReviews(actorPubky);
+  static async resumeOwnReviewPublications(
+    actorPubky: string,
+    { sellerSide = true }: { sellerSide?: boolean } = {},
+  ): Promise<number> {
+    const pending = (await LocalCommerceService.getPendingOwnReviews(actorPubky)).filter(
+      (row) => sellerSide || row.record.role === 'buyer_reviewing_seller',
+    );
+    let published = await this.resumeAwaitingReleaseReviews(actorPubky, undefined, { sellerSide });
     for (const queued of pending) {
       const url = CommerceRecordNormalizer.reviewUri(queued.owner_id, queued.review_id);
       published += await this.withOwnReviewLock(queued.owner_id, queued.order_id, async () => {
@@ -4761,7 +5063,7 @@ export class CommerceApplication {
         const removal = await this.fetchOwnReviewRemovalState(row.owner_id, row.order_id, row.record.listingId);
         if (removal === 'unknown') return 0;
         if (removal === 'removed') {
-          await this.retractRepublishedOwnReview(row, url);
+          await LocalCommerceService.abandonOwnReviewPublication(row);
           return 0;
         }
         try {
@@ -4885,14 +5187,25 @@ export class CommerceApplication {
    * set of records), and the attestations are asked for again. Still
    * withheld leaves the job as it is, a released answer publishes the item
    * records in line order, and a review the user removed meanwhile never
-   * publishes. With `orderId` only that order is retried. Returns the number
-   * of records published.
+   * publishes. With `orderId` only that order is retried; without `sellerSide`
+   * only reviews held for an order the actor bought. Returns the number of
+   * records published.
    */
-  static async resumeAwaitingReleaseReviews(actorPubky: string, orderId?: string): Promise<number> {
+  static async resumeAwaitingReleaseReviews(
+    actorPubky: string,
+    orderId?: string,
+    { sellerSide = true }: { sellerSide?: boolean } = {},
+  ): Promise<number> {
     const jobs = await LocalCommerceService.getAwaitingReleaseReviewJobs(actorPubky, orderId);
     let published = 0;
     for (const queued of jobs) {
       if (!this.liveIdentityMatches(actorPubky)) break;
+      if (!sellerSide) {
+        const held = awaitingReleasePayloadSchema.safeParse(queued.payload);
+        if (!held.success || held.data.sellerPubky === actorPubky) continue;
+        // A pending withdrawal keeps no private terms or seller identity after sign-out.
+        if (!held.data.sellerPubky && !(await this.boughtOrder(actorPubky, queued.entity_id))) continue;
+      }
       published += await this.withOwnReviewLock(actorPubky, queued.entity_id, () =>
         this.releaseAwaitingReview(actorPubky, queued.id),
       );
@@ -4913,7 +5226,16 @@ export class CommerceApplication {
     }
     const payload = parsed.data;
     if (payload.withdrawn === true) {
-      await this.finishWithdrawnAwaitingReview(actorPubky, job.id, orderId);
+      // A later edit may have reinstated the held review. Only the owner can authorize
+      // withdrawing the currently displayed service version. No public file is deleted.
+      const fresh = await this.fetchOwnReviewOrder(actorPubky, orderId, '');
+      if (
+        fresh &&
+        this.liveIdentityMatches(actorPubky) &&
+        reviewsOfReviewer(fresh, actorPubky).every((review) => review.publicRemoved === true)
+      ) {
+        await LocalCommerceService.completeSyncJob(job.id);
+      }
       return 0;
     }
 
@@ -5035,8 +5357,10 @@ export class CommerceApplication {
     actorPubky: string,
     jobId: string,
     orderId: string,
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    const failure = await this.withdrawOwnReviewAtService(actorPubky, orderId);
+    const failure = await this.withdrawOwnReviewAtService(actorPubky, orderId, undefined, signal);
+    if (signal?.aborted || !this.liveIdentityMatches(actorPubky)) return false;
     if (failure !== null) {
       Logger.warn('Withdrawal of a withheld review failed; the outbox job stays and retries', { orderId, failure });
       return false;
@@ -5214,8 +5538,8 @@ export class CommerceApplication {
     const nowIso = new Date().toISOString();
     const createdAt = prior?.record.createdAt ?? input.priorCreatedAt ?? nowIso;
 
-    const { PubkySpecsBuilder } = await import('pubky-app-specs');
-    const built = new PubkySpecsBuilder(actorPubky).createReviewResponse({
+    const { buildReviewResponse } = await import('pubky-market-specs');
+    const built = buildReviewResponse(actorPubky, {
       schemaVersion: 1,
       recordType: 'review_response',
       ownerPubky: actorPubky,
@@ -5822,9 +6146,9 @@ export class CommerceApplication {
    * truths (record published / service registered) separately.
    */
   static async commitPublishDrop(record: CommerceDropRecord): Promise<void> {
-    const { PubkySpecsBuilder } = await import('pubky-app-specs');
-    const built = new PubkySpecsBuilder(record.ownerPubky).createMarketplaceDrop({ ...record });
-    const validated = CommerceRecordNormalizer.drop(built.marketplace_drop.toJson());
+    const { buildDrop } = await import('pubky-market-specs');
+    const built = buildDrop(record.ownerPubky, { ...record });
+    const validated = CommerceRecordNormalizer.drop(built.drop.toJson());
     const url = CommerceRecordNormalizer.dropUri(validated.ownerPubky, validated.dropId);
     await CommerceHomeserverService.putJson(url, { ...validated });
   }

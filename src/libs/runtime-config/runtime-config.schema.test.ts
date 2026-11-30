@@ -39,8 +39,6 @@ const SENTRY_ENV_INPUT = {
 const APP_ENV_INPUT = {
   notificationPollIntervalMs: '1234',
   notificationPollOnStart: 'false',
-  streamFetchLimit: '25',
-  maxStreamTags: '7',
   ttlPostMs: '45000',
   moderationId: VALID_MODERATION_ID,
   moderatedTags: '["spam","nudity"]',
@@ -208,8 +206,6 @@ describe('runtimeEnvInputSchema', () => {
 
     expect(parsed.notificationPollIntervalMs).toBe(1234);
     expect(parsed.notificationPollOnStart).toBe(false);
-    expect(parsed.streamFetchLimit).toBe(25);
-    expect(parsed.maxStreamTags).toBe(7);
     expect(parsed.moderationId).toBe(VALID_MODERATION_ID);
     expect(parsed.moderatedTags).toEqual(['spam', 'nudity']);
     expect(parsed.exchangeRateApi).toBe('https://rates.example.com/btc');
@@ -322,12 +318,12 @@ describe('runtimeEnvInputSchema', () => {
 
   it('throws on invalid optional boolean values', () => {
     expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, notificationPollOnStart: 'tru' })).toThrow();
-    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ streamPollOnStart: 'yes' })).toThrow();
+    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ notificationPollOnStart: 'yes' })).toThrow();
   });
 
   it('throws on invalid optional integer values', () => {
     expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, ttlPostMs: '123abc' })).toThrow();
-    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ maxStreamTags: '0' })).toThrow();
+    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ ttlUserMs: '0' })).toThrow();
   });
 
   it('fails closed on unsupported commerce adapter modes', () => {
@@ -624,6 +620,79 @@ describe('shop grant client id runtime value', () => {
       'pubky.app',
     );
     expect(() => runtimeConfigValueSchema.parse({ ...base, shopGrantClientId: 'https://pubky.app' })).toThrow();
+  });
+});
+
+describe('store seller runtime value', () => {
+  const STORE_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+
+  it('is unset by default, so the full Market runs', () => {
+    expect(runtimeEnvInputSchema.parse(VALID_ENV_INPUT).storeSeller).toBeUndefined();
+    expect(runtimeEnvInputSchemaWithDefaults.parse({}).storeSeller).toBeUndefined();
+    expect(runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, storeSeller: '  ' }).storeSeller).toBeUndefined();
+  });
+
+  it('parses a z-base-32 pubky, trimmed', () => {
+    expect(runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, storeSeller: ` ${STORE_SELLER} ` }).storeSeller).toBe(
+      STORE_SELLER,
+    );
+    expect(runtimeEnvInputSchemaWithDefaults.parse({ storeSeller: STORE_SELLER }).storeSeller).toBe(STORE_SELLER);
+  });
+
+  it.each([
+    ['a pubky: URI', `pubky:${STORE_SELLER}`],
+    ['upper case', STORE_SELLER.toUpperCase()],
+    ['a short key', STORE_SELLER.slice(1)],
+    ['a long key', `${STORE_SELLER}y`],
+    ['a character outside z-base-32', `${STORE_SELLER.slice(1)}l`],
+  ])('rejects %s', (_label, value) => {
+    expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, storeSeller: value })).toThrow();
+    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ storeSeller: value })).toThrow();
+  });
+
+  it('rejects store mode in the embedded build', () => {
+    const strict = runtimeEnvInputSchema.safeParse({ ...VALID_ENV_INPUT, storeSeller: STORE_SELLER, embedded: 'true' });
+    expect(strict.success).toBe(false);
+    expect(strict.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['storeSeller'],
+        message: expect.stringContaining('cannot be combined with PUBKY_RUNTIME_EMBEDDED=true'),
+      }),
+    ]);
+    expect(() => runtimeEnvInputSchemaWithDefaults.parse({ storeSeller: STORE_SELLER, embedded: 'true' })).toThrow(
+      'PUBKY_RUNTIME_STORE_SELLER',
+    );
+  });
+
+  it('rejects store mode with framing allowed', () => {
+    const strict = runtimeEnvInputSchema.safeParse({
+      ...VALID_ENV_INPUT,
+      storeSeller: STORE_SELLER,
+      frameAncestors: 'https://seller.example',
+    });
+    expect(strict.success).toBe(false);
+    expect(strict.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['storeSeller'],
+        message: expect.stringContaining('cannot be combined with PUBKY_RUNTIME_FRAME_ANCESTORS'),
+      }),
+    ]);
+    expect(() =>
+      runtimeEnvInputSchemaWithDefaults.parse({ storeSeller: STORE_SELLER, frameAncestors: 'self' }),
+    ).toThrow('PUBKY_RUNTIME_FRAME_ANCESTORS');
+  });
+
+  it('allows store mode with embedded mode off', () => {
+    expect(
+      runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, storeSeller: STORE_SELLER, embedded: 'false' }).storeSeller,
+    ).toBe(STORE_SELLER);
+  });
+
+  it('validates the parsed value schema too', () => {
+    const base = runtimeEnvInputSchema.parse(VALID_ENV_INPUT);
+    expect(runtimeConfigValueSchema.parse({ ...base, storeSeller: STORE_SELLER }).storeSeller).toBe(STORE_SELLER);
+    expect(() => runtimeConfigValueSchema.parse({ ...base, storeSeller: '' })).toThrow();
+    expect(() => runtimeConfigValueSchema.parse({ ...base, storeSeller: `pubky:${STORE_SELLER}` })).toThrow();
   });
 });
 

@@ -1,13 +1,18 @@
 import { z } from 'zod';
-import type { TPaykitCreatorProbeParams } from '@/application/paykit-creator/paykit-creator.types';
+import type {
+  TPaykitCreatorAnswer,
+  TPaykitCreatorProbeParams,
+} from '@/application/paykit-creator/paykit-creator.types';
 import { getPaykitSetupUrl } from '@/config/commerce';
-import { ValidationErrorCode } from '@/libs/error/error.codes';
+import { PAYKIT_CREATOR_MAX_IN_FLIGHT } from '@/config/paykit-creator';
+import { ServerErrorCode, TimeoutErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { httpResponseToError, safeFetch } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
 import { HttpMethod, HttpStatusCode } from '@/libs/http/http.types';
 import { parseRetryAfterHeader } from '@/libs/http/response.utils';
 import { sleep } from '@/libs/utils/utils';
+import { PaykitCreatorRateLimiter } from './paykit-creator.rate-limit';
 
 const PROBE_TIMEOUT_MS = 6000;
 const OPERATION = 'NextJsPaykitCreatorService.isCreatorHeld';
@@ -46,12 +51,16 @@ const inFlight = new Map<string, Promise<boolean>>();
  *
  * Every caller of this route shares the app server's address, and so that read limit. An answer is
  * therefore reused for the same creator (`HELD_TTL_MS`, `NOT_HELD_TTL_MS`), and concurrent callers share
- * one request. Failures are not kept, so the next caller asks again. The cache is per server instance.
+ * one request. Failures are not kept, so the next caller asks again. Reads of Paykit are capped per window
+ * across all callers and in how many distinct creators are pending at once (`src/config/paykit-creator.ts`);
+ * past either the lookup is answered with a `rate_limited` refusal before Paykit is asked, returned rather
+ * than thrown, because it is this server's own decision and not a failure to report. Kept answers and pending reads
+ * stay available. All of this is per server instance.
  */
 export class NextJsPaykitCreatorService {
   private constructor() {}
 
-  static async isCreatorHeld({ creator }: TPaykitCreatorProbeParams): Promise<boolean> {
+  static async isCreatorHeld({ creator }: TPaykitCreatorProbeParams): Promise<TPaykitCreatorAnswer> {
     const paykitSetupUrl = getPaykitSetupUrl();
     if (!paykitSetupUrl) {
       throw Err.validation(ValidationErrorCode.MISSING_FIELD, 'No Paykit Server configured', {
@@ -64,9 +73,12 @@ export class NextJsPaykitCreatorService {
     const key = `${paykitOrigin}|${creator}`;
     const now = Date.now();
     const cached = answers.get(key);
-    if (cached && cached.expiresAt > now) return cached.held;
+    if (cached && cached.expiresAt > now) return { ok: true, held: cached.held };
     const pending = inFlight.get(key);
-    if (pending) return pending;
+    if (pending) return { ok: true, held: await pending };
+    if (inFlight.size >= PAYKIT_CREATOR_MAX_IN_FLIGHT) return rateLimited(1);
+    const read = PaykitCreatorRateLimiter.admitRead();
+    if (!read.ok) return rateLimited(read.retryAfterSeconds);
 
     const probe = this.probe(paykitOrigin, creator).then((held) => {
       this.remember(key, held);
@@ -74,7 +86,7 @@ export class NextJsPaykitCreatorService {
     });
     inFlight.set(key, probe);
     try {
-      return await probe;
+      return { ok: true, held: await probe };
     } finally {
       inFlight.delete(key);
     }
@@ -96,41 +108,69 @@ export class NextJsPaykitCreatorService {
     url.searchParams.set('creator', creator);
     const endpoint = url.origin + url.pathname;
     const deadline = Date.now() + PROBE_TIMEOUT_MS;
-    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    // The deadline aborts with the timeout itself, so `safeFetch` and the body read rethrow that one error
+    // instead of reporting a network failure (or an unreadable answer) for the same request first.
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(
+        Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, 'Paykit did not answer in time', {
+          service: ErrorService.Paykit,
+          operation: OPERATION,
+          context: { endpoint },
+        }),
+      );
+    }, PROBE_TIMEOUT_MS);
+    const { signal } = controller;
 
-    let response = await this.ask(url.href, signal);
-    if (response.status === HttpStatusCode.SERVICE_UNAVAILABLE) {
-      const waitMs = (parseRetryAfterHeader(response.headers.get('retry-after')) ?? 1) * 1000;
-      if (waitMs <= MAX_UNAVAILABLE_WAIT_MS && Date.now() + waitMs < deadline) {
-        discardBody(response);
-        await sleep(waitMs);
-        response = await this.ask(url.href, signal);
+    try {
+      let response = await this.ask(url.href, endpoint, signal);
+      if (response.status === HttpStatusCode.SERVICE_UNAVAILABLE) {
+        const waitMs = (parseRetryAfterHeader(response.headers.get('retry-after')) ?? 1) * 1000;
+        if (waitMs <= MAX_UNAVAILABLE_WAIT_MS && Date.now() + waitMs < deadline) {
+          discardBody(response);
+          await sleep(waitMs);
+          // Charged now, so a retry that lands in the next window counts against that window.
+          if (PaykitCreatorRateLimiter.admitRead().ok) response = await this.ask(url.href, endpoint, signal);
+        }
       }
-    }
 
-    if (response.status !== HttpStatusCode.OK) {
-      discardBody(response);
-      throw httpResponseToError(response, ErrorService.Paykit, OPERATION, endpoint);
-    }
-    const body = creatorHeldResponseSchema.safeParse(await response.json().catch(() => undefined));
-    if (!body.success) {
-      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Paykit creator-held response is invalid', {
-        service: ErrorService.Paykit,
-        operation: OPERATION,
-        context: { endpoint },
+      if (response.status !== HttpStatusCode.OK) {
+        discardBody(response);
+        throw httpResponseToError(response, ErrorService.Paykit, OPERATION, endpoint);
+      }
+      const json = await response.json().catch((error: unknown) => {
+        // A body cut off by the deadline is a timeout; anything else unreadable is a malformed answer.
+        if (signal.aborted) throw error;
+        return undefined;
       });
+      const body = creatorHeldResponseSchema.safeParse(json);
+      if (!body.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Paykit creator-held response is invalid', {
+          service: ErrorService.Paykit,
+          operation: OPERATION,
+          context: { endpoint },
+        });
+      }
+      return body.data.held;
+    } finally {
+      clearTimeout(timer);
     }
-    return body.data.held;
   }
 
-  private static ask(href: string, signal: AbortSignal): Promise<Response> {
+  /** `endpoint` is the query-free URL a transport error records, so the creator's key is never logged. */
+  private static ask(href: string, endpoint: string, signal: AbortSignal): Promise<Response> {
     return safeFetch(
       href,
       { method: HttpMethod.GET, credentials: 'omit', redirect: 'manual', cache: 'no-store', signal },
       ErrorService.Paykit,
       OPERATION,
+      endpoint,
     );
   }
+}
+
+function rateLimited(retryAfterSeconds: number): TPaykitCreatorAnswer {
+  return { ok: false, reason: 'rate_limited', retryAfterSeconds };
 }
 
 /** Releases the connection behind an answer that is not read. */

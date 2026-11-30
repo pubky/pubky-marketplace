@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Start the committed Nexus fixture stub, then `next start`, then the
-# launch-critical Chromium suite. Does not run `next build` — CI downloads
+# Check the build in store mode (scripts/store-mode-served-check.mjs, its own
+# server), then start the committed Nexus fixture stub, then `next start`, then
+# the launch-critical Chromium suite. Does not run `next build` — CI downloads
 # the Build job's `.next`. Required gate never reads a live Nexus: it must be
 # the loopback fixture stub.
 # CI explicitly selects LAUNCH_E2E_MODE=synthetic (real SDK, stubbed services).
@@ -69,6 +70,8 @@ if [[ ! -d .next || ! -f .next/BUILD_ID ]]; then
   ls -la . next-build-artifact 2>/dev/null | head -80 || true
   exit 1
 fi
+
+node scripts/store-mode-served-check.mjs
 
 started_server=0
 started_stub=0
@@ -148,6 +151,13 @@ else
     ELAPSED=$((ELAPSED + 2))
   done
   echo "Production server is ready at ${BASE_URL}"
+fi
+
+# The OS share target is retired. Exercise the actual Next rewrite and method handling.
+share_status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${BASE_URL}/share")"
+if [[ "$share_status" != "405" ]]; then
+  echo "Expected POST /share to return 405, got $share_status"
+  exit 1
 fi
 
 node src/test/e2e/launch-critical.mjs
