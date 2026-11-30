@@ -129,30 +129,80 @@ heavy_with_lock() {
       fi
       heavy_check_lockfile "$lockfile" || return 1
       if [ "$mode" = try ]; then
-        flock -n -E 75 -- "$lockfile" "$@"
+        flock -n -E 75 --close -- "$lockfile" "$@"
       else
-        flock -- "$lockfile" "$@"
+        flock --close -- "$lockfile" "$@"
       fi
       ;;
     python3)
       python3 -c '
-import fcntl, os, stat, sys
-mode, lockfile = sys.argv[1], sys.argv[2]
-cmd = sys.argv[3:]
-oflags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-fd = os.open(lockfile, oflags, 0o600)
-st = os.fstat(fd)
-if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
-    os.close(fd)
-    sys.exit(1)
-flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if mode == "try" else 0)
-try:
-    fcntl.flock(fd, flags)
-except BlockingIOError:
-    os.close(fd)
-    sys.exit(75)
-os.set_inheritable(fd, True)
-os.execvp(cmd[0], cmd)
+import errno, fcntl, os, signal, stat, subprocess, sys
+
+def main():
+    mode, lockfile = sys.argv[1], sys.argv[2]
+    cmd = sys.argv[3:]
+    if not cmd:
+        return 1
+    oflags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(lockfile, oflags, 0o600)
+    os.set_inheritable(fd, False)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
+            return 1
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if mode == "try" else 0)
+        while True:
+            try:
+                fcntl.flock(fd, flags)
+                break
+            except InterruptedError:
+                continue
+            except BlockingIOError:
+                return 75
+        proc = None
+        pending_sig = None
+        def forward(signum, _frame):
+            nonlocal pending_sig
+            if proc is not None and proc.returncode is None:
+                try:
+                    os.kill(proc.pid, signum)
+                except ProcessLookupError:
+                    pass
+            else:
+                pending_sig = signum
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, forward)
+        if pending_sig is not None:
+            return 128 + pending_sig
+        try:
+            proc = subprocess.Popen(cmd, close_fds=True)
+        except FileNotFoundError:
+            return 127
+        except PermissionError:
+            return 126
+        except OSError as exc:
+            if exc.errno == errno.ENOENT:
+                return 127
+            if exc.errno in (errno.EACCES, errno.EISDIR, errno.ENOEXEC):
+                return 126
+            raise
+        if pending_sig is not None and proc.returncode is None:
+            try:
+                os.kill(proc.pid, pending_sig)
+            except ProcessLookupError:
+                pass
+        while True:
+            try:
+                rc = proc.wait()
+                break
+            except InterruptedError:
+                continue
+        proc = None
+        return rc if rc >= 0 else 128 + (-rc)
+    finally:
+        os.close(fd)
+
+sys.exit(main())
 ' "$mode" "$lockfile" "$@"
       ;;
     *)

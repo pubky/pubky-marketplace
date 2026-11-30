@@ -15,7 +15,9 @@ HEAVY_LOCK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/heavy-lock-test.XXXXXX")"
 source "$DIR/heavy-lock.sh"
 
 pids=""
+bg_pids=""
 track() { pids="$pids $1"; }
+track_pid_only() { bg_pids="$bg_pids $1"; }
 
 reset_lock_dir() {
   rm -rf "$HEAVY_LOCK_DIR"
@@ -26,6 +28,9 @@ cleanup() {
   local p
   for p in $pids; do
     kill -9 -- "-$p" 2>/dev/null || true
+    kill -9 "$p" 2>/dev/null || true
+  done
+  for p in $bg_pids; do
     kill -9 "$p" 2>/dev/null || true
   done
   wait 2>/dev/null || true
@@ -419,6 +424,126 @@ if command -v python3 >/dev/null 2>&1; then
     pty_controlling_tty_test flock
   fi
   pty_controlling_tty_test python3
+fi
+
+# Background grandchild regression: releasing the slot must happen as soon as
+# the direct foreground command exits, even while a background child remains
+# alive. Neither flock (--close) nor python3 (O_CLOEXEC + close_fds) may pass
+# the lock descriptor to descendants.
+background_grandchild_releases_slot() {
+  local backend="$1"
+  local logdir sleeper_pid elapsed_ms deadline t0 t1 elapsed
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node bash -c '
+      sleep 5 >/dev/null 2>&1 &
+      printf "%s\n" "$!" > "$1"
+    ' _ "$logdir/sleeper.pid" \
+    >"$logdir/first.out" 2>"$logdir/first.err"
+
+  sleeper_pid="$(tr -cd '0-9' < "$logdir/sleeper.pid")"
+  [ -n "$sleeper_pid" ] || fail "bg-grandchild ($backend): missing sleeper pid"
+  track_pid_only "$sleeper_pid"
+  if process_gone "$sleeper_pid"; then
+    fail "bg-grandchild ($backend): background sleeper $sleeper_pid exited too early"
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    elapsed_ms="$(
+      HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+        python3 - "$DIR/heavy-lock.sh" "$logdir/second" <<'PY'
+import subprocess, sys, time
+script, out_path = sys.argv[1], sys.argv[2]
+t0 = time.monotonic()
+res = subprocess.run(
+    [
+        "bash",
+        "-c",
+        """source "$1"; run_heavy node bash -c 'printf ran > "$1"' _ "$2" """,
+        "_",
+        script,
+        out_path,
+    ],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+    check=False,
+)
+elapsed_ms = int((time.monotonic() - t0) * 1000)
+if res.returncode != 0:
+    sys.stderr.write(f"second run_heavy failed rc={res.returncode}: {res.stderr}\n")
+    sys.exit(res.returncode)
+print(elapsed_ms)
+PY
+    )" || fail "bg-grandchild ($backend): second run_heavy failed"
+    [ "$elapsed_ms" -lt 2000 ] \
+      || fail "bg-grandchild ($backend): second run_heavy waited ${elapsed_ms}ms (>=2000ms) for background sleeper"
+  else
+    t0=$(date +%s)
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      run_heavy node bash -c 'printf ran > "$1"' _ "$logdir/second" \
+      >"$logdir/second.out" 2>"$logdir/second.err"
+    t1=$(date +%s)
+    elapsed=$((t1 - t0))
+    [ "$elapsed" -lt 2 ] \
+      || fail "bg-grandchild ($backend): second run_heavy waited ${elapsed}s (>=2s) for background sleeper"
+  fi
+
+  [ -f "$logdir/second" ] || fail "bg-grandchild ($backend): second command did not run"
+  if process_gone "$sleeper_pid"; then
+    fail "bg-grandchild ($backend): background sleeper $sleeper_pid exited before assertion"
+  fi
+
+  kill "$sleeper_pid" 2>/dev/null || true
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$sleeper_pid"; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      kill -9 "$sleeper_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.05
+  done
+  echo "bg-grandchild ($backend) ok"
+}
+
+echo "test: slot releases immediately when foreground command leaves background sleeper"
+if command -v flock >/dev/null 2>&1; then
+  background_grandchild_releases_slot flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  background_grandchild_releases_slot python3
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  echo "test: python3 supervisor propagates 127, 126, and 128+signal exit codes"
+  reset_lock_dir
+  nonexec="$HEAVY_LOCK_DIR/nonexec"
+  printf '#!/bin/sh\nexit 0\n' > "$nonexec"
+  chmod 600 "$nonexec"
+
+  set +e
+  HEAVY_LOCK_BACKEND=python3 heavy_with_lock try "$HEAVY_LOCK_DIR/supervisor.lock" \
+    "$HEAVY_LOCK_DIR/no-such-binary-heavy-lock"
+  st=$?
+  set -e
+  [ "$st" = 127 ] || fail "python3 supervisor ENOENT: expected 127, got $st"
+
+  set +e
+  HEAVY_LOCK_BACKEND=python3 heavy_with_lock try "$HEAVY_LOCK_DIR/supervisor.lock" "$nonexec"
+  st=$?
+  set -e
+  [ "$st" = 126 ] || fail "python3 supervisor EACCES: expected 126, got $st"
+
+  set +e
+  HEAVY_LOCK_BACKEND=python3 heavy_with_lock try "$HEAVY_LOCK_DIR/supervisor.lock" \
+    bash -c 'kill -s TERM "$$"'
+  st=$?
+  set -e
+  [ "$st" = 143 ] || fail "python3 supervisor signal exit: expected 143, got $st"
+  echo "python3 supervisor exit codes ok"
 fi
 
 echo "test: a SIGKILL ticket expires so the next gate proceeds"
