@@ -9,7 +9,7 @@ import { cn } from '@/libs/utils/utils';
 import type { QrCodeSlotProps } from './QrCodeSlot.types';
 
 const DEFAULT_QR_SIZE = 176;
-const HOVER_OPACITY = 'transition-opacity group-hover:opacity-90 group-active:opacity-80';
+export const QR_HOVER_OPACITY = 'transition-opacity group-hover:opacity-90 group-active:opacity-80';
 
 export function QrCodeSlot({
   isLoading,
@@ -42,7 +42,7 @@ export function QrCodeSlot({
           alt=""
           width={size}
           height={size}
-          className={cn('rounded-md', fillWidth && 'h-auto w-full', HOVER_OPACITY)}
+          className={cn('rounded-md', fillWidth && 'h-auto w-full', QR_HOVER_OPACITY)}
         />
         <Button
           asChild
@@ -78,13 +78,13 @@ export function QrCodeSlot({
       <QRCodeSVG
         value={url}
         size={size}
-        className={cn(fillWidth && 'h-auto w-full', activeQrHasHoverEffect && HOVER_OPACITY)}
+        className={cn(fillWidth && 'h-auto w-full', activeQrHasHoverEffect && QR_HOVER_OPACITY)}
       />
       {logo && (
         <span
           className={cn(
             'absolute top-1/2 left-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#05050A]',
-            activeQrHasHoverEffect && HOVER_OPACITY,
+            activeQrHasHoverEffect && QR_HOVER_OPACITY,
           )}
         >
           {logo === 'both' ? (

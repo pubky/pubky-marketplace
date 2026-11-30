@@ -41,7 +41,6 @@ import {
 import { useNowMs } from '@/hooks/useNowMs/useNowMs';
 import {
   BITCOIN_PAYMENT_EXPIRY_COPY,
-  BITCOIN_WALLET_CONTACT_COPY,
   BITCOIN_WALLET_SENT_HELP_COPY,
   bitcoinPaidConfirmation,
   buyerBitcoinReviewCopy,
@@ -127,6 +126,10 @@ import { cn } from '@/libs/utils/utils';
 import { BitkitDownloads } from '@/molecules/BitkitDownloads/BitkitDownloads';
 import { MarketplacePaymentStatusLabels } from '@/molecules/Marketplace/MarketplacePaymentStatusBadge';
 import { PaykitOutageNotice } from '@/molecules/Marketplace/PaykitOutageNotice';
+import {
+  PAYKIT_AWAITING_STALL_AFTER_MS,
+  PaykitSellerContactStep,
+} from '@/molecules/Marketplace/PaykitSellerContactStep';
 import { SETTINGS_SECTION_CONTENT_CLASSNAME } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -1067,6 +1070,18 @@ export function MarketplacePaymentStatusCard({
   );
 }
 
+function PaykitDeliveryFailed({ sellerPubky, checkoutActions }: { sellerPubky: string; checkoutActions?: ReactNode }) {
+  return (
+    <div className="grid w-full justify-items-start gap-3">
+      <Typography as="p" role="alert" className="text-sm text-warning-foreground" data-testid="paykit-delivery-failed">
+        {PAYKIT_DELIVERY_FAILED_COPY}
+      </Typography>
+      <PaykitSellerContactStep sellerPubky={sellerPubky} />
+      {checkoutActions}
+    </div>
+  );
+}
+
 function BuyerBitcoinPaymentProgress({
   order,
   payment,
@@ -1120,17 +1135,7 @@ function BuyerBitcoinPaymentProgress({
   return (
     <div className="grid gap-2">
       {order.paykitDeliveryState === 'failed' ? (
-        <div key="delivery-failed" className="grid justify-items-start gap-2">
-          <Typography
-            as="p"
-            role="alert"
-            className="text-sm text-warning-foreground"
-            data-testid="paykit-delivery-failed"
-          >
-            {PAYKIT_DELIVERY_FAILED_COPY}
-          </Typography>
-          {checkoutActions}
-        </div>
+        <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
       ) : (
         <div
           key={deliveryMessage}
@@ -1141,12 +1146,10 @@ function BuyerBitcoinPaymentProgress({
           {deliveryMessage}
         </div>
       )}
-      {order.paykitDeliveryState !== 'failed' && checkoutActions}
       {!requestSent && order.paykitDeliveryState !== 'failed' && (
-        <Typography as="p" className="text-xs text-muted-foreground" data-testid="bitcoin-wallet-contact-hint">
-          {BITCOIN_WALLET_CONTACT_COPY}
-        </Typography>
+        <PaykitSellerContactStep sellerPubky={order.sellerPubky} />
       )}
+      {order.paykitDeliveryState !== 'failed' && checkoutActions}
       {paymentDeadline && (
         <Typography as="p" className="text-xs text-muted-foreground">
           {BITCOIN_PAYMENT_EXPIRY_COPY}
@@ -1170,38 +1173,43 @@ function BuyerPaykitPaymentProgress({
 }) {
   const assets = orderOfferedAssets(order);
   const offersUsdt = assets.includes('USDT');
+  const deliveryFailed = order.paykitDeliveryState === 'failed';
+  const [stalledOrderId, setStalledOrderId] = useState<string | null>(null);
+  const isStalled = !deliveryFailed && stalledOrderId === order.id;
+
+  useEffect(() => {
+    if (deliveryFailed) return;
+    const timer = window.setTimeout(() => {
+      setStalledOrderId(order.id);
+    }, PAYKIT_AWAITING_STALL_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [deliveryFailed, order.id]);
+
   return (
-    <div className="grid gap-2" data-testid="paykit-payment-awaiting">
+    <div className="grid gap-3" data-testid="paykit-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
         {holderBoundCopy(buyerPayByDeadline(order))}
       </Typography>
-      {order.paykitDeliveryState === 'failed' ? (
-        <div key="delivery-failed" className="grid justify-items-start gap-2">
-          <Typography
-            as="p"
-            role="alert"
-            className="text-sm text-warning-foreground"
-            data-testid="paykit-delivery-failed"
-          >
-            {PAYKIT_DELIVERY_FAILED_COPY}
-          </Typography>
-          {checkoutActions}
-        </div>
+      {deliveryFailed ? (
+        <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
       ) : (
-        <div className="grid gap-1" data-testid="paykit-awaiting-status">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <LoaderCircle className="size-4 animate-spin" />
-            {paykitAwaitingTitle(assets)}
+        <>
+          <div className="grid gap-1" data-testid="paykit-awaiting-status">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <LoaderCircle className="size-4 animate-spin" />
+              {paykitAwaitingTitle(assets)}
+            </div>
+            <Typography as="p" className="text-sm text-muted-foreground">
+              {paykitAwaitingBody(assets)}
+            </Typography>
+            <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
+              {approveInBitkitCopy(order)}
+            </Typography>
           </div>
-          <Typography as="p" className="text-sm text-muted-foreground">
-            {paykitAwaitingBody(assets)}
-          </Typography>
-          <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-            {approveInBitkitCopy(order)}
-          </Typography>
-        </div>
+          <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />
+          {checkoutActions}
+        </>
       )}
-      {order.paykitDeliveryState !== 'failed' && checkoutActions}
       {offersUsdt && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-usdt-wallet-hint">
           {USDT_WALLET_HINT} {USDT_FUNDS_HINT}
@@ -1276,17 +1284,7 @@ function BuyerUsdtPaymentProgress({
         </Typography>
       )}
       {order.paykitDeliveryState === 'failed' ? (
-        <div key="delivery-failed" className="grid justify-items-start gap-2">
-          <Typography
-            as="p"
-            role="alert"
-            className="text-sm text-warning-foreground"
-            data-testid="paykit-delivery-failed"
-          >
-            {PAYKIT_DELIVERY_FAILED_COPY}
-          </Typography>
-          {checkoutActions}
-        </div>
+        <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
       ) : (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="usdt-awaiting-status">
           <LoaderCircle className="size-4 animate-spin" />
