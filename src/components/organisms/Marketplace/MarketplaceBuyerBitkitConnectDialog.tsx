@@ -34,7 +34,7 @@ export function MarketplaceBuyerBitkitConnectDialog({
   onOpenChange,
   onRecheck,
 }: MarketplaceBuyerBitkitConnectDialogProps) {
-  const { copyToClipboard } = useCopyToClipboard();
+  const { copyToClipboard } = useCopyToClipboard({ kind: 'pubky' });
   const connected = state === 'payable';
   const unsupported = state === 'unsupported';
   const checking = state === 'checking';

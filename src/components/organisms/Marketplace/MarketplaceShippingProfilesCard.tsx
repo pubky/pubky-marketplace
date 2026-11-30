@@ -174,7 +174,7 @@ export function MarketplaceShippingProfilesCard() {
                     })
                   }
                 >
-                  <SelectTrigger theme="dashed" id="shipping-profile-currency">
+                  <SelectTrigger theme="secondary" id="shipping-profile-currency" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
