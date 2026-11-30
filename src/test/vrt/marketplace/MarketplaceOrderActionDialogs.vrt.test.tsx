@@ -67,6 +67,16 @@ const fixtures = vi.hoisted(async () => {
   };
 });
 
+// The review scenes use the order's published reviews and have no pending local changes.
+vi.mock('@/controllers/commerce/commerce', () => ({
+  CommerceController: {
+    getMarketplaceBandConsent: async () => null,
+    getOwnMarketplaceOrderReviews: async () => [],
+    getAwaitingReleaseOwnMarketplaceReviews: async () => [],
+    getManualReviewRemovals: async () => [],
+  },
+}));
+
 async function openDialog(trigger: { click: () => Promise<void> }) {
   await trigger.click();
   await vi.waitFor(() => {
