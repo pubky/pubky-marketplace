@@ -104,10 +104,7 @@ export function useMarketplaceShippingProfiles() {
       if (inUse > 0) {
         toast({
           variant: 'error',
-          description: ui('value1ThisProfileMoveValue2ToAnotherProfile', {
-            value1: String(inUse === 1 ? 'A listing uses' : `${inUse} listings use`),
-            value2: String(inUse === 1 ? 'it' : 'them'),
-          }),
+          description: ui('profileInUse', { count: inUse }),
         });
         return false;
       }

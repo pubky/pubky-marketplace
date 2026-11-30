@@ -1,7 +1,6 @@
 import { useTranslations } from 'next-intl';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
-import { REVIEW_FILTER_COPY } from '@/config/commerce-copy';
 import type { MarketplaceReviewFilterSummary } from '@/libs/commerce/review-filter';
 import { cn } from '@/libs/utils/utils';
 import { MarketplaceStarRating } from '@/molecules/MarketplaceStarRating/MarketplaceStarRating';
@@ -28,6 +27,7 @@ export function MarketplaceReviewFilterRating({
   className,
 }: MarketplaceReviewFilterRatingProps) {
   const productText = useTranslations('ProductCopy');
+  const filterText = useTranslations('MarketplaceReviewFilterRating');
   const textClass = size === 'sm' ? 'text-xs' : 'text-sm';
 
   if (summary.state === 'loading') {
@@ -52,7 +52,7 @@ export function MarketplaceReviewFilterRating({
         className={cn(textClass, 'text-muted-foreground', className)}
         data-testid="marketplace-review-filter-rating"
       >
-        {REVIEW_FILTER_COPY.none(filter.kind)}
+        {filterText('noMatches', { kind: filter.kind })}
       </Typography>
     );
   }
@@ -64,7 +64,7 @@ export function MarketplaceReviewFilterRating({
       <MarketplaceStarRating rating={matched.avg} size={size} />
       <Typography as="span" className={cn(textClass, 'text-muted-foreground')}>
         {label === undefined ? '' : `${label} `}
-        {REVIEW_FILTER_COPY.from(filter.kind, matched.buyers)}
+        {filterText(filter.kind, { count: matched.buyers })}
       </Typography>
     </div>
   );

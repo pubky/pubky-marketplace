@@ -94,7 +94,7 @@ export function MarketplaceConnectorImport({
             <MarketplaceInventoryImport
               step={importer.step}
               scene={importer.scene}
-              fileName={`${connection.domain}, ${flow.productCount} ${flow.productCount === 1 ? 'product' : 'products'}`}
+              fileName={ui('sourceProducts', { domain: connection.domain, count: flow.productCount })}
               {...(importer.message ? { message: importer.message } : {})}
               {...(importer.counts ? { counts: importer.counts } : {})}
               {...(importer.listingCount === undefined ? {} : { listingCount: importer.listingCount })}
@@ -120,17 +120,8 @@ export function MarketplaceConnectorImport({
             <div className="flex items-start gap-2 text-sm" role="status" data-testid="connector-import-linked">
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
               <Typography as="p">
-                {linkState.products} {linkState.products === 1 ? ui('productIs') : ui('productsAre')}{' '}
-                {ui('linkedToYourStoreAPubkyOrderFor')} {linkState.products === 1 ? ui('it') : ui('them')}{' '}
-                {ui('isCreatedInTheStoreAndTheStore')}
-                {linkState.skipped > 0
-                  ? ui('skippedValue2NotPublishedYetSoValue3Not', {
-                      skipped: String(linkState.skipped),
-                      value2: String(linkState.skipped === 1 ? 'listing was' : 'listings were'),
-                      value3: String(linkState.skipped === 1 ? 'it is' : 'they are'),
-                      value4: String(linkState.skipped === 1 ? 'it' : 'them'),
-                    })
-                  : ''}
+                {ui('linkedProducts', { count: linkState.products })}
+                {linkState.skipped > 0 && <> {ui('skippedListings', { count: linkState.skipped })}</>}
               </Typography>
             </div>
           )}

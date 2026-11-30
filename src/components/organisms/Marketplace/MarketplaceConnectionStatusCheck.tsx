@@ -34,7 +34,7 @@ export function MarketplaceConnectionStatusCheck({
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status" data-testid="status-check">
         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        {ui('checkingYour')} {storeLabel} {ui('connection')}
+        {ui('checkingConnection', { store: storeLabel })}
       </div>
     );
   }
@@ -47,26 +47,15 @@ export function MarketplaceConnectionStatusCheck({
         <div className="flex items-center gap-2">
           <CheckCircle2 className="size-5 shrink-0 text-brand" aria-hidden="true" />
           <Typography as="p" className="font-semibold">
-            {ui('connectedTo')} {store?.shopName ?? connection.domain}
+            {ui('connectedStore', { store: store?.shopName ?? connection.domain })}
           </Typography>
         </div>
         <ul className="grid list-disc gap-1 pl-7 text-sm text-muted-foreground">
-          {permissions.length > 0 && (
-            <li>
-              {ui('permissionsGranted')} {permissions.join(', ')}
-            </li>
-          )}
-          {typeof store?.locationCount === 'number' && (
-            <li>
-              {store.locationCount} {store.locationCount === 1 ? ui('location') : ui('locations')}
-            </li>
-          )}
+          {permissions.length > 0 && <li>{ui('grantedPermissions', { permissions: permissions.join(', ') })}</li>}
+          {typeof store?.locationCount === 'number' && <li>{ui('locationCount', { count: store.locationCount })}</li>}
           <li>
             {result?.productCount && result.productCount > 0
-              ? ui('productcountValue2ReadyToImport', {
-                  productCount: String(result.productCount),
-                  value2: String(result.productCount === 1 ? 'product is' : 'products are'),
-                })
+              ? ui('readyProducts', { count: result.productCount })
               : ui('noProductsFoundInYourStoreYet')}
           </li>
         </ul>
@@ -114,7 +103,7 @@ export function MarketplaceConnectionStatusCheck({
         <div className="flex items-center gap-2 text-sm">
           <Clock className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Typography as="p" className="text-muted-foreground">
-            {storeLabel} {ui('hasNotConfirmedTheConnectionYetThisCan')}
+            {ui('waitingForStore', { store: storeLabel })}
           </Typography>
         </div>
         <Button type="button" variant="secondary" className="w-fit rounded-full" onClick={onCheck}>

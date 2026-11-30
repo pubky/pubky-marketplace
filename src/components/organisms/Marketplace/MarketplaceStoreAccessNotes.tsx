@@ -12,11 +12,6 @@ type MarketplaceStoreAccessNotesProps = {
 export const SHOPIFY_DISCONNECT_DETAIL =
   "We delete your store access and buyer-address key at once. Your app's secret stays encrypted for up to 30 days, only so we can verify Shopify's privacy requests about your store, and is deleted sooner if Shopify asks us to erase your shop's data.";
 
-const DISCONNECT_REVOKE: Readonly<Record<ConnectorProvider, string>> = {
-  shopify: 'Also uninstall the app in Shopify to revoke it there.',
-  woocommerce: 'Also delete the key in WooCommerce under Settings, Advanced, REST API to revoke it there.',
-};
-
 /**
  * What a store connection can do, what happens on a sale, how to disconnect and
  * the buyer address note. The Shopify wording is the approved onboarding copy;
@@ -39,9 +34,7 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
           </div>
           <ul className="grid list-disc gap-1 pl-12 text-sm text-muted-foreground">
             <li>{ui('readYourProductsStockAndLocationsSoYou')}</li>
-            <li>
-              {ui('createAnOrderInYour')} {store} {ui('storeWhenSomeoneBuysOnPubkyItArrives')}
-            </li>
+            <li>{ui('createOrder', { store })}</li>
             <li>{ui('readFulfilmentsSoTrackingReachesTheBuyer')}</li>
           </ul>
         </section>
@@ -54,8 +47,7 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
             </Heading>
           </div>
           <Typography as="p" className="pl-9 text-sm text-muted-foreground">
-            {ui('whenSomeoneBuysOnPubkyTheOrderIs')} {store} {ui('storeAsPaidYourStockGoesDownAnd')} {store}
-            {ui('andRefundsGoBackThroughPubky')}
+            {ui('saleFlow', { store })}
           </Typography>
         </section>
 
@@ -79,7 +71,8 @@ export function MarketplaceStoreAccessNotes({ provider }: MarketplaceStoreAccess
             </Heading>
           </div>
           <Typography as="p" className="pl-9 text-sm text-muted-foreground">
-            {ui('disconnectRemovesPubkySAccessStraightAway')} {DISCONNECT_REVOKE[provider]}
+            {ui('disconnectRemovesPubkySAccessStraightAway')}{' '}
+            {provider === 'shopify' ? ui('revokeShopify') : ui('revokeWooCommerce')}
           </Typography>
           {provider === 'shopify' && (
             <Typography as="p" className="pl-9 text-sm text-muted-foreground" data-testid="disconnect-detail-line">

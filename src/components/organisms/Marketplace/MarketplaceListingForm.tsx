@@ -1121,7 +1121,7 @@ export function MarketplaceListingForm({
               </div>
               <Typography as="p" className="text-sm text-muted-foreground">
                 {ui('packageDetailsAreEnteredInValue1YourMeasurement', {
-                  value1: String(isImperial ? 'inches and ounces' : 'centimeters and grams'),
+                  value1: isImperial ? ui('imperialUnits') : ui('metricUnits'),
                 })}
               </Typography>
             </>

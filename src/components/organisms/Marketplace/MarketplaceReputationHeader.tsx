@@ -4,10 +4,9 @@ import { BadgeCheck, Sparkles, Star } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Typography } from '@/atoms/Typography/Typography';
-import { REPUTATION_WEIGHTED_COPY, REVIEW_FILTER_COPY } from '@/config/commerce-copy';
 import { useSellerRatedListingCount, useSellerReputation } from '@/hooks/useMarketplaceReviews/useMarketplaceReviews';
 import { trustedAttestedReviewCount } from '@/libs/commerce/attestor-trust';
-import { type CountedReputation, countedSummaryReputation, formatCountedBasis } from '@/libs/commerce/review-counting';
+import { countedSummaryReputation } from '@/libs/commerce/review-counting';
 import type { MarketplaceReviewFilterSummary } from '@/libs/commerce/review-filter';
 import { cn } from '@/libs/utils/utils';
 import type { CommerceReputationSummary } from '@/models/commerce/commerce.schema';
@@ -65,6 +64,7 @@ export function MarketplaceReputationHeader({
 }: MarketplaceReputationHeaderProps) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceReputationHeader');
+  const ratingText = useTranslations('MarketplaceStarRating');
   const overview = useSellerReputation(sellerPubky);
   const ratedListings = useSellerRatedListingCount(sellerPubky);
 
@@ -98,10 +98,7 @@ export function MarketplaceReputationHeader({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="marketplace-reputation-seller-rating">
           <MarketplaceStarRating rating={counted.sellerRating} size={variant === 'full' ? 'md' : 'sm'} />
           <Typography as="span" className="text-sm text-muted-foreground">
-            {ui('sellerRatingSellerbuyersValue2', {
-              sellerBuyers: String(counted.sellerBuyers),
-              value2: String(counted.sellerBuyers === 1 ? 'buyer' : 'buyers'),
-            })}
+            {ui('sellerRatingBuyers', { count: counted.sellerBuyers })}
           </Typography>
         </div>
       ) : (
@@ -116,7 +113,11 @@ export function MarketplaceReputationHeader({
           data-testid="marketplace-reputation-products"
         >
           <Star className="size-3.5 fill-chart-6 text-chart-6" aria-hidden="true" />
-          {productsLine(counted, ratedListings)}
+          {ui('ratedProducts', {
+            rating: counted.itemRating,
+            listings: ratedListings,
+            basis: ratingText('basis', { buyers: counted.buyers, orders: counted.orders, separator: ' · ' }),
+          })}
         </Typography>
       )}
       {counted.weightedItemRating !== null && (
@@ -126,13 +127,13 @@ export function MarketplaceReputationHeader({
           data-testid="marketplace-reputation-weighted"
           title={productText('eachBuyerSRatingCountsMoreTheHigherThe')}
         >
-          {REPUTATION_WEIGHTED_COPY.line(counted.weightedItemRating)}
+          {ui('weightedRating', { rating: counted.weightedItemRating })}
         </Typography>
       )}
       {variant === 'full' && (
         <Typography as="p" className="flex items-center gap-1 text-xs text-muted-foreground">
           <BadgeCheck className="size-3.5 text-emerald-400 [.light_&]:text-emerald-700" />
-          {countedBasisLine(counted)}
+          {ui('countedReviews', { count: counted.reviews })}
         </Typography>
       )}
     </div>
@@ -149,6 +150,7 @@ function FilteredReputationHeader({
   className?: string;
 }) {
   const productText = useTranslations('ProductCopy');
+  const filterText = useTranslations('MarketplaceReviewFilterRating');
   const size = variant === 'full' ? 'md' : 'sm';
   const sellerMatched =
     summary.state === 'ready' &&
@@ -170,7 +172,9 @@ function FilteredReputationHeader({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="marketplace-reputation-seller-rating">
           <MarketplaceStarRating rating={sellerMatched.rating} size={size} />
           <Typography as="span" className="text-sm text-muted-foreground">
-            {`${REVIEW_FILTER_COPY.sellerRating} ${REVIEW_FILTER_COPY.from(summary.filter.kind, sellerMatched.buyers)}`}
+            {filterText('sellerRatingFrom', {
+              basis: filterText(summary.filter.kind, { count: sellerMatched.buyers }),
+            })}
           </Typography>
         </div>
       )}
@@ -181,22 +185,6 @@ function FilteredReputationHeader({
       />
     </div>
   );
-}
-
-function productsLine(counted: CountedReputation, ratedListings: number): string {
-  const across = ratedListings > 0 ? ` across ${ratedListings} ${ratedListings === 1 ? 'listing' : 'listings'}` : '';
-  return `Products rated ${(counted.itemRating ?? 0).toFixed(1)}${across} · ${formatCountedBasis(counted)}`;
-}
-
-function countedBasisLine(counted: CountedReputation): string {
-  if (counted.reviews === 0) {
-    return 'No reviews counted';
-  }
-  return `${counted.reviews} ${counted.reviews === 1 ? 'review' : 'reviews'} counted: ${
-    counted.reviews === 1
-      ? 'a verified purchase from an attestor this app trusts'
-      : 'verified purchases from attestors this app trusts'
-  }`;
 }
 
 function LegacyReputationHeader({
@@ -219,17 +207,9 @@ function LegacyReputationHeader({
       {variant === 'full' && (
         <Typography as="p" className="flex items-center gap-1 text-xs text-muted-foreground">
           <BadgeCheck className="size-3.5 text-emerald-400 [.light_&]:text-emerald-700" />
-          {legacyVerifiedLine(trustedVerifiedCount)}
+          {ui('legacyReviews', { count: trustedVerifiedCount })}
         </Typography>
       )}
     </div>
   );
-}
-
-function legacyVerifiedLine(trustedVerifiedCount: number): string {
-  if (trustedVerifiedCount === 0) return 'No reviews verified by an attestor this app trusts';
-  if (trustedVerifiedCount === 1) {
-    return '1 review verified by an attestor this app trusts, not yet rated on its own';
-  }
-  return `${trustedVerifiedCount} reviews verified by attestors this app trusts, not yet rated on their own`;
 }

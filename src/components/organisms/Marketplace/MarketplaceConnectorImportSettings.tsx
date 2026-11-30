@@ -17,6 +17,7 @@ import {
 } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport.types';
 import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
 import { CONNECTOR_PROVIDER_LABELS, type ConnectorProvider, type VariantMode } from '@/libs/commerce/connectors';
+import { formatCommerceCondition } from '@/libs/commerce/format';
 import { MarketplaceImportShippingProfilePicker } from '@/organisms/Marketplace/MarketplaceImportShippingProfilePicker';
 
 type MarketplaceConnectorImportSettingsProps = {
@@ -45,11 +46,6 @@ type MarketplaceConnectorImportSettingsProps = {
   onChooseFreeShipping: () => void;
   onBack: () => void;
 };
-
-function conditionLabel(value: string): string {
-  const text = value.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
@@ -87,6 +83,7 @@ export function MarketplaceConnectorImportSettings({
   onBack,
 }: MarketplaceConnectorImportSettingsProps) {
   const ui = useTranslations('MarketplaceConnectorImportSettings');
+  const listingText = useTranslations('MarketplaceListingForm');
   const separator = decimalMark(useLocale());
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const minDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MIN_DAYS });
@@ -105,9 +102,7 @@ export function MarketplaceConnectorImportSettings({
             {ui('publishOnPubky')}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {productCount} {productCount === 1 ? ui('product') : ui('products')} {ui('from')} {domain} ({store}
-            {ui('theseSettingsApplyToEveryOneOfThem')} {currency}
-            {ui('nothingIsConvertedNothingIsPublishedUntilYou')}
+            {ui('importSummary', { count: productCount, domain, store, currency })}
           </Typography>
         </div>
 
@@ -121,15 +116,10 @@ export function MarketplaceConnectorImportSettings({
             </Typography>
             <Typography as="p" className="text-sm" data-testid="connector-import-variant-mode-state">
               {variantMode === 'split'
-                ? ui('everySizeOrVariantBecomesItsOwnListing', {
-                    variantCount: String(variantCount),
-                    value2: String(variantCount === 1 ? 'listing' : 'listings'),
-                  })
-                : ui('sizesAndColoursStayTogetherAsOneListing', {
-                    productCount: String(productCount),
-                    value2: String(productCount === 1 ? 'listing' : 'listings'),
-                    value3: String(variantCount > productCount ? ` with ${variantCount} variants` : ''),
-                  })}
+                ? ui('splitListings', { count: variantCount })
+                : variantCount > productCount
+                  ? ui('groupedListingsWithVariants', { count: productCount, variants: variantCount })
+                  : ui('groupedListings', { count: productCount })}
             </Typography>
             <Typography as="p" className="text-xs text-muted-foreground">
               {onVariantMode ? ui('thisIsTheSettingOfThisStoreIn') : ui('thisIsTheSettingOfThisStoreIn2')}
@@ -212,8 +202,7 @@ export function MarketplaceConnectorImportSettings({
                           disabled={busy || variantModeBusy}
                           onClick={onChooseFreeShipping}
                         >
-                          {ui('useFreeShipping')}
-                          {minDays}–{maxDays} {ui('days')}
+                          {ui('freeShippingWindow', { min: minDays, max: maxDays })}
                         </Button>
                       </div>
                     </>
@@ -229,10 +218,7 @@ export function MarketplaceConnectorImportSettings({
                 control={control}
                 render={({ field, fieldState }) => (
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="connector-import-shipping-price">
-                      {ui('flatRate2')}
-                      {currency})
-                    </Label>
+                    <Label htmlFor="connector-import-shipping-price">{ui('flatShippingCurrency', { currency })}</Label>
                     <Input
                       {...field}
                       id="connector-import-shipping-price"
@@ -317,7 +303,7 @@ export function MarketplaceConnectorImportSettings({
                     <SelectContent>
                       {conditionOptions.map((option) => (
                         <SelectItem key={option} value={option}>
-                          {conditionLabel(option)}
+                          {formatCommerceCondition(option, listingText)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -329,9 +315,7 @@ export function MarketplaceConnectorImportSettings({
 
             {madeToOrderVariants > 0 && (
               <Typography as="p" className="text-sm text-muted-foreground" data-testid="connector-import-made-to-order">
-                {madeToOrderVariants} {madeToOrderVariants === 1 ? ui('variantIs') : ui('variantsAre')}{' '}
-                {ui('madeToOrderInYourStoreForExample')} {madeToOrderVariants === 1 ? ui('itStays') : ui('theyStay')}{' '}
-                {ui('availableWithoutAStockCountAndEverySale')}
+                {ui('madeToOrder', { count: madeToOrderVariants })}
               </Typography>
             )}
 
@@ -355,8 +339,7 @@ export function MarketplaceConnectorImportSettings({
                       className="text-xs text-muted-foreground"
                       data-testid="connector-import-untracked"
                     >
-                      {untrackedVariants} {untrackedVariants === 1 ? ui('variantDoes') : ui('variantsDo')}{' '}
-                      {ui('notTrackStockInYourStoreEachOne')}
+                      {ui('untrackedStock', { count: untrackedVariants })}
                     </Typography>
                     <FieldError message={fieldState.error?.message} />
                   </div>

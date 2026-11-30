@@ -37,7 +37,6 @@ import { useKeyboardOffset } from '@/hooks/useKeyboardOffset/useKeyboardOffset';
 import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMarketplaceCartCount';
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { usePublicRoute } from '@/hooks/usePublicRoute/usePublicRoute';
-import { marketplaceNavAccessibleName } from '@/libs/commerce/marketplace-attention';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -62,6 +61,7 @@ type FooterNavItem = {
  */
 export function MobileFooter({ className }: MobileFooterProps) {
   const ui = useTranslations('MobileFooter');
+  const navigation = useTranslations('Navigation');
   const pathname = usePathname();
   const isAuthenticated = useAuthStore((state) => Boolean(state.session));
   const setShowSignInDialog = useAuthStore((state) => state.setShowSignInDialog);
@@ -151,24 +151,19 @@ export function MobileFooter({ className }: MobileFooterProps) {
           const NavLink = isShop ? Link : 'a';
           const itemIsActive = isShop && isNavItemActive(pathname, item);
           const itemBadgeCount = isShop ? marketplaceCartCount + marketplaceAttention : 0;
-          const marketplaceLabel =
-            isShop && marketplaceAttention > 0
-              ? marketplaceNavAccessibleName(marketplaceCartCount, marketplaceAttention)
-              : null;
           return (
             <NavLink
               key={item.href}
               href={isShop ? item.href : getSocialHostUrl(item.href)}
               {...(isShop ? { prefetch: false } : { target: '_top' })}
               aria-label={
-                marketplaceLabel ??
-                (itemBadgeCount > 0
-                  ? ui('labelItembadgecountValue3InCart', {
-                      label: String(item.label),
-                      itemBadgeCount: String(itemBadgeCount),
-                      value3: String(itemBadgeCount === 1 ? 'item' : 'items'),
+                itemBadgeCount > 0
+                  ? navigation('marketBadge', {
+                      label: item.label,
+                      cart: marketplaceCartCount,
+                      attention: marketplaceAttention,
                     })
-                  : item.label)
+                  : item.label
               }
               className={cn(
                 socialHostNav

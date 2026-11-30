@@ -121,6 +121,7 @@ export interface MarketplaceListingProps {
 }
 
 export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: MarketplaceListingProps) {
+  const listingText = useTranslations('MarketplaceListingForm');
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
   const shippingText = useTranslations('ShippingQuote');
@@ -433,7 +434,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             )}
             <div>
               <div className="mb-3 flex flex-wrap gap-2">
-                <Badge variant="secondary">{formatCommerceCondition(record.condition)}</Badge>
+                <Badge variant="secondary">{formatCommerceCondition(record.condition, listingText)}</Badge>
                 {shipping.badge ? (
                   <>
                     <Badge variant="secondary">{shipping.text}</Badge>

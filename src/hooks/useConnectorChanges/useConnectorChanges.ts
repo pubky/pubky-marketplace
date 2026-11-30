@@ -428,10 +428,7 @@ export function useConnectorChanges(connectionId: string | null) {
       setState({ status: 'ready', items, unsettled, waiting });
       if (appliedCount > 0) {
         toast({
-          title: ui('appliedcountValue2FromYourStoreApplied', {
-            appliedCount: String(appliedCount),
-            value2: String(appliedCount === 1 ? 'change' : 'changes'),
-          }),
+          title: ui('storeChangesApplied', { count: appliedCount }),
           description: leftPhotosOut ? ui('somePhotosWereNotAddedBecauseAListing') : ui('yourListingsNowMatchTheStore'),
         });
       }
@@ -558,10 +555,7 @@ export function useConnectorChanges(connectionId: string | null) {
       toast(
         left === 0
           ? {
-              title: ui('dismissedValue2Dismissed', {
-                dismissed: String(dismissed),
-                value2: String(dismissed === 1 ? 'change' : 'changes'),
-              }),
+              title: ui('changesDismissed', { count: dismissed }),
             }
           : {
               variant: 'warning',

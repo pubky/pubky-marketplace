@@ -231,14 +231,11 @@ export function ListingSelectionBanner({
       <span>
         {allMatchingSelected
           ? ui('allMatchingMatchingListingsAreSelected', { matching: String(matching) })
-          : ui('selectedValue2Selected', {
-              selected: String(selected),
-              value2: String(selected === 1 ? 'listing' : 'listings'),
-            })}
+          : ui('selectedListings', { count: selected })}
       </span>
       {offerAll && (
         <Button size="sm" variant="ghost" className="h-7 rounded-full px-3 text-xs" onClick={onSelectAllMatching}>
-          {ui('selectAll')} {matching} {ui('matching')}
+          {ui('selectAllMatching', { count: matching })}
         </Button>
       )}
       <Button size="sm" variant="ghost" className="h-7 rounded-full px-3 text-xs" onClick={onClear}>

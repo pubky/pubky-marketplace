@@ -172,13 +172,7 @@ export function MarketplaceInventoryImport({
               <Typography as="p" className="text-sm font-medium">
                 {ui('resumeYourUnfinishedImport')}
                 {unfinished.listings.done} {ui('of')} {unfinished.listings.total} {ui('listings')}
-                {unfinished.photosLeft > 0
-                  ? ui('photosleftValue2Left', {
-                      photosLeft: String(unfinished.photosLeft),
-                      value2: String(unfinished.photosLeft === 1 ? 'photo' : 'photos'),
-                    })
-                  : ''}
-                )
+                {unfinished.photosLeft > 0 ? ui('photosRemaining', { count: unfinished.photosLeft }) : ''})
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
                 {ui('itCarriesOnWhereItStoppedPhotosAlready')}
@@ -334,11 +328,10 @@ export function MarketplaceInventoryImport({
                 ? ui('inBatchesBatchesTheyLoadOneAfterAnother', { batches: String(photoPlan.batches) })
                 : '.'}
               {photoPlan.pauses
-                ? ui('atATypicalPhotoSizeThePhotoService', {
-                    PHOTO_ALLOWANCE_MB: String(PHOTO_ALLOWANCE_MB),
-                    PHOTO_WINDOW_MINUTES: String(PHOTO_WINDOW_MINUTES),
-                    value3: String(photoPlan.pauses === 1 ? 'once' : `${photoPlan.pauses} times`),
-                    PHOTO_WINDOW_MINUTES4: String(PHOTO_WINDOW_MINUTES),
+                ? ui('photoQuotaPauses', {
+                    allowance: PHOTO_ALLOWANCE_MB,
+                    minutes: PHOTO_WINDOW_MINUTES,
+                    count: photoPlan.pauses,
                   })
                 : photoPlan.batches > 1
                   ? ui('ifItsAllowancePhotoAllowanceMbMbEvery', {

@@ -291,10 +291,7 @@ export function useMarketplaceSellerDashboard() {
     const registered = targets.length - failed.length;
     if (failed.length === 0) {
       toast({
-        title: ui('registeredValue2RegisteredForCheckout', {
-          registered: String(registered),
-          value2: String(registered === 1 ? 'listing' : 'listings'),
-        }),
+        title: ui('listingsRegistered', { count: registered }),
       });
     } else {
       const shown = failed.slice(0, 3).join(', ');

@@ -494,10 +494,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       if (!result.cleared) {
         toast({
           variant: 'error',
-          description: ui('failedfilesPhotoValue2CouldNotBeRemovedFrom', {
-            failedFiles: String(result.failedFiles),
-            value2: String(result.failedFiles === 1 ? 'file' : 'files'),
-          }),
+          description: ui('photoRemovalFailed', { count: result.failedFiles }),
         });
       }
     } catch {

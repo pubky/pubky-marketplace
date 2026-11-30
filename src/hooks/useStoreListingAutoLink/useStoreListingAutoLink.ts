@@ -29,13 +29,8 @@ export function useStoreListingAutoLink() {
       const { linked, resent, failedStores } = await ConnectorsController.commitAutoLinkAcrossStores(listings);
       if (linked > 0) {
         toast({
-          title: ui('linkedValue2LinkedToYourStore', {
-            linked: String(linked),
-            value2: String(linked === 1 ? 'listing' : 'listings'),
-          }),
-          description: ui('matchedBySkuOrProductHandleSoStock', {
-            value1: String(resent > 0 ? ` ${resent} ${resent === 1 ? 'order' : 'orders'} sent again.` : ''),
-          }),
+          title: ui('listingsLinked', { count: linked }),
+          description: ui('matchedAndResent', { count: resent }),
         });
       }
       if (failedStores.length > 0) {

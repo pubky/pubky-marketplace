@@ -19,7 +19,6 @@ import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMark
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
 import { Github2, Telegram, XTwitter } from '@/icons';
-import { marketplaceNavAccessibleName } from '@/libs/commerce/marketplace-attention';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
 import { SearchInput } from '@/organisms/SearchInput/SearchInput';
@@ -179,7 +178,6 @@ type NavigationButtonProps = {
   newLabel?: string;
   /** Honest device-local count (e.g. unread conversations); 0 hides the badge. */
   badgeCount?: number;
-  badgeLabel?: string;
   accessibleName?: string;
 };
 const NavigationButton = ({
@@ -193,16 +191,9 @@ const NavigationButton = ({
   showNew = false,
   newLabel,
   badgeCount = 0,
-  badgeLabel = 'unread',
   accessibleName,
 }: NavigationButtonProps) => {
-  const accessibleLabel =
-    accessibleName ??
-    (badgeCount > 0
-      ? `${label}, ${badgeCount} ${badgeLabel === 'items in cart' && badgeCount === 1 ? 'item in cart' : badgeLabel}`
-      : showNew && newLabel
-        ? `${label}, ${newLabel}`
-        : label);
+  const accessibleLabel = accessibleName ?? (showNew && newLabel ? `${label}, ${newLabel}` : label);
   const button = (
     <Button
       data-cy={href ? undefined : dataCy}
@@ -300,11 +291,16 @@ export function HeaderNavigationButtons({
             badgeCount={
               isMessagesItem ? unreadMessages : isMarketplaceItem ? marketplaceCartCount + marketplaceAttention : 0
             }
-            badgeLabel={isMarketplaceItem ? 'items in cart' : 'unread'}
             accessibleName={
-              isMarketplaceItem && marketplaceAttention > 0
-                ? marketplaceNavAccessibleName(marketplaceCartCount, marketplaceAttention)
-                : undefined
+              isMarketplaceItem
+                ? navigation('marketBadge', {
+                    label: navigation(item.label),
+                    cart: marketplaceCartCount,
+                    attention: marketplaceAttention,
+                  })
+                : isMessagesItem && unreadMessages > 0
+                  ? navigation('unreadBadge', { label: navigation(item.label), count: unreadMessages })
+                  : undefined
             }
           />
         );

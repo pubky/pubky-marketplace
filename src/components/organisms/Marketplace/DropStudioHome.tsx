@@ -179,13 +179,10 @@ function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => v
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
           {startsAtMs !== null
-            ? ui('launchValue1Value2', {
-                value1: String(formatDateTime(new Date(startsAtMs))),
-                value2: String(
-                  endsAtMs !== null
-                    ? ` → ends ${formatDateTime(new Date(endsAtMs))}`
-                    : ' → runs until sell-out or cancel',
-                ),
+            ? ui('scheduleStart', {
+                start: formatDateTime(new Date(startsAtMs)),
+                end:
+                  endsAtMs === null ? ui('untilSoldOut') : ui('endsAt', { date: formatDateTime(new Date(endsAtMs)) }),
               })
             : ui('thisDropCouldNotBeLoaded')}
         </Typography>

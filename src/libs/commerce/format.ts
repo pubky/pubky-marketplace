@@ -6,7 +6,22 @@ export function formatCommerceMoney(money: CommerceMoney, locale?: string): stri
   return formatMoney(money, locale);
 }
 
-export function formatCommerceCondition(condition: string): string {
+const conditionMessages = {
+  new: 'new',
+  like_new: 'likeNew',
+  excellent: 'excellent',
+  good: 'good',
+  fair: 'fair',
+  for_parts: 'forParts',
+} as const;
+
+export function formatCommerceCondition(
+  condition: string,
+  translate?: (key: (typeof conditionMessages)[keyof typeof conditionMessages]) => string,
+): string {
+  if (translate && Object.hasOwn(conditionMessages, condition)) {
+    return translate(conditionMessages[condition as keyof typeof conditionMessages]);
+  }
   return condition
     .split('_')
     .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)

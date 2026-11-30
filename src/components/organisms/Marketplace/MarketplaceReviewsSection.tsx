@@ -485,7 +485,7 @@ function MarketplaceReviewVerificationBadge({ review }: { review: CommerceIndexe
         variant="outline"
         className="text-muted-foreground"
         title={ui('thePurchaseAttestationVerifiedCryptographicallyButItsSigner', {
-          value1: String(review.attestorId ?? 'unknown'),
+          value1: review.attestorId ?? ui('unknownAttestor'),
         })}
       >
         {ui('attestedUnrecognizedAttestor')}

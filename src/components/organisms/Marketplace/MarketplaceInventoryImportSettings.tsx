@@ -13,6 +13,7 @@ import {
   type ImportSettingsFormData,
 } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport.types';
 import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
+import { formatCommerceCondition } from '@/libs/commerce/format';
 import { MarketplaceImportShippingProfilePicker } from '@/organisms/Marketplace/MarketplaceImportShippingProfilePicker';
 import type { ImportSourceFormat } from '@/pipes/commerce/import-loss-report';
 
@@ -27,16 +28,11 @@ export type InventoryImportSettingsProps = {
   onChooseFreeShipping?: () => void;
 };
 
-const IMPORT_FORMAT_INTRO: Record<ImportSourceFormat, string> = {
-  woocommerce: 'WooCommerce export detected. These apply to every listing in this file.',
-  woocommerce_store: 'WooCommerce store read. These apply to every listing from this store.',
-  shopify: 'Shopify export detected. These apply to every listing in this file.',
-};
-
-function conditionLabel(value: string): string {
-  const text = value.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+const IMPORT_FORMAT_INTRO = {
+  woocommerce: 'wooFile',
+  woocommerce_store: 'wooStore',
+  shopify: 'shopifyFile',
+} as const satisfies Record<ImportSourceFormat, string>;
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
@@ -57,6 +53,7 @@ export function MarketplaceInventoryImportSettings({
   onChooseFreeShipping,
 }: InventoryImportSettingsProps) {
   const ui = useTranslations('MarketplaceInventoryImportSettings');
+  const listingText = useTranslations('MarketplaceListingForm');
   const separator = decimalMark(useLocale());
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const currency = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.CURRENCY });
@@ -70,7 +67,7 @@ export function MarketplaceInventoryImportSettings({
           {ui('importSettings')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
-          {IMPORT_FORMAT_INTRO[format]}
+          {ui(IMPORT_FORMAT_INTRO[format])}
         </Typography>
       </div>
 
@@ -121,7 +118,7 @@ export function MarketplaceInventoryImportSettings({
                 <SelectContent>
                   {conditionOptions.map((option) => (
                     <SelectItem key={option} value={option}>
-                      {conditionLabel(option)}
+                      {formatCommerceCondition(option, listingText)}
                     </SelectItem>
                   ))}
                 </SelectContent>

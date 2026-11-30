@@ -39,10 +39,6 @@ function isLive(connection: LinkConnection | null): connection is LinkConnection
   return connection !== null && (connection.status === 'connected' || connection.status === 'needs_attention');
 }
 
-function resentCopy(resent: number): string {
-  return resent > 0 ? ` ${resent} ${resent === 1 ? 'order that was' : 'orders that were'} not sent went again.` : '';
-}
-
 /**
  * Keeps the seller's own listings (made by hand or imported from a CSV)
  * linked to the connected store. When the page opens it links every listing
@@ -72,12 +68,8 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
     if (result.linked.length > 0) {
       const count = result.linked.length;
       toast({
-        title: ui('countValue2LinkedToStore', {
-          count: String(count),
-          value2: String(count === 1 ? 'listing' : 'listings'),
-          store: String(store),
-        }),
-        description: ui('matchedBySkuOrProductHandleSoStock', { value1: String(resentCopy(result.resent)) }),
+        title: ui('listingsLinked', { count, store }),
+        description: ui('matchedAndResent', { count: result.resent }),
       });
     }
   };
@@ -127,7 +119,7 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
       });
       toast({
         title: ui('linkedToTitle', { title: String(product.title) }),
-        description: ui('stockAndOrdersNowSyncValue1', { value1: String(resentCopy(resent)) }),
+        description: ui('syncAndResend', { count: resent }),
       });
       return true;
     } catch (error) {

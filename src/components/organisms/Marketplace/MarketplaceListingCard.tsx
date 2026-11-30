@@ -55,6 +55,7 @@ export interface MarketplaceListingCardProps {
  * guessing.
  */
 export function MarketplaceListingCard({ listing, shopName, layout = 'grid', index = 0 }: MarketplaceListingCardProps) {
+  const listingText = useTranslations('MarketplaceListingForm');
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceListingCard');
   const background = MEDIA_BACKGROUNDS[colorIndex(listing.listingId)];
@@ -209,7 +210,7 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
             <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs text-secondary-foreground">
               <Typography as="span" className="text-xs text-secondary-foreground">
-                {formatCommerceCondition(listing.condition)}
+                {formatCommerceCondition(listing.condition, listingText)}
               </Typography>
             </div>
             <div className="ml-auto flex min-w-0 items-center justify-end gap-2">

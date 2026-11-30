@@ -770,9 +770,7 @@ function MarketplaceCartCheckout() {
                 ? ui('reviewYourItemsAndPaymentStatus')
                 : isOfferCheckout && offerEligible && award
                   ? ui('checkoutWindowClosesValue1', { value1: String(formatDateTime(new Date(award.convertBy))) })
-                  : ui('enterDeliveryDetailsAndChooseHowToPay', {
-                      value1: String(checkout.orderCount > 1 ? ' Each order requires a separate payment.' : ''),
-                    })}
+                  : ui('deliveryAndPayment', { count: checkout.orderCount })}
             </Typography>
           </div>
           <div className="w-full justify-self-end md:w-auto">

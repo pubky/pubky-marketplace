@@ -332,7 +332,7 @@ export function MarketplaceFilters({
           </Select>
           <Select value={layout} onValueChange={(value) => setLayout(value === 'list' ? 'list' : 'grid')}>
             <SelectTrigger
-              aria-label={ui('listingLayoutValue1', { value1: String(layout === 'list' ? 'List' : 'Grid') })}
+              aria-label={ui('listingLayoutValue1', { value1: layout === 'list' ? ui('layoutList') : ui('grid') })}
               className={cn(FILTER_TRIGGER_CLASS, 'hidden sm:flex')}
             >
               {layout === 'list' ? (

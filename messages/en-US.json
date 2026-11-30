@@ -300,8 +300,7 @@
     "notifications": "Notifications",
     "messages": "Messages",
     "myPosts": "My posts",
-    "joinPubky": "Join Pubky",
-    "labelItembadgecountValue3InCart": "{label}, {itemBadgeCount} {value3} in cart"
+    "joinPubky": "Join Pubky"
   },
   "MobileHeader": {
     "joinPubky": "Join Pubky"
@@ -1003,7 +1002,9 @@
     "draft": "Draft",
     "retry": "Retry",
     "dropDropid": "Drop {dropId}",
-    "launchValue1Value2": "Launch {value1}{value2}"
+    "scheduleStart": "Launch {start} → {end}",
+    "untilSoldOut": "runs until sell-out or cancel",
+    "endsAt": "ends {date}"
   },
   "DropStudioPreviewCard": {
     "previewOfTheAnnouncedDropCard": "Preview of the announced drop card",
@@ -1199,20 +1200,18 @@
     "saveKeys": "Save keys"
   },
   "MarketplaceConnectionStatusCheck": {
-    "checkingYour": "Checking your",
-    "connection": "connection.",
-    "connectedTo": "Connected to",
-    "permissionsGranted": "Permissions granted:",
-    "location": "location",
-    "locations": "locations",
     "noProductsFoundInYourStoreYet": "No products found in your store yet.",
     "chooseProducts": "Choose products",
     "thisConnectionNeedsAttention": "This connection needs attention",
     "connectedButYourProductListCouldNotBe": "Connected, but your product list could not be read. Check again in a moment.",
     "checkAgain": "Check again",
-    "hasNotConfirmedTheConnectionYetThisCan": "has not confirmed the connection yet. This can take a minute after you approve it.",
     "checkConnection": "Check connection",
-    "productcountValue2ReadyToImport": "{productCount} {value2} ready to import."
+    "checkingConnection": "Checking your {store} connection.",
+    "connectedStore": "Connected to {store}",
+    "grantedPermissions": "Permissions granted: {permissions}",
+    "locationCount": "{count, plural, one {# location} other {# locations}}",
+    "readyProducts": "{count, plural, one {# product is ready to import.} other {# products are ready to import.}}",
+    "waitingForStore": "{store} has not confirmed the connection yet. This can take a minute after you approve it."
   },
   "MarketplaceConnectorCatalogPicker": {
     "alsoPublishOnPubky": "Also publish on Pubky",
@@ -1263,25 +1262,16 @@
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Reading your chosen products from the store.",
     "noneOfTheChosenProductsCouldBeListed": "None of the chosen products could be listed on Pubky. The report below says why for each one.",
-    "productIs": "product is",
-    "productsAre": "products are",
-    "linkedToYourStoreAPubkyOrderFor": "linked to your store. A Pubky order for",
-    "it": "it",
-    "them": "them",
-    "isCreatedInTheStoreAndTheStore": "is created in the store, and the store's stock follows to Pubky.",
     "theListingsArePublishedButTheyAreNot": "The listings are published, but they are not linked to your store yet, so orders for them will not reach it.",
     "linkAgain": "Link again",
     "changeSettings": "Change settings",
     "backToProducts": "Back to products",
-    "skippedValue2NotPublishedYetSoValue3Not": " {skipped} {value2} not published yet, so {value3} not linked. Publish again to link {value4}."
+    "sourceProducts": "{domain}, {count, plural, one {# product} other {# products}}",
+    "linkedProducts": "{count, plural, one {# product is linked to your store. A Pubky order for it is created in the store, and the store's stock follows to Pubky.} other {# products are linked to your store. A Pubky order for them is created in the store, and the store's stock follows to Pubky.}}",
+    "skippedListings": "{count, plural, one {# listing was not published yet, so it is not linked. Publish again to link it.} other {# listings were not published yet, so they are not linked. Publish again to link them.}}"
   },
   "MarketplaceConnectorImportSettings": {
     "publishOnPubky": "Publish on Pubky",
-    "product": "product",
-    "products": "products",
-    "from": "from",
-    "theseSettingsApplyToEveryOneOfThem": "). These settings apply to every one of them. Prices stay in",
-    "nothingIsConvertedNothingIsPublishedUntilYou": ": nothing is converted. Nothing is published until you confirm the dry-run.",
     "oneListingPerSizeOrVariant": "One listing per size or variant",
     "thisIsTheSettingOfThisStoreIn": "This is the setting of this store in Store connections; changing it here changes it there. It applies to the products you publish from now on.",
     "thisIsTheSettingOfThisStoreIn2": "This is the setting of this store in Store connections.",
@@ -1293,26 +1283,20 @@
     "flatRate": "Flat rate",
     "shippingProfile": "Shipping profile",
     "requiredYouHaveNoShippingOptionYetAnd": "Required. You have no shipping option yet, and none is chosen for you.",
-    "useFreeShipping": "Use free shipping (",
-    "days": "days)",
-    "flatRate2": "Flat rate (",
     "deliveryFewestDays": "Delivery, fewest days",
     "deliveryMostDays": "Delivery, most days",
     "condition": "Condition",
-    "variantIs": "variant is",
-    "variantsAre": "variants are",
-    "madeToOrderInYourStoreForExample": "made to order in your store (for example print-on-demand). On Pubky",
-    "itStays": "it stays",
-    "theyStay": "they stay",
-    "availableWithoutAStockCountAndEverySale": "available without a stock count, and every sale goes to your store to be made and shipped.",
     "quantityWhereYourStoreHasNoCount": "Quantity where your store has no count",
-    "variantDoes": "variant does",
-    "variantsDo": "variants do",
-    "notTrackStockInYourStoreEachOne": "not track stock in your store. Each one is listed in the loss report as \"stock unknown, set to N\".",
     "reviewImport": "Review import",
     "backToProducts": "Back to products",
-    "everySizeOrVariantBecomesItsOwnListing": "Every size or variant becomes its own listing: {variantCount} {value2}.",
-    "sizesAndColoursStayTogetherAsOneListing": "Sizes and colours stay together as one listing: {productCount} {value2}{value3}."
+    "importSummary": "{count, plural, one {# product} other {# products}} from {domain} ({store}). These settings apply to every one of them. Prices stay in {currency}: nothing is converted. Nothing is published until you confirm the dry-run.",
+    "splitListings": "Every size or variant becomes its own listing: {count, plural, one {# listing} other {# listings}}.",
+    "groupedListings": "Sizes and colours stay together as one listing: {count, plural, one {# listing} other {# listings}}.",
+    "groupedListingsWithVariants": "Sizes and colours stay together as one listing: {count, plural, one {# listing} other {# listings}} with {variants, plural, one {# variant} other {# variants}}.",
+    "madeToOrder": "{count, plural, one {# variant is made to order in your store (for example print-on-demand). On Pubky it stays available without a stock count, and every sale goes to your store to be made and shipped.} other {# variants are made to order in your store (for example print-on-demand). On Pubky they stay available without a stock count, and every sale goes to your store to be made and shipped.}}",
+    "untrackedStock": "{count, plural, one {# variant does not track stock in your store.} other {# variants do not track stock in your store.}} Each one is listed in the loss report as \"stock unknown, set to N\".",
+    "freeShippingWindow": "Use free shipping ({min}–{max} days)",
+    "flatShippingCurrency": "Flat rate ({currency})"
   },
   "MarketplaceConnectorListingLinks": {
     "chooseTheProductInYourStore": "Choose the product in your store",
@@ -1410,7 +1394,8 @@
     "itemSpecificFiltersCoverListingsWhoseFullDetails": "Item-specific filters cover listings whose full details are cached on this device.",
     "filtersCollapsedfiltercountActive": "Filters, {collapsedFilterCount} active",
     "listingLayoutValue1": "Listing layout: {value1}",
-    "displayCurrencyName": "Display currency: {name}"
+    "displayCurrencyName": "Display currency: {name}",
+    "layoutList": "List"
   },
   "MarketplaceGetPaidSettings": {
     "bitkitReconnected": "Bitkit reconnected",
@@ -1525,16 +1510,16 @@
     "confirm": "Confirm",
     "resumeUnfinished": "Resume unfinished",
     "someListingsSyncedSomeDidNotResumePublishes": "Some listings synced; some did not. Resume publishes only the unfinished rows.",
-    "photosleftValue2Left": ", {photosLeft} {value2} left",
     "validatingFilename": "Validating {fileName}.",
     "ofFilename": " of {fileName}",
     "countPhotos": "{count} photos",
     "inBatchesBatchesTheyLoadOneAfterAnother": ", in {batches} batches. They load one after another and the import carries on by itself, waiting when the photo service asks.",
-    "atATypicalPhotoSizeThePhotoService": " At a typical photo size the photo service's allowance ({PHOTO_ALLOWANCE_MB} MB every {PHOTO_WINDOW_MINUTES} minutes) will run out about {value3}: the import then pauses for up to {PHOTO_WINDOW_MINUTES4} minutes and continues.",
     "ifItsAllowancePhotoAllowanceMbMbEvery": " If its allowance ({PHOTO_ALLOWANCE_MB} MB every {PHOTO_WINDOW_MINUTES} minutes) runs out, it pauses for up to {PHOTO_WINDOW_MINUTES3} minutes and continues.",
     "totalListingsAreLive": "{total} listings are live",
     "variantrowsVariants": " ({variantRows} variants)",
-    "batchBatchOfBatches": ", batch {batch} of {batches}"
+    "batchBatchOfBatches": ", batch {batch} of {batches}",
+    "photosRemaining": ", {count, plural, one {# photo} other {# photos}} left",
+    "photoQuotaPauses": " At a typical photo size the photo service's allowance ({allowance, number} MB every {minutes, number} minutes) will run out about {count, plural, one {once} other {# times}}: the import then pauses for up to {minutes, number} minutes and continues."
   },
   "MarketplaceInventoryImportLossReport": {
     "lossReport": "Loss report",
@@ -1566,7 +1551,10 @@
     "forProductsThatAreInStockWithoutA": "For products that are in stock without a count. Each one is listed in the loss report.",
     "useCsvQuantitiesAsTotalStock": "Use CSV quantities as total stock",
     "aShopifyExportDoesNotSayWhichLocation": "A Shopify export does not say which location holds the stock. Turn this on if the quantity is your total. Otherwise stock is 0 and the listing is paused.",
-    "applySettings": "Apply settings"
+    "applySettings": "Apply settings",
+    "wooFile": "WooCommerce export detected. These apply to every listing in this file.",
+    "shopifyFile": "Shopify export detected. These apply to every listing in this file.",
+    "wooStore": "WooCommerce store read. These apply to every listing from this store."
   },
   "MarketplaceInventoryOnceSecretDialog": {
     "webhookSecret": "Webhook secret",
@@ -1729,7 +1717,9 @@
     "labelIsPricedInCurrencyAndCouldNot": "\"{label}\" is priced in {currency} and could not be converted to {listingCurrency} right now. Enter the shipping price yourself.",
     "movePhotoValue1Earlier": "Move photo {value1} earlier",
     "movePhotoValue1Later": "Move photo {value1} later",
-    "removePhotoValue1": "Remove photo {value1}"
+    "removePhotoValue1": "Remove photo {value1}",
+    "imperialUnits": "inches and ounces",
+    "metricUnits": "centimeters and grams"
   },
   "MarketplaceListingOwnerPanel": {
     "listingRegisteredForCheckout": "Listing registered for checkout",
@@ -1788,8 +1778,6 @@
     "outOfStock": "Out of stock",
     "sortListings": "Sort listings",
     "clearFilters": "Clear filters",
-    "selectAll": "Select all",
-    "matching": "matching",
     "clearSelection": "Clear selection",
     "listingPages": "Listing pages",
     "showing": "Showing",
@@ -1798,7 +1786,8 @@
     "page": "Page",
     "next": "Next",
     "allMatchingMatchingListingsAreSelected": "All {matching} matching listings are selected.",
-    "selectedValue2Selected": "{selected} {value2} selected."
+    "selectedListings": "{count, plural, one {# listing selected.} other {# listings selected.}}",
+    "selectAllMatching": "Select all {count, number} matching"
   },
   "MarketplaceMediaGallery": {
     "auctionEnded": "Auction ended",
@@ -2073,7 +2062,11 @@
     "noReviewsYet": "No reviews yet",
     "noSellerRatingYet": "No seller rating yet",
     "noRatingYet": "No rating yet",
-    "sellerRatingSellerbuyersValue2": "seller rating · {sellerBuyers} {value2}"
+    "sellerRatingBuyers": "seller rating · {count, plural, one {# buyer} other {# buyers}}",
+    "ratedProducts": "Products rated {rating, number, ::.0}{listings, plural, =0 {} one { across # listing} other { across # listings}} · {basis}",
+    "weightedRating": "Weighted by purchase value: {rating, number, ::.0}",
+    "countedReviews": "{count, plural, =0 {No reviews counted} one {# review counted: a verified purchase from an attestor this app trusts} other {# reviews counted: verified purchases from attestors this app trusts}}",
+    "legacyReviews": "{count, plural, =0 {No reviews verified by an attestor this app trusts} one {# review verified by an attestor this app trusts, not yet rated on its own} other {# reviews verified by attestors this app trusts, not yet rated on their own}}"
   },
   "MarketplaceReturnStatus": {
     "requested": "Requested"
@@ -2125,7 +2118,8 @@
     "updateResponse": "Update response",
     "cancel": "Cancel",
     "verifiedPurchaseLabel": "Verified purchase · {label}",
-    "thePurchaseAttestationVerifiedCryptographicallyButItsSigner": "The purchase attestation verified cryptographically, but its signer ({value1}) is not an attestor this app recognizes."
+    "thePurchaseAttestationVerifiedCryptographicallyButItsSigner": "The purchase attestation verified cryptographically, but its signer ({value1}) is not an attestor this app recognizes.",
+    "unknownAttestor": "unknown"
   },
   "MarketplaceSavedSearches": {
     "savedSearches": "Saved searches",
@@ -2313,17 +2307,16 @@
   "MarketplaceStoreAccessNotes": {
     "whatPubkyCanDoWithThisConnection": "What Pubky can do with this connection",
     "readYourProductsStockAndLocationsSoYou": "Read your products, stock and locations, so you can choose what to list on Pubky and keep stock in sync.",
-    "createAnOrderInYour": "Create an order in your",
-    "storeWhenSomeoneBuysOnPubkyItArrives": "store when someone buys on Pubky. It arrives already paid, your stock goes down, and your usual fulfilment runs.",
     "readFulfilmentsSoTrackingReachesTheBuyer": "Read fulfilments, so tracking reaches the buyer.",
     "whatHappensOnASale": "What happens on a sale",
-    "whenSomeoneBuysOnPubkyTheOrderIs": "When someone buys on Pubky, the order is created in your",
-    "storeAsPaidYourStockGoesDownAnd": "store as paid, your stock goes down, and your usual fulfilment runs. Pubky never takes payments through",
-    "andRefundsGoBackThroughPubky": ", and refunds go back through Pubky.",
     "buyerAddresses": "Buyer addresses",
     "buyersCanChooseAtCheckoutToShareTheir": "Buyers can choose at checkout to share their shipping address with your store. If they don't, the order arrives without it, and you copy the address from your Pubky orders.",
     "disconnect": "Disconnect",
-    "disconnectRemovesPubkySAccessStraightAway": "Disconnect removes Pubky's access straight away."
+    "disconnectRemovesPubkySAccessStraightAway": "Disconnect removes Pubky's access straight away.",
+    "createOrder": "Create an order in your {store} store when someone buys on Pubky. It arrives already paid, your stock goes down, and your usual fulfilment runs.",
+    "saleFlow": "When someone buys on Pubky, the order is created in your {store} store as paid, your stock goes down, and your usual fulfilment runs. Pubky never takes payments through {store}, and refunds go back through Pubky.",
+    "revokeShopify": "Also uninstall the app in Shopify to revoke it there.",
+    "revokeWooCommerce": "Also delete the key in WooCommerce under Settings, Advanced, REST API to revoke it there."
   },
   "MarketplaceStoreConnectionList": {
     "replaceCredentials": "Replace credentials",
@@ -2613,12 +2606,12 @@
     "backToDrop": "Back to drop",
     "backToCart": "Back to cart",
     "checkoutWindowClosesValue1": "Checkout window closes {value1}",
-    "enterDeliveryDetailsAndChooseHowToPay": "Enter delivery details and choose how to pay.{value1}",
     "itemsFromSellerpubky": "Items from {sellerPubky}",
     "fulfillmentForItemsFromSellerpubky": "Fulfillment for items from {sellerPubky}",
     "viewTitle": "View {title}",
     "quantityQuantity": "Quantity {quantity}",
-    "deliveryForTitle": "Delivery for {title}"
+    "deliveryForTitle": "Delivery for {title}",
+    "deliveryAndPayment": "Enter delivery details and choose how to pay.{count, plural, =0 {} =1 {} other { Each order requires a separate payment.}}"
   },
   "MarketplaceConnectorCatalog": {
     "storeConnections": "Store connections",
@@ -3137,17 +3130,17 @@
     "detachedFromYourStore": "Detached from your store",
     "thisListingKeepsItsOwnValueFromNow": "This listing keeps its own value from now on.",
     "couldNotDetachThisListing": "Could not detach this listing",
-    "appliedcountValue2FromYourStoreApplied": "{appliedCount} {value2} from your store applied",
-    "dismissedValue2Dismissed": "{dismissed} {value2} dismissed",
-    "dismissedDismissedLeftLeft": "{dismissed} dismissed, {left} left"
+    "dismissedDismissedLeftLeft": "{dismissed} dismissed, {left} left",
+    "storeChangesApplied": "{count, plural, one {# change} other {# changes}} from your store applied",
+    "changesDismissed": "{count, plural, one {# change} other {# changes}} dismissed"
   },
   "useConnectorListingLinks": {
     "chooseADifferentStoreVariantForEachVariant": "Choose a different store variant for each variant of the listing.",
     "thisListingIsNotRegisteredForCheckoutYet": "This listing is not registered for checkout yet. Try again later.",
-    "countValue2LinkedToStore": "{count} {value2} linked to {store}",
-    "matchedBySkuOrProductHandleSoStock": "Matched by SKU or product handle, so stock and orders now sync.{value1}",
     "linkedToTitle": "Linked to {title}",
-    "stockAndOrdersNowSyncValue1": "Stock and orders now sync.{value1}"
+    "listingsLinked": "{count, plural, one {# listing} other {# listings}} linked to {store}",
+    "syncAndResend": "Stock and orders now sync.{count, plural, =0 {} one { # order that was not sent went again.} other { # orders that were not sent went again.}}",
+    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { # order that was not sent went again.} other { # orders that were not sent went again.}}"
   },
   "useConnectorPushStatus": {
     "sendingThisOrderToYourStoreAgain": "Sending this order to your store again.",
@@ -3245,7 +3238,7 @@
     "theImportCouldNotBePlannedWithThese": "The import could not be planned with these settings.",
     "photosCouldNotBeSavedResumeToLoad": "Photos could not be saved. Resume to load the rest; nothing is published for those listings yet.",
     "theImportCouldNotBeDiscardedTryAgain": "The import could not be discarded. Try again.",
-    "failedfilesPhotoValue2CouldNotBeRemovedFrom": "{failedFiles} photo {value2} could not be removed from your homeserver, so the import was kept. Try Discard again."
+    "photoRemovalFailed": "{count, plural, one {# photo file could not be removed} other {# photo files could not be removed}} from your homeserver, so the import was kept. Try Discard again."
   },
   "useMarketplaceLocksPayment": {
     "thisPaymentChangedSinceYouLoadedItThe": "This payment changed since you loaded it. The latest state was reloaded — retry from there."
@@ -3281,9 +3274,9 @@
     "youCanOnlyDuplicateYourOwnListings": "You can only duplicate your own listings.",
     "couldNotDuplicateThisListing": "Could not duplicate this listing.",
     "couldNotExportYourListings": "Could not export your listings.",
-    "registeredValue2RegisteredForCheckout": "{registered} {value2} registered for checkout",
     "registeredRegisteredOfLengthForCheckout": "Registered {registered} of {length} for checkout",
-    "couldNotRegisterShownMoreSelectThemAgain": "Could not register {shown}{more}. Select them again to retry."
+    "couldNotRegisterShownMoreSelectThemAgain": "Could not register {shown}{more}. Select them again to retry.",
+    "listingsRegistered": "{count, plural, one {# listing} other {# listings}} registered for checkout"
   },
   "useMarketplaceSellerPaymentConfig": {
     "paymentSettingsSaved": "Payment settings saved",
@@ -3306,7 +3299,7 @@
     "theShippingProfileCouldNotBeDeletedTry": "The shipping profile could not be deleted. Try again.",
     "youCanKeepUpToShippingProfileMax": "You can keep up to {SHIPPING_PROFILE_MAX_COUNT} shipping profiles.",
     "nameIsReadyToUseOnYourListings": "\"{name}\" is ready to use on your listings.",
-    "value1ThisProfileMoveValue2ToAnotherProfile": "{value1} this profile. Move {value2} to another profile first."
+    "profileInUse": "{count, plural, one {A listing uses this profile. Move it to another profile first.} other {# listings use this profile. Move them to another profile first.}}"
   },
   "useMarketplaceShopSettings": {
     "shopCreated": "Shop created",
@@ -3366,9 +3359,9 @@
   "useStoreListingAutoLink": {
     "couldNotCheckYourStoreForMatchingProducts": "Could not check your store for matching products",
     "openStoreConnectionsToLinkYourNewListings": "Open Store connections to link your new listings to your store.",
-    "linkedValue2LinkedToYourStore": "{linked} {value2} linked to your store",
-    "matchedBySkuOrProductHandleSoStock": "Matched by SKU or product handle, so stock and orders now sync.{value1}",
-    "openStoreConnectionsToLinkYourNewListings2": "Open Store connections to link your new listings to {value1}."
+    "openStoreConnectionsToLinkYourNewListings2": "Open Store connections to link your new listings to {value1}.",
+    "listingsLinked": "{count, plural, one {# listing} other {# listings}} linked to your store",
+    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { # order sent again.} other { # orders sent again.}}"
   },
   "ErrorFallback": {
     "somethingWentWrong": "Something went wrong",
@@ -3393,7 +3386,10 @@
     "completeTheProfileForYourExistingPubkyAccount": "Complete the profile for your existing Pubky account."
   },
   "MarketplaceStarRating": {
-    "ratedValue1OutOf5Value2": "Rated {value1} out of 5{value2}"
+    "basis": "{buyers, plural, one {# buyer} other {# buyers}}{separator}{orders, plural, one {# order} other {# orders}}",
+    "ratingNumber": "{rating, number, ::.0}",
+    "rating": "Rated {rating, number, ::.0} out of 5",
+    "ratingWithBasis": "Rated {rating, number, ::.0} out of 5 from {basis}"
   },
   "PostTag": {
     "labelTagCountPosts": "{label} tag ({count} posts)",
@@ -3446,7 +3442,9 @@
     "watchlist": "Watchlist",
     "cart": "Cart",
     "offers": "Offers",
-    "shopSettings": "Shop settings"
+    "shopSettings": "Shop settings",
+    "marketBadge": "{label}{cart, plural, =0 {} one {, # item in cart} other {, # items in cart}}{attention, plural, =0 {} one {, # needs attention} other {, # need attention}}",
+    "unreadBadge": "{label}, {count, number} unread"
   },
   "ProductCopy": {
     "messagesAboutSellingArenTAvailableHere": "Messages about selling aren't available here.",
@@ -4096,5 +4094,12 @@
     "previewLoading": "Shipping: loading prices",
     "previewUnreadable": "Shipping: prices could not be loaded",
     "previewCurrency": "Shipping: the seller’s rates use a different currency than the item"
+  },
+  "MarketplaceReviewFilterRating": {
+    "following": "from {count, plural, one {# person} other {# people}} you follow",
+    "wot": "from {count, plural, one {# person} other {# people}} in your network",
+    "tagged": "from {count, plural, one {# person} other {# people}} you tagged",
+    "noMatches": "{kind, select, following {No reviews from people you follow} wot {No reviews from people in your network} other {No reviews from people you tagged}}",
+    "sellerRatingFrom": "seller rating {basis}"
   }
 }
