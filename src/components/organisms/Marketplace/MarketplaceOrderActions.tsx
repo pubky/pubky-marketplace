@@ -106,6 +106,7 @@ export function MarketplaceOrderActions({
   }, []);
   const action = useMarketplaceOrderAction(order, actOnOrder);
   const actionType = useWatch({ control: action.form.control, name: 'action' });
+  const isUnpaidCancellation = actionType === 'cancel' && order.state === 'pending_payment';
   const reviewItemCount = useWatch({ control: action.form.control, name: 'reviewItems' }).length;
   const carrierChoice = useWatch({ control: action.form.control, name: 'carrierChoice' });
 
@@ -577,7 +578,14 @@ export function MarketplaceOrderActions({
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="w-full max-w-lg border-border bg-popover" centered avoidKeyboard>
+        <DialogContent
+          className={cn(
+            'w-full border-border bg-popover',
+            isUnpaidCancellation ? 'sm:max-w-lg sm:rounded-b-xl' : 'max-w-lg',
+          )}
+          centered={!isUnpaidCancellation}
+          avoidKeyboard
+        >
           <DialogHeader>
             <DialogTitle>{actionTitle(actionType, order.state)}</DialogTitle>
           </DialogHeader>
@@ -587,7 +595,7 @@ export function MarketplaceOrderActions({
               external evidence. Cancellation requests may need seller approval before the order is cancelled.
             </Typography>
           )}
-          {actionType === 'cancel' && order.state === 'pending_payment' && paykitCheckoutCancellable(order) && (
+          {isUnpaidCancellation && paykitCheckoutCancellable(order) && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="paykit-cancel-unpaid-request">
               {PAYKIT_CANCEL_UNPAID_REQUEST_COPY}
             </Typography>
