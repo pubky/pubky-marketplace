@@ -3,7 +3,7 @@
 import { createMarketplaceVrtAuthStore, createMarketplaceVrtCommerceController } from '@/test/mocks/marketplace-vrt';
 import { createZustandLikeHook } from '@/test-utils/stores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { expectVrtSurface, renderForVRT, VRT_DENSE_CHROME_SCREENSHOT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { useMarketplaceDisplayStore } from '@/stores/marketplace-display/marketplace-display.store';
@@ -358,6 +358,28 @@ describe('Marketplace sell studio — visual regression', () => {
     await heightWith(30);
     expect(description.scrollHeight).toBeGreaterThan(description.clientHeight);
     expect(backToOne).toBeCloseTo(floor, 0);
+  });
+
+  it('resizes the same wrapped description when the viewport narrows and widens', async () => {
+    const screen = await renderForVRT(<MarketplaceSell />, { viewport: VRT_VIEWPORT_DESKTOP });
+    // The VRT root normally keeps its initial fixture width.
+    screen.getByTestId(VRT_ROOT_TESTID).element().style.width = '100vw';
+    const locator = screen.getByPlaceholder('Condition, provenance, measurements, and anything a buyer should know');
+    const description = locator.element();
+    await userEvent.fill(
+      locator,
+      'Beautiful vintage blue cotton shirt with hand stitched buttons and original tags. '.repeat(5),
+    );
+    const desktopHeight = description.getBoundingClientRect().height;
+
+    await page.viewport(VRT_VIEWPORT_MOBILE.width, VRT_VIEWPORT_MOBILE.height);
+    const mobileCap = parseFloat(getComputedStyle(description).maxHeight);
+    await expect.poll(() => description.getBoundingClientRect().height).toBeCloseTo(mobileCap, 0);
+    expect(description.scrollHeight).toBeGreaterThan(description.clientHeight);
+    expect(mobileCap).toBeGreaterThan(desktopHeight);
+
+    await page.viewport(VRT_VIEWPORT_DESKTOP.width, VRT_VIEWPORT_DESKTOP.height);
+    await expect.poll(() => description.getBoundingClientRect().height).toBeCloseTo(desktopHeight, 0);
   });
 
   it('renders the payment-method banner above the composer at desktop viewport', async () => {
