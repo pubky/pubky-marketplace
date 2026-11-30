@@ -202,11 +202,9 @@ export const COMMERCE_UNKNOWN_REGION_INFO =
 
 export const BACK_TO_MARKET_LABEL = 'Back to the Market';
 
-/** Said under the shop country field while the visitor's region can't be shown to be outside the block. */
+/** Said under the shop country field when the visitor's IP country is known to be blocked. */
 export const SHOP_COUNTRY_LOCKED_MESSAGE =
   'You can change your shop country only from a region where selling is offered.';
-export const SHOP_COUNTRY_LOCKED_UNKNOWN_MESSAGE =
-  "We can't tell where you are, so your shop country can't be changed right now.";
 export const SHOP_COUNTRY_CHECKING_MESSAGE = 'Checking where you are before your shop country can be changed.';
 
 /**

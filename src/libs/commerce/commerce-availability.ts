@@ -130,7 +130,7 @@ export function evaluateCommerceAvailability(
 export type ShopCountryChange =
   | { status: 'open' }
   | { status: 'checking'; message: string }
-  | { status: 'locked'; cause: 'ip' | 'unknown'; message: string };
+  | { status: 'locked'; cause: 'ip'; message: string };
 
 export function evaluateShopCountryChange(policy: RegionPolicy, client: ClientRegionState): ShopCountryChange {
   if (!policy.usesClientRegion || client.status === 'off') return { status: 'open' };
