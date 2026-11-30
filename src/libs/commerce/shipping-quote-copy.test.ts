@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import { createTranslator } from 'next-intl';
+import { describe, expect, it } from 'vitest';
 import messages from '../../../messages/en-US.json';
 import { orderQuoteRefusalCopy } from './shipping-quote-copy';
 import type { ShippingQuoteErrorCode } from './shipping-zones';

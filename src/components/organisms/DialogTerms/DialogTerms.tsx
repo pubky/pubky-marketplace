@@ -1,11 +1,11 @@
 import { useTranslations } from 'next-intl';
-import { LEGAL_ENTITY_NAME } from '@/config/legal';
 import { Container } from '@/atoms/Container/Container';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Link } from '@/atoms/Link/Link';
 import { LinkButton } from '@/atoms/LinkButton/LinkButton';
 import { List } from '@/atoms/List/List';
 import { Typography } from '@/atoms/Typography/Typography';
+import { LEGAL_ENTITY_NAME } from '@/config/legal';
 
 const EMAIL_URL = 'mailto:info@synonym.to';
 const EMAIL_REPORT_URL = 'mailto:report@synonym.to';
