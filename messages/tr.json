@@ -208,7 +208,10 @@
   },
   "MarketplaceCheckoutSteps": {
     "checkoutComplete": "Kontrol tamamlandı",
-    "checkoutProgressStepCurrentstepOf3Value2": "Ödeme ilerlemesi: 3 adımın {currentStep} adımında, {value2}"
+    "checkoutProgressStepCurrentstepOf3Value2": "Ödeme ilerlemesi: 3 adımın {currentStep} adımında, {value2}",
+    "cart": "Sepet",
+    "checkout": "Sipariş onayı",
+    "payment": "Ödeme"
   },
   "MarketplaceEmptyState": {
     "browseMarket": "Pazarı görüntüle"
@@ -3619,7 +3622,7 @@
     "noShippingForDigitalItems": "Dijital eşyalar için kargo ücreti yoktur.",
     "shippingIsCalculatedAtCheckoutForItemsThatShip": "Kargo, kargoya verilecek öğeler için ödeme aşamasında hesaplanır. Dijital öğelerin hiçbiri yoktur.",
     "removeSoldOutItemsToCheckOut": "Tükenmiş ürünleri çıkarıp kontrol edin.",
-    "thisSellerIsAPrivateIndividualEuAndUk": "Bu satıcı özel bir bireydir. İşlerden satın alma hakkı gibi Avrupa Birliği ve İngiltere tüketici hakları (örneğin 14 günlük iptal hakkı) geçerli değildir.",
+    "thisSellerIsAPrivateIndividualEuAndUk": "Bu satıcı bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir.",
     "youBuyFromTheSellerSynonymIsnTA": "Satıcıdan satın alırsınız. Synonym satışa taraf değildir ve anlaşmazlıklarda hiçbir rolü yoktur.",
     "aboutThisSale": "Bu satış hakkında",
     "youBuyFromTheSellerNotSynonymSynonymProvides": "Siz satıcıdan, Synonym''den alışveriş yaparsınız. Synonym, satışı yapacak taraf değildir, anlaşmazlıklarda bir taraf değildir ve rol oynamaz.",
@@ -3834,7 +3837,9 @@
     "messagesAboutSellingArenTAvailableHere2": "Satışla ilgili mesajlar burada mevcut değil.",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Bu mağaza, kendi satıcısı aracılığıyla satmaktadır. Bu mağazada satışla ilgili konuşmalar satıcıyla kalır, bu nedenle bu başlığı okuyup yazamazsınız.",
     "noMessageInboxIsSetUpHereSoSomeone": "Burada bir mesaj kutusu ayarlanmamış, bu nedenle daha önce sohbet etmediğiniz biri mesajınızı bu sohbeti açıp görmeyebilir.",
-    "shareAddressWithStore": "Siparişimin bu mağazadan gönderilebilmesi için teslimat adresimi {shopDomain} ile paylaş"
+    "shareAddressWithStore": "Siparişimin bu mağazadan gönderilebilmesi için teslimat adresimi {shopDomain} ile paylaş",
+    "namedPrivateSellerNotice": "{sellerName} bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir.",
+    "privateSellerSaleTerms": "Bu satıcı bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir. Siz satıcıdan, Synonym''den alışveriş yaparsınız. Synonym, satışı yapacak taraf değildir, anlaşmazlıklarda bir taraf değildir ve rol oynamaz."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Şippo API jetonları, shippo_ (Şippo hesabınızdaki ayarlarınızdan) ile başlar.",

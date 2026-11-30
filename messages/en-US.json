@@ -208,7 +208,10 @@
   },
   "MarketplaceCheckoutSteps": {
     "checkoutComplete": "Checkout complete",
-    "checkoutProgressStepCurrentstepOf3Value2": "Checkout progress: step {currentStep} of 3, {value2}"
+    "checkoutProgressStepCurrentstepOf3Value2": "Checkout progress: step {currentStep} of 3, {value2}",
+    "cart": "Cart",
+    "checkout": "Checkout",
+    "payment": "Payment"
   },
   "MarketplaceEmptyState": {
     "browseMarket": "Browse market"
@@ -3834,7 +3837,9 @@
     "messagesAboutSellingArenTAvailableHere2": "Messages about selling aren't available here",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "This store sells through its own seller. Conversations about selling on this store stay with the seller, so you can't read or write this thread.",
     "noMessageInboxIsSetUpHereSoSomeone": "No message inbox is set up here, so someone you have not chatted with may not notice your message until they open this chat.",
-    "shareAddressWithStore": "Send my shipping address to {shopDomain} so this order can ship from there"
+    "shareAddressWithStore": "Send my shipping address to {shopDomain} so this order can ship from there",
+    "namedPrivateSellerNotice": "{sellerName} is a private individual. EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply.",
+    "privateSellerSaleTerms": "This seller is a private individual, so EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply. You buy from the seller, not Synonym. Synonym provides the software, isn’t a party to the sale and has no role in disputes."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Shippo API tokens start with shippo_ (from your Shippo account settings).",

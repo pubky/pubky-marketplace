@@ -208,7 +208,10 @@
   },
   "MarketplaceCheckoutSteps": {
     "checkoutComplete": "Checkout selesai",
-    "checkoutProgressStepCurrentstepOf3Value2": "Kemajuan pembayaran: langkah {currentStep} dari 3, {value2}"
+    "checkoutProgressStepCurrentstepOf3Value2": "Kemajuan pembayaran: langkah {currentStep} dari 3, {value2}",
+    "cart": "Keranjang",
+    "checkout": "Konfirmasi pesanan",
+    "payment": "Pembayaran"
   },
   "MarketplaceEmptyState": {
     "browseMarket": "Ramban pasar"
@@ -3619,7 +3622,7 @@
     "noShippingForDigitalItems": "Tidak ada pengiriman untuk item digital.",
     "shippingIsCalculatedAtCheckoutForItemsThatShip": "Pengiriman dihitung pada checkout untuk item yang kapal. Barang digital tak punya.",
     "removeSoldOutItemsToCheckOut": "Buang item yang sudah terjual habis untuk diperiksa.",
-    "thisSellerIsAPrivateIndividualEuAndUk": "Penjual ini adalah individu pribadi. Hak konsumen UE dan Inggris untuk membeli dari bisnis, seperti hak 14 hari untuk membatalkan, tidak berlaku.",
+    "thisSellerIsAPrivateIndividualEuAndUk": "Penjual ini adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini.",
     "youBuyFromTheSellerSynonymIsnTA": "Kau beli dari penjual. Sinonim bukanlah pesta penjualan dan tidak memiliki peran dalam sengketa.",
     "aboutThisSale": "Tentang penjualan ini",
     "youBuyFromTheSellerNotSynonymSynonymProvides": "Kau membeli dari penjual, bukan Sinonim. Sinonim menyediakan perangkat lunak ini, bukanlah pesta penjualan dan tidak memiliki peranan dalam pertikaian.",
@@ -3834,7 +3837,9 @@
     "messagesAboutSellingArenTAvailableHere2": "Pesan tentang penjualan tidak tersedia di sini",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Toko ini menjual melalui penjual sendiri. Percakapan tentang menjual di toko ini tetap dengan penjual, sehingga Anda tidak dapat membaca atau menulis benang ini.",
     "noMessageInboxIsSetUpHereSoSomeone": "Tidak ada inbox pesan yang diatur di sini, sehingga seseorang yang belum Anda ajak bicara mungkin tidak memperhatikan pesan Anda sampai mereka membuka percakapan ini.",
-    "shareAddressWithStore": "Kirim alamat pengiriman saya ke {shopDomain} agar pesanan ini dapat dikirim dari toko tersebut"
+    "shareAddressWithStore": "Kirim alamat pengiriman saya ke {shopDomain} agar pesanan ini dapat dikirim dari toko tersebut",
+    "namedPrivateSellerNotice": "{sellerName} adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini.",
+    "privateSellerSaleTerms": "Penjual ini adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini. Kau membeli dari penjual, bukan Sinonim. Sinonim menyediakan perangkat lunak ini, bukanlah pesta penjualan dan tidak memiliki peranan dalam pertikaian."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Token API shippo dimulai dengan shippo_ (dari pengaturan akun Shippo Anda).",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -12,6 +12,7 @@ import {
   IMPORT_SETTINGS_FIELDS,
   type ImportSettingsFormData,
 } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport.types';
+import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
 import { MarketplaceImportShippingProfilePicker } from '@/organisms/Marketplace/MarketplaceImportShippingProfilePicker';
 import type { ImportSourceFormat } from '@/pipes/commerce/import-loss-report';
 
@@ -56,6 +57,7 @@ export function MarketplaceInventoryImportSettings({
   onChooseFreeShipping,
 }: InventoryImportSettingsProps) {
   const ui = useTranslations('MarketplaceInventoryImportSettings');
+  const separator = decimalMark(useLocale());
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const currency = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.CURRENCY });
   const minDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MIN_DAYS });
@@ -203,6 +205,8 @@ export function MarketplaceInventoryImportSettings({
                 <Input
                   {...field}
                   id="import-shipping-price"
+                  value={displayDecimal(field.value, separator)}
+                  onChange={(event) => field.onChange(readDecimal(event.target.value, separator))}
                   theme="outline"
                   inputMode="decimal"
                   aria-invalid={fieldState.error ? true : undefined}

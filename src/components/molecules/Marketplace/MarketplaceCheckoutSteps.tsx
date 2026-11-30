@@ -1,7 +1,7 @@
 import { useTranslations } from 'next-intl';
 import { ProgressSteps } from '@/molecules/ProgressSteps/ProgressSteps';
 
-const CHECKOUT_STEPS = ['Cart', 'Checkout', 'Payment'] as const;
+const CHECKOUT_STEPS = ['cart', 'checkout', 'payment'] as const;
 
 export function MarketplaceCheckoutSteps({
   currentStep,
@@ -19,7 +19,7 @@ export function MarketplaceCheckoutSteps({
           ? ui('checkoutComplete')
           : ui('checkoutProgressStepCurrentstepOf3Value2', {
               currentStep: String(currentStep),
-              value2: String(CHECKOUT_STEPS[currentStep - 1]),
+              value2: ui(CHECKOUT_STEPS[currentStep - 1]),
             })
       }
       className="w-full md:w-[200px] lg:w-[320px] xl:w-[416px]"

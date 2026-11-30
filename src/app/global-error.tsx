@@ -20,14 +20,14 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     <html lang={documentCopy.locale} dir="ltr">
       <body className="bg-background text-foreground antialiased">
         <main className="mx-auto flex min-h-screen w-full max-w-[640px] flex-col items-center justify-center p-6 text-center">
-          <h1 className="m-0 text-[28px] leading-[1.2] font-semibold">{documentCopy.heading}</h1>
-          <p className="mt-3 mb-0 text-destructive">{error.message || documentCopy.detail}</p>
+          <h1 className="m-0 text-[28px] leading-[1.2] font-semibold">{documentCopy.somethingWentWrong}</h1>
+          <p className="mt-3 mb-0 text-destructive">{error.message || documentCopy.unexpectedErrorOccurred}</p>
           <button
             type="button"
             onClick={reset}
             className="mt-5 cursor-pointer rounded-full border border-border bg-secondary px-4 py-2 font-semibold text-foreground"
           >
-            {documentCopy.retry}
+            {documentCopy.tryAgain}
           </button>
         </main>
       </body>

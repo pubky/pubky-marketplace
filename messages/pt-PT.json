@@ -208,7 +208,10 @@
   },
   "MarketplaceCheckoutSteps": {
     "checkoutComplete": "Pagamento concluído",
-    "checkoutProgressStepCurrentstepOf3Value2": "Progresso do pagamento: passo {currentStep} de 3, {value2}"
+    "checkoutProgressStepCurrentstepOf3Value2": "Progresso do pagamento: passo {currentStep} de 3, {value2}",
+    "cart": "Carrinho",
+    "checkout": "Finalização da encomenda",
+    "payment": "Pagamento"
   },
   "MarketplaceEmptyState": {
     "browseMarket": "Explorar mercado"
@@ -3619,7 +3622,7 @@
     "noShippingForDigitalItems": "Sem envio para artigos digitais.",
     "shippingIsCalculatedAtCheckoutForItemsThatShip": "O transporte é calculado no momento da compra para artigos que são enviados. Os artigos digitais não têm.",
     "removeSoldOutItemsToCheckOut": "Remova os itens esgotados para finalizar a compra.",
-    "thisSellerIsAPrivateIndividualEuAndUk": "Este vendedor é um particular. Os direitos do consumidor da UE e do Reino Unido para comprar de um negócio, como o direito de cancelar em 14 dias, não se aplicam.",
+    "thisSellerIsAPrivateIndividualEuAndUk": "Este vendedor vende como particular. Os direitos dos consumidores da UE e do Reino Unido aplicáveis às compras a empresas, como o direito de desistir da compra no prazo de 14 dias, não se aplicam a esta venda.",
     "youBuyFromTheSellerSynonymIsnTA": "Você compra ao vendedor. O Synonym não é parte da venda e não tem papel em disputas.",
     "aboutThisSale": "Sobre esta venda",
     "youBuyFromTheSellerNotSynonymSynonymProvides": "Compra com o vendedor, não com o Synonym. O Synonym fornece o software, não é parte da venda e não tem papel em disputas.",
@@ -3834,7 +3837,9 @@
     "messagesAboutSellingArenTAvailableHere2": "As mensagens sobre a venda não estão disponíveis aqui.",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Esta loja vende através do seu próprio vendedor. Conversas sobre a venda nesta loja permanecem com o vendedor, pelo que não pode ler nem escrever nesta secção.",
     "noMessageInboxIsSetUpHereSoSomeone": "Não está definida aqui uma caixa de correio sem mensagem, pelo que alguém com quem não conversou poderá não notar a sua mensagem até abrir este chat.",
-    "shareAddressWithStore": "Enviar a minha morada de entrega para {shopDomain} para que a loja possa expedir esta encomenda"
+    "shareAddressWithStore": "Enviar a minha morada de entrega para {shopDomain} para que a loja possa expedir esta encomenda",
+    "namedPrivateSellerNotice": "{sellerName} vende como particular. Os direitos dos consumidores da UE e do Reino Unido aplicáveis às compras a empresas, como o direito de desistir da compra no prazo de 14 dias, não se aplicam a esta venda.",
+    "privateSellerSaleTerms": "Este vendedor vende como particular. Os direitos dos consumidores da UE e do Reino Unido aplicáveis às compras a empresas, como o direito de desistir da compra no prazo de 14 dias, não se aplicam a esta venda. Compra com o vendedor, não com o Synonym. O Synonym fornece o software, não é parte da venda e não tem papel em disputas."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Os tokens da API do Shippo começam por shippo_ (nas configurações da sua conta do Shippo).",

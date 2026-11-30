@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -15,6 +15,7 @@ import {
   IMPORT_SETTINGS_FIELDS,
   type ImportSettingsFormData,
 } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport.types';
+import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
 import { CONNECTOR_PROVIDER_LABELS, type ConnectorProvider, type VariantMode } from '@/libs/commerce/connectors';
 import { MarketplaceImportShippingProfilePicker } from '@/organisms/Marketplace/MarketplaceImportShippingProfilePicker';
 
@@ -86,6 +87,7 @@ export function MarketplaceConnectorImportSettings({
   onBack,
 }: MarketplaceConnectorImportSettingsProps) {
   const ui = useTranslations('MarketplaceConnectorImportSettings');
+  const separator = decimalMark(useLocale());
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const minDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MIN_DAYS });
   const maxDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MAX_DAYS });
@@ -234,6 +236,8 @@ export function MarketplaceConnectorImportSettings({
                     <Input
                       {...field}
                       id="connector-import-shipping-price"
+                      value={displayDecimal(field.value, separator)}
+                      onChange={(event) => field.onChange(readDecimal(event.target.value, separator))}
                       theme="outline"
                       inputMode="decimal"
                       autoComplete="off"
