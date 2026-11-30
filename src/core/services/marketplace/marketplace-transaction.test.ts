@@ -15,7 +15,11 @@ import { asOpaque } from '@/test-utils/type-assertions';
 import { MARKETPLACE_NOTIFICATION_TYPE_MAX_LENGTH, marketplaceNotificationSchema } from './marketplace-projections';
 import { MARKETPLACE_SESSION_STORAGE_KEY, MarketplaceSessionService } from './marketplace-session';
 import { MARKETPLACE_SESSION_GRANT } from './marketplace-session-grant';
-import { MarketplaceTransactionService } from './marketplace-transaction';
+import {
+  MarketplaceTransactionService,
+  PROJECTION_READ_TIMEOUT_MS,
+  PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS,
+} from './marketplace-transaction';
 
 const ACTOR = 'y'.repeat(52);
 const OTHER_ACTOR = 'b'.repeat(52);
@@ -1595,6 +1599,46 @@ describe('MarketplaceTransactionService read projections', () => {
       await expect(MarketplaceTransactionService.getPublicListingAvailability(ACTOR, 'boots_01')).rejects.toMatchObject(
         { name: 'AppError' },
       );
+    });
+
+    it('aborts a hung availability read at the bounded deadline so single-flight pollers never stall', async () => {
+      vi.useFakeTimers();
+      try {
+        let capturedSignal: AbortSignal | undefined;
+        vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+          capturedSignal = init?.signal ?? undefined;
+          return new Promise<Response>(() => {});
+        });
+
+        const pending = MarketplaceTransactionService.getPublicListingAvailability(ACTOR, 'boots_01');
+        const expectation = expect(pending).rejects.toMatchObject({ name: 'AppError', code: 'REQUEST_TIMEOUT' });
+        await vi.advanceTimersByTimeAsync(PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS);
+        await expectation;
+        expect(capturedSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts a hung projection poll without a caller signal at PROJECTION_READ_TIMEOUT_MS', async () => {
+      vi.useFakeTimers();
+      try {
+        establishSession();
+        let capturedSignal: AbortSignal | undefined;
+        vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+          capturedSignal = init?.signal ?? undefined;
+          return new Promise<Response>(() => {});
+        });
+
+        const pending = MarketplaceTransactionService.getOrders(ACTOR);
+        const expectation = expect(pending).rejects.toMatchObject({ name: 'AppError', code: 'REQUEST_TIMEOUT' });
+        await vi.advanceTimersByTimeAsync(PROJECTION_READ_TIMEOUT_MS);
+        await expectation;
+        expect(capturedSignal?.aborted).toBe(true);
+      } finally {
+        MarketplaceSessionService.clearSession();
+        vi.useRealTimers();
+      }
     });
   });
 

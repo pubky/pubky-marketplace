@@ -181,4 +181,33 @@ describe('commerce polling scheduler', () => {
     expect(getAdaptiveOrderPollIntervalMs(false)).toBe(5_000);
     expect(getAdaptiveOrderPollIntervalMs(true)).toBe(COMMERCE_ACTIVE_CHECKOUT_POLL_INTERVAL_MS);
   });
+
+  it('never shortens retries below baseIntervalMs when configured interval exceeds 60s', async () => {
+    const slowBase = 120_000;
+    expect(nextCommercePollDelayMs(slowBase, 'missing_session', 1)).toBe(slowBase);
+    expect(nextCommercePollDelayMs(slowBase, 'missing_session', 5)).toBe(slowBase);
+    expect(nextCommercePollDelayMs(slowBase, 'retryable_error', 1)).toBe(slowBase);
+    expect(nextCommercePollDelayMs(slowBase, 'retryable_error', 5)).toBe(slowBase);
+
+    const poll = vi
+      .fn<() => Promise<'retryable_error' | 'missing_session' | 'ok'>>()
+      .mockResolvedValueOnce('retryable_error')
+      .mockResolvedValueOnce('missing_session')
+      .mockResolvedValue('ok');
+    const poller = startCommercePoller({ poll, getIntervalMs: () => slowBase });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poll).toHaveBeenCalledTimes(1);
+
+    // Must wait the full 120s base interval, never 60s.
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(poll).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
 });

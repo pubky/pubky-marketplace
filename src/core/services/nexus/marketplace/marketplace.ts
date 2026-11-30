@@ -23,7 +23,13 @@ import type {
   TShopTagsParams,
 } from '@/services/nexus/marketplace/marketplace.types';
 import type { NexusTag } from '@/services/nexus/nexus.types';
-import { buildUrlWithQuery, fetchNexus, fetchNexusIfFound, queryNexus } from '@/services/nexus/nexus.utils';
+import {
+  buildUrlWithQuery,
+  fetchNexus,
+  fetchNexusIfFound,
+  queryNexus,
+  queryNexusIfFound,
+} from '@/services/nexus/nexus.utils';
 import { socialNexusServesV1 } from '@/services/nexus/social-v1';
 
 /** A complete first page is authoritative only after historical Market tags were backfilled. */
@@ -185,16 +191,17 @@ export class NexusMarketplaceService {
   }
 
   /**
-   * Single-attempt read of a subject's reputation aggregate. A 404 means no
+   * Cached, retrying read of a subject's reputation aggregate. A 404 means no
    * review is indexed for the subject in that role — the explicit "New seller"
    * state, which callers must render as absence, never 0.0 — so a 404 resolves
-   * to `null` without retrying or reporting an error.
+   * to `null` inside the query without retrying or reporting an error, while
+   * transient 5xx/network failures still retry through TanStack Query.
    *
    * @param params - Subject path param plus role filter
    * @returns The reputation summary as currently indexed, or `null` on 404
    */
   static async fetchShopReputation(params: TShopReputationParams): Promise<NexusReputationSummary | null> {
-    return await fetchNexusIfFound<NexusReputationSummary>({
+    return await queryNexusIfFound<NexusReputationSummary>({
       url: marketplaceApi.shopReputation(params),
     });
   }

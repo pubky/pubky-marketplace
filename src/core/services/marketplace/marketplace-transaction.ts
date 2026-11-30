@@ -180,6 +180,10 @@ const TRANSACTION_SERVICE_COMMAND_KINDS: ReadonlySet<MarketplaceCommand['kind']>
 
 /** A hung public config read must end in Checkout's retryable failure state, not an endless skeleton. */
 const SELLER_PAYMENT_CONFIG_TIMEOUT_MS = 10_000;
+/** Bounded deadline for public availability polls so a stalled socket cannot freeze single-flight pollers. */
+export const PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS = 10_000;
+/** Default deadline for polled projection reads when the caller does not supply its own AbortSignal. */
+export const PROJECTION_READ_TIMEOUT_MS = 15_000;
 
 /**
  * Transport for the durable Rust Marketplace Transaction Service
@@ -1094,20 +1098,34 @@ export class MarketplaceTransactionService {
   ): Promise<MarketplacePublicListingAvailability | null> {
     this.assertTransactionServiceMode('getPublicListingAvailability');
     const url = `${getMarketplaceUrl()}/v0/listings/${encodeURIComponent(sellerPubky)}/${encodeURIComponent(listingId)}/availability`;
-    const response = await safeFetch(url, { method: 'GET' }, ErrorService.Marketplace, 'getPublicListingAvailability');
-    if (response.status === 404) return null;
-    const raw = await parseResponseOrThrow<unknown>(
-      response,
-      ErrorService.Marketplace,
-      'getPublicListingAvailability',
-      url,
-      PARSE_JSON_WITH_BODY_EXCERPT,
-    );
-    return this.parseProjection(
-      'getPublicListingAvailability',
-      marketplacePublicListingAvailabilitySchema,
-      toCamelCaseWire(raw),
-      'Marketplace returned an invalid listing availability.',
+    return await withIoDeadline(
+      async (signal) => {
+        const response = await safeFetch(
+          url,
+          { method: 'GET', signal },
+          ErrorService.Marketplace,
+          'getPublicListingAvailability',
+        );
+        if (response.status === 404) return null;
+        const raw = await parseResponseOrThrow<unknown>(
+          response,
+          ErrorService.Marketplace,
+          'getPublicListingAvailability',
+          url,
+          PARSE_JSON_WITH_BODY_EXCERPT,
+        );
+        return this.parseProjection(
+          'getPublicListingAvailability',
+          marketplacePublicListingAvailabilitySchema,
+          toCamelCaseWire(raw),
+          'Marketplace returned an invalid listing availability.',
+        );
+      },
+      {
+        service: ErrorService.Marketplace,
+        operation: 'getPublicListingAvailability',
+        timeoutMs: PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS,
+      },
     );
   }
 
@@ -1544,22 +1562,30 @@ export class MarketplaceTransactionService {
     this.assertTransactionServiceMode(operation);
     const session = this.requireSession(operation, actor);
     const url = `${getMarketplaceUrl()}${path}`;
-    const response = await safeFetch(
-      url,
-      {
-        method: 'GET',
-        headers: { authorization: `Bearer ${session.token}` },
-        ...(options.noStore ? { cache: 'no-store' } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      },
-      ErrorService.Marketplace,
+    const execute = async (signal?: AbortSignal): Promise<unknown> => {
+      const response = await safeFetch(
+        url,
+        {
+          method: 'GET',
+          headers: { authorization: `Bearer ${session.token}` },
+          ...(options.noStore ? { cache: 'no-store' } : {}),
+          ...(signal ? { signal } : {}),
+        },
+        ErrorService.Marketplace,
+        operation,
+      );
+      this.throwIfSessionRejected(response.status, operation, session.token);
+      if (options.nullOnNotFound && response.status === HttpStatusCode.NOT_FOUND) return null;
+      if (options.nullOnForbidden && response.status === HttpStatusCode.FORBIDDEN) return null;
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, operation, url);
+      return toCamelCaseWire(raw);
+    };
+    if (options.signal) return await execute(options.signal);
+    return await withIoDeadline(execute, {
+      service: ErrorService.Marketplace,
       operation,
-    );
-    this.throwIfSessionRejected(response.status, operation, session.token);
-    if (options.nullOnNotFound && response.status === HttpStatusCode.NOT_FOUND) return null;
-    if (options.nullOnForbidden && response.status === HttpStatusCode.FORBIDDEN) return null;
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, operation, url);
-    return toCamelCaseWire(raw);
+      timeoutMs: PROJECTION_READ_TIMEOUT_MS,
+    });
   }
 
   private static parseProjection<Schema extends z.ZodTypeAny>(

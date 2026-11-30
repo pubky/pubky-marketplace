@@ -36,10 +36,10 @@ export function nextCommercePollDelayMs(
   if (outcome === 'missing_session') {
     const floor = Math.max(baseIntervalMs * 4, COMMERCE_POLL_MISSING_SESSION_MIN_BACKOFF_MS);
     const delay = floor * 2 ** Math.max(0, consecutiveFailures - 1);
-    return Math.min(COMMERCE_POLL_MAX_BACKOFF_MS, Math.max(baseIntervalMs, delay));
+    return Math.max(baseIntervalMs, Math.min(COMMERCE_POLL_MAX_BACKOFF_MS, delay));
   }
   const delay = baseIntervalMs * 2 ** Math.max(1, consecutiveFailures);
-  return Math.min(COMMERCE_POLL_MAX_BACKOFF_MS, Math.max(baseIntervalMs, delay));
+  return Math.max(baseIntervalMs, Math.min(COMMERCE_POLL_MAX_BACKOFF_MS, delay));
 }
 
 export interface CommercePollerOptions {

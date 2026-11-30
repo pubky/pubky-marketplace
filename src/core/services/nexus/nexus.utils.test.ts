@@ -14,6 +14,7 @@ import {
   createFetchOptions,
   fetchNexusIfFound,
   queryNexus,
+  queryNexusIfFound,
 } from './nexus.utils';
 
 describe('nexus.utils', () => {
@@ -245,6 +246,63 @@ describe('nexus.utils', () => {
         category: ErrorCategory.Client,
         code: ClientErrorCode.BAD_REQUEST,
       });
+    });
+  });
+
+  describe('queryNexusIfFound', () => {
+    const mockFetch = vi.fn();
+    const response = (overrides: Partial<Response> = {}) => ({
+      ok: true,
+      status: 200,
+      statusText: '',
+      headers: new Headers(),
+      text: vi.fn().mockResolvedValue(''),
+      ...overrides,
+    });
+
+    beforeEach(async () => {
+      vi.clearAllMocks();
+      global.fetch = mockFetch;
+      const { nexusQueryClient } = await import('./nexus.query-client');
+      nexusQueryClient.clear();
+    });
+
+    it('retries a transient 503 and returns the rating when the follow-up succeeds with 200', async () => {
+      vi.useFakeTimers();
+      try {
+        const url = 'https://example.com/v0/shop/seller/reputation';
+        mockFetch
+          .mockResolvedValueOnce(response({ ok: false, status: 503, statusText: 'Service Unavailable' }))
+          .mockResolvedValueOnce(response({ text: vi.fn().mockResolvedValue('{"count":3,"avg":4.8}') }));
+
+        const pending = queryNexusIfFound<{ count: number; avg: number }>({ url });
+        await vi.advanceTimersByTimeAsync(5_000);
+        await expect(pending).resolves.toEqual({ count: 3, avg: 4.8 });
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('resolves 404 to null in a single attempt without retries or error logs', async () => {
+      const logged = vi.spyOn(Logger, 'error');
+      const url = 'https://example.com/v0/shop/new-seller/reputation';
+      mockFetch.mockResolvedValue(response({ ok: false, status: 404, statusText: 'Not Found' }));
+
+      await expect(queryNexusIfFound({ url })).resolves.toBeNull();
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('does not retry non-retryable 400 errors', async () => {
+      const url = 'https://example.com/v0/shop/bad/reputation';
+      mockFetch.mockResolvedValueOnce(response({ ok: false, status: 400, statusText: 'Bad Request' }));
+
+      await expect(queryNexusIfFound({ url })).rejects.toMatchObject({
+        category: ErrorCategory.Client,
+        code: ClientErrorCode.BAD_REQUEST,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
 });

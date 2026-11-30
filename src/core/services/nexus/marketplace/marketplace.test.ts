@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MARKETPLACE_ATTESTOR_REQUEST_TIMEOUT_MS } from '@/config/commerce';
 import { getNexusUrl } from '@/config/nexus';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
-import { fetchNexusIfFound, queryNexus } from '@/services/nexus/nexus.utils';
+import { fetchNexusIfFound, queryNexus, queryNexusIfFound } from '@/services/nexus/nexus.utils';
 import { createNexusListingDetailsFixture } from '@/test/fixtures/commerce/commerce';
 import { NexusMarketplaceService } from './marketplace';
 import { marketplaceApi } from './marketplace.api';
@@ -14,6 +14,7 @@ vi.mock('@/services/nexus/nexus.utils', async (importOriginal) => {
   return {
     ...actual,
     queryNexus: vi.fn(),
+    queryNexusIfFound: vi.fn(),
     fetchNexusIfFound: vi.fn(),
   };
 });
@@ -32,6 +33,7 @@ vi.mock('@/config/nexus', async (importOriginal) => {
 });
 
 const mockQueryNexus = vi.mocked(queryNexus);
+const mockQueryNexusIfFound = vi.mocked(queryNexusIfFound);
 const mockFetchNexus = vi.mocked(fetchNexusIfFound);
 
 describe('Marketplace API', () => {
@@ -231,15 +233,16 @@ describe('NexusMarketplaceService', () => {
     });
   });
 
-  it('reads shop reputation via fetchNexusIfFound without retrying through queryNexus', async () => {
+  it('reads shop reputation via cached retrying queryNexusIfFound so 404 resolves null while transient errors retry', async () => {
     const seller = 's'.repeat(52);
-    mockFetchNexus.mockResolvedValueOnce(null);
+    mockQueryNexusIfFound.mockResolvedValueOnce(null);
 
     await expect(NexusMarketplaceService.fetchShopReputation({ seller_id: seller })).resolves.toBeNull();
-    expect(mockFetchNexus).toHaveBeenCalledWith({
+    expect(mockQueryNexusIfFound).toHaveBeenCalledWith({
       url: marketplaceApi.shopReputation({ seller_id: seller }),
     });
     expect(mockQueryNexus).not.toHaveBeenCalled();
+    expect(mockFetchNexus).not.toHaveBeenCalled();
   });
 
   it('propagates Nexus errors to the caller', async () => {

@@ -164,6 +164,40 @@ export async function fetchNexusNoContent({ url, method }: Pick<TFetchNexusParam
 }
 
 /**
+ * Queries Nexus API with TanStack Query caching and retry logic for transient
+ * failures (5xx, 429, network), while resolving 404 to `null` inside `queryFn`
+ * so expected absence never retries or reports an error.
+ */
+export async function queryNexusIfFound<T>({
+  url,
+  timeoutMs,
+  totalTimeoutMs,
+  ioEndpoint,
+}: Pick<TQueryNexusParams, 'url' | 'timeoutMs' | 'totalTimeoutMs' | 'ioEndpoint'>): Promise<T | null> {
+  const queryKey = ['nexus-if-found', url];
+  const query = () =>
+    nexusQueryClient.fetchQuery({
+      queryKey,
+      queryFn: () => fetchNexusIfFound<T>({ url, timeoutMs, ioEndpoint }),
+    });
+  if (totalTimeoutMs === undefined) return query();
+  return withIoDeadline(
+    async (signal) => {
+      const cancel = () => {
+        void nexusQueryClient.cancelQueries({ queryKey, exact: true });
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        return await query();
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
+    },
+    { service: ErrorService.Nexus, operation: 'queryNexusIfFound', timeoutMs: totalTimeoutMs, ioEndpoint },
+  );
+}
+
+/**
  * Queries Nexus API with automatic retry logic via TanStack Query.
  * Body must be a string (typically JSON.stringify'd) to ensure proper cache key serialization.
  *
