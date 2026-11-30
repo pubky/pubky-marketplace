@@ -14,9 +14,11 @@ import {
   USDT_SELLER_REVIEW_COPY,
   USDT_WALLET_HINT,
 } from '@/libs/commerce/usdt-buyer-status';
+import { installTranslatorDomGuard, uninstallTranslatorDomGuard } from '@/libs/dom/translator-dom-guard';
 import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createUsdtOrderFixture, USDT_ORDER_FIELDS, type UsdtOrderPhase } from '@/test/fixtures/commerce/usdt-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
 setupFixedDateLocale();
@@ -41,7 +43,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
     isUnlocking: false,
     delivery: null,
     error: null,
-    pollExhausted: false,
     start: vi.fn(),
     unlock: vi.fn(),
     resumePolling: vi.fn(),
@@ -111,6 +112,30 @@ beforeEach(() => {
 });
 
 describe('MarketplacePaymentStatusCard — USDT orders', () => {
+  it('removes the translated USDT payment instruction when delivery fails', () => {
+    const { order, payment } = createUsdtOrderFixture('awaiting');
+    const card = (delivery: 'pending' | 'failed') => (
+      <MarketplacePaymentStatusCard
+        order={{ ...order, paykitDeliveryState: delivery }}
+        payment={payment}
+        isBuyer
+        adapterMode="transaction-service"
+        advancePayment={async () => false}
+        onPaymentChanged={() => {}}
+      />
+    );
+    installTranslatorDomGuard();
+    try {
+      const { container, rerender } = render(card('pending'));
+      translateTextNodes(screen.getByTestId('usdt-awaiting-status'));
+      rerender(card('failed'));
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeVisible();
+      expect(container).not.toHaveTextContent(USDT_BUYER_PHASE_COPY.awaiting);
+    } finally {
+      uninstallTranslatorDomGuard();
+    }
+  });
+
   it('shows a bound unpaid USDT order with the exact amount, the network and the Bitkit hints', () => {
     const { container } = renderPhase('awaiting', true);
 
@@ -369,6 +394,27 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
       'The USDT amount does not match. The seller is reviewing it.',
     );
+  });
+
+  it('shows accurate upstream_inconsistent review copy for USDT buyer and seller (#581)', () => {
+    const { order } = createUsdtOrderFixture('final');
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      reviewReason: 'upstream_inconsistent',
+    });
+
+    const buyer = renderCard(order, payment, true);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+      'The payment provider reported an inconsistent payment status. The seller will check their wallet to see whether your payment arrived.',
+    );
+    buyer.unmount();
+
+    renderCard(order, payment, false);
+    const sellerCopy = screen.getByTestId('payment-manual-review-copy');
+    expect(sellerCopy).toHaveTextContent(/check your wallet/i);
+    expect(sellerCopy).toHaveTextContent(/USDT/);
+    expect(sellerCopy).toHaveTextContent(/No funds are held by this marketplace\./);
+    expect(sellerCopy).not.toHaveTextContent(/A verified event arrived/);
   });
 
   it('names USDT, not Bitcoin, when the seller must return money for a USDT payment', () => {

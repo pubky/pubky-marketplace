@@ -2,10 +2,18 @@
 
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { APP_ROUTES, isDynamicPublicRoute, matchesAllowedRoute, PUBLIC_ROUTES } from '@/app/routes';
+import {
+  APP_ROUTES,
+  getMarketplaceHomeRoute,
+  isDynamicPublicRoute,
+  matchesAllowedRoute,
+  PUBLIC_ROUTES,
+} from '@/app/routes';
+import { isStoreSellerViewerRoute } from '@/app/store-route-policy';
 import { Spinner } from '@/atoms/Spinner/Spinner';
+import { getStoreSeller } from '@/config/store-mode';
 import { AuthController } from '@/controllers/auth/auth';
-import { MigrationController } from '@/controllers/migration/migration';
+import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAuthStatus } from '@/hooks/useAuthStatus/useAuthStatus';
 import { AuthStatus } from '@/hooks/useAuthStatus/useAuthStatus.types';
 import { TimeoutErrorCode } from '@/libs/error/error.codes';
@@ -26,6 +34,7 @@ import {
 import { useIsShopHosted } from '@/providers/ShopHostSessionProvider/ShopHostSessionProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useMigrationStore } from '@/stores/migration/migration.store';
+import { NotFound } from '@/templates/Public/NotFound/NotFound';
 
 // Migration resync timeout in milliseconds
 const MIGRATION_RESYNC_TIMEOUT_MS = 10_000;
@@ -122,14 +131,15 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       });
   }, [hasHydrated, session, sessionExport, grantSessionRecordId, isRestoringSession, hosted]);
 
-  // Post-migration re-sync: fetch critical homeserver data after DB recreation
+  // Recover the private Shop watchlist after DB recreation. Catalog and account views refresh on demand.
   // TODO: Consider using BroadcastChannel to notify other browser tabs when DB was recreated / resync completed
   useEffect(() => {
     if (!wasDbReset) return; // No need to resync if the DB was NOT reset
     if (!hasHydrated) return; // No need to resync if the app has NOT hydrated
     if (isMigrationResyncRunningRef.current) return; // No need to resync if the resync is ALREADY running
-    if (!currentUserPubky) {
-      // No need to resync if the user is NOT logged in
+    if (isRestoringSession || isLoading) return;
+    if (!currentUserPubky || !session) {
+      // Guests have no private watchlist to recover.
       useMigrationStore.getState().reset();
       return;
     }
@@ -154,7 +164,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
           );
         });
         // Unblock the app when either resync finishes or the timeout fires.
-        await Promise.race([MigrationController.resync(currentUserPubky), timeoutPromise]);
+        await Promise.race([CommerceController.syncWatchlist(), timeoutPromise]);
       } catch (error) {
         Logger.warn('Migration re-sync degraded', {
           error,
@@ -171,7 +181,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
     };
 
     runResync();
-  }, [wasDbReset, hasHydrated, currentUserPubky]);
+  }, [wasDbReset, hasHydrated, currentUserPubky, session, isRestoringSession, isLoading]);
 
   useEffect(() => {
     if (status !== AuthStatus.AUTHENTICATED) return;
@@ -185,13 +195,9 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
     router.push(returnTo);
   }, [status, isLoading, pathname, router]);
 
-  // Determine if the current route is accessible based on authentication status
+  const isPublicRoute = PUBLIC_ROUTES.includes(pathname) || isDynamicPublicRoute(pathname);
   const isRouteAccessible = useMemo(() => {
-    // Static public routes are ALWAYS accessible, even during loading
-    if (PUBLIC_ROUTES.includes(pathname)) return true;
-
-    // Dynamic public routes (e.g., /post/[x]/[y], /profile/[pubky]) are also always accessible
-    if (isDynamicPublicRoute(pathname)) return true;
+    if (isPublicRoute) return true;
 
     // Wait for authentication status to be determined before allowing access to protected routes
     if (isLoading) return false;
@@ -205,7 +211,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
     return routeAccess.allowedRoutes.some((route) =>
       matchesAllowedRoute(pathname, route, { restrictExploreSubRoutes }),
     );
-  }, [isLoading, pathname, status]);
+  }, [isLoading, isPublicRoute, pathname, status]);
 
   // Handle automatic redirects when user tries to access unauthorized routes
   useEffect(() => {
@@ -216,11 +222,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       pendingReturnToNavigationRef.current = null;
     }
 
-    // Static public routes never redirect
-    if (PUBLIC_ROUTES.includes(pathname)) return;
-
-    // Dynamic public routes never redirect
-    if (isDynamicPublicRoute(pathname)) return;
+    if (isPublicRoute) return;
 
     // Wait for authentication status to be determined for protected routes
     if (isLoading) return;
@@ -239,7 +241,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       status === AuthStatus.UNAUTHENTICATED &&
       isMarketplaceDeepLink &&
       isRouteGuardReturnToAllowed(pathname, authenticatedRouteAccess.allowedRoutes);
-    const redirectTo = shouldOpenMarketplaceSignIn ? APP_ROUTES.MARKETPLACE : routeAccess.redirectTo;
+    const redirectTo = shouldOpenMarketplaceSignIn ? getMarketplaceHomeRoute() : routeAccess.redirectTo;
 
     // Runtime validation: ensure redirect target is actually in allowed routes
     if (redirectTo && !routeAccess.allowedRoutes.some((route) => matchesAllowedRoute(redirectTo, route))) {
@@ -265,13 +267,25 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       }
       router.push(redirectTo);
     }
-  }, [status, pathname, router, isLoading, isRouteAccessible]);
+  }, [status, pathname, router, isLoading, isRouteAccessible, isPublicRoute]);
+
+  // A store's selling tools exist only for the store seller; the proxy cannot see who is signed in.
+  const storeSeller = getStoreSeller();
+  if (
+    storeSeller !== null &&
+    status === AuthStatus.AUTHENTICATED &&
+    !isLoading &&
+    currentUserPubky !== storeSeller &&
+    isStoreSellerViewerRoute(pathname)
+  ) {
+    return <NotFound />;
+  }
 
   // Show loading spinner while:
   // 1. Authentication status is being determined (isLoading = true)
   // 2. Route access check has completed but user doesn't have access (will trigger redirect)
-  // 3. Migration re-sync is in progress (wasDbReset = true)
-  if (!isRouteAccessible || wasDbReset) {
+  // 3. A protected route is waiting for private watchlist recovery after DB recreation.
+  if (!isRouteAccessible || (wasDbReset && !isPublicRoute)) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">

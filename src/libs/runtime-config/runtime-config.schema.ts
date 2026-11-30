@@ -338,6 +338,9 @@ const shopGrantClientIdValue = z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(
 });
 const optionalShopGrantClientIdFromString = optionalTrimmedString.pipe(shopGrantClientIdValue.optional());
 
+/** The store seller's pubky in z-base-32; set, it turns store mode on. */
+const optionalStoreSellerFromString = optionalTrimmedString.pipe(pubkyValue.optional());
+
 /**
  * The per-region commerce modes (`SELECTOR=MODE` list, see `@/libs/commerce/region-modes`). The
  * resolved value is the canonical spelling, so the injected browser config and the env agree.
@@ -465,6 +468,32 @@ function validatePaykitServerApiEnvInput(
   });
 }
 
+/**
+ * Store mode serves one seller's shop, top level, on the seller's own origin. The embedded build
+ * runs inside pubky.app's chrome as the whole Market, and allowing framers turns a framed page
+ * into an embedded one, so store mode takes neither.
+ */
+function validateStoreModeEnvInput(
+  input: { storeSeller?: string; embedded?: boolean; frameAncestors?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (input.storeSeller === undefined) return;
+  if (input.embedded === true) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['storeSeller'],
+      message: `${PUBKY_RUNTIME_ENV_NAMES.storeSeller} (store mode) cannot be combined with ${PUBKY_RUNTIME_ENV_NAMES.embedded}=true.`,
+    });
+  }
+  if (input.frameAncestors !== undefined && input.frameAncestors.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['storeSeller'],
+      message: `${PUBKY_RUNTIME_ENV_NAMES.storeSeller} (store mode) cannot be combined with ${PUBKY_RUNTIME_ENV_NAMES.frameAncestors}; a store is not framed.`,
+    });
+  }
+}
+
 /** Production Pubky HTTP relay host. A staging deploy never hands it to a signer. */
 export const PRODUCTION_HTTP_RELAY_HOST = 'httprelay.pubky.app';
 
@@ -512,12 +541,6 @@ export const APP_RUNTIME_DEFAULTS = {
   notificationPollIntervalMs: 8888,
   notificationPollOnStart: true,
   notificationRespectPageVisibility: true,
-  streamPollIntervalMs: 8888,
-  streamPollOnStart: false,
-  streamRespectPageVisibility: true,
-  streamFetchLimit: 10,
-  streamCacheMaxAgeMs: 300_000,
-  maxStreamTags: 5,
   ttlPostMs: 300_000,
   ttlUserMs: 600_000,
   ttlBatchIntervalMs: 5_000,
@@ -529,6 +552,7 @@ export const APP_RUNTIME_DEFAULTS = {
   auctionDurationsMinutes: [DEFAULT_AUCTION_DURATION_MINUTES],
   exchangeRateApi: 'https://api1.blocktank.to/api/fx/rates/btc',
   marketplaceUrl: 'http://localhost:3100',
+  marketplaceTagsBackfilled: false,
   locksUrl: 'http://localhost:3101',
   paykitSetupUrl: 'http://localhost:3102/setup',
   paykitSetupCreatorParam: true,
@@ -610,12 +634,6 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
   notificationPollIntervalMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.notificationPollIntervalMs),
   notificationPollOnStart: z.boolean().default(APP_RUNTIME_DEFAULTS.notificationPollOnStart),
   notificationRespectPageVisibility: z.boolean().default(APP_RUNTIME_DEFAULTS.notificationRespectPageVisibility),
-  streamPollIntervalMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.streamPollIntervalMs),
-  streamPollOnStart: z.boolean().default(APP_RUNTIME_DEFAULTS.streamPollOnStart),
-  streamRespectPageVisibility: z.boolean().default(APP_RUNTIME_DEFAULTS.streamRespectPageVisibility),
-  streamFetchLimit: positiveIntValue.default(APP_RUNTIME_DEFAULTS.streamFetchLimit),
-  streamCacheMaxAgeMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.streamCacheMaxAgeMs),
-  maxStreamTags: positiveIntValue.default(APP_RUNTIME_DEFAULTS.maxStreamTags),
   ttlPostMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.ttlPostMs),
   ttlUserMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.ttlUserMs),
   ttlBatchIntervalMs: positiveIntValue.default(APP_RUNTIME_DEFAULTS.ttlBatchIntervalMs),
@@ -640,6 +658,8 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
    * `getMarketplaceNexusUrl`).
    */
   marketplaceNexusUrl: urlValue.optional(),
+  /** The social Nexus has replayed historical listing and shop tags for this deployment. */
+  marketplaceTagsBackfilled: z.boolean().default(APP_RUNTIME_DEFAULTS.marketplaceTagsBackfilled),
   /**
    * The inbox ping service used by chat for first contact and wake-ups.
    * Absent means chat runs on homeserver streams and polling alone.
@@ -753,6 +773,12 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
    */
   shopPublicPath: shopPublicPathValue.optional(),
   /**
+   * Store mode: the one seller this deployment serves (a z-base-32 Pubky). Set, the Shop is that
+   * seller's store: `/` opens their shop and routes outside it return 404 (see
+   * `src/app/store-route-policy.ts`). Absent means the full Market, as before.
+   */
+  storeSeller: pubkyValue.optional(),
+  /**
    * Whether the Shop's grant sign-in asks the signer for the `e` action on
    * `/priv/pubky.app/marketplace/` (priv-encryption Phase 4), so the user's
    * data key is wrapped under a key only the signer can derive. Off by
@@ -844,12 +870,6 @@ export const runtimeEnvInputSchema = z
     notificationPollIntervalMs: optionalPositiveIntFromString,
     notificationPollOnStart: optionalBooleanFromString,
     notificationRespectPageVisibility: optionalBooleanFromString,
-    streamPollIntervalMs: optionalPositiveIntFromString,
-    streamPollOnStart: optionalBooleanFromString,
-    streamRespectPageVisibility: optionalBooleanFromString,
-    streamFetchLimit: optionalPositiveIntFromString,
-    streamCacheMaxAgeMs: optionalPositiveIntFromString,
-    maxStreamTags: optionalPositiveIntFromString,
     ttlPostMs: optionalPositiveIntFromString,
     ttlUserMs: optionalPositiveIntFromString,
     ttlBatchIntervalMs: optionalPositiveIntFromString,
@@ -862,6 +882,7 @@ export const runtimeEnvInputSchema = z
     exchangeRateApi: optionalUrlFromString,
     marketplaceUrl: optionalUrlFromString,
     marketplaceNexusUrl: optionalUrlFromString,
+    marketplaceTagsBackfilled: optionalBooleanFromString,
     inboxUrl: optionalUrlFromString,
     inboxAudience: optionalTrimmedString,
     locksUrl: optionalUrlFromString,
@@ -885,6 +906,7 @@ export const runtimeEnvInputSchema = z
     embedded: optionalBooleanFromString,
     storageAdoptLegacy: optionalBooleanFromString,
     shopPublicPath: optionalShopPublicPathFromString,
+    storeSeller: optionalStoreSellerFromString,
     privEncryptionKeys: optionalBooleanFromString,
     passportPrivEncryptionKeys: optionalBooleanFromString,
     privEncryptionKeysHomeservers: optionalHomeserverArrayFromString('PRIV_ENCRYPTION_KEYS_HOMESERVERS'),
@@ -915,6 +937,7 @@ export const runtimeEnvInputSchema = z
   .superRefine(validatePaykitServerApiEnvInput)
   .superRefine(validateAuctionDurationsEnvInput)
   .superRefine(validateStagingEndpointsEnvInput)
+  .superRefine(validateStoreModeEnvInput)
   .pipe(runtimeConfigValueSchema);
 
 /**
@@ -956,12 +979,6 @@ export const runtimeEnvInputSchemaWithDefaults = z
     notificationPollIntervalMs: optionalPositiveIntFromString,
     notificationPollOnStart: optionalBooleanFromString,
     notificationRespectPageVisibility: optionalBooleanFromString,
-    streamPollIntervalMs: optionalPositiveIntFromString,
-    streamPollOnStart: optionalBooleanFromString,
-    streamRespectPageVisibility: optionalBooleanFromString,
-    streamFetchLimit: optionalPositiveIntFromString,
-    streamCacheMaxAgeMs: optionalPositiveIntFromString,
-    maxStreamTags: optionalPositiveIntFromString,
     ttlPostMs: optionalPositiveIntFromString,
     ttlUserMs: optionalPositiveIntFromString,
     ttlBatchIntervalMs: optionalPositiveIntFromString,
@@ -974,6 +991,7 @@ export const runtimeEnvInputSchemaWithDefaults = z
     exchangeRateApi: optionalUrlFromString,
     marketplaceUrl: optionalUrlFromString,
     marketplaceNexusUrl: optionalUrlFromString,
+    marketplaceTagsBackfilled: optionalBooleanFromString,
     inboxUrl: optionalUrlFromString,
     inboxAudience: optionalTrimmedString,
     locksUrl: optionalUrlFromString,
@@ -997,6 +1015,7 @@ export const runtimeEnvInputSchemaWithDefaults = z
     embedded: optionalBooleanFromString,
     storageAdoptLegacy: optionalBooleanFromString,
     shopPublicPath: optionalShopPublicPathFromString,
+    storeSeller: optionalStoreSellerFromString,
     privEncryptionKeys: optionalBooleanFromString,
     passportPrivEncryptionKeys: optionalBooleanFromString,
     privEncryptionKeysHomeservers: optionalHomeserverArrayFromString('PRIV_ENCRYPTION_KEYS_HOMESERVERS'),
@@ -1026,6 +1045,7 @@ export const runtimeEnvInputSchemaWithDefaults = z
   .superRefine(validateLocksPaykitEnvInput)
   .superRefine(validatePaykitServerApiEnvInput)
   .superRefine(validateAuctionDurationsEnvInput)
+  .superRefine(validateStoreModeEnvInput)
   .pipe(lenientRuntimeConfigValueSchema);
 
 // ---------------------------------------------------------------------------
@@ -1059,12 +1079,6 @@ export const PUBKY_RUNTIME_ENV_NAMES: Record<keyof RuntimeConfig, string> = {
   notificationPollIntervalMs: 'PUBKY_RUNTIME_NOTIFICATION_POLL_INTERVAL_MS',
   notificationPollOnStart: 'PUBKY_RUNTIME_NOTIFICATION_POLL_ON_START',
   notificationRespectPageVisibility: 'PUBKY_RUNTIME_NOTIFICATION_RESPECT_PAGE_VISIBILITY',
-  streamPollIntervalMs: 'PUBKY_RUNTIME_STREAM_POLL_INTERVAL_MS',
-  streamPollOnStart: 'PUBKY_RUNTIME_STREAM_POLL_ON_START',
-  streamRespectPageVisibility: 'PUBKY_RUNTIME_STREAM_RESPECT_PAGE_VISIBILITY',
-  streamFetchLimit: 'PUBKY_RUNTIME_STREAM_FETCH_LIMIT',
-  streamCacheMaxAgeMs: 'PUBKY_RUNTIME_STREAM_CACHE_MAX_AGE_MS',
-  maxStreamTags: 'PUBKY_RUNTIME_MAX_STREAM_TAGS',
   ttlPostMs: 'PUBKY_RUNTIME_TTL_POST_MS',
   ttlUserMs: 'PUBKY_RUNTIME_TTL_USER_MS',
   ttlBatchIntervalMs: 'PUBKY_RUNTIME_TTL_BATCH_INTERVAL_MS',
@@ -1077,6 +1091,7 @@ export const PUBKY_RUNTIME_ENV_NAMES: Record<keyof RuntimeConfig, string> = {
   exchangeRateApi: 'PUBKY_RUNTIME_EXCHANGE_RATE_API',
   marketplaceUrl: 'PUBKY_RUNTIME_MARKETPLACE_URL',
   marketplaceNexusUrl: 'PUBKY_RUNTIME_MARKETPLACE_NEXUS_URL',
+  marketplaceTagsBackfilled: 'PUBKY_RUNTIME_MARKETPLACE_TAGS_BACKFILLED',
   inboxUrl: 'PUBKY_RUNTIME_INBOX_URL',
   inboxAudience: 'PUBKY_RUNTIME_INBOX_AUDIENCE',
   locksUrl: 'PUBKY_RUNTIME_LOCKS_URL',
@@ -1100,6 +1115,7 @@ export const PUBKY_RUNTIME_ENV_NAMES: Record<keyof RuntimeConfig, string> = {
   embedded: 'PUBKY_RUNTIME_EMBEDDED',
   storageAdoptLegacy: 'PUBKY_RUNTIME_STORAGE_ADOPT_LEGACY',
   shopPublicPath: 'PUBKY_RUNTIME_SHOP_PUBLIC_PATH',
+  storeSeller: 'PUBKY_RUNTIME_STORE_SELLER',
   privEncryptionKeys: 'PUBKY_RUNTIME_PRIV_ENCRYPTION_KEYS',
   passportPrivEncryptionKeys: 'PUBKY_RUNTIME_PASSPORT_PRIV_ENCRYPTION_KEYS',
   privEncryptionKeysHomeservers: 'PUBKY_RUNTIME_PRIV_ENCRYPTION_KEYS_HOMESERVERS',
