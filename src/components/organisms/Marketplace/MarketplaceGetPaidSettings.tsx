@@ -261,8 +261,12 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const [paykitSetupCreator, setPaykitSetupCreator] = useState<string | null>(null);
   const [paykitSetupStatus, setPaykitSetupStatus] = useState<PaykitSetupStatus>('idle');
   const [paykitSetupMode, setPaykitSetupMode] = useState<PaykitSetupMode>('setup');
-  /** The creator Paykit said it holds after a refused first setup, kept across attempts until the page reloads. */
-  const [paykitHeldCreator, setPaykitHeldCreator] = useState<string | null>(null);
+  /**
+   * Paykit's own answer on whether it holds a creator: `true` after it refused a first setup as held, `false` after a
+   * recheck found it gone. Kept across attempts until the page reloads, and it outranks the service's reconnect
+   * history, which only records that Paykit held the seller once.
+   */
+  const [paykitCreatorHeld, setPaykitCreatorHeld] = useState<{ creator: string; held: boolean } | null>(null);
   const [paykitSetupProblemState, setPaykitSetupProblem] = useState<{
     problem: PaykitSetupProblem;
     pubky: string | null;
@@ -343,7 +347,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
             paykitSetupFlowElapsedRef.current,
           ).then((failure) => {
             if (paykitSetupGenerationRef.current !== state) return;
-            if (failure === 'held') setPaykitHeldCreator(creator);
+            if (failure === 'held') setPaykitCreatorHeld({ creator, held: true });
             showSetupFailure('error', failure);
           });
           return;
@@ -355,7 +359,8 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
           paykitSetupMode === 'bitcoin-reconnect' &&
           getPaykitServerApi() === 'upstream' &&
           currentUserPubky &&
-          paykitHeldCreator === currentUserPubky
+          paykitCreatorHeld?.creator === currentUserPubky &&
+          paykitCreatorHeld.held
         ) {
           const creator = currentUserPubky;
           void CommerceController.isPaykitCreatorHeld(creator)
@@ -369,7 +374,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 showSetupFailure('timeout');
                 return;
               }
-              setPaykitHeldCreator(null);
+              setPaykitCreatorHeld({ creator, held: false });
               setPaykitSetupStatus('creator-gone');
             });
           return;
@@ -521,11 +526,18 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const paypalStatus = derivePaypalStatus(payments.config);
   const usdtReadiness = deriveUsdtSellerReadiness(serverConfig ?? {});
   const upstreamPaykit = getPaykitServerApi() === 'upstream';
+  // What Paykit itself said about this seller since the page loaded: `true` held, `false` gone, `undefined` not asked.
+  const paykitHeldPerPaykit =
+    currentUserPubky !== null && paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
   // Upstream Paykit refuses a second initial setup for an account it holds. A connected wallet reconnects, and so
   // does a seller the service says Paykit holds (`bitcoin_setup_action`): their reconnect stopped after Paykit
-  // stored the credentials, so every rail reads as not set up until it completes.
+  // stored the credentials, so every rail reads as not set up until it completes. Paykit saying it no longer holds the
+  // creator outranks that history: `/setup/reconnect` answers 400 for it.
   const bitcoinNeedsReconnect =
-    upstreamPaykit && payments.accountClaimed === false && payments.config?.bitcoinSetupAction === 'reconnect';
+    upstreamPaykit &&
+    payments.accountClaimed === false &&
+    payments.config?.bitcoinSetupAction === 'reconnect' &&
+    paykitHeldPerPaykit !== false;
   // Before a session there is no read: the pill matches PayPal and USDT and the
   // Enable selling card is the next step. A reload keeps a known answer; with
   // none yet, nothing is claimed until the read returns.
@@ -558,9 +570,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const setupFailure = paykitSetupProblem === 'error' ? paykitSetupProblemState?.failure : undefined;
   // Paykit itself said it holds the creator after a first setup failed, in this attempt or an earlier one since the page
   // loaded: only a reconnect can work.
-  const paykitHoldsSellerPerPaykit =
-    upstreamPaykit &&
-    (setupFailure === 'held' || (currentUserPubky !== null && paykitHeldCreator === currentUserPubky));
+  const paykitHoldsSellerPerPaykit = upstreamPaykit && (setupFailure === 'held' || paykitHeldPerPaykit === true);
   const step2Mode: PaykitSetupMode =
     upstreamPaykit && (payments.accountClaimed === true || bitcoinNeedsReconnect || paykitHoldsSellerPerPaykit)
       ? 'bitcoin-reconnect'
@@ -568,9 +578,11 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   // The service's `reconnect` is its record that Paykit once held the seller. A Paykit that no longer holds the creator
   // refuses `/setup/reconnect` before serving its page, so nothing calls back and the reconnect only expires; an expired
   // one falls back to initial setup. An `error` callback means Paykit found the creator, so it keeps the reconnect.
+  // Paykit's own recheck outranks the history either way.
   const paykitHoldsSellerPerService =
     upstreamPaykit &&
     payments.accountClaimed === false &&
+    paykitHeldPerPaykit !== false &&
     (payments.config?.bitcoinSetupAction === 'reconnect' || payments.config?.usdtSetupAction === 'reconnect');
   // A failed initial setup offers Reconnect Bitkit only for a seller Paykit holds: the service or Paykit says so, or the
   // wallet is already connected. Otherwise Paykit has no account to reconnect (`/setup/reconnect` answers 400). Only a
@@ -584,8 +596,13 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const expiredSetupOnCard = upstreamPaykit && step2Mode === 'setup' && setupFailure === 'expired';
   // Only an expiry ran out of time; a failed first setup's code was refused or lost.
   const paykitCodeUnusable = (setupDialogFailed && setupFailure !== 'expired') || paykitSetupStatus === 'creator-gone';
+  // The history alone may be stale, so an expired reconnect also offers a fresh setup; not when Paykit itself said it
+  // holds the seller (a recheck that could not answer keeps that), since `/setup` would only be refused.
   const expiredServiceReconnectInDialog =
-    paykitHoldsSellerPerService && paykitSetupMode !== 'setup' && paykitSetupStatus === 'timeout';
+    paykitHoldsSellerPerService &&
+    !paykitHoldsSellerPerPaykit &&
+    paykitSetupMode !== 'setup' &&
+    paykitSetupStatus === 'timeout';
   // Only the missing-step reason is explained here; without a session the
   // card's "Enable selling" prompt already says why the switch is off.
   const bitcoinToggleBlocker =
@@ -975,20 +992,23 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               </div>
             </div>
           )}
-          <Typography as="p" className="text-sm text-muted-foreground">
-            {paykitSetupMode === 'reconnect' ? (
-              PAYKIT_RECONNECT_EXPLANATION
-            ) : paykitSetupMode === 'bitcoin-reconnect' ? (
-              PAYKIT_BITCOIN_RECONNECT_EXPLANATION
-            ) : (
-              <>
-                <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">Scan the code with Bitkit</span>
-                <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">
-                  Tap Continue with Bitkit
-                </span>
-              </>
-            )}
-          </Typography>
+          {/* Paykit has nothing to reconnect, so the reconnect instructions would contradict the alert above. */}
+          {paykitSetupStatus !== 'creator-gone' && (
+            <Typography as="p" className="text-sm text-muted-foreground">
+              {paykitSetupMode === 'reconnect' ? (
+                PAYKIT_RECONNECT_EXPLANATION
+              ) : paykitSetupMode === 'bitcoin-reconnect' ? (
+                PAYKIT_BITCOIN_RECONNECT_EXPLANATION
+              ) : (
+                <>
+                  <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">Scan the code with Bitkit</span>
+                  <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">
+                    Tap Continue with Bitkit
+                  </span>
+                </>
+              )}
+            </Typography>
+          )}
           {paykitSetupUrl && paykitCodeExpired ? (
             <div
               data-testid="paykit-setup-qr-expired"
