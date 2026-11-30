@@ -126,9 +126,12 @@ revision. Name skipped checks and their prerequisites. Local hooks do not replac
 - **Keep source and instructions together.** Update affected canonical docs and their agent/review summaries when a
   convention changes. Do not teach an API that exists only in App.
 
+## User-facing copy
+
+Follow [Translating a feature](localization.md#translating-a-feature) for new or changed interface text. Users choose their language in Settings.
+
 ## Legacy and Removed Patterns
 
-- Keep user-facing product copy in the next-intl catalogs. Use the same message keys and interpolation arguments in every supported language. Preserve user-authored content. English (US) is the source. The manual selector belongs in Settings. The shared glossary lives in the Pubky App repository under `docs/localization.md`.
 - Some hooks still hand-roll local-read/fetch coordination. For new standard local-first reads, use the documented
   `useLocalFirstQuery` pattern; assess behavior before migrating an existing hook and keep unrelated migrations separate.
 - Historical cookie/vibe session documents describe old protocols. Current UI sign-in and App/Shop lifecycle rules live

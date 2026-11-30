@@ -77,7 +77,7 @@ Controller names describe IO: `fetch*` network only, `get*` local only, `getMany
 - Forms use react-hook-form + zod in a form hook; schema/types/defaults go in a sibling `*.types.ts`. Components call the
   hook, not mutation controllers directly. Preserve the existing submit result contract (`boolean` or a created id).
   Use Zod v4 `z.url()`, not deprecated `z.string().url()`.
-- Keep user-facing product copy in the next-intl catalogs. Use the same message keys and interpolation arguments in every supported language. Preserve user-authored content.
+- When a feature adds or changes user-facing copy, follow [the translation workflow](docs/localization.md#translating-a-feature) in the same PR. Read the calling screen, update the English source and all five next-intl catalogs, and check the rendered wording. Preserve user-authored content.
 - Bug fixes must preserve existing visible behavior. `src/config/*` limits are product-wide policy; do not tune one for
   a local fix. Preserve broader active prefixes when navigation links to a default child route.
 - Database schema, indexes, versions and persisted keys need explicit review. Follow the actual migration/reset paths in
