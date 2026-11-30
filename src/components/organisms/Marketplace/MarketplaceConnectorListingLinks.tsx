@@ -205,11 +205,10 @@ export function MarketplaceConnectorListingLinks({ connection }: MarketplaceConn
       <CardContent className="grid gap-4 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            {count} {count === 1 ? ui('listingIs') : ui('listingsAre')} {ui('notLinkedTo')} {connection.domain}
+            {ui('unlinkedListings', { count, domain: connection.domain })}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {ui('ordersFor')} {count === 1 ? ui('it') : ui('them')} {ui('areNotSentToYour')} {links.store}{' '}
-            {ui('storeAnd')} {count === 1 ? ui('its') : ui('their')} {ui('stockDoesNotFollowItLinkEachOne')}
+            {ui('unlinkedOrdersAndStock', { count, store: links.store })}
           </Typography>
         </div>
         <ul className="grid list-none gap-3 p-0">

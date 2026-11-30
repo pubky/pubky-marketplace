@@ -33,17 +33,14 @@ import { useSignInStore } from '@/stores/signIn/signIn.store';
 import type { SignInState } from '@/stores/signIn/signIn.types';
 
 // Step configuration for the progress display
-const SIGN_IN_STEPS = [
-  { key: 'profileChecked', label: 'Checking your profile' },
-  { key: 'marketReady', label: 'Opening Market' },
-] as const;
-type StepKey = (typeof SIGN_IN_STEPS)[number]['key'];
+const SIGN_IN_STEPS = ['profileChecked', 'marketReady'] as const;
+type StepKey = (typeof SIGN_IN_STEPS)[number];
 type StepStatus = 'completed' | 'running' | 'pending';
 const getStepStatus = (stepKey: StepKey, state: SignInState): StepStatus => {
   if (state[stepKey]) return 'completed';
 
   // Find the first false step (currently running)
-  const firstPendingKey = SIGN_IN_STEPS.find((step) => !state[step.key])?.key;
+  const firstPendingKey = SIGN_IN_STEPS.find((step) => !state[step]);
   if (stepKey === firstPendingKey) return 'running';
   return 'pending';
 };
@@ -58,14 +55,15 @@ const StepIcon = ({ status }: { status: StepStatus }) => {
   }
 };
 const SignInProgress = () => {
+  const ui = useTranslations('SignIn');
   const state = useSignInStore();
   return (
     <Container className="items-start justify-center">
       <div className="flex w-full max-w-sm flex-col gap-4">
         {SIGN_IN_STEPS.map((step) => {
-          const status = getStepStatus(step.key, state);
+          const status = getStepStatus(step, state);
           return (
-            <div key={step.key} className="flex items-center gap-3">
+            <div key={step} className="flex items-center gap-3">
               <StepIcon status={status} />
               <Typography
                 as="span"
@@ -76,7 +74,7 @@ const SignInProgress = () => {
                   status === 'pending' && 'text-muted-foreground',
                 )}
               >
-                {step.label}
+                {ui(step)}
               </Typography>
             </div>
           );
@@ -319,17 +317,12 @@ export const SignInHeader = ({ signer = 'ring' }: { signer?: 'ring' | 'both' }) 
   return (
     <PageHeader>
       <PageTitle size="large">
-        {ui('signInTo') + ' '}
-        <span className="text-brand">{ui('pubky')}</span>
+        {ui.rich('signInTitle', { brand: (text) => <span className="text-brand">{text}</span> })}
       </PageTitle>
       <PageSubtitle>
-        {signer === 'both' ? (
-          ui('chooseYourPreferredSignInMethod')
-        ) : (
-          <>
-            {ui('authorizeWith')} <span className="text-brand">{ui('pubkyRing')}</span> {ui('toSignIn')}
-          </>
-        )}
+        {signer === 'both'
+          ? ui('chooseYourPreferredSignInMethod')
+          : ui.rich('authorizeWithRing', { ring: (text) => <span className="text-brand">{text}</span> })}
       </PageSubtitle>
     </PageHeader>
   );

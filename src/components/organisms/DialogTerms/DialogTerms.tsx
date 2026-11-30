@@ -1,4 +1,5 @@
 import { useTranslations } from 'next-intl';
+import { LEGAL_ENTITY_NAME } from '@/config/legal';
 import { Container } from '@/atoms/Container/Container';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Link } from '@/atoms/Link/Link';
@@ -16,7 +17,6 @@ interface DialogTermsProps {
 }
 
 export function DialogTerms({ trigger }: DialogTermsProps) {
-  const productText = useTranslations('ProductCopy');
   const terms = useTranslations('InterfaceText');
   const ui = useTranslations('DialogTerms');
   const baseCSS = 'text-muted-foreground text-base font-normal';
@@ -27,7 +27,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger || defaultTrigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-xl" hiddenTitle="Terms of Service">
+      <DialogContent className="sm:max-w-xl" hiddenTitle={ui('termsOfService')}>
         <DialogHeader className="pr-6">
           <DialogTitle>{ui('termsOfService')}</DialogTitle>
         </DialogHeader>
@@ -51,24 +51,16 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>
               {ui('introduction')}
               <br />
-              {ui('inOrderToAssistYourUnderstandingOfThese')} <Link href={EMAIL_URL}>{ui('infoSynonymTo')}</Link>{' '}
-              {ui('beforeYouUseThePlatformAnyDecisionTo')}
+              {ui.rich('inOrderToAssistYourUnderstandingOfTheseRich', {
+                email: (text) => <Link href={EMAIL_URL}>{text}</Link>,
+              })}
             </Typography>
             <Typography className={baseCSSItalic}>{ui('thisSectionIntroducesSynonymAndTheseTerms')}</Typography>
             <Typography className={baseCSS}>
-              {ui('theseTermsConstituteTheEntireAgreementAndUnderstanding')}
-              <strong>{ui('you')}</strong>”, “<strong>{ui('your')}</strong>
-              {ui('or')}
-              <strong>{ui('user')}</strong>
-              {ui('and')} {productText('synonymSoftwareSADeCV')}
-              {ui('aCompanyOperatingUnderTheLawsOfThe')}
-              <strong>{ui('synonym')}</strong>”, “<strong>{ui('we')}</strong>”, “<strong>{ui('us')}</strong>
-              {ui('or')}
-              <strong>{ui('our')}</strong>
-              {ui('eachOfYouAndSynonymBeingA')}
-              <strong>{ui('party')}</strong>
-              {ui('andCollectivelyThe')}
-              <strong>{ui('parties')}</strong>”).
+              {ui.rich('theseTermsConstituteTheEntireAgreementAndUnderstandingRich', {
+                entity: LEGAL_ENTITY_NAME,
+                b: (text) => <strong>{text}</strong>,
+              })}
             </Typography>
             <Typography className={baseCSS}>{ui('onlyEligibleUsersAsDescribedBelowArePermitted')}</Typography>
 
@@ -126,11 +118,11 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             </Typography>
             <Typography className={baseCSS}>{ui('yourPubkyAccountIsSecuredByCryptographicKeys')}</Typography>
             <Typography className={baseCSS}>
-              <strong>{ui('recoveryPhrase')}</strong> {ui('a12WordPhraseThatCanRestoreYour')}
+              {ui.rich('recoveryPhraseRich', { b: (text) => <strong>{text}</strong> })}
               <br />
-              <strong>{ui('encryptedBackupFile')}</strong> {ui('aPasswordProtectedPkarrFile')}
+              {ui.rich('encryptedBackupFileRich', { b: (text) => <strong>{text}</strong> })}
               <br />
-              <strong>{ui('qrCode')}</strong> {ui('aScannableBackupOption')}
+              {ui.rich('qrCodeRich', { b: (text) => <strong>{text}</strong> })}
             </Typography>
             <Typography className={baseCSS}>
               <strong>{ui('importantWeDoNotStoreYourPrivateKeys')}</strong>
@@ -142,18 +134,9 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('thisSectionExplainsTheVerificationProcessRequiredTo')}</Typography>
             <Typography className={baseCSS}>{ui('toPreventSpamAndEnsureTheQualityOf')}</Typography>
             <List>
-              <li>
-                <strong>{ui('smsVerification')}</strong>
-                {ui('youMayVerifyYourAccountByReceivingA')}
-              </li>
-              <li>
-                <strong>{ui('lightningPaymentVerification')}</strong>
-                {ui('youMayVerifyYourAccountByMakingA')}
-              </li>
-              <li>
-                <strong>{ui('inviteCodeVerification')}</strong>
-                {ui('youMayVerifyYourAccountUsingAnInvite')}
-              </li>
+              <li>{ui.rich('smsVerificationRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('lightningPaymentVerificationRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('inviteCodeVerificationRich', { b: (text) => <strong>{text}</strong> })}</li>
             </List>
 
             {/** Section 8 */}
@@ -163,9 +146,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             </Typography>
             <Typography className={baseCSS}>{ui('certainFeaturesAndVerificationMethodsMayNotBe')}</Typography>
             <Typography className={baseCSS}>
-              <strong>{ui('commerceFeatures')}</strong> {ui('buyingSellingAndPaidUnlocksOfDigitalContent')}
-              <strong>{ui('commerceFeatures2')}</strong>
-              {ui('areNotAvailableInTheEuropeanUnionIncluding')}
+              {ui.rich('commerceFeaturesRich', { b: (text) => <strong>{text}</strong> })}
             </Typography>
             <Typography className={baseCSS}>{ui('thePlatformIsNotAvailableToUsersIn')}</Typography>
 
@@ -199,11 +180,10 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('complaintProcedure')}</Typography>
             <Typography className={baseCSSItalic}>{ui('thisSectionExplainsHowToReportAViolation')}</Typography>
             <Typography className={baseCSS}>
-              {ui('toReportAnyViolationOfOurTermsPlease')}
-              <Link href={EMAIL_REPORT_URL}> {ui('reportSynonymTo')}</Link>
-              {ui('pleaseUseTheWord')}
-              <strong>{ui('complaint')}</strong>
-              {ui('inTheSubjectLineAndIncludeTheFollowing')}
+              {ui.rich('toReportAnyViolationOfOurTermsPleaseRich', {
+                email: (text) => <Link href={EMAIL_REPORT_URL}>{text}</Link>,
+                b: (text) => <strong>{text}</strong>,
+              })}
             </Typography>
             <List>
               <li>{ui('yourNameAndIfYouAreARegistered')}</li>
@@ -224,8 +204,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('privacyPolicy')}</Typography>
             <Typography className={baseCSSItalic}>{ui('thisSectionProvidesALinkToOurPrivacy')}</Typography>
             <Typography className={baseCSS}>
-              {ui('our2')} <Link href={PRIVACY_URL}>{ui('privacyPolicy2')}</Link>{' '}
-              {ui('explainsHowWeTreatYourPersonalDataAnd')}
+              {ui.rich('our2Rich', { privacy: (text) => <Link href={PRIVACY_URL}>{text}</Link> })}
             </Typography>
 
             {/** Section 13 */}
@@ -235,14 +214,14 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('youFurtherRepresentAndWarrantThatAnyContent')}</Typography>
             <Typography className={baseCSS}>{ui('anyInfringementOrOtherViolationOfAThird')}</Typography>
             <Typography className={baseCSS}>
-              {ui('ifYouBelieveYourCopyrightHasBeenInfringed')} <Link href={COPYRIGHT_URL}>{ui('takedownNotice')}</Link>
-              {ui('weRespondToNoticesOfAllegedCopyrightInfringement')}
-              <Link href={COPYRIGHT_URL}> {ui('takedownNotice')}</Link>.
+              {ui.rich('ifYouBelieveYourCopyrightHasBeenInfringedRich', {
+                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+              })}
             </Typography>
             <Typography className={baseCSS}>
-              {ui('ifYouBelieveYourContentHasBeenWrongfully')}{' '}
-              <Link href={COPYRIGHT_URL}>{ui('counterNotification')}</Link>
-              {ui('pleaseNoteThatAnyPersonWhoKnowinglyMaterially')}
+              {ui.rich('ifYouBelieveYourContentHasBeenWrongfullyRich', {
+                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+              })}
             </Typography>
             <Typography className={baseCSS}>{ui('synonymPoliciesProvideForTheTerminationInAppropriate')}</Typography>
 
@@ -285,12 +264,8 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
               {ui('paymentIsFromBuyerToSellerByA')}
             </Typography>
             <List>
-              <li>
-                <strong>{ui('bitcoin')}</strong> {ui('paymentIsRequestedThroughPaykitAndSettlesTo')}
-              </li>
-              <li>
-                <strong>{ui('paypal')}</strong> {ui('theBuyerPaysTheSellerSPaypalAddress')}
-              </li>
+              <li>{ui.rich('bitcoinRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('paypalRich', { b: (text) => <strong>{text}</strong> })}</li>
             </List>
             <Typography className={baseCSS}>{ui('paypalBitkitAndSimilarToolsAreThirdParty')}</Typography>
             <Typography className={baseCSS}>
@@ -344,9 +319,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSSItalic}>{ui('thisSectionSetsOutWhatYouMustNot')}</Typography>
             <Typography className={baseCSS}>{ui('youAgreeNotToEngageInAnyOf')}</Typography>
             <Typography className={baseCSS}>
-              {ui('anyUseAsDescribedInThisSectionIs')}
-              <strong>{ui('prohibitedUse')}</strong>
-              {ui('ifSynonymDeterminesOrSuspectsThatYouHave')}
+              {ui.rich('anyUseAsDescribedInThisSectionIsRich', { b: (text) => <strong>{text}</strong> })}
             </Typography>
 
             {/** Section 18 */}
@@ -426,64 +399,25 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSSItalic}>{ui('inThisSectionWeDefineCertainTermsUsed')}</Typography>
             <Typography className={baseCSS}>{ui('inTheseTermsTheFollowingWordsHaveThe')}</Typography>
             <List>
+              <li>{ui.rich('associatesRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('communityGuidelines2Rich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('contentRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('lawRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('lciaRulesRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('lossesRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('personRich', { b: (text) => <strong>{text}</strong> })}</li>
               <li>
-                “<strong>{ui('associates')}</strong>
-                {ui('meansSynonymItsSubsidiariesAndAffiliatesAndTheir')}
+                {ui.rich('privacyPolicy2Rich', {
+                  b: (text) => <strong>{text}</strong>,
+                  privacy: (text) => <Link href={PRIVACY_URL}>{text}</Link>,
+                })}
               </li>
-              <li>
-                “<strong>{ui('communityGuidelines2')}</strong>
-                {ui('meansThePubkyCommunityGuidelines')}
-              </li>
-              <li>
-                “<strong>{ui('content')}</strong>
-                {ui('meansUserGeneratedTextImagesVideosAndOther')}
-              </li>
-              <li>
-                “<strong>{ui('law')}</strong>
-                {ui('meansAllLawsStatutesOrdersRegulationsRulesTreaties')}
-              </li>
-              <li>
-                “<strong>{ui('lciaRules')}</strong>
-                {ui('meansLciaArbitrationRules2020')}
-              </li>
-              <li>
-                “<strong>{ui('losses')}</strong>
-                {ui('meansCollectivelyAnyClaimApplicationLossInjuryDelay')}
-              </li>
-              <li>
-                “<strong>{ui('person')}</strong>
-                {ui('includesAnIndividualAssociationPartnershipCorporationCompanyOther')}
-              </li>
-              <li>
-                “<strong>{ui('privacyPolicy2')}</strong>
-                {ui('meansThePubky')}
-                <Link href={PRIVACY_URL}> {ui('privacyPolicy2')}</Link> {ui('locatedAt')}
-                <Link href={PRIVACY_URL}> https://pubky.app/privacy</Link>.
-              </li>
-              <li>
-                “<strong>{ui('prohibitedJurisdiction')}</strong>
-                {ui('meansAnyOfCubaDemocraticPeopleSRepublic')}
-              </li>
-              <li>
-                “<strong>{ui('pubkyApp')}</strong>
-                {ui('meansTheProgressiveWebApplicationSoftwareNamedPubky')}
-              </li>
-              <li>
-                &quot;<strong>{ui('pubkyMarket2')}</strong>
-                {ui('meansTheSynonymOperatedCommerceClientAndRelated')}
-              </li>
-              <li>
-                &quot;<strong>{ui('lockServer')}</strong>
-                {ui('meansAServiceThatAppliesAccessConditionsIncluding')}
-              </li>
-              <li>
-                “<strong>{ui('thirdPartyMaterialS')}</strong>
-                {ui('meansSitesOnTheInternetSoftwareApplicationContent')}
-              </li>
-              <li>
-                “<strong>{ui('users')}</strong>
-                {ui('meansAllUsersAndOthersWhoAccessThe')}
-              </li>
+              <li>{ui.rich('prohibitedJurisdictionRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('pubkyAppRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('pubkyMarket2Rich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('lockServerRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('thirdPartyMaterialSRich', { b: (text) => <strong>{text}</strong> })}</li>
+              <li>{ui.rich('usersRich', { b: (text) => <strong>{text}</strong> })}</li>
             </List>
 
             {/** Section 26 */}

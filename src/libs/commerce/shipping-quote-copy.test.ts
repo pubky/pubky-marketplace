@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { groupQuoteRefusalCopy, orderQuoteRefusalCopy } from './shipping-quote-copy';
+import { createTranslator } from 'next-intl';
+import messages from '../../../messages/en-US.json';
+import { orderQuoteRefusalCopy } from './shipping-quote-copy';
 import type { ShippingQuoteErrorCode } from './shipping-zones';
+
+const t = createTranslator({ locale: 'en-US', messages, namespace: 'ShippingQuote' });
 
 const CODES: ShippingQuoteErrorCode[] = [
   'INVALID_DESTINATION',
@@ -12,15 +16,15 @@ const CODES: ShippingQuoteErrorCode[] = [
 
 describe('quote refusal copy', () => {
   it('names a country refusal as a country refusal and nothing else', () => {
-    expect(groupQuoteRefusalCopy('SHIPPING_UNAVAILABLE_TO_COUNTRY')).toMatch(/does not ship to your country/);
+    expect(t('SHIPPING_UNAVAILABLE_TO_COUNTRY')).toMatch(/does not ship to your country/);
     for (const code of CODES.filter((entry) => entry !== 'SHIPPING_UNAVAILABLE_TO_COUNTRY')) {
-      expect(groupQuoteRefusalCopy(code)).not.toMatch(/does not ship to your country/);
-      expect(orderQuoteRefusalCopy(code)).not.toMatch(/does not ship to that country/);
+      expect(t(code)).not.toMatch(/does not ship to your country/);
+      expect(orderQuoteRefusalCopy(code, t)).not.toMatch(/does not ship to that country/);
     }
   });
 
   it('gives every code its own message', () => {
-    expect(new Set(CODES.map(groupQuoteRefusalCopy)).size).toBe(CODES.length);
-    expect(orderQuoteRefusalCopy('SHIPPING_UNAVAILABLE_TO_COUNTRY')).toMatch(/does not ship to that country/);
+    expect(new Set(CODES.map((code) => t(code))).size).toBe(CODES.length);
+    expect(orderQuoteRefusalCopy('SHIPPING_UNAVAILABLE_TO_COUNTRY', t)).toMatch(/does not ship to that country/);
   });
 });

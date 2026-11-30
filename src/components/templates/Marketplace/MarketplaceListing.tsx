@@ -17,8 +17,7 @@ import {
   ShoppingCart,
   Store,
 } from 'lucide-react';
-import { useLocale } from 'next-intl';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { APP_ROUTES, getMarketplaceListingRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -74,10 +73,10 @@ import {
   commerceListingFulfillmentMethods,
   type CommerceListingRecord,
   commerceListingTakesOffers,
-  type CommerceShippingOption,
   commerceVariantUnitPrice,
 } from '@/libs/commerce/marketplace-records';
 import type { MarketplaceFulfillmentMethod } from '@/libs/commerce/pickup';
+import { formatShippingEstimate, type ShippingText } from '@/libs/commerce/shipping-quote-copy';
 import {
   countryDisplayName,
   formatShipsToCountries,
@@ -124,6 +123,7 @@ export interface MarketplaceListingProps {
 export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: MarketplaceListingProps) {
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
+  const shippingText = useTranslations('ShippingQuote');
   const ui = useTranslations('MarketplaceListing');
   const [error, setError] = useState<string | null>(null);
   // Local cache answers `null` instantly for a listing this device has never
@@ -304,21 +304,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // with neither takes no offers.
   const offersPhysical = shipsItem || methods.includes('pickup');
   const offersDigitalOnly = offersDigital && !offersPhysical;
-  const shippingCopy =
-    shipsItem && zoneShipping.status !== 'none'
-      ? formatZoneShipping(zoneShipping, price)
-      : formatListingShipping(record, methods);
-  const hasFreeShipping = shippingCopy === 'Shipping: free';
-  const flatShipping =
-    shipsItem && zoneShipping.status === 'none'
-      ? record.shippingOptions.find((option) => option.pricing === 'flat')
-      : undefined;
-  const shippingBadge =
-    hasFreeShipping || flatShipping?.price.amountMinor === 0
-      ? 'Shipping: Free'
-      : flatShipping
-        ? `Shipping: ${formatCommerceMoney(flatShipping.price, displayLocale)}`
-        : null;
+  const shipping = listingShippingInfo(record, methods, zoneShipping, price, displayLocale, shippingText);
   const sellerDisplayName = shop?.record.name ?? `${sellerPubky.slice(0, 10)}…`;
   const shipsToCountries = shopShipsToCountries(shop?.record);
   const recordQuantity = record.variants.reduce(
@@ -448,9 +434,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             <div>
               <div className="mb-3 flex flex-wrap gap-2">
                 <Badge variant="secondary">{formatCommerceCondition(record.condition)}</Badge>
-                {shippingBadge ? (
+                {shipping.badge ? (
                   <>
-                    <Badge variant="secondary">{shippingBadge}</Badge>
+                    <Badge variant="secondary">{shipping.text}</Badge>
                     {methods.includes('pickup') && <MarketplaceFulfillmentBadge methods={['pickup']} />}
                   </>
                 ) : (
@@ -505,9 +491,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 money={displayPrice}
                 className="text-base font-medium text-muted-foreground"
               />
-              {!shippingBadge && (
+              {!shipping.badge && (
                 <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                  {shippingCopy}
+                  {shipping.text}
                 </Typography>
               )}
               {shipsItem && shipsToCountries && zoneShipping.status === 'none' && (
@@ -516,7 +502,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   className="mt-1 text-sm text-muted-foreground"
                   data-testid="marketplace-listing-ships-to"
                 >
-                  {ui('shipsTo')} {formatShipsToCountries(shipsToCountries)}
+                  {shippingText('shipsTo', { countries: formatShipsToCountries(shipsToCountries, displayLocale) })}
                 </Typography>
               )}
               {negotiation.projection?.auction && (
@@ -894,54 +880,53 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
 function formatZoneShipping(
   state: Exclude<ListingShippingPreviewState, { status: 'none' }>,
   asset: { currency: string; exponent: number },
+  locale: string,
+  t: ShippingText,
 ): string {
-  if (state.status === 'loading') return 'Shipping: loading prices';
-  if (state.status === 'unreadable') return 'Shipping: prices could not be loaded';
-  if (state.status === 'asset-mismatch') return 'Shipping: the seller’s rates use a different currency than the item';
+  if (state.status === 'loading') return t('previewLoading');
+  if (state.status === 'unreadable') return t('previewUnreadable');
+  if (state.status === 'asset-mismatch') return t('previewCurrency');
   const { destination, countries } = state.preview;
   if (destination) {
-    const name = countryDisplayName(destination.country);
+    const country = countryDisplayName(destination.country, locale);
     if (destination.quotes === null) {
-      return countries === null || countries.length === 0
-        ? `Does not ship to ${name}`
-        : `Does not ship to ${name}. Ships to: ${formatShipsToCountries(countries)}`;
+      return countries?.length
+        ? t('otherCountries', { country, countries: formatShipsToCountries(countries, locale) })
+        : t('unavailable', { country });
     }
-    return `One item to ${name}: ${destination.quotes
+    const rates = destination.quotes
       .map((quote) => {
-        const days =
-          quote.estimatedMinDays === quote.estimatedMaxDays
-            ? `${quote.estimatedMinDays} days`
-            : `${quote.estimatedMinDays}-${quote.estimatedMaxDays} days`;
         const price =
           quote.amountMinor === 0
-            ? 'free'
-            : formatCommerceMoney({
-                amountMinor: quote.amountMinor,
-                currency: asset.currency,
-                exponent: asset.exponent,
-              });
-        return `${quote.label} ${price}, ${days}`;
+            ? t('free')
+            : formatCommerceMoney({ ...asset, amountMinor: quote.amountMinor }, locale);
+        return `${quote.label} ${price}, ${formatShippingEstimate(quote, t)}`;
       })
-      .join(' · ')}. Final shipping is set at checkout.`;
+      .join(' · ');
+    return t('oneItem', { country, rates });
   }
-  if (countries === null) return 'Shipping: price depends on your country';
-  return countries.length === 0 ? 'Does not ship to any country' : `Ships to: ${formatShipsToCountries(countries)}`;
+  if (countries === null) return t('depends');
+  return countries.length ? t('shipsTo', { countries: formatShipsToCountries(countries, locale) }) : t('noCountry');
 }
 
-function formatListingShipping(
+function listingShippingInfo(
   record: CommerceListingRecord,
   methods: readonly MarketplaceFulfillmentMethod[],
-): string {
-  if (!methods.includes('shipping')) return methods.includes('pickup') ? 'Local pickup only' : 'Digital delivery';
+  zoneShipping: ListingShippingPreviewState,
+  asset: { currency: string; exponent: number },
+  locale: string,
+  t: ShippingText,
+): { text: string; badge: boolean } {
+  if (!methods.includes('shipping'))
+    return { text: t(methods.includes('pickup') ? 'pickupOnly' : 'digital'), badge: false };
+  if (zoneShipping.status !== 'none') return { text: formatZoneShipping(zoneShipping, asset, locale, t), badge: false };
+
   const flat = record.shippingOptions.find((option) => option.pricing === 'flat');
-  if (flat) return `Shipping: ${formatShippingOption(flat)} ${formatCommerceMoney(flat.price)}`;
-
-  const free = record.shippingOptions.find((option) => option.pricing === 'free');
-  if (free) return 'Shipping: free';
-
-  return 'Shipping: calculated at checkout';
-}
-
-function formatShippingOption(option: CommerceShippingOption): string {
-  return option.label.endsWith(':') ? option.label.slice(0, -1) : option.label;
+  if (flat) {
+    const text =
+      flat.price.amountMinor === 0 ? t('freeBadge') : t('flatRate', { rate: formatCommerceMoney(flat.price, locale) });
+    return { text, badge: true };
+  }
+  if (record.shippingOptions.some((option) => option.pricing === 'free')) return { text: t('freeBadge'), badge: true };
+  return { text: t('checkoutRate'), badge: false };
 }

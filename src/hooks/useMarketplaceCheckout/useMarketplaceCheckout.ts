@@ -84,21 +84,18 @@ import {
   marketplaceCheckoutSchema,
 } from './useMarketplaceCheckout.types';
 
+const BLOCKED_SHIPPING_MESSAGE: Record<Exclude<ShippingGroupView['state']['status'], 'ready'>, string> = {
+  loading: 'orderLoading',
+  unreadable: 'orderUnreadable',
+  'asset-mismatch': 'orderCurrency',
+  'needs-destination': 'needs-destination',
+  refused: 'orderCountry',
+};
+
 /**
  * The bare (non-owner-prefixed) address id the controller works with — the
  * stored primary key is `${owner_id}:${addressId}`.
  */
-/** Why an order with zone-priced shipping cannot be sent yet, in words the buyer can act on. */
-const ZONE_SHIPPING_BLOCKED_COPY: Record<ShippingGroupView['state']['status'], string> = {
-  loading: 'Shipping prices are still loading. Try again in a moment.',
-  unreadable: 'A seller’s shipping prices could not be read. Nothing was reserved. Try again in a moment.',
-  'asset-mismatch':
-    'A seller’s shipping rates are priced in a different currency than their item, so it cannot ship yet.',
-  'needs-destination': 'Enter your delivery country to see shipping prices.',
-  refused: 'A seller in your cart does not ship to that country. Choose another address or remove their items.',
-  ready: '',
-};
-
 function bareAddressId(address: CommerceDeliveryAddressModelSchema): string {
   return address.id.slice(address.owner_id.length + 1);
 }
@@ -252,6 +249,7 @@ export function useMarketplaceCheckout(
 } {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('useMarketplaceCheckout');
+  const shippingText = useTranslations('ShippingQuote');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Connecting a session replaces this store object; the flag below clears so
   // the cart's session-required card disappears without a submit attempt.
@@ -787,7 +785,9 @@ export function useMarketplaceCheckout(
       if (!priced.ok) {
         toast({
           variant: 'error',
-          description: priced.code ? orderQuoteRefusalCopy(priced.code) : ZONE_SHIPPING_BLOCKED_COPY[priced.reason],
+          description: priced.code
+            ? orderQuoteRefusalCopy(priced.code, shippingText)
+            : shippingText(BLOCKED_SHIPPING_MESSAGE[priced.reason]),
         });
         return { ok: false };
       }

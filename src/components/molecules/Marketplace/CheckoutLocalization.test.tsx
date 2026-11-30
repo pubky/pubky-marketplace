@@ -26,7 +26,7 @@ it('names private sellers and explains their role on the listing in Spanish', ()
 
 it.each([
   [1, 'Carrito'],
-  [2, 'Confirmación del pedido'],
+  [2, 'Revisión del pedido'],
   [3, 'Pago'],
 ] as const)('announces step %i in Spanish', (step, label) => {
   render(
@@ -35,4 +35,13 @@ it.each([
     </NextIntlClientProvider>,
   );
   expect(screen.getByRole('group')).toHaveAccessibleName(new RegExp(label + '$'));
+});
+
+it('announces payment confirmation once the checkout is complete', () => {
+  render(
+    <NextIntlClientProvider locale="es" messages={spanish} timeZone="UTC">
+      <MarketplaceCheckoutSteps currentStep={3} completed />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByRole('group')).toHaveAccessibleName('Pago confirmado');
 });
