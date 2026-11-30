@@ -313,6 +313,38 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   }
 
   /**
+   * A reconnect (Bitcoin or USDT) of a creator Paykit said it held, timed out with no callback: Paykit may have lost
+   * the creator since and refused the page (400). Asks again and returns `true` when it did; only a definite no leaves
+   * the reconnect for a fresh setup, and a check that cannot answer keeps the reconnect.
+   */
+  function recheckHeldCreatorOnTimeout(state: string): boolean {
+    if (
+      getPaykitServerApi() !== 'upstream' ||
+      !currentUserPubky ||
+      paykitCreatorHeld?.creator !== currentUserPubky ||
+      !paykitCreatorHeld.held
+    ) {
+      return false;
+    }
+    const creator = currentUserPubky;
+    void CommerceController.isPaykitCreatorHeld(creator)
+      .then(
+        (held) => held,
+        () => true,
+      )
+      .then((held) => {
+        if (paykitSetupGenerationRef.current !== state) return;
+        if (held) {
+          showSetupFailure('timeout');
+          return;
+        }
+        setPaykitCreatorHeld({ creator, held: false });
+        setPaykitSetupStatus('creator-gone');
+      });
+    return true;
+  }
+
+  /**
    * Confirms a Bitcoin setup against a fresh read; an unknown answer is re-read, never re-authorized. A callback that
    * reported an error or an expiry is believed only when the service also says the account is not set up.
    */
@@ -352,31 +384,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
           });
           return;
         }
-        // A reconnect of a creator Paykit said it held, timed out with no callback: Paykit may have lost the creator
-        // since and refused the page (400). Ask again; only a definite no leaves the reconnect for a fresh setup.
-        if (
-          outcome === 'timeout' &&
-          paykitSetupMode === 'bitcoin-reconnect' &&
-          getPaykitServerApi() === 'upstream' &&
-          currentUserPubky &&
-          paykitCreatorHeld?.creator === currentUserPubky &&
-          paykitCreatorHeld.held
-        ) {
-          const creator = currentUserPubky;
-          void CommerceController.isPaykitCreatorHeld(creator)
-            .then(
-              (held) => held,
-              () => true,
-            )
-            .then((held) => {
-              if (paykitSetupGenerationRef.current !== state) return;
-              if (held) {
-                showSetupFailure('timeout');
-                return;
-              }
-              setPaykitCreatorHeld({ creator, held: false });
-              setPaykitSetupStatus('creator-gone');
-            });
+        if (outcome === 'timeout' && paykitSetupMode === 'bitcoin-reconnect' && recheckHeldCreatorOnTimeout(state)) {
           return;
         }
         showSetupFailure(outcome);
@@ -400,7 +408,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
         return;
       }
       if (outcome === 'finished') setPaykitSetupStatus('usdt-missing');
-      else showSetupFailure(outcome);
+      else if (outcome !== 'timeout' || !recheckHeldCreatorOnTimeout(state)) showSetupFailure(outcome);
     });
   }
 
@@ -524,11 +532,17 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   );
 
   const paypalStatus = derivePaypalStatus(payments.config);
-  const usdtReadiness = deriveUsdtSellerReadiness(serverConfig ?? {});
   const upstreamPaykit = getPaykitServerApi() === 'upstream';
   // What Paykit itself said about this seller since the page loaded: `true` held, `false` gone, `undefined` not asked.
   const paykitHeldPerPaykit =
     currentUserPubky !== null && paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
+  // `usdt_setup_action: reconnect` is the same history as Bitcoin's: Paykit saying it no longer holds the creator
+  // outranks it, since `/setup/reconnect?asset=USDT` answers 400 for it. The fresh setup adds the USDT address too.
+  const serviceUsdtReadiness = deriveUsdtSellerReadiness(serverConfig ?? {});
+  const usdtReadiness =
+    serviceUsdtReadiness === 'reconnect' && upstreamPaykit && paykitHeldPerPaykit === false
+      ? 'setup'
+      : serviceUsdtReadiness;
   // Upstream Paykit refuses a second initial setup for an account it holds. A connected wallet reconnects, and so
   // does a seller the service says Paykit holds (`bitcoin_setup_action`): their reconnect stopped after Paykit
   // stored the credentials, so every rail reads as not set up until it completes. Paykit saying it no longer holds the
