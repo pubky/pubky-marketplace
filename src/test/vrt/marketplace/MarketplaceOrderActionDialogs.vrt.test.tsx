@@ -67,6 +67,16 @@ const fixtures = vi.hoisted(async () => {
   };
 });
 
+// The review scenes use the order's published reviews and have no pending local changes.
+vi.mock('@/controllers/commerce/commerce', () => ({
+  CommerceController: {
+    getMarketplaceBandConsent: async () => null,
+    getOwnMarketplaceOrderReviews: async () => [],
+    getAwaitingReleaseOwnMarketplaceReviews: async () => [],
+    getManualReviewRemovals: async () => [],
+  },
+}));
+
 async function openDialog(trigger: { click: () => Promise<void> }) {
   await trigger.click();
   await vi.waitFor(() => {
@@ -293,7 +303,10 @@ describe('Marketplace order action dialogs — visual regression', () => {
     await expect(screen.getByTestId('dialog-content')).toMatchScreenshot('dialog-order-cancel-shipping-open-desktop');
   });
 
-  it('renders the full desktop viewport with the shipping cancellation dialog open', async () => {
+  it.each([
+    { layout: 'desktop', viewport: { width: 1280, height: 900 } },
+    { layout: 'mobile', viewport: { width: 375, height: 812 } },
+  ])('renders the unpaid shipping cancellation dialog in the $layout viewport', async ({ layout, viewport }) => {
     const { pendingShippingOrder } = await fixtures;
 
     const screen = await renderForVRT(
@@ -305,11 +318,11 @@ describe('Marketplace order action dialogs — visual regression', () => {
           actOnOrder={async () => false}
         />
       </ActionsHarness>,
-      { viewport: { width: 1280, height: 900 } },
+      { viewport },
     );
     await openDialog(screen.getByRole('button', { name: 'Cancel checkout' }));
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
-      'dialog-order-cancel-shipping-open-desktop-viewport',
+      `dialog-order-cancel-shipping-open-${layout}-viewport`,
     );
   });
 });

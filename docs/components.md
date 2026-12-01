@@ -176,14 +176,16 @@ Use [`toast()`](../src/components/molecules/Toaster/toast.ts) from `@/molecules/
 
 ### Variants (`ToastVariant`)
 
-| Variant   | Use for                                          |
-| --------- | ------------------------------------------------ |
-| `default` | Success, confirmation, neutral completion        |
-| `error`   | Failures, validation errors, caught exceptions   |
-| `warning` | Caution, rate limits, recoverable problems       |
-| `info`    | Informational feedback, including clipboard copy |
+| Variant   | Use for                                           |
+| --------- | ------------------------------------------------- |
+| `default` | Success, confirmation, neutral completion         |
+| `error`   | Failures, validation errors, caught exceptions    |
+| `warning` | Caution, rate limits, recoverable problems        |
+| `info`    | Informational feedback, including ordinary copies |
 
 Omit `title` on an error toast to display the fallback “Error”. Icons are custom filled shapes in `Toast.icons.tsx`, wired through `TOAST_ICONS` in `Toast.variants.ts`.
+
+When the buyer copies their public Pubky in Connect Bitkit, use the default success toast with the full copied key as its description and no OK button. Other clipboard messages omit the copied value.
 
 ### Calling `toast()`
 
