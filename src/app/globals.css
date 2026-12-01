@@ -138,8 +138,7 @@ body {
    * Translucent chrome fill for outline-style controls (nav buttons, FAB,
    * sidebar "See all"). Mirrors the Figma variable
    * `custom/background dark:input\30`: a faint white wash in dark mode and
-   * the opaque card surface in light mode, so these controls read lighter
-   * than the grey light page. Hover follows `custom/accent dark:input\50`.
+   * the opaque page surface in light mode. Hover follows `custom/accent dark:input\50`.
    * Dark values are the `bg-white/5`, `/10` and `/12` mixes. They mix `var(--color-white)`
    * rather than a literal so the CSS minifier cannot pre-resolve them into a different colour.
    */
@@ -147,11 +146,11 @@ body {
   --glass-hover: color-mix(in oklab, var(--color-white) 10%, transparent);
   /**
    * Outline buttons and checkbox/radio wells share Figma’s 4.5% white wash.
-   * Light mode uses the card surface, so these buttons read lighter than the page.
+   * Light mode uses the page surface (`#ffffff`).
    */
   --button-outline: color-mix(in oklab, var(--color-white) 4.5%, transparent);
   /** Surface of the post action pills (tag / reply / repost / save / more): secondary in dark, page in light. */
-  /** Surface of a post or link embedded in a post (repost preview, link preview): muted in dark, page in light. */
+  /** Surface of a post or link embedded in a post (repost preview, link preview): muted in both themes. */
   --embed: var(--muted);
   /**
    * Shop status text. `warning` is inline alert and form error text; `notice` is the body of
@@ -385,48 +384,48 @@ body {
  * Light theme, shared with pubky-app: `ThemeSync` (and the pre-paint script before it)
  * adds `light` to <html> when pubky-app's `pubky-theme` preference resolves to light.
  * Values come from the Figma "Pubky SHADCN" library, mode "Light" (Feed - Column -
- * 1280px (Light Mode) frame), and match pubky-app's `.light` block token for token.
+ * 1280px (Light Mode) frame), and match pubky-app's `.light` block (with Market's
+ * darkened `--muted-foreground` and Market-specific semantic tokens preserved for AA contrast).
  * Tokens the frame does not exercise (primary, accent, popover, toast, search chrome)
  * mirror the dark scale so hover/active states keep the same relative contrast.
  */
 .light {
   color-scheme: light;
-  --background: #eeeef6;
+  --background: #ffffff;
   --foreground: #303034;
-  --card: #ffffff;
+  --card: #f8f8fc;
   --card-foreground: #303034;
   --popover: #ffffff;
   --popover-foreground: #303034;
   --primary: #48484f;
   --primary-foreground: #eeeef6;
-  --secondary: #d4d4db;
+  --secondary: #eeeef6;
   --secondary-foreground: #1d1d20;
-  --muted: #d4d4db;
+  --muted: #eeeef6;
   --muted-foreground: #5f5f64;
-  --accent: #c4c4cc;
+  --accent: #d4d4db;
   --accent-foreground: #303034;
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0.013 17.38);
-  --border: #babac1;
+  --border: #d4d4db;
   --input: #babac1;
-  --ring: oklch(0.55 0.008 286.145);
-  --sidebar-background: #ffffff;
-  --sidebar: #ffffff;
+  --ring: #89898f;
+  --sidebar-background: #eeeef6;
+  --sidebar: #eeeef6;
   --sidebar-foreground: #303034;
   --sidebar-primary: #88ad00;
   --sidebar-primary-foreground: #303034;
   --sidebar-accent: #d4d4db;
   --sidebar-accent-foreground: #303034;
-  --sidebar-border: #babac1;
-  --sidebar-ring: oklch(0.55 0.008 274.863);
+  --sidebar-border: #d4d4db;
+  --sidebar-ring: #89898f;
   --brand: #88ad00;
   /* `#88ad00` is below AA as text on the light surfaces and brand tints; fills keep it. */
   --brand-text: #4c6300;
   --foreground-strong: var(--foreground);
-  --glass: var(--card);
+  --glass: var(--background);
   --glass-hover: var(--accent);
-  --button-outline: var(--card);
-  --embed: var(--background);
+  --button-outline: var(--background);
   --warning-foreground: var(--color-amber-800);
   --notice-foreground: var(--color-amber-800);
   --brand-foreground: #1d1d20;
@@ -438,9 +437,9 @@ body {
   --toast-action-muted: #f4f4f9;
   --toast-action-muted-hover-border: #e4e4ec;
   --transparent: rgb(255 255 255 / 0);
-  --search-closed-from: #eeeef6;
-  --search-closed-to: #dfdfe7;
-  --search-expanded-fade: rgb(238 238 246 / 0.5);
+  --search-closed-from: #ffffff;
+  --search-closed-to: #efefef;
+  --search-expanded-fade: rgb(255 255 255 / 0.5);
   /* Figma `shadow/*` colour: the dark-mode solid black reads as a smudge on the light page. */
   --search-expanded-shadow: rgb(5 5 10 / 0.25);
 }
@@ -455,10 +454,10 @@ body {
   /*
     emoji-mart paints its search field and dividers with `--color-border`, which Tailwind
     also defines as the opaque border token. On the white light picker that reads as a heavy
-    grey slab, so hand it the page surface (and the accent on hover) instead.
+    grey slab, so hand it the muted surface (and the accent on hover) instead.
   */
   .light em-emoji-picker {
-    --color-border: var(--background);
+    --color-border: var(--muted);
     --color-border-over: var(--accent);
   }
 }

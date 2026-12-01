@@ -38,7 +38,7 @@ const RadioGroupItem = React.forwardRef<React.ComponentRef<typeof RadioGroupPrim
         aria-describedby={descriptionId}
         className={cn(
           'peer size-4 shrink-0 rounded-full',
-          'border border-border bg-button-outline shadow-sm',
+          'border border-border bg-button-outline shadow-sm [.light_&]:shadow-none',
           'transition-colors',
           'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
           'disabled:cursor-not-allowed disabled:opacity-50',

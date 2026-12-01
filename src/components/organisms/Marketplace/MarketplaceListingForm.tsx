@@ -1226,7 +1226,7 @@ function MobileSectionStepper({
 
   return (
     <div
-      className="sticky top-(--header-offset-mobile) z-10 flex flex-col gap-3 rounded-md border bg-background/95 p-3 shadow-sm backdrop-blur lg:hidden"
+      className="sticky top-(--header-offset-mobile) z-10 flex flex-col gap-3 rounded-md border bg-background/95 p-3 shadow-sm backdrop-blur lg:hidden [.light_&]:shadow-none"
       data-testid="listing-mobile-stepper"
     >
       <div className="flex items-center justify-between gap-3">

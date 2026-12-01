@@ -808,7 +808,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               <div className="grid gap-3 sm:grid-cols-2">
                 <MarketplaceListingSpecifics record={record} />
                 {(shipsItem || methods.includes('pickup')) && (
-                  <div className="flex items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm">
+                  <div className="flex items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm [.light_&]:shadow-none">
                     <MapPin className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-col gap-1">
                       <Typography as="p" className="text-sm leading-5 font-semibold">
@@ -821,7 +821,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     </div>
                   </div>
                 )}
-                <details className="group/signature rounded-md bg-card text-card-foreground shadow-sm">
+                <details className="group/signature rounded-md bg-card text-card-foreground shadow-sm [.light_&]:shadow-none">
                   <summary className="flex cursor-pointer list-none items-start gap-3 rounded-md p-5 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                     <ShieldCheck className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -842,7 +842,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   </p>
                 </details>
                 {record.package && (
-                  <div className="flex items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm">
+                  <div className="flex items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm [.light_&]:shadow-none">
                     <Package className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-col gap-1">
                       <Typography as="p" className="text-sm leading-5 font-semibold">
@@ -856,7 +856,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   </div>
                 )}
                 {record.tags.length > 0 && (
-                  <div className="marketplace-item-details flex min-w-0 items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm">
+                  <div className="marketplace-item-details flex min-w-0 items-start gap-3 rounded-md bg-card p-6 text-card-foreground shadow-sm [.light_&]:shadow-none">
                     <Hash className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <Heading level={2} size="sm" className="text-sm leading-5 font-semibold">

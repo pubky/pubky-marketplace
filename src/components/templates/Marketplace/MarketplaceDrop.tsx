@@ -254,7 +254,10 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
       )}
 
       {isEnded && projection && (
-        <section aria-label="Drop archive" className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+        <section
+          aria-label="Drop archive"
+          className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
+        >
           <Heading level={2} size="md" className="flex items-center gap-2">
             <Archive className="size-5 text-muted-foreground" />
             {DROP_ENDED_LABELS[state as keyof typeof DROP_ENDED_LABELS]}

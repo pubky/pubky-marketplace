@@ -142,7 +142,7 @@ export function MarketplaceReviewsSection({
       className={cn(
         'flex w-full gap-3',
         infoCard
-          ? 'marketplace-item-details min-w-0 items-start rounded-md bg-card p-5 text-card-foreground shadow-sm sm:col-span-2'
+          ? 'marketplace-item-details min-w-0 items-start rounded-md bg-card p-5 text-card-foreground shadow-sm sm:col-span-2 [.light_&]:shadow-none'
           : 'flex-col',
         className,
       )}

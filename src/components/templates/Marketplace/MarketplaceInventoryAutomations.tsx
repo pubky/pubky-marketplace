@@ -93,7 +93,7 @@ export function MarketplaceInventoryAutomations() {
                 </Typography>
               )}
 
-              <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+              <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
                 <Heading level={2} size="md" className="mb-3">
                   Sessions
                 </Heading>
@@ -150,7 +150,7 @@ export function MarketplaceInventoryAutomations() {
                 </SettingsSectionContent>
               </section>
 
-              <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+              <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
                 <Heading level={2} size="md" className="mb-3">
                   Webhooks
                 </Heading>
