@@ -111,8 +111,38 @@ heavy_check_lockfile() {
   fi
 }
 
+heavy_sigpipe_probe_inherited_ign() {
+  # In a non-interactive POSIX/Bash shell, a signal inherited as SIG_IGN at
+  # execve entry cannot be trapped, so `trap ":" PIPE` leaves `trap -p PIPE`
+  # without `:` (empty on Bash 3.2, `trap -- '' SIGPIPE` on Bash 4+).
+  BASH_ENV= "${BASH:-bash}" -c '
+    trap ":" PIPE 2>/dev/null || true
+    case "$(trap -p PIPE 2>/dev/null || true)" in
+      *":"*) exit 1 ;;
+      *) exit 0 ;;
+    esac
+  '
+}
+
+heavy_sigpipe_ignored() {
+  local p
+  p="$(trap -p PIPE 2>/dev/null || true)"
+  case "$p" in
+    "trap -- '' SIGPIPE"|"trap -- '' PIPE")
+      return 0
+      ;;
+  esac
+  if [ -n "$p" ]; then
+    return 1
+  fi
+  if [ "${BASH_VERSINFO[0]:-0}" -ge 4 ]; then
+    return 1
+  fi
+  heavy_sigpipe_probe_inherited_ign
+}
+
 heavy_with_lock() {
-  local do_exec=0 mode lockfile backend="${HEAVY_LOCK_BACKEND:-auto}"
+  local do_exec=0 mode lockfile backend="${HEAVY_LOCK_BACKEND:-auto}" sigpipe_ign=0
   if [ "${1:-}" = "--exec" ]; then
     do_exec=1
     shift
@@ -144,12 +174,15 @@ heavy_with_lock() {
       fi
       ;;
     python3)
+      if heavy_sigpipe_ignored; then
+        sigpipe_ign=1
+      fi
       set -- python3 -c '
 import errno, fcntl, os, signal, stat, subprocess, sys
 
 def main():
-    mode, lockfile = sys.argv[1], sys.argv[2]
-    cmd = sys.argv[3:]
+    mode, lockfile, sigpipe_ign = sys.argv[1], sys.argv[2], sys.argv[3]
+    cmd = sys.argv[4:]
     if not cmd:
         return 1
     oflags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -184,8 +217,13 @@ def main():
                 signal.signal(sig, forward)
         if pending_sig is not None:
             return 128 + pending_sig
+        preexec = None
+        if sigpipe_ign == "1" and hasattr(signal, "SIGPIPE"):
+            def ignore_sigpipe():
+                signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+            preexec = ignore_sigpipe
         try:
-            proc = subprocess.Popen(cmd, close_fds=False)
+            proc = subprocess.Popen(cmd, close_fds=False, preexec_fn=preexec)
         except FileNotFoundError:
             return 127
         except PermissionError:
@@ -213,7 +251,7 @@ def main():
         os.close(fd)
 
 sys.exit(main())
-' "$mode" "$lockfile" "$@"
+' "$mode" "$lockfile" "$sigpipe_ign" "$@"
       ;;
     *)
       echo "heavy-lock: unknown lock backend: $backend" >&2
@@ -410,20 +448,30 @@ heavy_finish_signal() {
   fi
 }
 
-heavy_arm_traps() {
-  # Bash 4+ reports the parent shell's traps from `trap -p` inside a subshell
-  # even though subshells reset traps on fork. Only save and restore traps at
-  # the top-level shell so a backgrounded `run_heavy ... &` cannot re-arm and
-  # fire the caller's EXIT/signal traps.
+heavy_flush_subshell_traps() {
+  local sig
   if [ "${BASH_SUBSHELL:-0}" -eq 0 ]; then
-    HEAVY_SAVED_EXIT=$(trap -p EXIT || true)
-    HEAVY_SAVED_INT=$(trap -p INT || true)
-    HEAVY_SAVED_TERM=$(trap -p TERM || true)
-  else
-    HEAVY_SAVED_EXIT=""
-    HEAVY_SAVED_INT=""
-    HEAVY_SAVED_TERM=""
+    return 0
   fi
+  # Bash 4+ reports the parent shell's caught traps from `trap -p` inside a
+  # subshell until the first trap modification in that subshell flushes them.
+  # Resetting a signal that is already unset triggers that flush with no side
+  # effect while preserving every locally installed subshell trap (even when
+  # identical to the parent's) and every inherited SIG_IGN disposition.
+  for sig in USR2 USR1 WINCH CONT HUP QUIT ALRM XCPU XFSZ VTALRM PROF URG TTIN TTOU TSTP CHLD TERM INT EXIT; do
+    if trap -p "$sig" >/dev/null 2>&1 && [ -z "$(trap -p "$sig" 2>/dev/null || true)" ]; then
+      if trap - "$sig" 2>/dev/null; then
+        return 0
+      fi
+    fi
+  done
+}
+
+heavy_arm_traps() {
+  heavy_flush_subshell_traps
+  HEAVY_SAVED_EXIT=$(trap -p EXIT || true)
+  HEAVY_SAVED_INT=$(trap -p INT || true)
+  HEAVY_SAVED_TERM=$(trap -p TERM || true)
   trap 'heavy_finish_exit' EXIT
   trap 'heavy_finish_signal INT' INT
   trap 'heavy_finish_signal TERM' TERM
@@ -606,7 +654,15 @@ heavy_run_in_slot() {
     shift
     printf "%s\n" "$1" >&2
     shift
-    exec "$@"
+    [ "$#" -gt 0 ] || exit 1
+    case "$(builtin type -t -- "$1" 2>/dev/null || true)" in
+      builtin|function)
+        "$@"
+        ;;
+      *)
+        exec -- "$@"
+        ;;
+    esac
   ' _ "$marker" "$hold_msg" "$@" <&0 &
   holder_pid=$!
   if [ "$had_m" = 1 ]; then

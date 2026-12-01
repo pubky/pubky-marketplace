@@ -1281,4 +1281,477 @@ for bad_floor in abc -5 "10 GiB"; do
 done
 echo "non-numeric disk floor refusal ok"
 
+# Subshell trap preservation regression: locally installed EXIT/INT/TERM traps
+# inside a subshell must survive run_heavy, while backgrounded and bare-subshell
+# invocations without local traps must never re-arm or fire the parent shell's
+# cleanup handlers.
+subshell_traps_preserved() {
+  local backend="$1"
+  local logdir log_local log_term log_same log_bg term_st
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  # 1. Subshell-installed EXIT trap survives run_heavy (even when parent also has EXIT/TERM).
+  log_local="$logdir/local.log"
+  : > "$log_local"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      log="$2"
+      trap "printf P_EXIT: >> \"$log\"" EXIT
+      trap "printf P_TERM: >> \"$log\"" TERM
+      (
+        trap "printf S_EXIT: >> \"$log\"" EXIT
+        run_heavy node /usr/bin/true
+      )
+      [ "$(cat "$log")" = "S_EXIT:" ] || exit 91
+    ' _ "$DIR/heavy-lock.sh" "$log_local" \
+    >"$logdir/local.out" 2>"$logdir/local.err" \
+    || fail "subshell-traps ($backend): local EXIT test failed: $(cat "$logdir/local.err")"
+  [ "$(cat "$log_local")" = "S_EXIT:P_EXIT:" ] \
+    || fail "subshell-traps ($backend): unexpected local EXIT log: $(cat "$log_local")"
+
+  # 2. Subshell-installed TERM and INT traps survive run_heavy and TERM fires afterward.
+  log_term="$logdir/term.log"
+  : > "$log_term"
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      log="$2"
+      pidf="$3"
+      trap "printf P_TERM: >> \"$log\"" TERM
+      set +e
+      (
+        trap "printf S_INT: >> \"$log\"" INT
+        trap "printf S_TERM: >> \"$log\"; exit 42" TERM
+        run_heavy node /usr/bin/true
+        case "$(trap -p INT || true)" in
+          *S_INT:*) ;;
+          *) exit 92 ;;
+        esac
+        sh -c "echo \$PPID" > "$pidf"
+        sub_pid="$(tr -cd 0-9 < "$pidf")"
+        kill -s TERM "$sub_pid"
+        exit 93
+      )
+      exit $?
+    ' _ "$DIR/heavy-lock.sh" "$log_term" "$logdir/term.pid" \
+    >"$logdir/term.out" 2>"$logdir/term.err"
+  term_st=$?
+  set -e
+  [ "$term_st" = 42 ] \
+    || fail "subshell-traps ($backend): local TERM handler expected exit 42, got $term_st ($(cat "$logdir/term.err"))"
+  [ "$(cat "$log_term")" = "S_TERM:" ] \
+    || fail "subshell-traps ($backend): unexpected local TERM log: $(cat "$log_term")"
+
+  # 3. Subshell-installed EXIT trap with identical command string to parent still runs.
+  log_same="$logdir/same.log"
+  : > "$log_same"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      log="$2"
+      trap "printf SAME: >> \"$log\"" EXIT
+      (
+        trap "printf SAME: >> \"$log\"" EXIT
+        run_heavy node /usr/bin/true
+      )
+      [ "$(cat "$log")" = "SAME:" ] || exit 94
+    ' _ "$DIR/heavy-lock.sh" "$log_same" \
+    >"$logdir/same.out" 2>"$logdir/same.err" \
+    || fail "subshell-traps ($backend): identical EXIT test failed: $(cat "$logdir/same.err")"
+  [ "$(cat "$log_same")" = "SAME:SAME:" ] \
+    || fail "subshell-traps ($backend): unexpected identical EXIT log: $(cat "$log_same")"
+
+  # 4. Backgrounded run_heavy and bare subshell without local traps must never fire parent cleanup.
+  log_bg="$logdir/bg.log"
+  : > "$log_bg"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      log="$2"
+      trap "printf P_EXIT: >> \"$log\"" EXIT
+      trap "printf P_TERM: >> \"$log\"" TERM
+      run_heavy node /usr/bin/true &
+      wait "$!"
+      (
+        run_heavy node /usr/bin/true
+      )
+      [ ! -s "$log" ] || exit 95
+    ' _ "$DIR/heavy-lock.sh" "$log_bg" \
+    >"$logdir/bg.out" 2>"$logdir/bg.err" \
+    || fail "subshell-traps ($backend): parent trap leaked into background/subshell: $(cat "$log_bg")"
+  [ "$(cat "$log_bg")" = "P_EXIT:" ] \
+    || fail "subshell-traps ($backend): unexpected parent EXIT count: $(cat "$log_bg")"
+
+  echo "subshell-traps ($backend) ok"
+}
+
+echo "test: subshell-installed EXIT/INT/TERM traps are preserved without firing parent cleanup"
+if command -v flock >/dev/null 2>&1; then
+  subshell_traps_preserved flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  subshell_traps_preserved python3
+fi
+
+# Bash command resolution regression: shell builtins (such as `:` and `true`)
+# and exported functions (`export -f`) must work through run_heavy while
+# keeping exit codes (75, 127), inherited FDs, background-child lock release,
+# and no-continuation cancellation intact under both flock and python3.
+builtin_and_exported_function_resolution() {
+  local backend="$1"
+  local logdir out_fn out75 fd_in fd_out bg_pidf bg_pid elapsed_ms deadline
+  local cancel_ready cancel_leaked cancel_pid st
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  # 1. Shell builtins (`:`, `true`, `false`, `printf`).
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node : \
+    >"$logdir/colon.out" 2>"$logdir/colon.err" \
+    || fail "cmd-resolution ($backend): builtin ':' failed: $(cat "$logdir/colon.err")"
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node true \
+    >"$logdir/true.out" 2>"$logdir/true.err" \
+    || fail "cmd-resolution ($backend): builtin 'true' failed"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node false \
+    >"$logdir/false.out" 2>"$logdir/false.err"
+  st=$?
+  set -e
+  [ "$st" = 1 ] || fail "cmd-resolution ($backend): builtin 'false' expected 1, got $st"
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node printf '%s' builtin-ok \
+    >"$logdir/printf.out" 2>"$logdir/printf.err" \
+    || fail "cmd-resolution ($backend): builtin 'printf' failed"
+  [ "$(cat "$logdir/printf.out")" = "builtin-ok" ] \
+    || fail "cmd-resolution ($backend): unexpected printf output: $(cat "$logdir/printf.out")"
+
+  # 2. Exported functions (normal exit, exit 75 without retry, inherited FD 3).
+  out_fn="$logdir/fn.out"
+  out75="$logdir/fn75.out"
+  fd_in="$logdir/fd.in"
+  fd_out="$logdir/fd.out"
+  printf 'exported-fd-payload\n' > "$fd_in"
+
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      heavy_test_exported_fn() {
+        printf "fn:%s:%s" "$1" "$2" >> "$3"
+        return "$4"
+      }
+      heavy_test_fd_fn() {
+        local line
+        IFS= read -r line <&3
+        printf "%s\n" "$line" > "$1"
+      }
+      export -f heavy_test_exported_fn heavy_test_fd_fn
+      run_heavy node heavy_test_exported_fn alpha beta "$2" 0
+      set +e
+      run_heavy node heavy_test_exported_fn x y "$3" 75
+      st=$?
+      set -e
+      [ "$st" = 75 ] || exit 91
+      exec 3<"$4"
+      run_heavy node heavy_test_fd_fn "$5"
+      exec 3<&-
+    ' _ "$DIR/heavy-lock.sh" "$out_fn" "$out75" "$fd_in" "$fd_out" \
+    >"$logdir/fn.stdout" 2>"$logdir/fn.stderr" \
+    || fail "cmd-resolution ($backend): exported function failed: $(cat "$logdir/fn.stderr")"
+  [ "$(cat "$out_fn")" = "fn:alpha:beta" ] \
+    || fail "cmd-resolution ($backend): unexpected exported fn output: $(cat "$out_fn")"
+  [ "$(cat "$out75")" = "fn:x:y" ] \
+    || fail "cmd-resolution ($backend): exported fn exit 75 retried or corrupted: $(cat "$out75")"
+  [ "$(cat "$fd_out")" = "exported-fd-payload" ] \
+    || fail "cmd-resolution ($backend): exported fn lost inherited FD 3: $(cat "$fd_out")"
+  ls "$HEAVY_LOCK_DIR/node.q"/*.ticket >/dev/null 2>&1 \
+    && fail "cmd-resolution ($backend): leftover ticket after exported fn"
+
+  # 3. Exported function leaving a background sleeper still releases slot immediately.
+  bg_pidf="$logdir/fn-bg.pid"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      set -euo pipefail
+      source "$1"
+      heavy_test_bg_fn() {
+        sleep 5 >/dev/null 2>&1 &
+        printf "%s\n" "$!" > "$1"
+      }
+      export -f heavy_test_bg_fn
+      run_heavy node heavy_test_bg_fn "$2"
+    ' _ "$DIR/heavy-lock.sh" "$bg_pidf" \
+    >"$logdir/fnbg.out" 2>"$logdir/fnbg.err" \
+    || fail "cmd-resolution ($backend): exported bg fn failed"
+  bg_pid="$(tr -cd '0-9' < "$bg_pidf")"
+  [ -n "$bg_pid" ] || fail "cmd-resolution ($backend): missing exported bg sleeper pid"
+  track_pid_only "$bg_pid"
+  if command -v python3 >/dev/null 2>&1; then
+    elapsed_ms="$(
+      HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+        python3 - "$DIR/heavy-lock.sh" <<'PY'
+import subprocess, sys, time
+t0 = time.monotonic()
+res = subprocess.run(
+    ["bash", "-c", 'source "$1"; run_heavy node :', "_", sys.argv[1]],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+)
+elapsed_ms = int((time.monotonic() - t0) * 1000)
+if res.returncode != 0:
+    sys.stderr.write(f"rc={res.returncode}: {res.stderr}\n")
+    sys.exit(res.returncode)
+print(elapsed_ms)
+PY
+    )" || fail "cmd-resolution ($backend): follow-up builtin ':' failed"
+    [ "$elapsed_ms" -lt 2000 ] \
+      || fail "cmd-resolution ($backend): exported bg sleeper held slot (${elapsed_ms}ms)"
+  fi
+  kill "$bg_pid" 2>/dev/null || true
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$bg_pid"; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      kill -9 "$bg_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.05
+  done
+
+  # 4. Cancelling an exported function with SIGTERM must not run post-wait continuation.
+  cancel_ready="$logdir/fn-cancel.ready"
+  cancel_leaked="$logdir/fn-cancel.leaked"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    bash -c '
+      source "$1"
+      heavy_test_cancel_fn() {
+        printf ready > "$1"
+        sleep 10 | cat
+        printf leaked > "$2"
+      }
+      export -f heavy_test_cancel_fn
+      run_heavy vrt heavy_test_cancel_fn "$2" "$3"
+    ' _ "$DIR/heavy-lock.sh" "$cancel_ready" "$cancel_leaked" \
+    >"$logdir/fncancel.out" 2>"$logdir/fncancel.err" &
+  cancel_pid=$!
+  track "$cancel_pid"
+  wait_for "$cancel_ready" ready || fail "cmd-resolution ($backend): exported cancel fn did not start"
+  sleep 0.1
+  kill -s TERM "$cancel_pid"
+  set +e
+  wait "$cancel_pid"
+  st=$?
+  set -e
+  [ "$st" = 143 ] || fail "cmd-resolution ($backend): cancelled exported fn expected 143, got $st"
+  [ ! -e "$cancel_leaked" ] \
+    || fail "cmd-resolution ($backend): cancelled exported fn leaked continuation"
+  ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+    && fail "cmd-resolution ($backend): leftover ticket after cancelled exported fn"
+
+  # 5. Missing and dash-prefixed command names still exit 127 cleanly.
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node no-such-heavy-lock-command-xyz \
+    >"$logdir/missing.out" 2>"$logdir/missing.err"
+  st=$?
+  set -e
+  [ "$st" = 127 ] || fail "cmd-resolution ($backend): missing command expected 127, got $st"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node -nonexistent-heavy-lock-cmd \
+    >"$logdir/dash-missing.out" 2>"$logdir/dash-missing.err"
+  st=$?
+  set -e
+  [ "$st" = 127 ] \
+    || fail "cmd-resolution ($backend): dash-prefixed missing command expected 127, got $st"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    run_heavy node -l /usr/bin/true \
+    >"$logdir/dash-l.out" 2>"$logdir/dash-l.err"
+  st=$?
+  set -e
+  [ "$st" = 127 ] \
+    || fail "cmd-resolution ($backend): '-l /usr/bin/true' expected 127, got $st"
+  ls "$HEAVY_LOCK_DIR/node.q"/*.ticket >/dev/null 2>&1 \
+    && fail "cmd-resolution ($backend): leftover ticket after missing command"
+
+  echo "cmd-resolution ($backend) ok"
+}
+
+echo "test: builtins and exported functions work through run_heavy under flock and python3"
+if command -v flock >/dev/null 2>&1; then
+  builtin_and_exported_function_resolution flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  builtin_and_exported_function_resolution python3
+fi
+
+# SIGPIPE disposition regression: an explicitly ignored SIGPIPE (both in-shell
+# `trap "" PIPE` and execve-inherited SIG_IGN where Bash 3.2 prints empty
+# `trap -p PIPE`) must stay SIG_IGN in the wrapped process, while default and
+# caught SIGPIPE must deliver SIG_DFL (exit 141) under both flock and python3.
+sigpipe_disposition_parity() {
+  local backend="$1"
+  local logdir lockf ign_direct ign_run exec_ign_direct exec_ign_run dfl_direct dfl_run caught_run st
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+  lockf="$HEAVY_LOCK_DIR/sigpipe.lock"
+
+  # 1. In-shell ignored SIGPIPE (trap "" PIPE) survives SIGPIPE through heavy_with_lock and run_heavy.
+  ign_direct="$logdir/ign-direct"
+  ign_run="$logdir/ign-run"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      trap "" PIPE
+      heavy_with_lock try "$2" "${BASH:-bash}" -c '\''
+        kill -s PIPE "$$"
+        printf survived > "$1"
+      '\'' _ "$3"
+      run_heavy node "${BASH:-bash}" -c '\''
+        kill -s PIPE "$$"
+        printf survived > "$1"
+      '\'' _ "$4"
+    ' _ "$DIR/heavy-lock.sh" "$lockf" "$ign_direct" "$ign_run" \
+    >"$logdir/ign.out" 2>"$logdir/ign.err" \
+    || fail "sigpipe ($backend): trap \"\" PIPE command failed: $(cat "$logdir/ign.err")"
+  [ "$(cat "$ign_direct")" = "survived" ] \
+    || fail "sigpipe ($backend): heavy_with_lock did not preserve ignored SIGPIPE"
+  [ "$(cat "$ign_run")" = "survived" ] \
+    || fail "sigpipe ($backend): run_heavy did not preserve ignored SIGPIPE"
+
+  # 2. execve-inherited SIG_IGN (empty `trap -p PIPE` on Bash 3.2) survives SIGPIPE.
+  exec_ign_direct="$logdir/exec-ign-direct"
+  exec_ign_run="$logdir/exec-ign-run"
+  cat > "$logdir/exec-ign-runner.sh" <<'EOF'
+set -euo pipefail
+source "$1"
+heavy_with_lock try "$2" "${BASH:-bash}" -c '
+  kill -s PIPE "$$"
+  printf survived > "$1"
+' _ "$3"
+run_heavy node "${BASH:-bash}" -c '
+  kill -s PIPE "$$"
+  printf survived > "$1"
+' _ "$4"
+EOF
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      trap "" PIPE
+      exec "${BASH:-bash}" "$1" "$2" "$3" "$4" "$5"
+    ' _ "$logdir/exec-ign-runner.sh" "$DIR/heavy-lock.sh" "$lockf" "$exec_ign_direct" "$exec_ign_run" \
+    >"$logdir/exec-ign.out" 2>"$logdir/exec-ign.err" \
+    || fail "sigpipe ($backend): execve-inherited SIG_IGN command failed: $(cat "$logdir/exec-ign.err")"
+  [ "$(cat "$exec_ign_direct")" = "survived" ] \
+    || fail "sigpipe ($backend): heavy_with_lock did not preserve execve-inherited SIG_IGN"
+  [ "$(cat "$exec_ign_run")" = "survived" ] \
+    || fail "sigpipe ($backend): run_heavy did not preserve execve-inherited SIG_IGN"
+
+  # 3. Default SIGPIPE terminates wrapped Bash with exit 141 (SIGPIPE) without leaking.
+  dfl_direct="$logdir/dfl-direct"
+  dfl_run="$logdir/dfl-run"
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      heavy_with_lock try "$2" "${BASH:-bash}" -c '\''
+        kill -s PIPE "$$"
+        printf leaked > "$1"
+      '\'' _ "$3"
+    ' _ "$DIR/heavy-lock.sh" "$lockf" "$dfl_direct" \
+    >"$logdir/dfld.out" 2>"$logdir/dfld.err"
+  st=$?
+  set -e
+  [ "$st" = 141 ] || fail "sigpipe ($backend): default heavy_with_lock expected 141, got $st"
+  [ ! -e "$dfl_direct" ] || fail "sigpipe ($backend): default heavy_with_lock survived SIGPIPE"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy node "${BASH:-bash}" -c '\''
+        kill -s PIPE "$$"
+        printf leaked > "$1"
+      '\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$dfl_run" \
+    >"$logdir/dflr.out" 2>"$logdir/dflr.err"
+  st=$?
+  set -e
+  [ "$st" = 141 ] || fail "sigpipe ($backend): default run_heavy expected 141, got $st"
+  [ ! -e "$dfl_run" ] || fail "sigpipe ($backend): default run_heavy survived SIGPIPE"
+
+  # 4. Caught SIGPIPE handler in caller resets to SIG_DFL across exec (POSIX parity).
+  caught_run="$logdir/caught-run"
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      trap "echo caught >/dev/null" PIPE
+      run_heavy node "${BASH:-bash}" -c '\''
+        kill -s PIPE "$$"
+        printf leaked > "$1"
+      '\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$caught_run" \
+    >"$logdir/caught.out" 2>"$logdir/caught.err"
+  st=$?
+  set -e
+  [ "$st" = 141 ] || fail "sigpipe ($backend): caught PIPE caller expected child 141, got $st"
+  [ ! -e "$caught_run" ] || fail "sigpipe ($backend): caught PIPE caller leaked SIG_IGN"
+
+  echo "sigpipe ($backend) ok"
+}
+
+echo "test: ignored and default SIGPIPE dispositions are preserved under flock and python3"
+if command -v flock >/dev/null 2>&1; then
+  sigpipe_disposition_parity flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  sigpipe_disposition_parity python3
+fi
+
+echo "test: Bash 3.2 inherited-SIGPIPE probe distinguishes SIG_IGN from SIG_DFL and caught PIPE"
+set +e
+"${BASH:-bash}" -c 'source "$1"; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+st=$?
+set -e
+[ "$st" = 1 ] || fail "sigpipe-probe: SIG_DFL expected 1, got $st"
+
+set +e
+"${BASH:-bash}" -c 'source "$1"; trap "" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+st=$?
+set -e
+[ "$st" = 0 ] || fail "sigpipe-probe: in-shell SIG_IGN expected 0, got $st"
+
+set +e
+"${BASH:-bash}" -c '
+  trap "" PIPE
+  exec "${BASH:-bash}" -c '\''source "$1"; heavy_sigpipe_probe_inherited_ign'\'' _ "$1"
+' _ "$DIR/heavy-lock.sh"
+st=$?
+set -e
+[ "$st" = 0 ] || fail "sigpipe-probe: execve-inherited SIG_IGN expected 0, got $st"
+
+set +e
+"${BASH:-bash}" -c 'source "$1"; trap "echo caught >/dev/null" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+st=$?
+set -e
+[ "$st" = 1 ] || fail "sigpipe-probe: caught PIPE expected 1, got $st"
+echo "sigpipe-probe ok"
+
 echo "ALL OK"
