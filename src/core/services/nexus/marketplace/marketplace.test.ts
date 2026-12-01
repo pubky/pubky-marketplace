@@ -233,11 +233,11 @@ describe('NexusMarketplaceService', () => {
     });
   });
 
-  it('reads shop reputation via cached retrying queryNexusIfFound so 404 resolves null while transient errors retry', async () => {
+  it('reads shop reputation via cached retrying queryNexusIfFound so 404 resolves not-found while transient errors retry', async () => {
     const seller = 's'.repeat(52);
-    mockQueryNexusIfFound.mockResolvedValueOnce(null);
+    mockQueryNexusIfFound.mockResolvedValueOnce({ found: false });
 
-    await expect(NexusMarketplaceService.fetchShopReputation({ seller_id: seller })).resolves.toBeNull();
+    await expect(NexusMarketplaceService.fetchShopReputation({ seller_id: seller })).resolves.toEqual({ found: false });
     expect(mockQueryNexusIfFound).toHaveBeenCalledWith({
       url: marketplaceApi.shopReputation({ seller_id: seller }),
     });

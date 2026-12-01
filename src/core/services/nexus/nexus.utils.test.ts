@@ -277,21 +277,29 @@ describe('nexus.utils', () => {
 
         const pending = queryNexusIfFound<{ count: number; avg: number }>({ url });
         await vi.advanceTimersByTimeAsync(5_000);
-        await expect(pending).resolves.toEqual({ count: 3, avg: 4.8 });
+        await expect(pending).resolves.toEqual({ found: true, data: { count: 3, avg: 4.8 } });
         expect(mockFetch).toHaveBeenCalledTimes(2);
       } finally {
         vi.useRealTimers();
       }
     });
 
-    it('resolves 404 to null in a single attempt without retries or error logs', async () => {
+    it('resolves 404 to { found: false } in a single attempt without retries or error logs', async () => {
       const logged = vi.spyOn(Logger, 'error');
       const url = 'https://example.com/v0/shop/new-seller/reputation';
       mockFetch.mockResolvedValue(response({ ok: false, status: 404, statusText: 'Not Found' }));
 
-      await expect(queryNexusIfFound({ url })).resolves.toBeNull();
+      await expect(queryNexusIfFound({ url })).resolves.toEqual({ found: false });
       expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes HTTP 200 JSON null ({ found: true, data: null }) from HTTP 404 ({ found: false })', async () => {
+      const url = 'https://example.com/v0/shop/malformed/reputation';
+      mockFetch.mockResolvedValueOnce(response({ text: vi.fn().mockResolvedValue('null') }));
+
+      await expect(queryNexusIfFound({ url })).resolves.toEqual({ found: true, data: null });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
     it('does not retry non-retryable 400 errors', async () => {

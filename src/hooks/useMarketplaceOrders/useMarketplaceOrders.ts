@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { type CommerceAdapterMode, getCommerceAdapterMode, isTransactionalCommerceMode } from '@/config/commerce';
 import { REVIEW_PENDING_COPY } from '@/config/commerce-copy';
+import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { readReviewResultPending } from '@/libs/commerce/attestation';
@@ -64,23 +65,32 @@ export interface MarketplaceOrderView {
 }
 
 interface OrderReadScope {
-  currentUserPubky: string | null;
-  marketplaceSession: CommerceMarketplaceSession | null;
-  adapterMode: CommerceAdapterMode;
-  auth: AbortSignal;
-  receiptCache: Map<string, { receiptId: string; receipt: MarketplaceReceipt }>;
+  readonly currentUserPubky: string | null;
+  readonly isLoggingOut: boolean;
+  readonly marketplaceSession: CommerceMarketplaceSession | null;
+  readonly adapterMode: CommerceAdapterMode;
+  readonly authScopeVersion: number;
+  readonly authEpoch: number;
+  readonly auth: AbortSignal;
+  readonly receiptCache: Map<string, { receiptId: string; receipt: MarketplaceReceipt }>;
   hasActiveCheckout: boolean;
 }
 
 function createOrderReadScope(
   currentUserPubky: string | null,
+  isLoggingOut: boolean,
   marketplaceSession: CommerceMarketplaceSession | null,
   adapterMode: CommerceAdapterMode,
+  authScopeVersion: number,
+  authEpoch: number,
 ): OrderReadScope {
   return {
     currentUserPubky,
+    isLoggingOut,
     marketplaceSession,
     adapterMode,
+    authScopeVersion,
+    authEpoch,
     auth: captureAuthScope(),
     receiptCache: new Map(),
     hasActiveCheckout: false,
@@ -98,6 +108,9 @@ function isCurrentOrderScope(scope: OrderReadScope, active: OrderReadScope | nul
   return (
     scope === active &&
     !scope.auth.aborted &&
+    readAuthEpoch() === scope.authEpoch &&
+    !useAuthStore.getState().isLoggingOut &&
+    useAuthStore.getState().currentUserPubky === scope.currentUserPubky &&
     useCommerceStore.getState().marketplaceSession === scope.marketplaceSession &&
     getCommerceAdapterMode() === scope.adapterMode
   );
@@ -108,6 +121,11 @@ interface OrderListState {
   parseErrors: MarketplaceOrderParseError[];
   needsSession: boolean;
   error: string | null;
+}
+
+interface ScopedOrderListState {
+  readonly scope: OrderReadScope;
+  readonly list: OrderListState;
 }
 
 const EMPTY_ORDER_LIST: OrderListState = { orders: [], parseErrors: [], error: null, needsSession: false };
@@ -128,25 +146,51 @@ const EMPTY_ORDER_LIST: OrderListState = { orders: [], parseErrors: [], error: n
  */
 export function useMarketplaceOrders() {
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const adapterMode = getCommerceAdapterMode();
   const isTransactional = isTransactionalCommerceMode(adapterMode);
+  const [authScopeVersion, setAuthScopeVersion] = useState(0);
+  const authEpoch = readAuthEpoch();
+  const enabled = isTransactional && Boolean(currentUserPubky) && !isLoggingOut;
   const [scope, setScope] = useState<OrderReadScope>(() =>
-    createOrderReadScope(currentUserPubky, marketplaceSession, adapterMode),
+    createOrderReadScope(currentUserPubky, isLoggingOut, marketplaceSession, adapterMode, authScopeVersion, authEpoch),
   );
-  const [list, setList] = useState<OrderListState | null>(null);
-  if (
-    scope.currentUserPubky !== currentUserPubky ||
-    scope.marketplaceSession !== marketplaceSession ||
-    scope.adapterMode !== adapterMode
-  ) {
-    setScope(createOrderReadScope(currentUserPubky, marketplaceSession, adapterMode));
-    setList(null);
+  const [listState, setListState] = useState<ScopedOrderListState | null>(null);
+  const scopeMatchesRender =
+    scope.currentUserPubky === currentUserPubky &&
+    scope.isLoggingOut === isLoggingOut &&
+    scope.marketplaceSession === marketplaceSession &&
+    scope.adapterMode === adapterMode &&
+    scope.authScopeVersion === authScopeVersion &&
+    scope.authEpoch === authEpoch &&
+    !scope.auth.aborted;
+  if (!scopeMatchesRender) {
+    setScope(
+      createOrderReadScope(
+        currentUserPubky,
+        isLoggingOut,
+        marketplaceSession,
+        adapterMode,
+        authScopeVersion,
+        authEpoch,
+      ),
+    );
+    setListState(null);
   }
-  const { orders, parseErrors, error, needsSession } = list ?? EMPTY_ORDER_LIST;
-  const isLoading = isTransactional && Boolean(currentUserPubky) && list === null;
+  const activeList =
+    enabled &&
+    scopeMatchesRender &&
+    listState !== null &&
+    listState.scope === scope &&
+    !scope.auth.aborted &&
+    readAuthEpoch() === scope.authEpoch
+      ? listState.list
+      : null;
+  const { orders, parseErrors, error, needsSession } = activeList ?? EMPTY_ORDER_LIST;
+  const isLoading = enabled && activeList === null;
 
   // Discard previous participants' data before rendering the new account.
   // A committed scope also fences manual refreshes and reads resolving after unmount.
@@ -158,26 +202,54 @@ export function useMarketplaceOrders() {
     };
   }, [scope]);
 
-  const readOrders = async () => (await loadOrders(scope, activeScope, setList)).views;
+  const readOrders = async () => (await loadOrders(scope, activeScope, setListState)).views;
   const refresh = async () => {
     await readOrders();
   };
 
   useEffect(() => {
-    if (!scope.currentUserPubky || !isTransactionalCommerceMode(scope.adapterMode)) return;
+    const bumpScopeVersion = () => setAuthScopeVersion((version) => version + 1);
+    if (scope.auth.aborted) {
+      bumpScopeVersion();
+      return;
+    }
+    scope.auth.addEventListener('abort', bumpScopeVersion, { once: true });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_EPOCH_KEY || event.key === null) {
+        bumpScopeVersion();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', onStorage);
+    }
+    const cleanupListeners = () => {
+      scope.auth.removeEventListener('abort', bumpScopeVersion);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', onStorage);
+      }
+    };
+    if (!scope.currentUserPubky || scope.isLoggingOut || !isTransactionalCommerceMode(scope.adapterMode)) {
+      return cleanupListeners;
+    }
     const poller = startCommercePoller({
-      poll: async () => (await loadOrders(scope, activeScope, setList)).outcome,
+      poll: async () => (await loadOrders(scope, activeScope, setListState)).outcome,
       getIntervalMs: () => getAdaptiveOrderPollIntervalMs(scope.hasActiveCheckout),
     });
-    return () => poller.stop();
+    return () => {
+      cleanupListeners();
+      poller.stop();
+    };
   }, [scope]);
 
   const markSessionRequired = () => {
     if (isCurrentOrderScope(scope, activeScope.current)) {
-      setList((previous) => ({
-        ...(previous ?? EMPTY_ORDER_LIST),
-        needsSession: true,
-        error: MARKETPLACE_FAILURE_MESSAGES.session,
+      setListState((previous) => ({
+        scope,
+        list: {
+          ...(previous?.scope === scope ? previous.list : EMPTY_ORDER_LIST),
+          needsSession: true,
+          error: MARKETPLACE_FAILURE_MESSAGES.session,
+        },
       }));
     }
   };
@@ -385,10 +457,15 @@ async function publishReviewRecord(
 async function loadOrders(
   scope: OrderReadScope,
   activeScope: RefObject<OrderReadScope | null>,
-  setList: Dispatch<SetStateAction<OrderListState | null>>,
+  setListState: Dispatch<SetStateAction<ScopedOrderListState | null>>,
 ): Promise<{ views: MarketplaceOrderView[] | null; outcome: CommercePollOutcome }> {
   const isCurrent = () => isCurrentOrderScope(scope, activeScope.current);
-  if (!scope.currentUserPubky || !isTransactionalCommerceMode(scope.adapterMode) || !isCurrent()) {
+  if (
+    !scope.currentUserPubky ||
+    scope.isLoggingOut ||
+    !isTransactionalCommerceMode(scope.adapterMode) ||
+    !isCurrent()
+  ) {
     return { views: null, outcome: 'stop' };
   }
   // Retryable outbox for own-review records: any publication that failed
@@ -407,7 +484,8 @@ async function loadOrders(
       orders.map(async (order) => {
         // The durable service embeds the payment projection in the order
         // read; the sandbox serves it from its own endpoint.
-        const payment = order.payment ?? (await CommerceController.getMarketplacePayment(order.paymentId));
+        const payment =
+          order.payment ?? (isCurrent() ? await CommerceController.getMarketplacePayment(order.paymentId) : null);
         let receipt: MarketplaceReceipt | null = null;
         if (order.receiptId && isCurrent()) {
           const cached = scope.receiptCache.get(order.id);
@@ -415,7 +493,7 @@ async function loadOrders(
             receipt = cached.receipt;
           } else {
             receipt = await CommerceController.getMarketplaceReceipt(order.receiptId);
-            if (receipt !== null) {
+            if (receipt !== null && isCurrent()) {
               scope.receiptCache.set(order.id, { receiptId: order.receiptId, receipt });
             }
           }
@@ -425,7 +503,8 @@ async function loadOrders(
     );
     if (!isCurrent()) return { views: null, outcome: 'stop' };
     scope.hasActiveCheckout = hasActiveCheckoutOrder(views);
-    setList({ orders: views, parseErrors, error: null, needsSession: false });
+    setListState({ scope, list: { orders: views, parseErrors, error: null, needsSession: false } });
+    if (!isCurrent()) return { views: null, outcome: 'stop' };
     // Portable order receipts (credible exit): best-effort publication of
     // any missing signed receipt document to the user's own homeserver.
     // Failures are logged in the application layer and retry on next load.
@@ -434,15 +513,18 @@ async function loadOrders(
   } catch (loadError) {
     if (!isCurrent()) return { views: null, outcome: 'stop' };
     // Expired sessions offer a reconnect; transport failures retain the last views.
-    setList((previous) => ({
-      orders: previous?.orders ?? [],
-      parseErrors: [],
-      needsSession: isMarketplaceSessionRequiredError(loadError),
-      error: marketplaceFailureMessage(
-        marketplaceErrorCode(loadError),
-        MARKETPLACE_FAILURE_MESSAGES.ordersUnavailable,
-        loadError,
-      ),
+    setListState((previous) => ({
+      scope,
+      list: {
+        orders: previous?.scope === scope ? previous.list.orders : [],
+        parseErrors: [],
+        needsSession: isMarketplaceSessionRequiredError(loadError),
+        error: marketplaceFailureMessage(
+          marketplaceErrorCode(loadError),
+          MARKETPLACE_FAILURE_MESSAGES.ordersUnavailable,
+          loadError,
+        ),
+      },
     }));
     return { views: null, outcome: classifyCommercePollError(loadError) };
   }

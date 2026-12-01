@@ -43,6 +43,7 @@ import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import * as marketplaceBootstrapClient from '@/services/marketplace/marketplace-bootstrap-client';
 import * as marketplaceGrantClient from '@/services/marketplace/marketplace-grant-client';
 import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
+import { LISTING_SYNC_TIMEOUT_MS } from '@/services/marketplace/marketplace-transaction';
 import { NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
 import type { NexusListingDetails } from '@/services/nexus/marketplace/marketplace.types';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -2994,6 +2995,7 @@ describe('CommerceApplication', () => {
         expectedRevision: 0,
         payload: { sellerPubky: COMMERCE_FIXTURE_SELLER, listingId: 'boots_01' },
       }),
+      { timeoutMs: LISTING_SYNC_TIMEOUT_MS },
     );
   });
 

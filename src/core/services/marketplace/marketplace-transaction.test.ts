@@ -16,6 +16,7 @@ import { MARKETPLACE_NOTIFICATION_TYPE_MAX_LENGTH, marketplaceNotificationSchema
 import { MARKETPLACE_SESSION_STORAGE_KEY, MarketplaceSessionService } from './marketplace-session';
 import { MARKETPLACE_SESSION_GRANT } from './marketplace-session-grant';
 import {
+  LISTING_SYNC_TIMEOUT_MS,
   MarketplaceTransactionService,
   PROJECTION_READ_TIMEOUT_MS,
   PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS,
@@ -1635,6 +1636,139 @@ describe('MarketplaceTransactionService read projections', () => {
         await vi.advanceTimersByTimeAsync(PROJECTION_READ_TIMEOUT_MS);
         await expectation;
         expect(capturedSignal?.aborted).toBe(true);
+      } finally {
+        MarketplaceSessionService.clearSession();
+        vi.useRealTimers();
+      }
+    });
+
+    it.each(['pending_fetch', 'pending_body'] as const)(
+      'aborts a hung listing.sync execute POST (%s) when timeoutMs is set',
+      async (stallKind) => {
+        vi.useFakeTimers();
+        try {
+          establishSession();
+          let capturedSignal: AbortSignal | undefined;
+          vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+            capturedSignal = init?.signal ?? undefined;
+            if (stallKind === 'pending_fetch') return new Promise<Response>(() => {});
+            const res = new Response(null, { status: 200, headers: { 'content-type': 'application/json' } });
+            Object.defineProperty(res, 'text', { value: () => new Promise<string>(() => {}) });
+            return Promise.resolve(res);
+          });
+
+          const pending = MarketplaceTransactionService.execute(
+            ACTOR,
+            {
+              version: 1,
+              commandId: COMMAND_ID,
+              aggregateId: AGGREGATE_ID,
+              expectedRevision: 0,
+              issuedAt: '2026-10-13T07:45:00.000Z',
+              kind: 'listing.sync',
+              payload: { sellerPubky: ACTOR, listingId: 'boots_01' },
+            },
+            { timeoutMs: LISTING_SYNC_TIMEOUT_MS },
+          );
+          const expectation = expect(pending).rejects.toMatchObject({ name: 'AppError', code: 'REQUEST_TIMEOUT' });
+          await vi.advanceTimersByTimeAsync(LISTING_SYNC_TIMEOUT_MS);
+          await expectation;
+          expect(capturedSignal?.aborted).toBe(true);
+        } finally {
+          MarketplaceSessionService.clearSession();
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it('cancels execute promptly when caller signal aborts before timeoutMs, clears timers, and detaches listeners', async () => {
+      vi.useFakeTimers();
+      try {
+        establishSession();
+        const timersBefore = vi.getTimerCount();
+        const caller = new AbortController();
+        const removeSpy = vi.spyOn(caller.signal, 'removeEventListener');
+        let capturedSignal: AbortSignal | undefined;
+        const abortListener = vi.fn();
+        vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+          capturedSignal = init?.signal ?? undefined;
+          capturedSignal?.addEventListener('abort', abortListener);
+          return new Promise<Response>((_resolve, reject) => {
+            capturedSignal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+              once: true,
+            });
+          });
+        });
+
+        const pending = MarketplaceTransactionService.execute(
+          ACTOR,
+          {
+            version: 1,
+            commandId: COMMAND_ID,
+            aggregateId: AGGREGATE_ID,
+            expectedRevision: 0,
+            issuedAt: '2026-10-13T07:45:00.000Z',
+            kind: 'listing.sync',
+            payload: { sellerPubky: ACTOR, listingId: 'boots_01' },
+          },
+          { signal: caller.signal, timeoutMs: LISTING_SYNC_TIMEOUT_MS },
+        );
+        const expectation = expect(pending).rejects.toBeDefined();
+
+        caller.abort(new DOMException('Caller cancelled', 'AbortError'));
+        await expectation;
+        expect(capturedSignal?.aborted).toBe(true);
+        expect(abortListener).toHaveBeenCalledTimes(1);
+        expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+        expect(vi.getTimerCount()).toBe(timersBefore);
+      } finally {
+        MarketplaceSessionService.clearSession();
+        vi.useRealTimers();
+      }
+    });
+
+    it('detaches caller signal listeners after execute succeeds with timeoutMs before a late caller abort', async () => {
+      vi.useFakeTimers();
+      try {
+        establishSession();
+        const timersBefore = vi.getTimerCount();
+        const caller = new AbortController();
+        const removeSpy = vi.spyOn(caller.signal, 'removeEventListener');
+        let capturedSignal: AbortSignal | undefined;
+        vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+          capturedSignal = init?.signal ?? undefined;
+          return Promise.resolve(
+            jsonResponse(200, {
+              ok: true,
+              version: 1,
+              command_id: COMMAND_ID,
+              aggregate_id: AGGREGATE_ID,
+              revision: 1,
+              event_ids: [],
+              result: { kind: 'listing' },
+            }),
+          );
+        });
+
+        const result = await MarketplaceTransactionService.execute(
+          ACTOR,
+          {
+            version: 1,
+            commandId: COMMAND_ID,
+            aggregateId: AGGREGATE_ID,
+            expectedRevision: 0,
+            issuedAt: '2026-10-13T07:45:00.000Z',
+            kind: 'listing.sync',
+            payload: { sellerPubky: ACTOR, listingId: 'boots_01' },
+          },
+          { signal: caller.signal, timeoutMs: LISTING_SYNC_TIMEOUT_MS },
+        );
+        expect(result.ok).toBe(true);
+        expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+        expect(vi.getTimerCount()).toBe(timersBefore);
+
+        caller.abort();
+        expect(capturedSignal?.aborted).toBe(false);
       } finally {
         MarketplaceSessionService.clearSession();
         vi.useRealTimers();

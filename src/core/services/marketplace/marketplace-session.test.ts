@@ -261,6 +261,43 @@ describe('MarketplaceSessionService', () => {
     unsubscribe();
   });
 
+  it('notifies onSessionReplaced with previous and next pubkys on post-expiry/401 cross-account sign-in', () => {
+    const otherPubky = 'z'.repeat(52);
+    const events: Array<{ previousPubky: string; nextPubky: string }> = [];
+    const unsubscribe = MarketplaceSessionService.onSessionReplaced((event) => {
+      events.push(event);
+    });
+    try {
+      const establish = (pubky: string, tokenChar: string) =>
+        MarketplaceSessionService.establishClaimedGrantSession(
+          { token: tokenChar.repeat(43), pubky, capabilities: MARKETPLACE_SESSION_GRANT, expiresAt: inOneDay() },
+          pubky,
+        );
+
+      establish(PUBKY, 'A');
+      MarketplaceSessionService.clearSession('expired');
+      // Same account re-authenticating after expiry does not emit a replacement.
+      establish(PUBKY, 'B');
+      expect(events).toEqual([]);
+
+      // Different account signing in after expiry emits cross-account replacement.
+      MarketplaceSessionService.clearSession('expired');
+      establish(otherPubky, 'C');
+      expect(events).toEqual([{ previousPubky: PUBKY, nextPubky: otherPubky }]);
+
+      // Different account signing in after 401 rejection emits cross-account replacement.
+      MarketplaceSessionService.clearSession('rejected');
+      establish(PUBKY, 'D');
+      expect(events).toEqual([
+        { previousPubky: PUBKY, nextPubky: otherPubky },
+        { previousPubky: otherPubky, nextPubky: PUBKY },
+      ]);
+    } finally {
+      unsubscribe();
+      MarketplaceSessionService.clearSession('cleared');
+    }
+  });
+
   it('establishes a claimed grant session for the signed-in account', () => {
     const expiresAt = inOneDay();
     const info = MarketplaceSessionService.establishClaimedGrantSession(

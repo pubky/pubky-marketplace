@@ -27,6 +27,7 @@ import {
   buildUrlWithQuery,
   fetchNexus,
   fetchNexusIfFound,
+  type NexusIfFoundResult,
   queryNexus,
   queryNexusIfFound,
 } from '@/services/nexus/nexus.utils';
@@ -200,7 +201,7 @@ export class NexusMarketplaceService {
    * @param params - Subject path param plus role filter
    * @returns The reputation summary as currently indexed, or `null` on 404
    */
-  static async fetchShopReputation(params: TShopReputationParams): Promise<NexusReputationSummary | null> {
+  static async fetchShopReputation(params: TShopReputationParams): Promise<NexusIfFoundResult<NexusReputationSummary>> {
     return await queryNexusIfFound<NexusReputationSummary>({
       url: marketplaceApi.shopReputation(params),
     });

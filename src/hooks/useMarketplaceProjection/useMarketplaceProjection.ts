@@ -7,6 +7,8 @@ import {
   isDurableCommerceMode,
   isTransactionalCommerceMode,
 } from '@/config/commerce';
+import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
 import {
@@ -19,6 +21,7 @@ import { buildMarketplaceListingAggregateId, isListingDeletedResponse } from '@/
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
 import type { MarketplaceListingProjection } from '@/services/marketplace/marketplace';
+import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 /** Maximum automatic `listing.sync` attempts per mount/session for an unregistered listing. */
@@ -27,6 +30,52 @@ export const MAX_LISTING_SYNC_ATTEMPTS = 2;
 interface ListingSyncBudget {
   attempts: number;
   removed: boolean;
+}
+
+type MarketplaceSessionValue = ReturnType<typeof useCommerceStore.getState>['marketplaceSession'];
+
+interface ProjectionScope {
+  readonly adapterMode: string;
+  readonly currentUserPubky: string | null;
+  readonly isLoggingOut: boolean;
+  readonly marketplaceSession: MarketplaceSessionValue;
+  readonly sellerPubky: string;
+  readonly listingId: string;
+  readonly authScopeVersion: number;
+  readonly authEpoch: number;
+}
+
+interface ScopedProjectionState {
+  readonly scope: ProjectionScope;
+  readonly projection: MarketplaceListingProjection | null;
+  readonly isLoading: boolean;
+  readonly error: string | null;
+  readonly needsSession: boolean;
+  readonly listingRemoved: boolean;
+}
+
+function sameProjectionScope(left: ProjectionScope, right: ProjectionScope): boolean {
+  return (
+    left.adapterMode === right.adapterMode &&
+    left.currentUserPubky === right.currentUserPubky &&
+    left.isLoggingOut === right.isLoggingOut &&
+    left.marketplaceSession === right.marketplaceSession &&
+    left.sellerPubky === right.sellerPubky &&
+    left.listingId === right.listingId &&
+    left.authScopeVersion === right.authScopeVersion &&
+    left.authEpoch === right.authEpoch
+  );
+}
+
+function createEmptyProjectionState(scope: ProjectionScope, isLoading: boolean): ScopedProjectionState {
+  return {
+    scope,
+    projection: null,
+    isLoading,
+    error: null,
+    needsSession: false,
+    listingRemoved: false,
+  };
 }
 
 /**
@@ -38,18 +87,33 @@ interface ListingSyncBudget {
  * session requirement, which carries its own guidance.
  */
 export function useMarketplaceProjection(sellerPubky: string, listingId: string) {
-  const isTransactional = isTransactionalCommerceMode(getCommerceAdapterMode());
+  const adapterMode = getCommerceAdapterMode();
+  const isTransactional = isTransactionalCommerceMode(adapterMode);
+  const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const isLoggingOut = useAuthStore((state) => state.isLoggingOut);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
-  const [projection, setProjection] = useState<MarketplaceListingProjection | null>(null);
-  const [isLoading, setIsLoading] = useState(isTransactional);
-  const [error, setError] = useState<string | null>(null);
-  const [needsSession, setNeedsSession] = useState(false);
-  const [listingRemoved, setListingRemoved] = useState(false);
+  const [authScopeVersion, setAuthScopeVersion] = useState(0);
+  const authEpoch = readAuthEpoch();
+  const currentScope: ProjectionScope = {
+    adapterMode,
+    currentUserPubky,
+    isLoggingOut,
+    marketplaceSession,
+    sellerPubky,
+    listingId,
+    authScopeVersion,
+    authEpoch,
+  };
+  const [state, setState] = useState<ScopedProjectionState>(() =>
+    createEmptyProjectionState(currentScope, isTransactional && !isLoggingOut),
+  );
   const generationRef = useRef(0);
   const syncBudgetRef = useRef<ListingSyncBudget>({ attempts: 0, removed: false });
   const pollerRef = useRef<CommercePoller | null>(null);
+  const activeGuardRef = useRef<() => boolean>(() => false);
+  const activeScopeRef = useRef<ProjectionScope>(currentScope);
 
   const refresh = () => {
     syncBudgetRef.current = { attempts: 0, removed: false };
@@ -57,119 +121,182 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
       pollerRef.current.restart();
       return;
     }
-    const generation = generationRef.current;
-    void loadProjection(
-      sellerPubky,
-      listingId,
-      syncBudgetRef,
-      setProjection,
-      setIsLoading,
-      setError,
-      setNeedsSession,
-      setListingRemoved,
-      () => generationRef.current === generation,
-    );
+    const isCurrent = activeGuardRef.current;
+    void loadProjection(sellerPubky, listingId, activeScopeRef.current, syncBudgetRef, setState, isCurrent);
   };
 
   useEffect(() => {
     const generation = ++generationRef.current;
-    const isCurrent = () => generationRef.current === generation;
+    const authScope = captureAuthScope();
+    const effectScope: ProjectionScope = {
+      adapterMode,
+      currentUserPubky,
+      isLoggingOut,
+      marketplaceSession,
+      sellerPubky,
+      listingId,
+      authScopeVersion,
+      authEpoch,
+    };
+    const isCurrent = () =>
+      generationRef.current === generation &&
+      !authScope.aborted &&
+      readAuthEpoch() === authEpoch &&
+      !useAuthStore.getState().isLoggingOut &&
+      useAuthStore.getState().currentUserPubky === currentUserPubky &&
+      useCommerceStore.getState().marketplaceSession === marketplaceSession &&
+      getCommerceAdapterMode() === adapterMode;
+    const bumpScopeVersion = () => setAuthScopeVersion((version) => version + 1);
+    authScope.addEventListener('abort', bumpScopeVersion, { once: true });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_EPOCH_KEY || event.key === null) {
+        bumpScopeVersion();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', onStorage);
+    }
+    const cleanupListeners = () => {
+      generationRef.current += 1;
+      authScope.removeEventListener('abort', bumpScopeVersion);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', onStorage);
+      }
+    };
     syncBudgetRef.current = { attempts: 0, removed: false };
-    setProjection(null);
-    setIsLoading(true);
-    setError(null);
-    setNeedsSession(false);
-    setListingRemoved(false);
-    if (!isTransactional) {
-      setIsLoading(false);
-      return;
+    activeGuardRef.current = isCurrent;
+    activeScopeRef.current = effectScope;
+    const nextIsLoading = isTransactional && !isLoggingOut;
+    setState((previous) =>
+      sameProjectionScope(previous.scope, effectScope) &&
+      previous.projection === null &&
+      previous.error === null &&
+      !previous.needsSession &&
+      !previous.listingRemoved &&
+      previous.isLoading === nextIsLoading
+        ? previous
+        : createEmptyProjectionState(effectScope, nextIsLoading),
+    );
+    if (!nextIsLoading) {
+      return cleanupListeners;
     }
     const poller = startCommercePoller({
-      poll: () =>
-        loadProjection(
-          sellerPubky,
-          listingId,
-          syncBudgetRef,
-          setProjection,
-          setIsLoading,
-          setError,
-          setNeedsSession,
-          setListingRemoved,
-          isCurrent,
-        ),
+      poll: () => loadProjection(sellerPubky, listingId, effectScope, syncBudgetRef, setState, isCurrent),
       getIntervalMs: getCommercePollIntervalMs,
       refetchOnFocus: true,
     });
     pollerRef.current = poller;
     return () => {
+      cleanupListeners();
       poller.stop();
       if (pollerRef.current === poller) pollerRef.current = null;
     };
-  }, [isTransactional, listingId, sellerPubky, marketplaceSession]);
+  }, [
+    adapterMode,
+    authEpoch,
+    authScopeVersion,
+    currentUserPubky,
+    isLoggingOut,
+    isTransactional,
+    listingId,
+    sellerPubky,
+    marketplaceSession,
+  ]);
 
-  return { projection, isLoading, error, needsSession, listingRemoved, refresh };
+  const isScopeCurrent = isTransactional && !isLoggingOut && sameProjectionScope(state.scope, currentScope);
+  return {
+    projection: isScopeCurrent ? state.projection : null,
+    isLoading: isScopeCurrent ? state.isLoading : isTransactional && !isLoggingOut,
+    error: isScopeCurrent ? state.error : null,
+    needsSession: isScopeCurrent ? state.needsSession : false,
+    listingRemoved: isScopeCurrent ? state.listingRemoved : false,
+    refresh,
+  };
 }
 
 async function loadProjection(
   sellerPubky: string,
   listingId: string,
+  scope: ProjectionScope,
   syncBudgetRef: RefObject<ListingSyncBudget>,
-  setProjection: Dispatch<SetStateAction<MarketplaceListingProjection | null>>,
-  setIsLoading: Dispatch<SetStateAction<boolean>>,
-  setError: Dispatch<SetStateAction<string | null>>,
-  setNeedsSession: Dispatch<SetStateAction<boolean>>,
-  setListingRemoved: Dispatch<SetStateAction<boolean>>,
+  setState: Dispatch<SetStateAction<ScopedProjectionState>>,
   isCurrent: () => boolean,
 ): Promise<CommercePollOutcome> {
-  if (!isTransactionalCommerceMode(getCommerceAdapterMode())) return 'stop';
+  const tickBudget = syncBudgetRef.current;
+  const isActiveTick = () => isCurrent() && syncBudgetRef.current === tickBudget;
+  if (!isActiveTick() || !isTransactionalCommerceMode(getCommerceAdapterMode())) return 'stop';
   try {
-    const syncBudget = syncBudgetRef.current;
     let next = await CommerceController.getMarketplaceListingProjection(sellerPubky, listingId);
-    let removed = syncBudget.removed;
+    if (!isActiveTick()) return 'stop';
+    let removed = tickBudget.removed;
     // An unregistered listing is healable by ANY signed-in user: the service
     // fetches the canonical seller-signed record from the homeserver itself
     // (`listing.sync`). Attempts are bounded per mount/session so unregistered
     // listings do not amplify into repeated sync loops every tick.
-    if (!next && isDurableCommerceMode(getCommerceAdapterMode()) && !syncBudget.removed) {
-      if (syncBudget.attempts < MAX_LISTING_SYNC_ATTEMPTS) {
-        syncBudget.attempts += 1;
-        ({ projection: next, removed } = await syncThenReread(sellerPubky, listingId));
-        if (removed) syncBudget.removed = true;
+    if (!next && isDurableCommerceMode(getCommerceAdapterMode()) && !tickBudget.removed) {
+      if (tickBudget.attempts < MAX_LISTING_SYNC_ATTEMPTS) {
+        tickBudget.attempts += 1;
+        ({ projection: next, removed } = await syncThenReread(sellerPubky, listingId, isActiveTick));
+        if (!isActiveTick()) return 'stop';
+        if (removed) tickBudget.removed = true;
       }
     }
-    if (!isCurrent()) return 'stop';
-    setProjection(next);
+    if (!isActiveTick()) return 'stop';
+    setState((previous) => {
+      const base = sameProjectionScope(previous.scope, scope) ? previous : createEmptyProjectionState(scope, true);
+      return { ...base, scope, projection: next };
+    });
     if (next) {
-      syncBudget.attempts = 0;
-      syncBudget.removed = false;
+      tickBudget.attempts = 0;
+      tickBudget.removed = false;
       await cacheProjection(next);
-      if (!isCurrent()) return 'stop';
+      if (!isActiveTick()) return 'stop';
     }
-    setError(
-      next
+    setState({
+      scope,
+      projection: next,
+      isLoading: false,
+      error: next
         ? null
         : removed
           ? MARKETPLACE_FAILURE_MESSAGES.listingRemoved
           : MARKETPLACE_FAILURE_MESSAGES.claimListingUnavailable,
-    );
-    setNeedsSession(false);
-    setListingRemoved(removed && !next);
+      needsSession: false,
+      listingRemoved: removed && !next,
+    });
     if (removed && !next) return 'stop';
-    if (!next && syncBudget.attempts >= MAX_LISTING_SYNC_ATTEMPTS) return 'retryable_error';
+    if (!next && tickBudget.attempts >= MAX_LISTING_SYNC_ATTEMPTS) return 'retryable_error';
     return 'ok';
   } catch (loadError) {
-    if (!isCurrent()) return 'stop';
+    if (!isActiveTick()) return 'stop';
     // A missing/expired marketplace session is not a dead end: flag it so the
     // listing surface renders the session-connect affordance.
-    setNeedsSession(isMarketplaceSessionRequiredError(loadError));
-    setError(
+    const needsSession = isMarketplaceSessionRequiredError(loadError);
+    const error =
       loadError instanceof Error && loadError.name === 'AppError'
         ? loadError.message
-        : 'Transaction service is unavailable.',
-    );
+        : 'Transaction service is unavailable.';
+    setState((previous) => {
+      const base = sameProjectionScope(previous.scope, scope) ? previous : createEmptyProjectionState(scope, false);
+      return {
+        ...base,
+        scope,
+        isLoading: false,
+        needsSession,
+        error,
+      };
+    });
     return classifyCommercePollError(loadError);
   } finally {
-    if (isCurrent()) setIsLoading(false);
+    if (isActiveTick()) {
+      setState((previous) =>
+        sameProjectionScope(previous.scope, scope)
+          ? previous.isLoading
+            ? { ...previous, isLoading: false }
+            : previous
+          : createEmptyProjectionState(scope, false),
+      );
+    }
   }
 }
 
@@ -215,9 +342,11 @@ export async function cacheProjection(projection: MarketplaceListingProjection):
 async function syncThenReread(
   sellerPubky: string,
   listingId: string,
+  isCurrent: () => boolean,
 ): Promise<{ projection: MarketplaceListingProjection | null; removed: boolean }> {
   try {
     const response = await CommerceController.syncListingRegistration(sellerPubky, listingId);
+    if (!isCurrent()) return { projection: null, removed: false };
     if (!response.ok) {
       Logger.warn('Listing sync was refused', { code: response.error.code, listingId });
       return { projection: null, removed: false };
@@ -230,7 +359,7 @@ async function syncThenReread(
       removed: false,
     };
   } catch (error) {
-    Logger.warn('Listing sync failed', { error, listingId });
+    if (isCurrent()) Logger.warn('Listing sync failed', { error, listingId });
     return { projection: null, removed: false };
   }
 }

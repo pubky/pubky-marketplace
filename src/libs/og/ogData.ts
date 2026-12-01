@@ -5,8 +5,104 @@ import { OG_REVALIDATE } from './ogConstants';
 
 const OG_IMAGE_MAX_EDGE = 1200;
 export const OG_IMAGE_MAX_BYTES = IMAGE_MAX_UPLOAD_SIZE;
+export const OG_IMAGE_MAX_INPUT_PIXELS = 16_000_000;
+export const OG_IMAGE_DECODE_TIMEOUT_SECONDS = 4;
+export const OG_SHARP_MAX_CONCURRENCY = 4;
+
+let activeSharpDecodes = 0;
+let sharpDecodeEpoch = 0;
+
+/** Resets in-flight Sharp decode concurrency tracking (for tests). */
+export function resetOgImageDecodeStateForTests(): void {
+  activeSharpDecodes = 0;
+  sharpDecodeEpoch += 1;
+}
+
+export type OgMediaFetchResult =
+  | { kind: 'ok'; dataUri: string }
+  | { kind: 'missing' }
+  | { kind: 'degraded'; reason: 'saturated' | 'timeout' | 'transient' };
+
+type TranscodeResult =
+  | { kind: 'ok'; buffer: Buffer }
+  | { kind: 'missing' }
+  | { kind: 'degraded'; reason: 'saturated' | 'timeout' };
 
 type ImageBodyResult = { buffer: Buffer } | { overCap: true };
+
+function isSharpTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.message.toLowerCase().includes('timeout');
+}
+
+function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
+}
+
+async function fetchWithAbort(
+  url: string,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const fetchPromise = fetcher(url, {
+    next: { revalidate: OG_REVALIDATE },
+    ...(signal ? { signal } : {}),
+  });
+  if (!signal) return await fetchPromise;
+  // Consume late rejections and cancel any late response stream if abort won first.
+  void fetchPromise.then(
+    (res) => {
+      if (signal.aborted) void res.body?.cancel().catch(() => undefined);
+    },
+    () => undefined,
+  );
+  let onAbort: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([fetchPromise, abortPromise]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function transcodeOgImageToPng(input: Buffer, url: string): Promise<TranscodeResult> {
+  if (activeSharpDecodes >= OG_SHARP_MAX_CONCURRENCY) {
+    Logger.warn('[ogData] Rejected OG image decode because Sharp concurrency cap is saturated', {
+      url,
+      maxConcurrency: OG_SHARP_MAX_CONCURRENCY,
+    });
+    return { kind: 'degraded', reason: 'saturated' };
+  }
+  const epoch = sharpDecodeEpoch;
+  activeSharpDecodes += 1;
+  try {
+    const buffer = await sharp(input, { limitInputPixels: OG_IMAGE_MAX_INPUT_PIXELS })
+      .timeout({ seconds: OG_IMAGE_DECODE_TIMEOUT_SECONDS })
+      .resize({ width: OG_IMAGE_MAX_EDGE, height: OG_IMAGE_MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer();
+    return { kind: 'ok', buffer };
+  } catch (error) {
+    Logger.warn('[ogData] Failed to transcode image for OG', { url, error });
+    if (isSharpTimeoutError(error)) {
+      return { kind: 'degraded', reason: 'timeout' };
+    }
+    return { kind: 'missing' };
+  } finally {
+    if (epoch === sharpDecodeEpoch) {
+      activeSharpDecodes = Math.max(0, activeSharpDecodes - 1);
+    }
+  }
+}
 
 async function readImageBody(res: Response, signal?: AbortSignal): Promise<ImageBodyResult | null> {
   const contentLength = res.headers.get('content-length');
@@ -72,37 +168,49 @@ async function readImageBody(res: Response, signal?: AbortSignal): Promise<Image
  *      iterable"). sharp transcodes WebP/JPEG/PNG → PNG (preserving alpha for
  *      avatars) and downscales to bound the payload.
  */
+export async function fetchImageAsDataUriResult(
+  url: string | null | undefined,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response> = fetch,
+  options?: { signal?: AbortSignal },
+): Promise<OgMediaFetchResult> {
+  if (!url) return { kind: 'missing' };
+  const signal = options?.signal;
+  try {
+    const res = await fetchWithAbort(url, fetcher, signal);
+    if (!res.ok) {
+      if (res.status >= 500 || res.status === 429 || res.status === 408) {
+        return { kind: 'degraded', reason: 'transient' };
+      }
+      return { kind: 'missing' };
+    }
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.startsWith('image/')) return { kind: 'missing' };
+
+    const body = await readImageBody(res, signal);
+    if (!body) return { kind: 'missing' };
+    if ('overCap' in body) {
+      Logger.warn('[ogData] Rejected oversized image body for OG', { url, maxBytes: OG_IMAGE_MAX_BYTES });
+      return { kind: 'missing' };
+    }
+    if (signal?.aborted) return { kind: 'degraded', reason: 'timeout' };
+
+    const transcoded = await transcodeOgImageToPng(body.buffer, url);
+    if (transcoded.kind !== 'ok') return transcoded;
+    return { kind: 'ok', dataUri: `data:image/png;base64,${transcoded.buffer.toString('base64')}` };
+  } catch (error) {
+    Logger.warn('[ogData] Failed to fetch/transcode image for OG', { url, error });
+    if (signal?.aborted || isAbortError(error)) {
+      return { kind: 'degraded', reason: 'timeout' };
+    }
+    return { kind: 'degraded', reason: 'transient' };
+  }
+}
+
 export async function fetchImageAsDataUri(
   url: string | null | undefined,
   fetcher: (input: string, init?: RequestInit) => Promise<Response> = fetch,
   options?: { signal?: AbortSignal },
 ): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const signal = options?.signal;
-    const res = await fetcher(url, {
-      next: { revalidate: OG_REVALIDATE },
-      ...(signal ? { signal } : {}),
-    });
-    if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) return null;
-
-    const body = await readImageBody(res, signal);
-    if (!body) return null;
-    if ('overCap' in body) {
-      Logger.warn('[ogData] Rejected oversized image body for OG', { url, maxBytes: OG_IMAGE_MAX_BYTES });
-      return null;
-    }
-
-    const input = body.buffer;
-    const png = await sharp(input)
-      .resize({ width: OG_IMAGE_MAX_EDGE, height: OG_IMAGE_MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-      .png()
-      .toBuffer();
-    return `data:image/png;base64,${png.toString('base64')}`;
-  } catch (error) {
-    Logger.warn('[ogData] Failed to fetch/transcode image for OG', { url, error });
-    return null;
-  }
+  const result = await fetchImageAsDataUriResult(url, fetcher, options);
+  return result.kind === 'ok' ? result.dataUri : null;
 }

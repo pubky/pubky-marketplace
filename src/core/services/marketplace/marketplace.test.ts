@@ -6,7 +6,7 @@ import { IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { buildMarketplaceListingAggregateId } from '@/libs/commerce/transaction-commands';
 import { Logger } from '@/libs/logger/logger';
 import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commerce/orders';
-import { MarketplaceGatewayService } from './marketplace';
+import { MarketplaceGatewayService, SANDBOX_PROJECTION_READ_TIMEOUT_MS } from './marketplace';
 import { HEALTH_CACHE_TTL_MS, MarketplaceTransactionService } from './marketplace-transaction';
 
 const SELLER = 'y'.repeat(52);
@@ -535,5 +535,70 @@ describe('MarketplaceGatewayService sandbox order-list resilience (#581)', () =>
     await expect(MarketplaceGatewayService.getOrderList(SELLER)).rejects.toMatchObject({
       code: 'INVALID_RESPONSE',
     });
+  });
+
+  describe('sandbox read deadlines across all 9 GET endpoints', () => {
+    const sandboxReads = [
+      ['getListing', 'json', () => MarketplaceGatewayService.getListing(null, AGGREGATE_ID)],
+      ['getConversations', 'json', () => MarketplaceGatewayService.getConversations(SELLER)],
+      ['getOffers', 'json', () => MarketplaceGatewayService.getOffers(SELLER)],
+      ['getNotifications', 'json', () => MarketplaceGatewayService.getNotifications(SELLER)],
+      ['getNotificationPreferences', 'json', () => MarketplaceGatewayService.getNotificationPreferences(SELLER)],
+      ['getOrderList', 'json', () => MarketplaceGatewayService.getOrderList(SELLER)],
+      [
+        'getPayment',
+        'json',
+        () => MarketplaceGatewayService.getPayment(SELLER, '00000000-0000-4000-8000-000000000901'),
+      ],
+      [
+        'getReceipt',
+        'json',
+        () => MarketplaceGatewayService.getReceipt(SELLER, '00000000-0000-4000-8000-000000000902'),
+      ],
+      ['fetchAttachment', 'binary', () => MarketplaceGatewayService.fetchAttachment(SELLER, 'attachment-id')],
+    ] as const;
+
+    it.each(
+      sandboxReads.flatMap(([name, bodyKind, call]) => [
+        [name, bodyKind, 'pending_fetch', call] as const,
+        [name, bodyKind, 'pending_body', call] as const,
+      ]),
+    )(
+      'aborts hung sandbox %s (%s, %s) at SANDBOX_PROJECTION_READ_TIMEOUT_MS',
+      async (_name, bodyKind, stallKind, call) => {
+        vi.useFakeTimers();
+        try {
+          let capturedSignal: AbortSignal | undefined;
+          vi.mocked(fetch).mockImplementationOnce((_url, init) => {
+            capturedSignal = init?.signal ?? undefined;
+            if (stallKind === 'pending_fetch') return new Promise<Response>(() => {});
+            if (bodyKind === 'binary') {
+              const stream = new ReadableStream<Uint8Array>({
+                pull() {
+                  return new Promise<void>(() => {});
+                },
+              });
+              return Promise.resolve(
+                new Response(stream, {
+                  status: 200,
+                  headers: { 'content-type': 'image/png', 'x-content-hash': 'a'.repeat(64) },
+                }),
+              );
+            }
+            const res = new Response(null, { status: 200, headers: { 'content-type': 'application/json' } });
+            Object.defineProperty(res, 'text', { value: () => new Promise<string>(() => {}) });
+            return Promise.resolve(res);
+          });
+
+          const pending = call();
+          const expectation = expect(pending).rejects.toMatchObject({ name: 'AppError', code: 'REQUEST_TIMEOUT' });
+          await vi.advanceTimersByTimeAsync(SANDBOX_PROJECTION_READ_TIMEOUT_MS);
+          await expectation;
+          expect(capturedSignal?.aborted).toBe(true);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 });

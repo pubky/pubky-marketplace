@@ -68,7 +68,7 @@ import { Err } from '@/libs/error/error.factories';
 import { httpResponseToError, safeFetch } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
 import { HttpStatusCode } from '@/libs/http/http.types';
-import { withIoDeadline } from '@/libs/http/io-deadline';
+import { linkAbortSignals, withIoDeadline } from '@/libs/http/io-deadline';
 import { PARSE_JSON_WITH_BODY_EXCERPT, parseResponseOrThrow } from '@/libs/http/response.utils';
 import { marketplaceSessionRequired } from './marketplace-approval-failure';
 import { reportMarketplaceNotificationInvalidTypes } from './marketplace-notification-diagnostics';
@@ -184,6 +184,8 @@ const SELLER_PAYMENT_CONFIG_TIMEOUT_MS = 10_000;
 export const PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS = 10_000;
 /** Default deadline for polled projection reads when the caller does not supply its own AbortSignal. */
 export const PROJECTION_READ_TIMEOUT_MS = 15_000;
+/** Bounded deadline for polled `listing.sync` registration commands so a hung POST cannot stall listing polling. */
+export const LISTING_SYNC_TIMEOUT_MS = 15_000;
 
 /**
  * Transport for the durable Rust Marketplace Transaction Service
@@ -210,7 +212,7 @@ export class MarketplaceTransactionService {
   static async execute(
     actor: string,
     command: MarketplaceCommand,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<MarketplaceCommandResponse> {
     this.assertTransactionServiceMode('execute');
     if (!TRANSACTION_SERVICE_COMMAND_KINDS.has(command.kind)) {
@@ -226,31 +228,51 @@ export class MarketplaceTransactionService {
     }
     const session = this.requireSession('execute', actor);
     const url = `${getMarketplaceUrl()}/v1/commands`;
-    const response = await safeFetch(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${session.token}`,
+    const run = async (signal?: AbortSignal): Promise<MarketplaceCommandResponse> => {
+      const response = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify(toSnakeCaseWire(command)),
+          ...(signal ? { signal } : {}),
         },
-        body: JSON.stringify(toSnakeCaseWire(command)),
-        ...(options.signal ? { signal: options.signal } : {}),
+        ErrorService.Marketplace,
+        'execute',
+      );
+      this.throwIfSessionRejected(response.status, 'execute', session.token);
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'execute', url);
+      const parsed = marketplaceCommandResponseSchema.safeParse(toCamelCaseWire(raw));
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid command response.', {
+          service: ErrorService.Marketplace,
+          operation: 'execute',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data;
+    };
+    if (options.timeoutMs === undefined) {
+      return await run(options.signal);
+    }
+    return await withIoDeadline(
+      async (deadlineSignal) => {
+        const linked = linkAbortSignals(deadlineSignal, options.signal);
+        try {
+          return await run(linked.signal);
+        } finally {
+          linked.cleanup();
+        }
       },
-      ErrorService.Marketplace,
-      'execute',
-    );
-    this.throwIfSessionRejected(response.status, 'execute', session.token);
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'execute', url);
-    const parsed = marketplaceCommandResponseSchema.safeParse(toCamelCaseWire(raw));
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid command response.', {
+      {
         service: ErrorService.Marketplace,
         operation: 'execute',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data;
+        timeoutMs: options.timeoutMs,
+      },
+    );
   }
 
   /**

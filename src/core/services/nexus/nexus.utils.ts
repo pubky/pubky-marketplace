@@ -163,22 +163,54 @@ export async function fetchNexusNoContent({ url, method }: Pick<TFetchNexusParam
   }
 }
 
+export type NexusIfFoundResult<T> = { found: true; data: T } | { found: false };
+
 /**
  * Queries Nexus API with TanStack Query caching and retry logic for transient
- * failures (5xx, 429, network), while resolving 404 to `null` inside `queryFn`
- * so expected absence never retries or reports an error.
+ * failures (5xx, 429, network), while resolving HTTP 404 to `{ found: false }`
+ * inside `queryFn` so expected absence never retries or reports an error and
+ * never collides with an HTTP 200 JSON `null` response.
  */
 export async function queryNexusIfFound<T>({
   url,
   timeoutMs,
   totalTimeoutMs,
   ioEndpoint,
-}: Pick<TQueryNexusParams, 'url' | 'timeoutMs' | 'totalTimeoutMs' | 'ioEndpoint'>): Promise<T | null> {
+}: Pick<TQueryNexusParams, 'url' | 'timeoutMs' | 'totalTimeoutMs' | 'ioEndpoint'>): Promise<NexusIfFoundResult<T>> {
   const queryKey = ['nexus-if-found', url];
   const query = () =>
     nexusQueryClient.fetchQuery({
       queryKey,
-      queryFn: () => fetchNexusIfFound<T>({ url, timeoutMs, ioEndpoint }),
+      queryFn: async (): Promise<NexusIfFoundResult<T>> => {
+        const fetchAndRead = async (signal?: AbortSignal): Promise<NexusIfFoundResult<T>> => {
+          const response = await safeFetch(
+            url,
+            { ...createFetchOptions(), ...(signal ? { signal } : {}) },
+            ErrorService.Nexus,
+            FETCH_NEXUS_OPERATION,
+          );
+          if (response.status === HttpStatusCode.NOT_FOUND) return { found: false };
+          if (!response.ok) {
+            throw httpResponseToError(response, ErrorService.Nexus, FETCH_NEXUS_OPERATION, url);
+          }
+          const data = await parseResponseOrThrow<T>(
+            response,
+            ErrorService.Nexus,
+            FETCH_NEXUS_OPERATION,
+            url,
+            PARSE_JSON_WITH_BODY_EXCERPT,
+          );
+          return { found: true, data };
+        };
+        return timeoutMs === undefined
+          ? fetchAndRead()
+          : withIoDeadline(fetchAndRead, {
+              service: ErrorService.Nexus,
+              operation: FETCH_NEXUS_OPERATION,
+              timeoutMs,
+              ioEndpoint,
+            });
+      },
     });
   if (totalTimeoutMs === undefined) return query();
   return withIoDeadline(

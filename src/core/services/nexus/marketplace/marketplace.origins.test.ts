@@ -57,11 +57,11 @@ describe('Market reads with separate social and commerce indexes', () => {
     ]);
   });
 
-  it('resolves shop reputation 404 to null in one attempt with zero retries and zero Sentry captures', async () => {
+  it('resolves shop reputation 404 to { found: false } in one attempt with zero retries and zero Sentry captures', async () => {
     const capture = vi.spyOn(sentry, 'captureAppError').mockImplementation(() => {});
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Not Found', { status: 404 }));
 
-    await expect(NexusMarketplaceService.fetchShopReputation(shop)).resolves.toBeNull();
+    await expect(NexusMarketplaceService.fetchShopReputation(shop)).resolves.toEqual({ found: false });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(String(fetch.mock.calls[0]?.[0])).toBe(`${market}/v0/shop/${seller}/reputation`);
     expect(capture).not.toHaveBeenCalled();

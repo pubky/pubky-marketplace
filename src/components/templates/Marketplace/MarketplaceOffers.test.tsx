@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useForm } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { marketplaceOfferDefaults } from '@/hooks/useMarketplaceOffer/useMarketplaceOffer.types';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import type { MarketplaceOffer } from '@/services/marketplace/marketplace';
 import { parseContractFaithfulOffer } from '@/test/fixtures/commerce/offer-award';
@@ -33,6 +35,8 @@ vi.mock('@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl', () => ({
 }));
 
 const offerView = vi.hoisted(() => ({
+  currentUserPubky: 'b'.repeat(52) as string | null,
+  isLoggingOut: false,
   offers: [] as MarketplaceOffer[],
   addAward: vi.fn(async () => true),
   push: vi.fn(),
@@ -44,8 +48,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
-    selector({ currentUserPubky: 'b'.repeat(52) }),
+  useAuthStore: (selector: (state: { currentUserPubky: string | null; isLoggingOut: boolean }) => unknown) =>
+    selector({ currentUserPubky: offerView.currentUserPubky, isLoggingOut: offerView.isLoggingOut }),
 }));
 vi.mock('@/hooks/useMarketplaceOffers/useMarketplaceOffers', () => ({
   useMarketplaceOffers: () => ({
@@ -54,7 +58,7 @@ vi.mock('@/hooks/useMarketplaceOffers/useMarketplaceOffers', () => ({
     error: null,
     needsSession: false,
     refresh: vi.fn(async () => {}),
-    form: {},
+    form: useForm({ defaultValues: marketplaceOfferDefaults }),
     act: vi.fn(async () => false),
     counter: vi.fn(async () => false),
   }),
@@ -353,5 +357,32 @@ describe('Marketplace offers UX', () => {
     await user.click(screen.getByRole('button', { name: 'Buy for $6.00 + shipping' }));
     await waitFor(() => expect(offerView.addAward).toHaveBeenCalledTimes(1));
     expect(offerView.push).not.toHaveBeenCalled();
+  });
+
+  it('closes an open counteroffer dialog immediately when the signed-in account changes', async () => {
+    const incomingPending: MarketplaceOffer = {
+      ...offer,
+      state: 'pending',
+      offeredBy: seller,
+      buyerPubky: 'b'.repeat(52),
+      award: undefined,
+    };
+    offerView.currentUserPubky = 'b'.repeat(52);
+    offerView.isLoggingOut = false;
+    offerView.offers = [incomingPending];
+    const user = userEvent.setup();
+    try {
+      const { rerender } = render(<MarketplaceOffers />);
+      await user.click(screen.getByRole('button', { name: 'Counter' }));
+      expect(screen.getByText('Send a counteroffer')).toBeInTheDocument();
+
+      offerView.currentUserPubky = 'z'.repeat(52);
+      rerender(<MarketplaceOffers />);
+      expect(screen.queryByText('Send a counteroffer')).not.toBeInTheDocument();
+    } finally {
+      offerView.currentUserPubky = 'b'.repeat(52);
+      offerView.isLoggingOut = false;
+      offerView.offers = [];
+    }
   });
 });

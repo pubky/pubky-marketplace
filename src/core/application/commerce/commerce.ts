@@ -255,6 +255,7 @@ import {
   type MarketplaceSessionEndedEvent,
   MarketplaceSessionService,
 } from '@/services/marketplace/marketplace-session';
+import { LISTING_SYNC_TIMEOUT_MS } from '@/services/marketplace/marketplace-transaction';
 import { type MarketplaceTagPage, NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
 import type {
   NexusListingCondition,
@@ -1855,12 +1856,16 @@ export class CommerceApplication {
   private static ensureSessionLifecycleSubscribed(): void {
     if (this.sessionLifecycleUnsubscribe) return;
     this.sessionLifecycleUnsubscribe = [
-      MarketplaceSessionService.onSessionEnded(() => this.clearCommerceCaches()),
-      MarketplaceSessionService.onSessionReplaced(() => this.clearCommerceCaches()),
+      MarketplaceSessionService.onSessionEnded((event) =>
+        this.clearCommerceCaches({ preserveDeletedOwnReviews: event.reason !== 'cleared' }),
+      ),
+      MarketplaceSessionService.onSessionReplaced((event) =>
+        this.clearCommerceCaches({ preserveDeletedOwnReviews: event.previousPubky === event.nextPubky }),
+      ),
     ];
   }
 
-  private static clearCommerceCaches(): void {
+  private static clearCommerceCaches(options?: { preserveDeletedOwnReviews?: boolean }): void {
     this.sessionCacheGeneration += 1;
     this.publishedReceiptUrls.clear();
     this.plaintextSellerReceiptUrls.clear();
@@ -1873,7 +1878,9 @@ export class CommerceApplication {
     this.receiptCache.clear();
     this.receiptInFlight.clear();
     this.ownReviewHomeserverMisses.clear();
-    this.deletedOwnReviews.clear();
+    if (!options?.preserveDeletedOwnReviews) {
+      this.deletedOwnReviews.clear();
+    }
   }
 
   private static clearSessionScopedState(): void {
@@ -2203,6 +2210,7 @@ export class CommerceApplication {
     if (isDurableCommerceMode(mode)) {
       const session = MarketplaceSessionService.getActiveSession();
       if (!session || session.pubky !== actorPubky) {
+        this.sessionCacheGeneration += 1;
         this.receiptCache.clear();
         this.receiptInFlight.clear();
         return await MarketplaceGatewayService.getReceipt(actorPubky, receiptId);
@@ -4604,6 +4612,7 @@ export class CommerceApplication {
           },
           now: Date.now(),
         });
+        this.ensureSessionLifecycleSubscribed();
         this.deletedOwnReviews.add(local.id);
         await LocalCommerceService.stageOwnReviewRemoval(local, job);
         removals.push({ jobId: job.id, url, listingId, orderScoped });
@@ -5544,12 +5553,12 @@ export class CommerceApplication {
 
     try {
       const attestors = attestorWindowsParam();
-      const payload = await NexusMarketplaceService.fetchShopReputation({
+      const result = await NexusMarketplaceService.fetchShopReputation({
         seller_id: sellerPubky,
         ...(attestors !== null && { attestors }),
       });
-      if (payload !== null) {
-        return { status: 'rated', summary: CommerceRecordNormalizer.nexusReputationSummary(payload) };
+      if (result.found) {
+        return { status: 'rated', summary: CommerceRecordNormalizer.nexusReputationSummary(result.data) };
       }
     } catch (error) {
       if (!(isAppError(error) && isNotFound(error))) {
@@ -6421,7 +6430,7 @@ export class CommerceApplication {
       kind: 'listing.sync',
       payload: { sellerPubky, listingId },
     });
-    return await MarketplaceGatewayService.execute(actorPubky, command);
+    return await MarketplaceGatewayService.execute(actorPubky, command, { timeoutMs: LISTING_SYNC_TIMEOUT_MS });
   }
 
   /**

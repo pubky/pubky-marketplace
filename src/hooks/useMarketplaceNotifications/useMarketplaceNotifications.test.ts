@@ -1,17 +1,28 @@
+import { useEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUTH_EPOCH_KEY, bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { endAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import type {
+  MarketplaceNotificationEntry,
+  MarketplaceNotificationPreferences,
+} from '@/services/marketplace/marketplace';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { useMarketplaceNotifications } from './useMarketplaceNotifications';
 
 const OWNER = 'y'.repeat(52);
+const OTHER_OWNER = 'z'.repeat(52);
 const ACTOR = 'b'.repeat(52);
 const NOTIFICATION_ID = '00000000-0000-4000-8000-000000000980';
 
 const config = vi.hoisted(() => ({
   mode: 'sandbox' as string,
+  currentUserPubky: 'y'.repeat(52) as string | null,
+  isLoggingOut: false,
 }));
 
 vi.mock('@/config/commerce', async () => {
@@ -19,9 +30,16 @@ vi.mock('@/config/commerce', async () => {
   return { ...actual, getCommercePollIntervalMs: () => 60_000, getCommerceAdapterMode: () => config.mode };
 });
 
-vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) => selector({ currentUserPubky: OWNER }),
-}));
+vi.mock('@/stores/auth/auth.store', () => {
+  const getState = () => ({ currentUserPubky: config.currentUserPubky, isLoggingOut: config.isLoggingOut });
+  return {
+    useAuthStore: Object.assign(
+      (selector: (state: { currentUserPubky: string | null; isLoggingOut: boolean }) => unknown) =>
+        selector(getState()),
+      { getState },
+    ),
+  };
+});
 
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
@@ -43,6 +61,9 @@ describe('useMarketplaceNotifications', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     config.mode = 'sandbox';
+    config.currentUserPubky = OWNER;
+    config.isLoggingOut = false;
+    useCommerceStore.getState().reset();
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000981');
     vi.mocked(CommerceController.getMarketplaceNotifications).mockResolvedValue([
       {
@@ -234,5 +255,158 @@ describe('useMarketplaceNotifications', () => {
       setVisibility('visible');
       vi.useRealTimers();
     }
+  });
+
+  afterEach(() => {
+    config.mode = 'sandbox';
+    config.currentUserPubky = OWNER;
+    config.isLoggingOut = false;
+    useCommerceStore.getState().reset();
+  });
+
+  it('synchronously masks prior account notifications and preferences before effects flush and never leaks A data when B rejects', async () => {
+    vi.mocked(CommerceController.getMarketplaceNotifications)
+      .mockResolvedValueOnce([
+        {
+          id: NOTIFICATION_ID,
+          revision: 1,
+          recipientPubky: OWNER,
+          actorPubky: ACTOR,
+          type: 'offer_received',
+          aggregateId: 'offer:private-a',
+          createdAt: '2026-08-19T23:00:00.000Z',
+          readAt: null,
+        },
+      ])
+      .mockRejectedValueOnce(new Error('account B notifications failed'));
+
+    const observed: Array<{
+      owner: string | null;
+      beforeEffects: boolean;
+      notifications: MarketplaceNotificationEntry[];
+      preferences: MarketplaceNotificationPreferences | null;
+      unreadCount: number;
+      isLoading: boolean;
+      error: string | null;
+      needsSession: boolean;
+    }> = [];
+    let effectsFlushed = false;
+
+    const { result, rerender } = renderHook(() => {
+      const value = useMarketplaceNotifications();
+      observed.push({
+        owner: config.currentUserPubky,
+        beforeEffects: !effectsFlushed,
+        notifications: value.notifications,
+        preferences: value.preferences,
+        unreadCount: value.unreadCount,
+        isLoading: value.isLoading,
+        error: value.error,
+        needsSession: value.needsSession,
+      });
+      useEffect(() => {
+        effectsFlushed = true;
+      });
+      return value;
+    });
+
+    await waitFor(() => expect(result.current.notifications).toHaveLength(1));
+    expect(result.current.preferences?.ownerPubky).toBe(OWNER);
+    expect(result.current.unreadCount).toBe(1);
+
+    observed.length = 0;
+    effectsFlushed = false;
+    config.currentUserPubky = OTHER_OWNER;
+    rerender();
+
+    expect(observed.length).toBeGreaterThanOrEqual(1);
+    expect(observed[0]).toMatchObject({
+      owner: OTHER_OWNER,
+      beforeEffects: true,
+      notifications: [],
+      preferences: null,
+      unreadCount: 0,
+      isLoading: true,
+      error: null,
+      needsSession: false,
+    });
+    expect(observed.every((snapshot) => snapshot.notifications.length === 0 && snapshot.preferences === null)).toBe(
+      true,
+    );
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.notifications).toEqual([]);
+    expect(result.current.preferences).toBeNull();
+    expect(result.current.unreadCount).toBe(0);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('synchronously masks notifications and preferences during isLoggingOut and on cross-tab AUTH_EPOCH_KEY bump or endAuthScope()', async () => {
+    let resolveLate: ((value: MarketplaceNotificationEntry[]) => void) | undefined;
+    vi.mocked(CommerceController.getMarketplaceNotifications)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLate = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([]);
+
+    const { result, rerender } = renderHook(() => useMarketplaceNotifications());
+    await waitFor(() => expect(CommerceController.getMarketplaceNotifications).toHaveBeenCalledTimes(1));
+
+    // Another tab bumps AUTH_EPOCH_KEY while initial read is in flight.
+    bumpAuthEpoch();
+    await act(async () => {
+      resolveLate?.([
+        {
+          id: NOTIFICATION_ID,
+          revision: 1,
+          recipientPubky: OWNER,
+          actorPubky: ACTOR,
+          type: 'offer_received',
+          aggregateId: 'offer:stale',
+          createdAt: '2026-08-19T23:00:00.000Z',
+          readAt: null,
+        },
+      ]);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.notifications).toEqual([]);
+
+    // Storage event restarts cleanly with the new epoch.
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_EPOCH_KEY }));
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(CommerceController.getMarketplaceNotifications).toHaveBeenCalledTimes(2);
+
+    // Load data, then flip isLoggingOut: true -> synchronous masking and no polling.
+    vi.mocked(CommerceController.getMarketplaceNotifications).mockResolvedValueOnce([
+      {
+        id: NOTIFICATION_ID,
+        revision: 1,
+        recipientPubky: OWNER,
+        actorPubky: ACTOR,
+        type: 'offer_received',
+        aggregateId: 'offer:live',
+        createdAt: '2026-08-19T23:00:00.000Z',
+        readAt: null,
+      },
+    ]);
+    await act(async () => {
+      endAuthScope();
+    });
+    await waitFor(() => expect(result.current.notifications).toHaveLength(1));
+
+    vi.mocked(CommerceController.getMarketplaceNotifications).mockClear();
+    config.isLoggingOut = true;
+    rerender();
+    expect(result.current.notifications).toEqual([]);
+    expect(result.current.preferences).toBeNull();
+    expect(result.current.unreadCount).toBe(0);
+    expect(result.current.isLoading).toBe(false);
+    expect(CommerceController.getMarketplaceNotifications).not.toHaveBeenCalled();
   });
 });

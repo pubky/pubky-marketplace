@@ -46,14 +46,33 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 export function MarketplaceOffers() {
   const router = useRouter();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
   const offers = useMarketplaceOffers();
   const cart = useMarketplaceCart();
   const commerce = useCommerceAvailability();
   const [convertedOrderStates, setConvertedOrderStates] = useState<Record<string, MarketplaceOrder['state']>>({});
-  const [countering, setCountering] = useState<MarketplaceOffer | null>(null);
+  const [counteringState, setCounteringState] = useState<{
+    owner: string | null;
+    offer: MarketplaceOffer | null;
+  }>({ owner: currentUserPubky, offer: null });
+  const countering =
+    Boolean(currentUserPubky) &&
+    !isLoggingOut &&
+    counteringState.owner === currentUserPubky &&
+    counteringState.offer &&
+    offers.offers.some((item) => item.id === counteringState.offer?.id)
+      ? counteringState.offer
+      : null;
+  const setCountering = (next: MarketplaceOffer | null) => setCounteringState({ owner: currentUserPubky, offer: next });
   const { listings, isHydrating } = useOfferListings(offers.offers);
   const linkedOffer = useLinkedOffer(offers.isLoading);
   const linkedOfferMissing = isLinkedOfferMissing(linkedOffer.offerId, offers.offers, offers.isLoading, offers.error);
+
+  useEffect(() => {
+    setCounteringState((previous) =>
+      previous.owner === currentUserPubky && !isLoggingOut ? previous : { owner: currentUserPubky, offer: null },
+    );
+  }, [currentUserPubky, isLoggingOut]);
 
   useEffect(() => {
     let active = true;

@@ -9,7 +9,7 @@ import {
 import { commerceEntityIdSchema, commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { Logger } from '@/libs/logger/logger';
 import { getPkarrRelays } from '@/libs/runtime-config/runtime-config';
-import { fetchImageAsDataUri } from './ogData';
+import { fetchImageAsDataUriResult, type OgMediaFetchResult, resetOgImageDecodeStateForTests } from './ogData';
 
 /**
  * Server-only fetchers for canonical marketplace records, used by
@@ -132,7 +132,7 @@ const mediaCache = new BoundedTtlCache<string>({
   maxTotalBytes: OG_MEDIA_CACHE_MAX_TOTAL_BYTES,
   maxEntryBytes: OG_MEDIA_CACHE_MAX_ENTRY_BYTES,
 });
-const mediaInFlight = new Map<string, Promise<string | null>>();
+const mediaInFlight = new Map<string, Promise<OgMediaFetchResult>>();
 
 /** Clears all in-process OG/SSR record and media caches (for tests). */
 export function resetOgCommerceCacheForTests(): void {
@@ -142,6 +142,7 @@ export function resetOgCommerceCacheForTests(): void {
   shopInFlight.clear();
   mediaCache.clear();
   mediaInFlight.clear();
+  resetOgImageDecodeStateForTests();
 }
 
 /**
@@ -592,29 +593,33 @@ function estimateMetadataResultBytes<T>(result: MetadataFetchResult<T>): number 
   return Buffer.byteLength(JSON.stringify(result.record), 'utf8');
 }
 
+export type { OgMediaFetchResult };
+
 /**
  * Fetches marketplace media through the homeserver resolved from the media
- * owner's PKARR record. Plain HTTP(S) media keeps the shared OG fetch path.
+ * owner's PKARR record, distinguishing transient degradation (Sharp saturation,
+ * timeout, or upstream network/5xx error) from ordinary missing/invalid assets
+ * so OG routes avoid CDN-caching transiently degraded cards.
  */
-export async function fetchOgMediaAsDataUri(uri: string | null | undefined): Promise<string | null> {
-  if (!uri) return null;
+export async function fetchOgMediaResult(uri: string | null | undefined): Promise<OgMediaFetchResult> {
+  if (!uri) return { kind: 'missing' };
   const cached = mediaCache.get(uri);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return { kind: 'ok', dataUri: cached };
   const existing = mediaInFlight.get(uri);
   if (existing) return await existing;
 
   const controller = new AbortController();
-  const load = async (signal: AbortSignal): Promise<string | null> => {
+  const load = async (signal: AbortSignal): Promise<OgMediaFetchResult> => {
     if (uri.startsWith('http://') || uri.startsWith('https://')) {
-      return await fetchImageAsDataUri(uri, fetch, { signal });
+      return await fetchImageAsDataUriResult(uri, fetch, { signal });
     }
-    if (!uri.startsWith(PUBKY_PROTOCOL)) return null;
+    if (!uri.startsWith(PUBKY_PROTOCOL)) return { kind: 'missing' };
     const parsedUri = marketplacePublicUriSchema.safeParse(uri);
-    if (!parsedUri.success) return null;
+    if (!parsedUri.success) return { kind: 'missing' };
 
     try {
       const url = resolvePubky(parsedUri.data);
-      return await fetchImageAsDataUri(
+      return await fetchImageAsDataUriResult(
         url,
         (_input, init) =>
           metadataClient.fetch(url, {
@@ -627,32 +632,54 @@ export async function fetchOgMediaAsDataUri(uri: string | null | undefined): Pro
     } catch (error) {
       const reason = reasonForError(error);
       Logger.warn('[ogCommerceData] Marketplace media unavailable', { uri, reason });
-      return null;
+      return { kind: 'degraded', reason: 'transient' };
     }
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
+  const deadline = new Promise<OgMediaFetchResult>((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
       Logger.warn('[ogCommerceData] Marketplace media timed out', { uri, timeoutMs: MEDIA_FETCH_TIMEOUT_MS });
-      resolve(null);
+      resolve({ kind: 'degraded', reason: 'timeout' });
     }, MEDIA_FETCH_TIMEOUT_MS);
   });
 
-  const promise = Promise.race([load(controller.signal), deadline])
-    .then((dataUri) => {
-      if (dataUri !== null && !controller.signal.aborted) {
-        mediaCache.set(uri, dataUri, OG_COMMERCE_CACHE_TTL_MS, Buffer.byteLength(dataUri, 'utf8'));
+  const loadPromise = load(controller.signal).catch(
+    (): OgMediaFetchResult => ({
+      kind: 'degraded',
+      reason: 'transient',
+    }),
+  );
+  const callerPromise = Promise.race([loadPromise, deadline])
+    .then((result) => {
+      if (result.kind === 'ok' && !controller.signal.aborted) {
+        mediaCache.set(uri, result.dataUri, OG_COMMERCE_CACHE_TTL_MS, Buffer.byteLength(result.dataUri, 'utf8'));
       }
-      return dataUri;
+      return result;
     })
     .finally(() => {
       clearTimeout(timer);
-      if (mediaInFlight.get(uri) === promise) mediaInFlight.delete(uri);
     });
-  mediaInFlight.set(uri, promise);
-  return await promise;
+
+  // Keep `uri` occupied in `mediaInFlight` until the underlying fetch + Sharp
+  // decode actually settles, so post-timeout retries cannot spawn overlapping
+  // native Sharp jobs for the same URI while libvips is still running.
+  mediaInFlight.set(uri, callerPromise);
+  void loadPromise.finally(() => {
+    clearTimeout(timer);
+    if (mediaInFlight.get(uri) === callerPromise) mediaInFlight.delete(uri);
+  });
+  return await callerPromise;
+}
+
+/**
+ * Fetches marketplace media through the homeserver resolved from the media
+ * owner's PKARR record. Plain HTTP(S) media keeps the shared OG fetch path.
+ */
+export async function fetchOgMediaAsDataUri(uri: string | null | undefined): Promise<string | null> {
+  const result = await fetchOgMediaResult(uri);
+  return result.kind === 'ok' ? result.dataUri : null;
 }
 
 /**
