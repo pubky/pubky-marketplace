@@ -972,6 +972,7 @@ export class AuthController {
           useNotificationStore.getState().reset();
           useCommerceStore.getState().reset();
           resetBuyerCountry();
+          clearStoreClaimCode();
           for (const departed of new Set([captured?.pubky, currentPubky, persistedPubky])) {
             if (departed && departed !== newPubky) clearPubkyLocalStorage(departed);
           }
@@ -1536,22 +1537,29 @@ export class AuthController {
   private static async refreshCrossTabSession(): Promise<void> {
     if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
     const live = useAuthStore.getState();
-    const recordId = readPersistedGrantSessionRecordId();
-    if (
-      !recordId ||
-      recordId === live.grantSessionRecordId ||
-      readPersistedAuthIdentity().pubky !== live.currentUserPubky
-    )
+    const persistedPubky = readPersistedAuthIdentity().pubky;
+    if (persistedPubky && persistedPubky !== live.currentUserPubky) {
+      clearStoreClaimCode();
       return;
+    }
+    const recordId = readPersistedGrantSessionRecordId();
+    if (!recordId || recordId === live.grantSessionRecordId || persistedPubky !== live.currentUserPubky) return;
     this.logoutGeneration++;
     this.cancelAllAuthFlows();
     BootstrapApplication.cancelModerationFollow();
     // The owner-guarded storage rejects this stale pointer's write. Rehydrate
     // then adopts the winning pointer before any SDK restore or request runs.
-    live.setSession(null);
-    await useAuthStore.persist.rehydrate();
-    if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
-    await this.restorePersistedSession();
+    live.setIsRestoringSession(true);
+    let restoreStarted = false;
+    try {
+      live.setSession(null);
+      await useAuthStore.persist.rehydrate();
+      if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
+      restoreStarted = true;
+      await this.restorePersistedSession();
+    } finally {
+      if (!restoreStarted && !this.hostMode) useAuthStore.getState().setIsRestoringSession(false);
+    }
   }
 
   static async handleCrossTabSignOut(): Promise<void> {

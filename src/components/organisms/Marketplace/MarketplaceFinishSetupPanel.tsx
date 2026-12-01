@@ -14,7 +14,7 @@ import { useStoreSetupStore } from '@/stores/storeSetup/storeSetup.store';
 
 export function MarketplaceFinishSetupPanel({ catalogEmpty }: { catalogEmpty: boolean }) {
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
-  const dismissed = useStoreSetupStore((state) => state.finishPanelDismissed);
+  const dismissedSellers = useStoreSetupStore((state) => state.dismissedSellers);
   const dismiss = useStoreSetupStore((state) => state.dismissFinishPanel);
   const state = getStoreState();
   if (
@@ -22,7 +22,7 @@ export function MarketplaceFinishSetupPanel({ catalogEmpty }: { catalogEmpty: bo
     state.source !== 'claim' ||
     currentUserPubky !== state.seller ||
     !catalogEmpty ||
-    dismissed
+    dismissedSellers.includes(state.seller)
   ) {
     return null;
   }
@@ -30,14 +30,18 @@ export function MarketplaceFinishSetupPanel({ catalogEmpty }: { catalogEmpty: bo
   const shopUrl = `${getShopBaseUrl()}${getMarketplaceShopRoute(state.seller)}`;
 
   return (
-    <Card className="rounded-md bg-brand/5 p-0" data-testid="finish-setup-panel">
+    <Card
+      className="rounded-md bg-brand/5 p-0"
+      data-surface="marketplace-finish-setup-panel"
+      data-testid="finish-setup-panel"
+    >
       <CardContent className="relative flex flex-col gap-5 p-6">
         <Button
           variant="ghost"
           size="icon"
           className="absolute top-3 right-3"
           aria-label="Dismiss finish setup"
-          onClick={dismiss}
+          onClick={() => dismiss(state.seller)}
         >
           <X className="size-4" />
         </Button>

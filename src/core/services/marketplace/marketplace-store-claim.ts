@@ -3,11 +3,14 @@ import { withBasePath } from '@/config/base-path';
 import { getMarketplaceUrl } from '@/config/commerce';
 import { httpResponseToError, safeFetch } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
+import { AUTH_IO_TIMEOUT_MS, withIoDeadline } from '@/libs/http/io-deadline';
 import { parseRetryAfterHeader } from '@/libs/http/response.utils';
 import { normalizeValidStoreClaimCode } from '@/libs/store-claim/store-claim-code';
 import { MarketplaceSessionService } from './marketplace-session';
 
 const OPERATION = 'storeClaim';
+const CLAIM_IO_TIMEOUT_MS = AUTH_IO_TIMEOUT_MS;
+const STORE_STATE_IO_TIMEOUT_MS = 5_000;
 
 const stateSchema = z.object({
   kind: z.enum(['unclaimed', 'unavailable', 'claimed']),
@@ -20,9 +23,9 @@ type ResolvedStoreState = z.infer<typeof stateSchema>;
 type StoreClaimResult =
   | { kind: 'success' }
   | { kind: 'invalid-code' }
-  | { kind: 'stale-session' }
-  | { kind: 'session-rejected' }
-  | { kind: 'session-source' }
+  | { kind: 'stale-session'; usedToken: string | null }
+  | { kind: 'session-rejected'; usedToken: string | null }
+  | { kind: 'session-source'; usedToken: string | null }
   | { kind: 'session-capability' }
   | { kind: 'already-claimed'; seller: string | null }
   | { kind: 'retry-later'; retryAfterSeconds?: number };
@@ -36,9 +39,9 @@ function reason(body: unknown): string | null {
 function seller(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
   const direct = (body as { seller?: unknown }).seller;
-  if (typeof direct === 'string') return direct;
+  if (typeof direct === 'string' && direct.length > 0) return direct;
   const store = (body as { store?: { seller?: unknown } }).store;
-  return typeof store?.seller === 'string' ? store.seller : null;
+  return typeof store?.seller === 'string' && store.seller.length > 0 ? store.seller : null;
 }
 
 export class MarketplaceStoreClaimService {
@@ -48,57 +51,76 @@ export class MarketplaceStoreClaimService {
     const code = normalizeValidStoreClaimCode(claimCode);
     if (!code) return { kind: 'invalid-code' };
     const session = MarketplaceSessionService.getActiveSession();
-    if (!session || session.pubky !== pubky) return { kind: 'stale-session' };
-    const response = await safeFetch(
-      `${getMarketplaceUrl()}/v1/store/claim`,
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ claim_code: code }),
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store',
-        redirect: 'error',
-      },
-      ErrorService.Marketplace,
-      OPERATION,
-    );
-    if (response.ok) return { kind: 'success' };
+    if (!session || session.pubky !== pubky) return { kind: 'stale-session', usedToken: null };
+    return await withIoDeadline(
+      async (signal) => {
+        const response = await safeFetch(
+          `${getMarketplaceUrl()}/v1/store/claim`,
+          {
+            method: 'POST',
+            headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ claim_code: code }),
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            cache: 'no-store',
+            redirect: 'error',
+            signal,
+          },
+          ErrorService.Marketplace,
+          OPERATION,
+        );
+        if (response.ok) return { kind: 'success' };
 
-    const body = (await response.json().catch(() => null)) as unknown;
-    if (response.status === 401) return { kind: 'session-rejected' };
-    if (response.status === 403) {
-      switch (reason(body)) {
-        case 'claim_code_invalid':
-          return { kind: 'invalid-code' };
-        case 'claim_session_stale':
-          return { kind: 'stale-session' };
-        case 'claim_session_source':
-          return { kind: 'session-source' };
-        case 'claim_session_capability':
-          return { kind: 'session-capability' };
-      }
-    }
-    if (response.status === 409) return { kind: 'already-claimed', seller: seller(body) };
-    if (response.status === 429 || response.status === 503) {
-      return { kind: 'retry-later', retryAfterSeconds: parseRetryAfterHeader(response.headers.get('retry-after')) };
-    }
-    throw httpResponseToError(response, ErrorService.Marketplace, OPERATION, `${getMarketplaceUrl()}/v1/store/claim`);
+        const body = (await response.json().catch(() => null)) as unknown;
+        if (response.status === 401) return { kind: 'session-rejected', usedToken: session.token };
+        if (response.status === 403) {
+          switch (reason(body)) {
+            case 'claim_code_invalid':
+              return { kind: 'invalid-code' };
+            case 'claim_session_stale':
+              return { kind: 'stale-session', usedToken: session.token };
+            case 'claim_session_source':
+              return { kind: 'session-source', usedToken: session.token };
+            case 'claim_session_capability':
+              return { kind: 'session-capability' };
+          }
+        }
+        if (response.status === 409) return { kind: 'already-claimed', seller: seller(body) };
+        if (response.status === 429 || response.status === 503) {
+          return {
+            kind: 'retry-later',
+            retryAfterSeconds: parseRetryAfterHeader(response.headers.get('retry-after')),
+          };
+        }
+        throw httpResponseToError(
+          response,
+          ErrorService.Marketplace,
+          OPERATION,
+          `${getMarketplaceUrl()}/v1/store/claim`,
+        );
+      },
+      { service: ErrorService.Marketplace, operation: OPERATION, timeoutMs: CLAIM_IO_TIMEOUT_MS },
+    );
   }
 
   static async fetchStoreState(fresh = false): Promise<ResolvedStoreState> {
     const path = `/api/marketplace/store${fresh ? '?fresh=1' : ''}`;
-    const response = await safeFetch(
-      withBasePath(path),
-      { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' },
-      ErrorService.Marketplace,
-      'fetchStoreState',
+    return await withIoDeadline(
+      async (signal) => {
+        const response = await safeFetch(
+          withBasePath(path),
+          { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal },
+          ErrorService.Marketplace,
+          'fetchStoreState',
+        );
+        if (!response.ok) {
+          throw httpResponseToError(response, ErrorService.Marketplace, 'fetchStoreState', withBasePath(path));
+        }
+        const parsed = stateSchema.safeParse(await response.json());
+        if (!parsed.success) return { kind: 'unavailable', seller: null, source: null };
+        return parsed.data;
+      },
+      { service: ErrorService.Marketplace, operation: 'fetchStoreState', timeoutMs: STORE_STATE_IO_TIMEOUT_MS },
     );
-    if (!response.ok) {
-      throw httpResponseToError(response, ErrorService.Marketplace, 'fetchStoreState', withBasePath(path));
-    }
-    const parsed = stateSchema.safeParse(await response.json());
-    if (!parsed.success) return { kind: 'unavailable', seller: null, source: null };
-    return parsed.data;
   }
 }

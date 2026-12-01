@@ -5,6 +5,7 @@ import { isAppError } from '@/libs/error/error';
 import { safeFetch } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { HttpMethod } from '@/libs/http/http.types';
+import { AUTH_IO_TIMEOUT_MS, withIoDeadline } from '@/libs/http/io-deadline';
 import { parseRetryAfterHeader } from '@/libs/http/response.utils';
 import { Logger } from '@/libs/logger/logger';
 import { HomeserverService } from '@/services/homeserver/homeserver';
@@ -21,6 +22,7 @@ export const GRANT_SESSION_PROOF_DOMAIN = 'marketplace-service/grant-session-pro
 export const GRANT_SESSION_PROOFS_PATH = '/pub/pubky.app/marketplace/v1/session-proofs/';
 
 const OPERATION = 'marketplaceGrantSession';
+const REVOKE_IO_TIMEOUT_MS = 5_000;
 
 /**
  * `expires_at` is validated as part of the answer's shape only. Expiry is the
@@ -77,25 +79,31 @@ export class MarketplaceGrantSessionService {
     const serviceUrl = getMarketplaceUrl();
     const audience = new URL(serviceUrl).origin;
     const post = async (path: string, proof: { grant: string; pop: string }) => {
-      const response = await safeFetch(
-        `${serviceUrl}${path}`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ grant: proof.grant, pop: proof.pop }),
-          cache: 'no-store',
+      return await withIoDeadline(
+        async (signal) => {
+          const response = await safeFetch(
+            `${serviceUrl}${path}`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ grant: proof.grant, pop: proof.pop }),
+              cache: 'no-store',
+              signal,
+            },
+            ErrorService.Marketplace,
+            OPERATION,
+          );
+          if (!response.ok) {
+            throw failure(
+              await errorCode(response),
+              response.status,
+              parseRetryAfterHeader(response.headers.get('retry-after')),
+            );
+          }
+          return { status: response.status, body: (await response.json().catch(() => null)) as unknown };
         },
-        ErrorService.Marketplace,
-        OPERATION,
+        { service: ErrorService.Marketplace, operation: OPERATION, timeoutMs: AUTH_IO_TIMEOUT_MS },
       );
-      if (!response.ok) {
-        throw failure(
-          await errorCode(response),
-          response.status,
-          parseRetryAfterHeader(response.headers.get('retry-after')),
-        );
-      }
-      return { status: response.status, body: (await response.json().catch(() => null)) as unknown };
     };
 
     // The challenge exists only from now on, so a proof document for it cannot
@@ -152,12 +160,18 @@ export class MarketplaceGrantSessionService {
    * from an embedded Shop, a tab closing).
    */
   static async revoke({ token, sessionId }: { token: string; sessionId: string }): Promise<void> {
-    await fetch(`${getMarketplaceUrl()}/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      headers: { authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      keepalive: true,
-    }).catch(() => {
+    await withIoDeadline(
+      async (signal) => {
+        await fetch(`${getMarketplaceUrl()}/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          keepalive: true,
+          signal,
+        });
+      },
+      { service: ErrorService.Marketplace, operation: 'revokeMarketplaceSession', timeoutMs: REVOKE_IO_TIMEOUT_MS },
+    ).catch(() => {
       Logger.warn('Could not revoke the marketplace session at sign-out');
     });
   }

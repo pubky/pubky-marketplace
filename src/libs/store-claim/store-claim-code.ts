@@ -45,13 +45,13 @@ export function saveStoreClaimCode(value: string): void {
   }
 }
 
-export function clearStoreClaimCode(): void {
+export function clearStoreClaimCode(options: { notify?: boolean } = {}): void {
   try {
     window.sessionStorage.removeItem(STORE_CLAIM_CODE_SESSION_KEY);
   } catch {
     // A blocked store has no persisted code to clear.
   }
-  notifyStoreClaimCodeChange();
+  if (options.notify !== false) notifyStoreClaimCodeChange();
 }
 
 export function subscribeStoreClaimCodeChange(listener: () => void): () => void {
@@ -76,5 +76,5 @@ export function subscribeStoreClaimCodeChange(listener: () => void): () => void 
  * load, and notifies mounted setup views without carrying the code on the event object.
  */
 export function buildStoreClaimCodeIntakeScript(pathname = '/setup'): string {
-  return `(function(){function i(){if(window.location.pathname!==${JSON.stringify(pathname)})return;var m=/(?:^#|&)claim=([^&]*)/.exec(window.location.hash);if(!m)return;if(window.isSecureContext){try{var c=decodeURIComponent(m[1]);window.sessionStorage.setItem('shop:store-claim-code:v1',c);window.dispatchEvent(new Event('shop:store-claim-code-change'));}catch(e){}}try{window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);}catch(e){}}i();window.addEventListener('hashchange',i);})()`;
+  return `(function(){function i(){if(window.location.pathname!==${JSON.stringify(pathname)})return;var m=/(?:^#|&)claim=([^&]*)/.exec(window.location.hash);if(!m)return;if(window.isSecureContext){var c='';try{c=decodeURIComponent(m[1]);}catch(e){c='';}try{if(c.trim()){window.sessionStorage.setItem('shop:store-claim-code:v1',c);}else{window.sessionStorage.removeItem('shop:store-claim-code:v1');}window.dispatchEvent(new Event('shop:store-claim-code-change'));}catch(e){}}try{window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);}catch(e){}}i();window.addEventListener('hashchange',i);})()`;
 }

@@ -4,8 +4,10 @@ import { CommerceApplication } from '@/application/commerce/commerce';
 import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-grant-session/marketplace-grant-session';
 import type { MintedGrantSession } from '@/services/marketplace/marketplace-grant-session';
 import type { MarketplaceSessionEndedEvent } from '@/services/marketplace/marketplace-session';
+import { clearPersistedAuthIdentity } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { CommerceController } from './commerce';
 
@@ -31,6 +33,9 @@ const MINTED: MintedGrantSession = {
 const INFO = { pubky: PUBKY, capabilities: CAPS, expiresAt: MINTED.expiresAt, issuedAt: '2026-10-15T00:00:00.000Z' };
 
 function signIn(pubky = PUBKY, grant: object | null = {}) {
+  if (useAuthStore.getState().currentUserPubky !== pubky) {
+    clearPersistedAuthIdentity();
+  }
   const session = asOpaque<Session>({ grant: grant ?? undefined, info: { publicKey: { z32: () => pubky } } });
   useAuthStore.setState({ session, currentUserPubky: pubky, isLoggingOut: false });
   return session;
@@ -58,6 +63,7 @@ let restore: ReturnType<typeof vi.spyOn>;
 let active: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  window.localStorage.clear();
   runtime.grantSessions = true;
   useCommerceStore.getState().setMarketplaceSession(null);
   mint = vi.spyOn(CommerceApplication, 'mintMarketplaceSessionFromGrant').mockResolvedValue(MINTED);
@@ -72,6 +78,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   useAuthStore.setState({ session: null, currentUserPubky: null, isLoggingOut: false });
   useCommerceStore.getState().setMarketplaceSession(null);
+  window.localStorage.clear();
 });
 
 describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
@@ -215,12 +222,58 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     const pending = deferred<MintedGrantSession>();
     mint.mockReturnValue(pending.promise);
     const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
     signIn(OTHER_PUBKY);
     pending.resolve(MINTED);
     await expect(attempt).resolves.toBeNull();
     expect(revoke).toHaveBeenCalledWith(MINTED);
     expect(install).not.toHaveBeenCalled();
     expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+  });
+
+  it('revokes and drops a session minted after another tab persisted a different account in AUTH_PERSIST_KEY', async () => {
+    signIn(PUBKY);
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
+    window.localStorage.setItem(
+      AUTH_PERSIST_KEY,
+      JSON.stringify({ state: { currentUserPubky: OTHER_PUBKY, grantSessionRecordId: 'other-record' }, version: 0 }),
+    );
+    pending.resolve(MINTED);
+    await expect(attempt).resolves.toBeNull();
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+    expect(install).not.toHaveBeenCalled();
+    expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+  });
+
+  it('settles cleanly when revoking a superseded mint stalls past the revoke IO deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      revoke.mockRestore();
+      let capturedSignal: AbortSignal | undefined;
+      vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      });
+      signIn(PUBKY);
+      const pending = deferred<MintedGrantSession>();
+      mint.mockReturnValue(pending.promise);
+      const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      signIn(OTHER_PUBKY);
+      pending.resolve(MINTED);
+      await flushMicrotasks();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(attempt).resolves.toBeNull();
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('revokes a minted session the replacement guard refuses', async () => {
@@ -402,5 +455,127 @@ describe('MarketplaceGrantSessionCoordinator', () => {
     coordinator.stop();
     signIn(OTHER_PUBKY);
     expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it('mints after synchronous useAuthStore.init() on fresh sign-in and renewal before persist writes storage', async () => {
+    const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+    coordinator.start();
+
+    const session1 = asOpaque<Session>({ grant: {}, info: { publicKey: { z32: () => PUBKY } } });
+    useAuthStore.getState().init({
+      session: session1,
+      currentUserPubky: PUBKY,
+      hasProfile: true,
+      grantSessionRecordId: 'record-1',
+      grantSigner: 'ring',
+    });
+
+    await vi.waitFor(() => expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO));
+    expect(mint).toHaveBeenCalledTimes(1);
+
+    // Renewal writes record-2 after synchronous subscriber notification; coordinator still mints cleanly.
+    const renewedInfo = { ...INFO, issuedAt: '2026-10-15T00:00:05.000Z' };
+    install.mockReturnValueOnce(renewedInfo);
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const session2 = asOpaque<Session>({ grant: {}, info: { publicKey: { z32: () => PUBKY } } });
+    useAuthStore.getState().init({
+      session: session2,
+      currentUserPubky: PUBKY,
+      hasProfile: true,
+      grantSessionRecordId: 'record-2',
+      grantSigner: 'ring',
+    });
+
+    await vi.waitFor(() => expect(useCommerceStore.getState().marketplaceSession).toEqual(renewedInfo));
+    expect(mint).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CommerceController bearer-scoped session helpers', () => {
+  it('clears only when the active bearer matches without touching inventorySession', async () => {
+    const { MarketplaceSessionService } = await import('@/services/marketplace/marketplace-session');
+    const clearIfBearer = vi
+      .spyOn(MarketplaceSessionService, 'clearSessionIfBearer')
+      .mockImplementation(() => undefined);
+    const getActive = vi.spyOn(MarketplaceSessionService, 'getActiveSession');
+    const tokenA = 'a'.repeat(43);
+    const tokenB = 'b'.repeat(43);
+    const sessionB = {
+      token: tokenB,
+      pubky: PUBKY,
+      capabilities: CAPS,
+      expiresAtMs: Date.now() + 60_000,
+      expiresAt: MINTED.expiresAt,
+      issuedAt: INFO.issuedAt,
+    };
+    const inventoryInfo = { ...INFO, issuedAt: '2026-10-15T00:00:02.000Z' };
+
+    useCommerceStore.getState().setMarketplaceSession(INFO);
+    useCommerceStore.getState().setInventorySession(inventoryInfo);
+    getActive.mockReturnValue(sessionB);
+
+    // Mismatched bearer does not clear the newer session or its store mirror.
+    expect(CommerceController.clearMarketplaceSessionIfBearer(tokenA)).toBe(false);
+    expect(clearIfBearer).not.toHaveBeenCalled();
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    expect(useCommerceStore.getState().inventorySession).toEqual(inventoryInfo);
+
+    // Matching bearer clears the purchase session and mirror while preserving independent inventorySession.
+    expect(CommerceController.clearMarketplaceSessionIfBearer(tokenB)).toBe(true);
+    expect(clearIfBearer).toHaveBeenCalledExactlyOnceWith(tokenB, 'cleared');
+    expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+    expect(useCommerceStore.getState().inventorySession).toEqual(inventoryInfo);
+    useCommerceStore.getState().setInventorySession(null);
+  });
+
+  it('adopts a newer persisted cross-tab bearer into memory and useCommerceStore without revoking it', async () => {
+    const commerceConfig = await import('@/config/commerce');
+    const { MARKETPLACE_SESSION_STORAGE_KEY, MarketplaceSessionService } =
+      await import('@/services/marketplace/marketplace-session');
+    vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    const tokenA = 'a'.repeat(43);
+    const tokenB = 'b'.repeat(43);
+    const sessionAInfo = MarketplaceSessionService.establishClaimedGrantSession(
+      {
+        token: tokenA,
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        pubky: PUBKY,
+        capabilities: CAPS,
+        expiresAt: MINTED.expiresAt,
+      },
+      PUBKY,
+    );
+    CommerceController.writeMarketplaceSessionStore(sessionAInfo);
+
+    // Tab 2 persists a newer unexpired bearer T2 into localStorage while Tab 1 still holds T1 in memory.
+    const persistedBlob = JSON.stringify({
+      token: tokenB,
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      pubky: PUBKY,
+      capabilities: CAPS,
+      expiresAt: MINTED.expiresAt,
+    });
+    window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, persistedBlob);
+    fetchSpy.mockClear();
+
+    expect(CommerceController.adoptNewerMarketplaceBearer(PUBKY, tokenA)).toBe(true);
+
+    await flushMicrotasks();
+
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: tokenB, pubky: PUBKY });
+    expect(useCommerceStore.getState().marketplaceSession).toMatchObject({ pubky: PUBKY, expiresAt: MINTED.expiresAt });
+    expect(Date.parse(useCommerceStore.getState().marketplaceSession!.issuedAt)).toBeGreaterThan(
+      Date.parse(sessionAInfo.issuedAt),
+    );
+    expect(window.localStorage.getItem(MARKETPLACE_SESSION_STORAGE_KEY)).toBe(persistedBlob);
+    expect(
+      fetchSpy.mock.calls.filter(
+        ([url, init]) => init?.method === 'DELETE' && String(url).includes('/v1/auth/sessions/'),
+      ),
+    ).toEqual([]);
+
+    MarketplaceSessionService.clearSession('cleared');
+    window.localStorage.removeItem(MARKETPLACE_SESSION_STORAGE_KEY);
   });
 });

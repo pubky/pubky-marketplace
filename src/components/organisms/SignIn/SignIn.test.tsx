@@ -826,6 +826,7 @@ describe('SignInContent - Continue with Google (Pubky Passport)', () => {
     });
 
     expect(screen.queryByTestId('sign-in-passport-option')).not.toBeInTheDocument();
+    expect(screen.queryByText('Quick & Easy')).not.toBeInTheDocument();
     expect(screen.getByTestId('sign-in-qr')).toBeInTheDocument();
   });
 

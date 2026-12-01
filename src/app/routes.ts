@@ -209,10 +209,12 @@ export function getShopHomeRoute(): string {
   return getMarketplaceHomeRoute();
 }
 
-/** The Market's landing page: the catalog, or in a claimed store the store seller's shop. */
+/** The Market's landing page: the catalog, setup while unclaimed, or in a claimed store the store seller's shop. */
 export function getMarketplaceHomeRoute(): string {
   const state = getStoreState();
-  return state.kind === 'claimed' ? getMarketplaceShopRoute(state.seller) : APP_ROUTES.MARKETPLACE;
+  if (state.kind === 'claimed') return getMarketplaceShopRoute(state.seller);
+  if (state.kind === 'unclaimed') return APP_ROUTES.SETUP;
+  return APP_ROUTES.MARKETPLACE;
 }
 
 export const AUTHENTICATED_ROUTES = {

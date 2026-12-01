@@ -23,7 +23,7 @@ describe('MarketplaceFinishSetupPanel', () => {
   beforeEach(() => {
     runtime.viewer = SELLER;
     runtime.state = { kind: 'claimed', seller: SELLER, source: 'claim', claimMode: true };
-    useStoreSetupStore.setState({ finishPanelDismissed: false });
+    useStoreSetupStore.getState().reset();
     window.localStorage.clear();
   });
 
@@ -54,13 +54,35 @@ describe('MarketplaceFinishSetupPanel', () => {
     expect(screen.queryByTestId('finish-setup-panel')).not.toBeInTheDocument();
   });
 
-  it('stays hidden after dismissal and registers the persisted key', () => {
-    render(<MarketplaceFinishSetupPanel catalogEmpty />);
+  it('persists dismissal independently per seller and shows the panel for other owners', () => {
+    const sellerB = 'y'.repeat(52);
+    const sellerC = 'z'.repeat(52);
+    const { rerender } = render(<MarketplaceFinishSetupPanel catalogEmpty />);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss finish setup' }));
 
     expect(screen.queryByTestId('finish-setup-panel')).not.toBeInTheDocument();
-    expect(useStoreSetupStore.getState().finishPanelDismissed).toBe(true);
+    expect(useStoreSetupStore.getState().dismissedSellers).toEqual([SELLER]);
     expect(STORE_SETUP_PERSIST_KEY).toBe('shop-store-setup-storage');
-    expect(window.localStorage.getItem(STORE_SETUP_PERSIST_KEY)).toContain('"finishPanelDismissed":true');
+    expect(window.localStorage.getItem(STORE_SETUP_PERSIST_KEY)).toContain(`"dismissedSellers":["${SELLER}"]`);
+
+    runtime.viewer = sellerB;
+    runtime.state = { kind: 'claimed', seller: sellerB, source: 'claim', claimMode: true };
+    rerender(<MarketplaceFinishSetupPanel catalogEmpty />);
+    expect(screen.getByTestId('finish-setup-panel')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss finish setup' }));
+    expect(screen.queryByTestId('finish-setup-panel')).not.toBeInTheDocument();
+    expect(useStoreSetupStore.getState().dismissedSellers).toEqual([SELLER, sellerB]);
+
+    // Returning to Seller A stays hidden, while Seller C still sees the panel.
+    runtime.viewer = SELLER;
+    runtime.state = { kind: 'claimed', seller: SELLER, source: 'claim', claimMode: true };
+    rerender(<MarketplaceFinishSetupPanel catalogEmpty />);
+    expect(screen.queryByTestId('finish-setup-panel')).not.toBeInTheDocument();
+
+    runtime.viewer = sellerC;
+    runtime.state = { kind: 'claimed', seller: sellerC, source: 'claim', claimMode: true };
+    rerender(<MarketplaceFinishSetupPanel catalogEmpty />);
+    expect(screen.getByTestId('finish-setup-panel')).toBeInTheDocument();
   });
 });

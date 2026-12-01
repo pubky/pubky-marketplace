@@ -31,6 +31,7 @@ import {
 } from '@/config/commerce';
 import { IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { getStoreState } from '@/config/store-mode';
+import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { captureTagViewer } from '@/controllers/commerce/tag-viewer';
 import { StoreSellerGate } from '@/controllers/store-seller-gate/store-seller-gate';
@@ -76,6 +77,7 @@ import { MarketplaceNotificationNormalizer } from '@/pipes/marketplaceNotificati
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import type { MarketplaceSessionEndedEvent, MarketplaceSessionInfo } from '@/services/marketplace/marketplace-session';
+import { readPersistedAuthIdentity, readPersistedGrantSessionRecordId } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { buyerCountryFor, useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
@@ -421,9 +423,33 @@ export class CommerceController {
     }
     if (this.grantSessionFailures.has(session) && !options.retryAfterFailure && !options.forceFresh) return null;
 
-    const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
+    const durableAuthEpoch = readAuthEpoch();
+    let isCurrent = () =>
+      useAuthStore.getState().session === session &&
+      !useAuthStore.getState().isLoggingOut &&
+      readAuthEpoch() === durableAuthEpoch;
     const attempt = (async (): Promise<GrantSessionMintOutcome> => {
       try {
+        // Yield one microtask so zustand's persist middleware completes its
+        // synchronous storage.setItem() after subscriber notification (`init`).
+        await Promise.resolve();
+        const liveAtStart = useAuthStore.getState();
+        const capturedPersisted = readPersistedAuthIdentity();
+        const capturedGrantRecordId = liveAtStart.grantSessionRecordId ?? readPersistedGrantSessionRecordId();
+        isCurrent = () => {
+          const live = useAuthStore.getState();
+          if (live.session !== session || live.isLoggingOut) return false;
+          if (live.sessionOwner === 'host') return true;
+          if (readAuthEpoch() !== durableAuthEpoch) return false;
+          const persisted = readPersistedAuthIdentity();
+          if (capturedPersisted.present && !persisted.present) return false;
+          if (persisted.pubky !== null && persisted.pubky !== pubky) return false;
+          const persistedGrantRecordId = readPersistedGrantSessionRecordId();
+          if (persistedGrantRecordId !== null && persistedGrantRecordId !== capturedGrantRecordId) return false;
+          if (capturedGrantRecordId !== null && persistedGrantRecordId === null) return false;
+          return true;
+        };
+        if (!isCurrent()) return { ok: true, session: null };
         const restored = options.forceFresh ? null : this.restorePersistedMarketplaceSession(pubky);
         if (restored) return { ok: true, session: restored };
         const minted = await CommerceApplication.mintMarketplaceSessionFromGrant({ grant, pubky });
@@ -491,6 +517,21 @@ export class CommerceController {
     CommerceApplication.clearMarketplaceSession();
     this.clearMarketplaceSessionStore();
     this.clearInventorySession();
+  }
+
+  static adoptNewerMarketplaceBearer(pubky: string, usedToken: string | null): boolean {
+    const adopted = CommerceApplication.adoptNewerMarketplaceBearer(pubky, usedToken);
+    if (!adopted) return false;
+    this.writeMarketplaceSessionStore(adopted);
+    return true;
+  }
+
+  static clearMarketplaceSessionIfBearer(token: string): boolean {
+    const cleared = CommerceApplication.clearMarketplaceSessionIfBearer(token);
+    if (cleared) {
+      this.clearMarketplaceSessionStore();
+    }
+    return cleared;
   }
 
   /** Sign-out and account switch (`AuthController` local-state cleanup). */

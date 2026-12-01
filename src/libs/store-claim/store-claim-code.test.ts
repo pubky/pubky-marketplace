@@ -72,6 +72,33 @@ describe('store claim code intake script', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('removes any stored code when an empty #claim= fragment is loaded', () => {
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, CROCKFORD);
+    window.history.replaceState(null, '', '/setup#claim=');
+
+    new Function(buildStoreClaimCodeIntakeScript())();
+
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('clears a pre-existing valid code and notifies subscribers when initial #claim has malformed percent-encoding', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStoreClaimCodeChange(listener);
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, CROCKFORD);
+    window.history.replaceState(null, '', '/setup#claim=%E0%A4%A');
+
+    try {
+      new Function(buildStoreClaimCodeIntakeScript())();
+
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('leaves storage untouched without a fragment', () => {
     new Function(buildStoreClaimCodeIntakeScript())();
     expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
@@ -126,6 +153,24 @@ describe('store claim code intake script', () => {
         window.dispatchEvent(new HashChangeEvent('hashchange'));
 
         expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe('later');
+        expect(window.location.hash).toBe('');
+        expect(listener).toHaveBeenCalledTimes(1);
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it('clears a pre-existing valid code and notifies subscribers on malformed same-document hashchange', () => {
+      const listener = vi.fn();
+      const unsubscribe = subscribeStoreClaimCodeChange(listener);
+      window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, CROCKFORD);
+      try {
+        new Function(buildStoreClaimCodeIntakeScript())();
+
+        window.history.replaceState(null, '', '/setup#claim=%E0%A4%A');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+        expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
         expect(window.location.hash).toBe('');
         expect(listener).toHaveBeenCalledTimes(1);
       } finally {

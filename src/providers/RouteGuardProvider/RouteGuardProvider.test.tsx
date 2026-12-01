@@ -91,19 +91,24 @@ vi.mock('@/app/routes', () => ({
 }));
 
 // Mock @/providers/RouteGuardProvider/RouteGuardProvider.constants
-vi.mock('@/providers/RouteGuardProvider/RouteGuardProvider.constants', () => ({
-  ROUTE_ACCESS_MAP: {
-    AUTHENTICATED: {
-      allowedRoutes: ['/feed', '/settings', '/collections', '/marketplace', '/setup'],
-      redirectTo: '/feed',
+vi.mock('@/providers/RouteGuardProvider/RouteGuardProvider.constants', async () => {
+  const { getStoreState } = await import('@/config/store-mode');
+  return {
+    ROUTE_ACCESS_MAP: {
+      AUTHENTICATED: {
+        allowedRoutes: ['/feed', '/settings', '/collections', '/marketplace', '/setup'],
+        get redirectTo() {
+          return getStoreState().kind === 'unclaimed' ? '/setup' : '/feed';
+        },
+      },
+      UNAUTHENTICATED: {
+        allowedRoutes: ['/login', '/landing', '/home', '/hot', '/search', '/collections', '/marketplace'],
+        redirectTo: '/login',
+      },
+      NEEDS_PROFILE_CREATION: { allowedRoutes: ['/complete-profile'], redirectTo: '/complete-profile' },
     },
-    UNAUTHENTICATED: {
-      allowedRoutes: ['/login', '/landing', '/home', '/hot', '/search', '/collections', '/marketplace'],
-      redirectTo: '/login',
-    },
-    NEEDS_PROFILE_CREATION: { allowedRoutes: ['/complete-profile'], redirectTo: '/complete-profile' },
-  },
-}));
+  };
+});
 
 // Mock @/atoms
 vi.mock('@/atoms/Spinner/Spinner', () => {
@@ -1144,6 +1149,15 @@ describe('RouteGuardProvider — store mode', () => {
 
     expect(screen.getByText('Selling tools')).toBeInTheDocument();
     expect(mocks.mockRouterPush).not.toHaveBeenCalled();
+  });
+
+  it('redirects an authenticated user on /sign-in to /setup while the store is unclaimed', () => {
+    setStoreState({ kind: 'unclaimed', claimMode: true });
+    mocks.status = 'AUTHENTICATED';
+    mocks.pathname = '/sign-in';
+    renderGuard();
+
+    expect(mocks.mockRouterPush).toHaveBeenCalledExactlyOnceWith('/setup');
   });
 
   it('opens sign-in on the store seller shop for a guest deep link', () => {

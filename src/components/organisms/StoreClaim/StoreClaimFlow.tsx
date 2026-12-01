@@ -40,7 +40,11 @@ export function StoreClaimFlow() {
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10" data-testid="store-claim-flow">
+    <main
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10"
+      data-surface="store-claim-flow"
+      data-testid="store-claim-flow"
+    >
       <div>
         <Typography as="h1" size="lg" className="text-3xl font-bold">
           Claim this shop
@@ -160,11 +164,21 @@ export function StoreClaimFlow() {
         ) : null}
       </div>
 
-      {!flow.claimed && !flow.pubky && (
-        <div data-testid="store-claim-sign-in">
-          <SignInContent showPassport={false} />
-        </div>
-      )}
+      {!flow.claimed &&
+        !flow.pubky &&
+        (flow.restoring ? (
+          <Card className="rounded-md p-0">
+            <CardContent className="p-6" role="status">
+              <Typography as="p" className="text-muted-foreground">
+                Checking your sign-in...
+              </Typography>
+            </CardContent>
+          </Card>
+        ) : (
+          <div data-testid="store-claim-sign-in">
+            <SignInContent showPassport={false} />
+          </div>
+        ))}
     </main>
   );
 }

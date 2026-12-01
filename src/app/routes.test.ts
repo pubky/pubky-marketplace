@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setSocialHost } from '@/test-utils/social-host';
-import { setStoreSeller } from '@/test-utils/store-mode';
+import { setStoreSeller, setStoreState } from '@/test-utils/store-mode';
 import {
   ACCOUNT_ROUTES,
   APP_ROUTES,
@@ -536,6 +536,16 @@ describe('store mode home routes', () => {
     expect(getMarketplaceHomeRoute()).toBe(getMarketplaceShopRoute(STORE_SELLER));
     expect(getShopHomeRoute()).toBe(getMarketplaceShopRoute(STORE_SELLER));
     expect(AUTHENTICATED_ROUTES.redirectTo).toBe(getMarketplaceShopRoute(STORE_SELLER));
+    expect(AUTHENTICATED_ROUTES.allowedRoutes.some((route) => matchesAllowedRoute(getShopHomeRoute(), route))).toBe(
+      true,
+    );
+  });
+
+  it('routes authenticated users to /setup while the store is unclaimed', () => {
+    setStoreState({ kind: 'unclaimed', claimMode: true });
+    expect(getMarketplaceHomeRoute()).toBe(APP_ROUTES.SETUP);
+    expect(getShopHomeRoute()).toBe(APP_ROUTES.SETUP);
+    expect(AUTHENTICATED_ROUTES.redirectTo).toBe(APP_ROUTES.SETUP);
     expect(AUTHENTICATED_ROUTES.allowedRoutes.some((route) => matchesAllowedRoute(getShopHomeRoute(), route))).toBe(
       true,
     );

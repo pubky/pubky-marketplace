@@ -42,15 +42,15 @@ const STORE_ENV = {
   PUBKY_RUNTIME_ENV: 'staging',
   PUBKY_RUNTIME_TESTNET: 'false',
   PUBKY_RUNTIME_HOMESERVER: 'ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy',
-  PUBKY_RUNTIME_HOMESERVER_URL: 'https://homeserver.staging.pubky.app',
+  PUBKY_RUNTIME_HOMESERVER_URL: CLOSED,
   PUBKY_RUNTIME_NEXUS_URL: CLOSED,
   PUBKY_RUNTIME_CDN_URL: `${CLOSED}/static`,
   PUBKY_RUNTIME_MARKETPLACE_URL: CLOSED,
   PUBKY_RUNTIME_MARKETPLACE_NEXUS_URL: CLOSED,
-  PUBKY_RUNTIME_HOMEGATE_URL: 'https://homegate.staging.pubky.app',
-  PUBKY_RUNTIME_PKARR_RELAYS: '["https://pkarr.pubky.app","https://pkarr.pubky.org"]',
-  PUBKY_RUNTIME_DEFAULT_HTTP_RELAY: 'https://httprelay.staging.pubky.app/inbox',
-  PUBKY_RUNTIME_EXCHANGE_RATE_API: 'https://api1.blocktank.to/api/fx/rates/btc',
+  PUBKY_RUNTIME_HOMEGATE_URL: CLOSED,
+  PUBKY_RUNTIME_PKARR_RELAYS: JSON.stringify([CLOSED]),
+  PUBKY_RUNTIME_DEFAULT_HTTP_RELAY: `${CLOSED}/inbox`,
+  PUBKY_RUNTIME_EXCHANGE_RATE_API: `${CLOSED}/fx`,
   PUBKY_RUNTIME_STORE_SELLER: STORE_SELLER,
 };
 
@@ -89,9 +89,29 @@ const MASKED_IN_BROWSER = ['/hot', '/marketplace/drops', `/marketplace/shop/${OT
 const KEPT_FILES = ['/pubky-logo.svg', '/manifest.json', '/favicon.ico', '/sw.js', '/marketplace/opengraph-image'];
 
 const results = [];
+const nonLoopbackRequests = [];
 function check(id, ok, detail) {
   results.push(ok);
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}${detail ? ` — ${detail}` : ''}`);
+}
+
+function isLoopbackUrl(rawUrl) {
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:') || rawUrl.startsWith('about:')) return true;
+  try {
+    const { hostname } = new URL(rawUrl);
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+async function attachLoopbackGuard(page) {
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLoopbackUrl(url)) return route.continue();
+    nonLoopbackRequests.push(url);
+    return route.abort('blockedbyclient');
+  });
 }
 
 async function get(path, headers = {}) {
@@ -112,6 +132,7 @@ async function checkInBrowser() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    await attachLoopbackGuard(page);
     for (const path of MASKED_IN_BROWSER) {
       const response = await page.goto(`${ORIGIN}${BASE_PATH}${path}`, { waitUntil: 'load', timeout: 60_000 });
       await page
@@ -306,6 +327,7 @@ async function checkUnclaimed() {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
+      await attachLoopbackGuard(page);
       const response = await page.goto(`${ORIGIN}${BASE_PATH}/setup#claim=${CLAIM_CODE}`, {
         waitUntil: 'load',
         timeout: 60_000,
@@ -401,6 +423,7 @@ async function checkUnavailable(run, answer) {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
+      await attachLoopbackGuard(page);
       const response = await page.goto(`${ORIGIN}${BASE_PATH}/`, { waitUntil: 'load', timeout: 60_000 });
       await page.waitForTimeout(1_000);
       const text = await page.innerText('body');
@@ -464,6 +487,11 @@ try {
       cacheControl: 'no-store',
       body: { mode: 'single_seller', state: 'claimed', seller: null },
     }),
+  );
+  check(
+    'browser made zero non-loopback requests',
+    nonLoopbackRequests.length === 0,
+    nonLoopbackRequests.length === 0 ? '0 external requests' : nonLoopbackRequests.join(', '),
   );
 } catch (error) {
   check('store check harness', false, error instanceof Error ? error.message : String(error));

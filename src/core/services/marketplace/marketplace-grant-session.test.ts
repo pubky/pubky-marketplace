@@ -111,10 +111,12 @@ describe('MarketplaceGrantSessionService.mint', () => {
     );
     const [challengeUrl, challengeInit] = fetchMock.mock.calls[0];
     expect(challengeUrl).toBe(CHALLENGE_URL);
+    expect(challengeInit?.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(challengeInit?.body))).toEqual({ grant: 'grant.jws.sig', pop: 'challenge-pop.jws.sig' });
     const [mintUrl, mintInit] = fetchMock.mock.calls[1];
     expect(mintUrl).toBe(MINT_URL);
     expect(mintInit?.method).toBe('POST');
+    expect(mintInit?.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(mintInit?.body))).toEqual({ grant: 'grant.jws.sig', pop: 'mint-pop.jws.sig' });
     expect(minted).toEqual({
       token: MINTED.token,
@@ -227,6 +229,34 @@ describe('MarketplaceGrantSessionService.mint', () => {
       message: 'grant_session_unavailable',
     });
   });
+
+  it('aborts a stalled mint request at the IO deadline and still deletes the proof document', async () => {
+    vi.useFakeTimers();
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === CHALLENGE_URL) return Promise.resolve(respond(201, ISSUED));
+      if (url === MINT_URL) {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    try {
+      const pending = MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+      const rejection = expect(pending).rejects.toMatchObject({
+        category: ErrorCategory.Timeout,
+        operation: 'marketplaceGrantSession',
+      });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await rejection;
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('MarketplaceGrantSessionService.revoke', () => {
@@ -238,7 +268,26 @@ describe('MarketplaceGrantSessionService.revoke', () => {
       headers: { authorization: `Bearer ${MINTED.token}` },
       cache: 'no-store',
       keepalive: true,
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it('aborts a stalled revoke request at its 5 s IO deadline without throwing', async () => {
+    vi.useFakeTimers();
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_input, init) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+
+    try {
+      const pending = MarketplaceGrantSessionService.revoke({ token: MINTED.token, sessionId: SESSION_ID });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(pending).resolves.toBeUndefined();
+      expect(capturedSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never throws on a network failure', async () => {

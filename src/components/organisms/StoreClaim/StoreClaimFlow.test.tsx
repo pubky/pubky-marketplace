@@ -19,19 +19,28 @@ const CODE = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   clear: vi.fn(),
+  clearIfBearer: vi.fn(),
+  adoptNewerBearer: vi.fn(),
   claim: vi.fn(),
   state: vi.fn(),
   logout: vi.fn(),
   navigate: vi.fn(),
   mark: vi.fn(),
 }));
-const runtime = vi.hoisted(() => ({ pubky: 'o'.repeat(52) as string | null, session: true, insecure: false }));
+const runtime = vi.hoisted(() => ({
+  pubky: 'o'.repeat(52) as string | null,
+  session: {} as object | null,
+  restoring: false,
+  insecure: false,
+}));
 
 vi.mock('@/controllers/auth/auth', () => ({ AuthController: { logout: mocks.logout } }));
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
     ensureMarketplaceSessionFromGrant: mocks.ensure,
     clearMarketplaceSession: mocks.clear,
+    clearMarketplaceSessionIfBearer: mocks.clearIfBearer,
+    adoptNewerMarketplaceBearer: mocks.adoptNewerBearer,
   },
 }));
 vi.mock('@/controllers/store-claim/store-claim', () => ({
@@ -41,10 +50,21 @@ vi.mock('@/config/store-mode', () => ({ isStoreModeInsecureContext: () => runtim
 vi.mock('@/hooks/useUserDetails/useUserDetails', () => ({
   useUserDetails: () => ({ userDetails: { name: 'Example Merchant', image: null }, isLoading: false }),
 }));
-vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string | null; session: object | null }) => unknown) =>
-    selector({ currentUserPubky: runtime.pubky, session: runtime.session && runtime.pubky ? {} : null }),
-}));
+vi.mock('@/stores/auth/auth.store', () => {
+  const getState = () => ({
+    currentUserPubky: runtime.pubky,
+    session: runtime.session && runtime.pubky ? runtime.session : null,
+    isRestoringSession: runtime.restoring,
+  });
+  const useAuthStore = Object.assign(
+    (selector: (state: ReturnType<typeof getState>) => unknown) => selector(getState()),
+    {
+      getState,
+      subscribe: () => () => undefined,
+    },
+  );
+  return { useAuthStore };
+});
 vi.mock('@/organisms/SignIn/SignIn', () => ({
   SignInContent: ({ showPassport = true }: { showPassport?: boolean }) => (
     <div data-testid="grant-sign-in-qr" data-show-passport={showPassport} />
@@ -89,18 +109,25 @@ async function renderSignedIn() {
 describe('StoreClaimFlow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     window.sessionStorage.clear();
     window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, CODE);
     runtime.pubky = PUBKY;
-    runtime.session = true;
+    runtime.session = {};
+    runtime.restoring = false;
     runtime.insecure = false;
     mocks.ensure.mockResolvedValue({});
+    mocks.clearIfBearer.mockReturnValue(true);
+    mocks.adoptNewerBearer.mockReturnValue(false);
     mocks.claim.mockResolvedValue({ kind: 'success' });
     mocks.state.mockResolvedValue({ kind: 'claimed', seller: PUBKY, source: 'claim' });
     mocks.logout.mockResolvedValue(undefined);
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
 
   it('renders the secure-context screen over an insecure connection', () => {
     runtime.insecure = true;
@@ -112,12 +139,69 @@ describe('StoreClaimFlow', () => {
   it('shows the paste prompt and sign-in QR without a stored code', () => {
     window.sessionStorage.clear();
     runtime.pubky = null;
-    runtime.session = false;
+    runtime.session = null;
     render(<StoreClaimFlow />);
 
     expect(screen.getByLabelText('Setup code')).toHaveValue('');
     expect(screen.getByTestId('grant-sign-in-qr')).toHaveAttribute('data-show-passport', 'false');
     expect(screen.getByText('Where to find the code')).toBeInTheDocument();
+  });
+
+  it('shows a neutral restoring card instead of mounting sign-in while restoring an existing session', () => {
+    window.sessionStorage.clear();
+    runtime.pubky = null;
+    runtime.session = null;
+    runtime.restoring = true;
+    render(<StoreClaimFlow />);
+
+    expect(screen.getByText('Checking your sign-in...')).toBeInTheDocument();
+    expect(screen.queryByTestId('grant-sign-in-qr')).not.toBeInTheDocument();
+  });
+
+  it('scrubs an invalid initial stored code from sessionStorage on mount while keeping the validation error', async () => {
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, 'not-a-valid-code');
+    render(<StoreClaimFlow />);
+
+    expect(
+      await screen.findByText('Enter 32 Crockford base32 characters or 64 hexadecimal characters.'),
+    ).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
+  it('scrubs an invalid hashchange claim fragment from sessionStorage while showing the validation error', async () => {
+    vi.stubGlobal('isSecureContext', true);
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/setup');
+    const listeners: EventListenerOrEventListenerObject[] = [];
+    const add = window.addEventListener.bind(window);
+    const spy = vi.spyOn(window, 'addEventListener').mockImplementation(((
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      if (type === 'hashchange') listeners.push(listener);
+      add(type, listener, options);
+    }) as typeof window.addEventListener);
+
+    try {
+      new Function(buildStoreClaimCodeIntakeScript('/setup'))();
+      render(<StoreClaimFlow />);
+      await screen.findByRole('button', { name: 'Claim this shop' });
+
+      act(() => {
+        window.history.replaceState(null, '', '/setup#claim=invalid-fragment-code');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+
+      expect(
+        await screen.findByText('Enter 32 Crockford base32 characters or 64 hexadecimal characters.'),
+      ).toBeInTheDocument();
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+    } finally {
+      for (const listener of listeners) window.removeEventListener('hashchange', listener);
+      spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows the identity confirmation and disables claiming without a valid code', async () => {
@@ -144,7 +228,7 @@ describe('StoreClaimFlow', () => {
   });
 
   it('signs out for a stale session and clears the code for a fresh paste', async () => {
-    mocks.claim.mockResolvedValue({ kind: 'stale-session' });
+    mocks.claim.mockResolvedValue({ kind: 'stale-session', usedToken: 'bearer-token' });
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
@@ -155,19 +239,21 @@ describe('StoreClaimFlow', () => {
   });
 
   it('clears a rejected bearer, mints once and retries the claim', async () => {
-    mocks.claim.mockResolvedValueOnce({ kind: 'session-rejected' }).mockResolvedValueOnce({ kind: 'invalid-code' });
+    mocks.claim
+      .mockResolvedValueOnce({ kind: 'session-rejected', usedToken: 'bearer-token' })
+      .mockResolvedValueOnce({ kind: 'invalid-code' });
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
     expect(await screen.findByText('That setup code is not right. Check it and try again.')).toBeInTheDocument();
-    expect(mocks.clear).toHaveBeenCalledTimes(1);
+    expect(mocks.clearIfBearer).toHaveBeenCalledExactlyOnceWith('bearer-token');
     expect(mocks.ensure).toHaveBeenCalledTimes(2);
     expect(mocks.claim).toHaveBeenCalledTimes(2);
     expect(mocks.logout).not.toHaveBeenCalled();
   });
 
   it('signs out with an expired sign-in prompt after a repeated bearer rejection', async () => {
-    mocks.claim.mockResolvedValue({ kind: 'session-rejected' });
+    mocks.claim.mockResolvedValue({ kind: 'session-rejected', usedToken: 'bearer-token' });
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
@@ -178,15 +264,27 @@ describe('StoreClaimFlow', () => {
     expect(screen.getByLabelText('Setup code')).toHaveValue('');
   });
 
-  it('signs out with an expired sign-in prompt when the replacement mint fails', async () => {
-    mocks.claim.mockResolvedValue({ kind: 'session-rejected' });
-    mocks.ensure.mockResolvedValueOnce({}).mockRejectedValueOnce(mintError(503));
+  it('signs out with an expired sign-in prompt when the replacement mint fails definitively', async () => {
+    mocks.claim.mockResolvedValue({ kind: 'session-rejected', usedToken: 'bearer-token' });
+    mocks.ensure.mockResolvedValueOnce({}).mockRejectedValueOnce(mintError(403));
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
     expect(await screen.findByText('Your sign-in expired. Sign in again to claim this shop.')).toBeInTheDocument();
     expect(mocks.claim).toHaveBeenCalledTimes(1);
     expect(mocks.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a mint retry without logging out when the 401 replacement mint fails transiently', async () => {
+    mocks.claim.mockResolvedValue({ kind: 'session-rejected', usedToken: 'bearer-token' });
+    mocks.ensure.mockResolvedValueOnce({}).mockRejectedValueOnce(mintError(503, 2));
+    await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The order service is temporarily unavailable');
+    expect(mocks.claim).toHaveBeenCalledTimes(1);
+    expect(mocks.logout).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(CODE);
   });
 
   it('shows the capability message and operator hint', async () => {
@@ -201,12 +299,12 @@ describe('StoreClaimFlow', () => {
   });
 
   it('clears the bearer and retries a source refusal exactly once', async () => {
-    mocks.claim.mockResolvedValue({ kind: 'session-source' });
+    mocks.claim.mockResolvedValue({ kind: 'session-source', usedToken: 'bearer-token' });
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
     expect(await screen.findByText('This shop is not set up to sign in.')).toBeInTheDocument();
-    expect(mocks.clear).toHaveBeenCalledTimes(1);
+    expect(mocks.clearIfBearer).toHaveBeenCalledExactlyOnceWith('bearer-token');
     expect(mocks.claim).toHaveBeenCalledTimes(2);
     expect(mocks.ensure).toHaveBeenCalledTimes(2);
     expect(mocks.ensure).toHaveBeenLastCalledWith({
@@ -217,12 +315,12 @@ describe('StoreClaimFlow', () => {
   });
 
   it('maps a source retry mint failure without another claim', async () => {
-    mocks.claim.mockResolvedValue({ kind: 'session-source' });
+    mocks.claim.mockResolvedValue({ kind: 'session-source', usedToken: 'bearer-token' });
     mocks.ensure.mockResolvedValueOnce({}).mockRejectedValueOnce(mintError(503, 2));
     await renderSignedIn();
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Your homeserver could not be reached');
+    expect((await screen.findByRole('alert')).textContent).toContain('The order service is temporarily unavailable');
     expect(mocks.claim).toHaveBeenCalledTimes(1);
   });
 
@@ -238,9 +336,24 @@ describe('StoreClaimFlow', () => {
     expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
   });
 
+  it('directs the operator to inspect existing data when a 409 conflict has no confirmed owner', async () => {
+    mocks.claim.mockResolvedValue({ kind: 'already-claimed', seller: null });
+    mocks.state.mockResolvedValue({ kind: 'unclaimed', seller: null, source: null });
+    await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('existing seller data');
+    expect(alert.textContent).toContain('Inspect the existing database data');
+    expect(alert.textContent).not.toContain('./solo claim-release');
+    expect(alert.textContent).not.toContain('another identity');
+    expect(alert.textContent).not.toContain('fresh database');
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
   it.each([
     [429, 'The order service is busy'],
-    [503, 'Your homeserver could not be reached'],
+    [503, 'The order service is temporarily unavailable'],
   ])('honors Retry-After after grant mint status %s', async (status, copy) => {
     vi.useFakeTimers();
     mocks.ensure.mockRejectedValue(mintError(status, 2));
@@ -341,6 +454,64 @@ describe('StoreClaimFlow', () => {
     expect(navigateToClaimedStudio).toHaveBeenCalledTimes(1);
   });
 
+  it('restores normal /setup controls instead of stranding when signing out or switching identity mid-poll', async () => {
+    vi.useFakeTimers();
+    mocks.state.mockResolvedValue({ kind: 'unclaimed', seller: null, source: null });
+    const { rerender } = render(<StoreClaimFlow />);
+    await flushPromises();
+    fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
+    await flushPromises();
+
+    expect(screen.getByText('The shop is claimed.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Setup code')).toBeDisabled();
+
+    // Sign out mid-poll restores the signed-out paste prompt and sign-in QR.
+    runtime.pubky = null;
+    runtime.session = null;
+    rerender(<StoreClaimFlow />);
+    await flushPromises();
+
+    expect(screen.queryByText('The shop is claimed.')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Setup code')).toBeEnabled();
+    expect(screen.getByTestId('grant-sign-in-qr')).toBeInTheDocument();
+
+    // Switching to another account renders its confirmation card cleanly.
+    runtime.pubky = OTHER;
+    runtime.session = {};
+    rerender(<StoreClaimFlow />);
+    await flushPromises();
+
+    expect(screen.queryByText('The shop is claimed.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('grouped-identity')).toHaveTextContent(groupPubky(OTHER));
+    expect(screen.getByRole('button', { name: 'Claim this shop' })).toBeInTheDocument();
+  });
+
+  it('finishes reconciliation with Continue after an atomic same-pubky session object replacement mid-poll', async () => {
+    vi.useFakeTimers();
+    mocks.state.mockResolvedValue({ kind: 'unclaimed', seller: null, source: null });
+    const { rerender } = render(<StoreClaimFlow />);
+    await flushPromises();
+    fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
+    await flushPromises();
+
+    expect(screen.getByText('The shop is claimed.')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+
+    // Atomic same-pubky session replacement swaps the session object while keeping the same pubky.
+    runtime.session = {};
+    rerender(<StoreClaimFlow />);
+    await flushPromises();
+
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    }
+
+    expect(screen.getByText('The shop is claimed. It may take a moment to appear.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(mocks.mark).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
   it('validates the setup code through the shared form field', async () => {
     window.sessionStorage.clear();
     render(<StoreClaimFlow />);
@@ -362,6 +533,16 @@ describe('StoreClaimFlow', () => {
       ).not.toBeInTheDocument(),
     );
     expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(CODE);
+
+    // Editing away from a valid code removes the persisted secret without wiping in-progress typing.
+    fireEvent.change(input, { target: { value: 'still-editing' } });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+    expect(input).toHaveValue('still-editing');
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+    expect(input).toHaveValue('');
   });
 
   it('updates an already-mounted setup field on same-tab hashchange intake', async () => {
@@ -447,7 +628,7 @@ describe('StoreClaimFlow', () => {
   it('renders no natively submittable setup form in SSR HTML before hydration', () => {
     window.sessionStorage.clear();
     runtime.pubky = null;
-    runtime.session = false;
+    runtime.session = null;
 
     const signedOutHtml = renderToStaticMarkup(<StoreClaimFlow />);
     expect(signedOutHtml).not.toMatch(/<form\b/i);
@@ -463,7 +644,7 @@ describe('StoreClaimFlow', () => {
     expect(input?.getAttribute('spellcheck')).toBe('false');
 
     runtime.pubky = PUBKY;
-    runtime.session = true;
+    runtime.session = {};
     const signedInHtml = renderToStaticMarkup(<StoreClaimFlow />);
     expect(signedInHtml).not.toMatch(/<form\b/i);
     expect(signedInHtml).not.toMatch(/type="submit"/i);
