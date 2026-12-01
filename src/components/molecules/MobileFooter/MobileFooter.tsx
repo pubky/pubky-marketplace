@@ -294,7 +294,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
             variant="secondary"
             size="icon"
             className={cn(
-              'items-center justify-center border bg-glass',
+              'items-center justify-center border border-border bg-glass [.light_&]:shadow-none',
               socialHostNav ? 'size-11 shrink-0 sm:size-12' : 'size-12',
             )}
             aria-label="Join Pubky"

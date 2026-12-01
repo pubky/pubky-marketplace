@@ -207,7 +207,7 @@ const NavigationButton = ({
       data-cy={href ? undefined : dataCy}
       className={cn(
         'h-12 w-12 backdrop-blur-md',
-        isActive ? '' : 'border bg-glass',
+        isActive ? '' : 'border border-border bg-glass [.light_&]:shadow-none',
         showNew && 'border-brand bg-glass text-brand hover:bg-brand/10',
       )}
       variant="secondary"
@@ -374,7 +374,7 @@ export function HeaderExploreNavigationButtons({
       <Button
         variant="secondary"
         size="icon"
-        className="h-12 w-12 border bg-glass"
+        className="h-12 w-12 border border-border bg-glass [.light_&]:shadow-none"
         onClick={() => setShowSignInDialog(true)}
         aria-label="Join Pubky"
         data-testid="header-explore-join-button"

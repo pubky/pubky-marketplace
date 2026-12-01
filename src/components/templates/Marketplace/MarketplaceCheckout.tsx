@@ -1141,7 +1141,7 @@ function MarketplaceCartCheckout() {
 
               {region.needsCountryField && (
                 <section
-                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label="Your country"
                   inert={checkout.checkoutBusy}
                 >
@@ -1155,7 +1155,7 @@ function MarketplaceCartCheckout() {
 
               {checkout.requiresDeliveryAddress && (
                 <section
-                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label="Delivery address"
                   inert={checkout.checkoutBusy}
                 >
@@ -1237,7 +1237,10 @@ function MarketplaceCartCheckout() {
               )}
 
               {checkout.zoneShipping.hasZonedGroups && (
-                <section className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg" aria-label="Shipping rates">
+                <section
+                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
+                  aria-label="Shipping rates"
+                >
                   <Heading level={2} size="sm" className="text-xl font-semibold">
                     Shipping rates
                   </Heading>
@@ -1251,7 +1254,7 @@ function MarketplaceCartCheckout() {
 
               {checkout.requiresDeliveryEmail && (
                 <section
-                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label={DIGITAL_CHECKOUT_COPY.emailHeading}
                   data-surface="checkout-delivery-email"
                 >
