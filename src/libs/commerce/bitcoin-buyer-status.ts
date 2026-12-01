@@ -63,15 +63,12 @@ export const PAYMENT_CONFIRMED_WAITING_SELLER_COPY =
 /**
  * Paykit's `delivered` means the request was published for the buyer's
  * wallet, not that the wallet accepted it, so the copy says "sent".
- * Paykit sends only over an Encrypted Link, and Bitkit links only with saved
- * contacts, so the contact step stays visible while waiting, not in the sent state.
+ * Contact handoff copy lives in `PaykitSellerContactStep`.
  */
 export const BITCOIN_WALLET_SENT_COPY = 'Payment request sent. Open Bitkit to approve and pay.';
 
 export const BITCOIN_WALLET_SENT_HELP_COPY =
   'After you pay, this page updates automatically. Let any pending payment finish, or resolve it in your wallet, before ordering again.';
-
-export const BITCOIN_WALLET_CONTACT_COPY = 'Make sure the seller is in your Bitkit contacts to receive the request.';
 
 export const BITCOIN_PAYMENT_EXPIRY_COPY = 'If the payment window ends, the item returns to stock.';
 
