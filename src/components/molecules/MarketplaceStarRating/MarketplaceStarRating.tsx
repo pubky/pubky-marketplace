@@ -27,6 +27,7 @@ export function MarketplaceStarRating({ rating, basis, size = 'sm', className }:
   const starSize = size === 'sm' ? 'size-3.5' : 'size-4.5';
   const textSize = size === 'sm' ? 'text-[11px]' : 'text-sm';
   const clamped = Math.min(5, Math.max(0, rating));
+  const displayRating = Number(clamped.toFixed(1));
   const basisText = basis ? ui('basis', { ...basis, separator: ' · ' }) : null;
 
   return (
@@ -35,8 +36,8 @@ export function MarketplaceStarRating({ rating, basis, size = 'sm', className }:
       role="img"
       aria-label={
         basis
-          ? ui('ratingWithBasis', { rating: clamped, basis: ui('basis', { ...basis, separator: ', ' }) })
-          : ui('rating', { rating: clamped })
+          ? ui('ratingWithBasis', { rating: displayRating, basis: ui('basis', { ...basis, separator: ', ' }) })
+          : ui('rating', { rating: displayRating })
       }
     >
       <div className="relative inline-flex" aria-hidden="true">
@@ -54,7 +55,7 @@ export function MarketplaceStarRating({ rating, basis, size = 'sm', className }:
         </div>
       </div>
       <Typography as="span" className={cn(textSize, 'font-semibold text-foreground')}>
-        {ui('ratingNumber', { rating: clamped })}
+        {ui('ratingNumber', { rating: displayRating })}
       </Typography>
       {basisText !== null && (
         <Typography as="span" className={cn(textSize, 'ml-1 text-muted-foreground')}>

@@ -1209,8 +1209,8 @@
     "checkingConnection": "Checking your {store} connection.",
     "connectedStore": "Connected to {store}",
     "grantedPermissions": "Permissions granted: {permissions}",
-    "locationCount": "{count, plural, one {# location} other {# locations}}",
-    "readyProducts": "{count, plural, one {# product is ready to import.} other {# products are ready to import.}}",
+    "locationCount": "{count} {count, plural, one {location} other {locations}}",
+    "readyProducts": "{count} {count, plural, one {product is ready to import.} other {products are ready to import.}}",
     "waitingForStore": "{store} has not confirmed the connection yet. This can take a minute after you approve it."
   },
   "MarketplaceConnectorCatalogPicker": {
@@ -1266,9 +1266,9 @@
     "linkAgain": "Link again",
     "changeSettings": "Change settings",
     "backToProducts": "Back to products",
-    "sourceProducts": "{domain}, {count, plural, one {# product} other {# products}}",
-    "linkedProducts": "{count, plural, one {# product is linked to your store. A Pubky order for it is created in the store, and the store's stock follows to Pubky.} other {# products are linked to your store. A Pubky order for them is created in the store, and the store's stock follows to Pubky.}}",
-    "skippedListings": "{count, plural, one {# listing was not published yet, so it is not linked. Publish again to link it.} other {# listings were not published yet, so they are not linked. Publish again to link them.}}"
+    "sourceProducts": "{domain}, {count} {count, plural, one {product} other {products}}",
+    "linkedProducts": "{count} {count, plural, one {product is linked to your store. A Pubky order for it is created in the store, and the store's stock follows to Pubky.} other {products are linked to your store. A Pubky order for them is created in the store, and the store's stock follows to Pubky.}}",
+    "skippedListings": "{count} {count, plural, one {listing was not published yet, so it is not linked. Publish again to link it.} other {listings were not published yet, so they are not linked. Publish again to link them.}}"
   },
   "MarketplaceConnectorImportSettings": {
     "publishOnPubky": "Publish on Pubky",
@@ -1289,12 +1289,12 @@
     "quantityWhereYourStoreHasNoCount": "Quantity where your store has no count",
     "reviewImport": "Review import",
     "backToProducts": "Back to products",
-    "importSummary": "{count, plural, one {# product} other {# products}} from {domain} ({store}). These settings apply to every one of them. Prices stay in {currency}: nothing is converted. Nothing is published until you confirm the dry-run.",
-    "splitListings": "Every size or variant becomes its own listing: {count, plural, one {# listing} other {# listings}}.",
-    "groupedListings": "Sizes and colours stay together as one listing: {count, plural, one {# listing} other {# listings}}.",
-    "groupedListingsWithVariants": "Sizes and colours stay together as one listing: {count, plural, one {# listing} other {# listings}} with {variants, plural, one {# variant} other {# variants}}.",
-    "madeToOrder": "{count, plural, one {# variant is made to order in your store (for example print-on-demand). On Pubky it stays available without a stock count, and every sale goes to your store to be made and shipped.} other {# variants are made to order in your store (for example print-on-demand). On Pubky they stay available without a stock count, and every sale goes to your store to be made and shipped.}}",
-    "untrackedStock": "{count, plural, one {# variant does not track stock in your store.} other {# variants do not track stock in your store.}} Each one is listed in the loss report as \"stock unknown, set to N\".",
+    "importSummary": "{count} {count, plural, one {product} other {products}} from {domain} ({store}). These settings apply to every one of them. Prices stay in {currency}: nothing is converted. Nothing is published until you confirm the dry-run.",
+    "splitListings": "Every size or variant becomes its own listing: {count} {count, plural, one {listing} other {listings}}.",
+    "groupedListings": "Sizes and colours stay together as one listing: {count} {count, plural, one {listing} other {listings}}.",
+    "groupedListingsWithVariants": "Sizes and colours stay together as one listing: {count} {count, plural, one {listing} other {listings}} with {variants} {variants, plural, one {variant} other {variants}}.",
+    "madeToOrder": "{count} {count, plural, one {variant is made to order in your store (for example print-on-demand). On Pubky it stays available without a stock count, and every sale goes to your store to be made and shipped.} other {variants are made to order in your store (for example print-on-demand). On Pubky they stay available without a stock count, and every sale goes to your store to be made and shipped.}}",
+    "untrackedStock": "{count} {count, plural, one {variant does not track stock in your store.} other {variants do not track stock in your store.}} Each one is listed in the loss report as \"stock unknown, set to N\".",
     "freeShippingWindow": "Use free shipping ({min}–{max} days)",
     "flatShippingCurrency": "Flat rate ({currency})"
   },
@@ -1305,7 +1305,7 @@
     "checkAgain": "Check again",
     "storeProductForTitle": "Store product for {title}",
     "storeVariantForValue1": "Store variant for {value1}",
-    "unlinkedListings": "{count, plural, one {# listing is not linked to {domain}} other {# listings are not linked to {domain}}}",
+    "unlinkedListings": "{count} {count, plural, one {listing is not linked to {domain}} other {listings are not linked to {domain}}}",
     "unlinkedOrdersAndStock": "{count, plural, one {Orders for it are not sent to your {store} store, and its stock does not follow it.} other {Orders for them are not sent to your {store} store, and their stock does not follow it.}} Link each one to its product in your store. If you sell a listing only on Pubky, you can leave it as it is."
   },
   "MarketplaceConnectorPushStatus": {
@@ -1518,8 +1518,8 @@
     "totalListingsAreLive": "{total} listings are live",
     "variantrowsVariants": " ({variantRows} variants)",
     "batchBatchOfBatches": ", batch {batch} of {batches}",
-    "photosRemaining": ", {count, plural, one {# photo} other {# photos}} left",
-    "photoQuotaPauses": " At a typical photo size the photo service's allowance ({allowance, number} MB every {minutes, number} minutes) will run out about {count, plural, one {once} other {# times}}: the import then pauses for up to {minutes, number} minutes and continues."
+    "photosRemaining": ", {count} {count, plural, one {photo} other {photos}} left",
+    "photoQuotaPauses": " At a typical photo size the photo service's allowance ({allowance} MB every {minutes} minutes) will run out about {count, plural, one {once} other {{count} times}}: the import then pauses for up to {minutes} minutes and continues."
   },
   "MarketplaceInventoryImportLossReport": {
     "lossReport": "Loss report",
@@ -1621,10 +1621,12 @@
     "condition": "Condition",
     "new": "New",
     "likeNew": "Like new",
+    "likeNewBadge": "Like New",
     "excellent": "Excellent",
     "good": "Good",
     "fair": "Fair",
     "forParts": "For parts",
+    "forPartsBadge": "For Parts",
     "country": "Country",
     "twoLetterCode": "Two-letter code",
     "regionOptional": "Region (optional)",
@@ -1786,8 +1788,8 @@
     "page": "Page",
     "next": "Next",
     "allMatchingMatchingListingsAreSelected": "All {matching} matching listings are selected.",
-    "selectedListings": "{count, plural, one {# listing selected.} other {# listings selected.}}",
-    "selectAllMatching": "Select all {count, number} matching"
+    "selectedListings": "{count} {count, plural, one {listing selected.} other {listings selected.}}",
+    "selectAllMatching": "Select all {count} matching"
   },
   "MarketplaceMediaGallery": {
     "auctionEnded": "Auction ended",
@@ -2062,11 +2064,11 @@
     "noReviewsYet": "No reviews yet",
     "noSellerRatingYet": "No seller rating yet",
     "noRatingYet": "No rating yet",
-    "sellerRatingBuyers": "seller rating · {count, plural, one {# buyer} other {# buyers}}",
-    "ratedProducts": "Products rated {rating, number, ::.0}{listings, plural, =0 {} one { across # listing} other { across # listings}} · {basis}",
+    "sellerRatingBuyers": "seller rating · {count} {count, plural, one {buyer} other {buyers}}",
+    "ratedProducts": "Products rated {rating, number, ::.0}{listings, plural, =0 {} one { across {listings} listing} other { across {listings} listings}} · {basis}",
     "weightedRating": "Weighted by purchase value: {rating, number, ::.0}",
-    "countedReviews": "{count, plural, =0 {No reviews counted} one {# review counted: a verified purchase from an attestor this app trusts} other {# reviews counted: verified purchases from attestors this app trusts}}",
-    "legacyReviews": "{count, plural, =0 {No reviews verified by an attestor this app trusts} one {# review verified by an attestor this app trusts, not yet rated on its own} other {# reviews verified by attestors this app trusts, not yet rated on their own}}"
+    "countedReviews": "{count, plural, =0 {No reviews counted} one {{count} review counted: a verified purchase from an attestor this app trusts} other {{count} reviews counted: verified purchases from attestors this app trusts}}",
+    "legacyReviews": "{count, plural, =0 {No reviews verified by an attestor this app trusts} one {{count} review verified by an attestor this app trusts, not yet rated on its own} other {{count} reviews verified by attestors this app trusts, not yet rated on their own}}"
   },
   "MarketplaceReturnStatus": {
     "requested": "Requested"
@@ -3131,16 +3133,16 @@
     "thisListingKeepsItsOwnValueFromNow": "This listing keeps its own value from now on.",
     "couldNotDetachThisListing": "Could not detach this listing",
     "dismissedDismissedLeftLeft": "{dismissed} dismissed, {left} left",
-    "storeChangesApplied": "{count, plural, one {# change} other {# changes}} from your store applied",
-    "changesDismissed": "{count, plural, one {# change} other {# changes}} dismissed"
+    "storeChangesApplied": "{count} {count, plural, one {change} other {changes}} from your store applied",
+    "changesDismissed": "{count} {count, plural, one {change} other {changes}} dismissed"
   },
   "useConnectorListingLinks": {
     "chooseADifferentStoreVariantForEachVariant": "Choose a different store variant for each variant of the listing.",
     "thisListingIsNotRegisteredForCheckoutYet": "This listing is not registered for checkout yet. Try again later.",
     "linkedToTitle": "Linked to {title}",
-    "listingsLinked": "{count, plural, one {# listing} other {# listings}} linked to {store}",
-    "syncAndResend": "Stock and orders now sync.{count, plural, =0 {} one { # order that was not sent went again.} other { # orders that were not sent went again.}}",
-    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { # order that was not sent went again.} other { # orders that were not sent went again.}}"
+    "listingsLinked": "{count} {count, plural, one {listing} other {listings}} linked to {store}",
+    "syncAndResend": "Stock and orders now sync.{count, plural, =0 {} one { {count} order that was not sent went again.} other { {count} orders that were not sent went again.}}",
+    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { {count} order that was not sent went again.} other { {count} orders that were not sent went again.}}"
   },
   "useConnectorPushStatus": {
     "sendingThisOrderToYourStoreAgain": "Sending this order to your store again.",
@@ -3238,7 +3240,7 @@
     "theImportCouldNotBePlannedWithThese": "The import could not be planned with these settings.",
     "photosCouldNotBeSavedResumeToLoad": "Photos could not be saved. Resume to load the rest; nothing is published for those listings yet.",
     "theImportCouldNotBeDiscardedTryAgain": "The import could not be discarded. Try again.",
-    "photoRemovalFailed": "{count, plural, one {# photo file could not be removed} other {# photo files could not be removed}} from your homeserver, so the import was kept. Try Discard again."
+    "photoRemovalFailed": "{count} {count, plural, one {photo file could not be removed} other {photo files could not be removed}} from your homeserver, so the import was kept. Try Discard again."
   },
   "useMarketplaceLocksPayment": {
     "thisPaymentChangedSinceYouLoadedItThe": "This payment changed since you loaded it. The latest state was reloaded — retry from there."
@@ -3276,7 +3278,7 @@
     "couldNotExportYourListings": "Could not export your listings.",
     "registeredRegisteredOfLengthForCheckout": "Registered {registered} of {length} for checkout",
     "couldNotRegisterShownMoreSelectThemAgain": "Could not register {shown}{more}. Select them again to retry.",
-    "listingsRegistered": "{count, plural, one {# listing} other {# listings}} registered for checkout"
+    "listingsRegistered": "{count} {count, plural, one {listing} other {listings}} registered for checkout"
   },
   "useMarketplaceSellerPaymentConfig": {
     "paymentSettingsSaved": "Payment settings saved",
@@ -3299,7 +3301,7 @@
     "theShippingProfileCouldNotBeDeletedTry": "The shipping profile could not be deleted. Try again.",
     "youCanKeepUpToShippingProfileMax": "You can keep up to {SHIPPING_PROFILE_MAX_COUNT} shipping profiles.",
     "nameIsReadyToUseOnYourListings": "\"{name}\" is ready to use on your listings.",
-    "profileInUse": "{count, plural, one {A listing uses this profile. Move it to another profile first.} other {# listings use this profile. Move them to another profile first.}}"
+    "profileInUse": "{count, plural, one {A listing uses this profile. Move it to another profile first.} other {{count} listings use this profile. Move them to another profile first.}}"
   },
   "useMarketplaceShopSettings": {
     "shopCreated": "Shop created",
@@ -3360,8 +3362,8 @@
     "couldNotCheckYourStoreForMatchingProducts": "Could not check your store for matching products",
     "openStoreConnectionsToLinkYourNewListings": "Open Store connections to link your new listings to your store.",
     "openStoreConnectionsToLinkYourNewListings2": "Open Store connections to link your new listings to {value1}.",
-    "listingsLinked": "{count, plural, one {# listing} other {# listings}} linked to your store",
-    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { # order sent again.} other { # orders sent again.}}"
+    "listingsLinked": "{count} {count, plural, one {listing} other {listings}} linked to your store",
+    "matchedAndResent": "Matched by SKU or product handle, so stock and orders now sync.{count, plural, =0 {} one { {count} order sent again.} other { {count} orders sent again.}}"
   },
   "ErrorFallback": {
     "somethingWentWrong": "Something went wrong",
@@ -3386,7 +3388,7 @@
     "completeTheProfileForYourExistingPubkyAccount": "Complete the profile for your existing Pubky account."
   },
   "MarketplaceStarRating": {
-    "basis": "{buyers, plural, one {# buyer} other {# buyers}}{separator}{orders, plural, one {# order} other {# orders}}",
+    "basis": "{buyers} {buyers, plural, one {buyer} other {buyers}}{separator}{orders} {orders, plural, one {order} other {orders}}",
     "ratingNumber": "{rating, number, ::.0}",
     "rating": "Rated {rating, number, ::.0} out of 5",
     "ratingWithBasis": "Rated {rating, number, ::.0} out of 5 from {basis}"
@@ -3443,8 +3445,8 @@
     "cart": "Cart",
     "offers": "Offers",
     "shopSettings": "Shop settings",
-    "marketBadge": "{label}{cart, plural, =0 {} one {, # item in cart} other {, # items in cart}}{attention, plural, =0 {} one {, # needs attention} other {, # need attention}}",
-    "unreadBadge": "{label}, {count, number} unread"
+    "marketBadge": "{label}{cart, plural, =0 {} one {, {cart} item in cart} other {, {cart} items in cart}}{attention, plural, =0 {} one {, {attention} needs attention} other {, {attention} need attention}}",
+    "unreadBadge": "{label}, {count} unread"
   },
   "ProductCopy": {
     "messagesAboutSellingArenTAvailableHere": "Messages about selling aren't available here.",
@@ -4063,7 +4065,7 @@
   },
   "ShippingQuote": {
     "group": "Shipping for {group}",
-    "days": "{days, plural, one {# day} other {# days}}",
+    "days": "{days} {days, plural, one {day} other {days}}",
     "range": "{min}-{max} days",
     "loading": "Loading shipping prices.",
     "unreadable": "This seller’s shipping prices could not be read.",
@@ -4096,9 +4098,9 @@
     "previewCurrency": "Shipping: the seller’s rates use a different currency than the item"
   },
   "MarketplaceReviewFilterRating": {
-    "following": "from {count, plural, one {# person} other {# people}} you follow",
-    "wot": "from {count, plural, one {# person} other {# people}} in your network",
-    "tagged": "from {count, plural, one {# person} other {# people}} you tagged",
+    "following": "from {count} {count, plural, one {person} other {people}} you follow",
+    "wot": "from {count} {count, plural, one {person} other {people}} in your network",
+    "tagged": "from {count} {count, plural, one {person} other {people}} you tagged",
     "noMatches": "{kind, select, following {No reviews from people you follow} wot {No reviews from people in your network} other {No reviews from people you tagged}}",
     "sellerRatingFrom": "seller rating {basis}"
   }

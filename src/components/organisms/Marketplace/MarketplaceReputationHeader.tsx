@@ -114,7 +114,7 @@ export function MarketplaceReputationHeader({
         >
           <Star className="size-3.5 fill-chart-6 text-chart-6" aria-hidden="true" />
           {ui('ratedProducts', {
-            rating: counted.itemRating,
+            rating: Number(counted.itemRating.toFixed(1)),
             listings: ratedListings,
             basis: ratingText('basis', { buyers: counted.buyers, orders: counted.orders, separator: ' · ' }),
           })}
@@ -127,7 +127,7 @@ export function MarketplaceReputationHeader({
           data-testid="marketplace-reputation-weighted"
           title={productText('eachBuyerSRatingCountsMoreTheHigherThe')}
         >
-          {ui('weightedRating', { rating: counted.weightedItemRating })}
+          {ui('weightedRating', { rating: Number(counted.weightedItemRating.toFixed(1)) })}
         </Typography>
       )}
       {variant === 'full' && (

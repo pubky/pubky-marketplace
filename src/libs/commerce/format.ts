@@ -8,11 +8,11 @@ export function formatCommerceMoney(money: CommerceMoney, locale?: string): stri
 
 const conditionMessages = {
   new: 'new',
-  like_new: 'likeNew',
+  like_new: 'likeNewBadge',
   excellent: 'excellent',
   good: 'good',
   fair: 'fair',
-  for_parts: 'forParts',
+  for_parts: 'forPartsBadge',
 } as const;
 
 export function formatCommerceCondition(
