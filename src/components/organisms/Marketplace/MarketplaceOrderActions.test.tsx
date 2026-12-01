@@ -1134,7 +1134,7 @@ describe('MarketplaceOrderActions local pickup (Wave 7, §A6)', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel order' }));
     expect(screen.getByRole('heading', { name: 'Cancel order' })).toBeInTheDocument();
     expect(screen.getByText(/Cancelling moves no money/)).toBeInTheDocument();
-    expect(screen.getByTestId('dialog-content')).toHaveClass('max-w-lg');
+    expect(screen.getByRole('dialog')).toHaveClass('m-6', 'rounded-xl', 'max-w-lg');
 
     await user.type(screen.getByLabelText('Reason'), 'The new spot is unreachable for me');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
@@ -1189,18 +1189,19 @@ describe('MarketplaceOrderActions local pickup (Wave 7, §A6)', () => {
     );
   });
 
-  it('uses the shared compact cancellation dialog and the cancelled toast for an unpaid shipping checkout', async () => {
+  it('uses a mobile sheet and compact desktop dialog to cancel an unpaid shipping checkout', async () => {
     const order = createOrderFixture('pending_payment', { fulfillment: 'shipping' });
     const actOnOrder = vi.fn(async () => true);
     const user = userEvent.setup();
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
     render(<MarketplaceOrderActions order={order} isBuyer canEditReview={false} actOnOrder={actOnOrder} />);
 
     await user.click(screen.getByRole('button', { name: 'Cancel checkout' }));
     expect(screen.getByRole('heading', { name: 'Cancel checkout' })).toBeInTheDocument();
     expect(screen.getByText(/Cancelling moves no money/)).toBeInTheDocument();
-    expect(screen.getByTestId('dialog-content')).toHaveClass('m-6', 'rounded-xl', 'w-full', 'max-w-lg');
-    expect(screen.getByTestId('dialog-content')).not.toHaveClass('sm:max-w-[calc(100vw-2rem)]');
+    expect(screen.getByRole('dialog')).toHaveClass('m-0', 'w-full', 'sm:max-w-lg');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(actOnOrder).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText('Reason'), 'No longer needed');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
@@ -1733,6 +1734,7 @@ describe('MarketplaceOrderActions Paykit cancel', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Cancel checkout' }));
+    expect(screen.getByRole('dialog')).toHaveClass('m-0', 'w-full', 'sm:max-w-lg');
     await user.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'Changed my mind');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }));
 
