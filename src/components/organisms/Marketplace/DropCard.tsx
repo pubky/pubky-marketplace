@@ -16,9 +16,9 @@ import type { CommerceLayout } from '@/stores/commerce/commerce.types';
 import { DropCountdown } from './DropCountdown';
 
 const BUCKET_BADGES: Record<DropStreamBucket, string> = {
-  upcoming: 'Upcoming',
-  live: 'Start time passed',
-  ended: 'End time passed',
+  upcoming: 'upcoming',
+  live: 'startTimePassed',
+  ended: 'endTimePassed',
 };
 
 /**
@@ -41,6 +41,7 @@ export function DropCard({
   index?: number;
   shopName?: string;
 }) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('DropCard');
   const [mediaFailed, setMediaFailed] = useState(false);
   const [hoverRotation, setHoverRotation] = useState(0);
@@ -92,7 +93,7 @@ export function DropCard({
             {ui('drop')}
           </Badge>
           <Badge className="absolute right-3 bottom-3 bg-background/85 text-foreground shadow-sm backdrop-blur-md">
-            {BUCKET_BADGES[bucket]}
+            {labels(BUCKET_BADGES[bucket])}
           </Badge>
         </div>
         <CardContent className="flex min-w-0 flex-1 flex-col gap-3 p-6">
@@ -111,7 +112,7 @@ export function DropCard({
               startsAt={entry.starts_at}
               endsAt={entry.ends_at ?? null}
               clockOffsetMs={null}
-              phaseLabel="Starts in (estimate)"
+              phaseLabel={labels('startsInEstimate')}
               compact
             />
           )}

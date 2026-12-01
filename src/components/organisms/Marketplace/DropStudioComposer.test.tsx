@@ -1,16 +1,38 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { render, screen } from '@testing-library/react';
+import { render as renderElement, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { NextIntlClientProvider } from 'next-intl';
+import type { ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { describe, expect, it, vi } from 'vitest';
 import { type DropStudioData, dropStudioDefaults, dropStudioSchema } from '@/hooks/useDropStudio/useDropStudio.types';
+import english from '../../../../messages/en-US.json';
+import turkish from '../../../../messages/tr.json';
 import { DropStudioComposer } from './DropStudioComposer';
 
 vi.mock('./DropStudioPreviewCard', () => ({
   DropStudioPreviewCard: () => <div data-testid="drop-preview" />,
 }));
 
-function Harness({ valid, withEnd = false }: { valid: boolean; withEnd?: boolean }) {
+vi.unmock('next-intl');
+
+function render(element: ReactElement, locale: 'en-US' | 'tr' = 'en-US') {
+  return renderElement(
+    <NextIntlClientProvider locale={locale} messages={locale === 'tr' ? turkish : english} timeZone="UTC">
+      {element}
+    </NextIntlClientProvider>,
+  );
+}
+
+function Harness({
+  valid,
+  withEnd = false,
+  scheduled = false,
+}: {
+  valid: boolean;
+  withEnd?: boolean;
+  scheduled?: boolean;
+}) {
   const form = useForm<DropStudioData>({
     defaultValues: valid
       ? {
@@ -55,7 +77,7 @@ function Harness({ valid, withEnd = false }: { valid: boolean; withEnd?: boolean
         isDurable: true,
         registration: { item1: 'registered' },
         registerListing: async () => undefined,
-        publishStatus: { record: 'idle', sync: 'idle' },
+        publishStatus: scheduled ? { record: 'ok', sync: 'ok' } : { record: 'idle', sync: 'idle' },
         publishErrors: [],
         publishedDropId: null,
         publish,
@@ -66,6 +88,13 @@ function Harness({ valid, withEnd = false }: { valid: boolean; withEnd?: boolean
 }
 
 describe('DropStudioComposer publish guidance', () => {
+  it('reports successful registration when the scheduled badge is translated', () => {
+    render(<Harness valid scheduled />, 'tr');
+    expect(screen.getByText(turkish.DropStudioComposer.scheduled)).toBeInTheDocument();
+    expect(screen.getByText(turkish.DropStudioComposer.theDropIsRegisteredAndWaitingForThe)).toBeInTheDocument();
+    expect(screen.queryByText(turkish.DropStudioComposer.theDropIsNotRegisteredWithTheService)).not.toBeInTheDocument();
+  });
+
   it('renders the optional end empty by default', () => {
     render(<Harness valid />);
 

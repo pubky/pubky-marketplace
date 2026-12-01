@@ -23,7 +23,7 @@ import {
   Timer,
   Wallet,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card } from '@/atoms/Card/Card';
 import {
@@ -42,19 +42,18 @@ import { Typography } from '@/atoms/Typography/Typography';
 import {
   isListingCurrencyCode,
   LISTING_CURRENCY_CODES,
-  LISTING_CURRENCY_REGISTRY,
   type ListingCurrencyCode,
+  listingCurrencyName,
 } from '@/config/currencies';
 import {
-  commerceAttributeLabel,
   commerceAttributeSetKeys,
-  commerceAttributeValueLabel,
   commerceCategoryChildren,
   resolveCommerceCategory,
 } from '@/config/taxonomy/taxonomy';
 import { useDisplayCurrency } from '@/hooks/useDisplayCurrency/useDisplayCurrency';
 import type { MarketplaceCatalogItem } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
 import { collectMarketplaceAttributeFacets } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { BTCIcon, PaypalIcon, Tether } from '@/icons';
 import { SELLER_PAYMENT_BADGE_LABELS } from '@/libs/commerce/payment-badges';
 import type { PaymentMethodFilter } from '@/libs/commerce/payment-method-filter';
@@ -106,9 +105,9 @@ export interface MarketplaceFiltersProps {
 const PAYMENT_FILTER_ICONS = { bitcoin: BTCIcon, usdt: Tether, paypal: PaypalIcon } as const;
 
 /** `US` → `United States`; falls back to the raw code for unknown values. */
-function countryLabel(code: string): string {
+function countryLabel(code: string, locale: string): string {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
+    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }
@@ -143,6 +142,7 @@ export function MarketplaceFilters({
   paymentMethodOptions = [],
 }: MarketplaceFiltersProps) {
   const ui = useTranslations('MarketplaceFilters');
+  const locale = useLocale();
   const hasActiveFilters = useCommerceStore((state) =>
     Boolean(
       state.query ||
@@ -204,7 +204,7 @@ export function MarketplaceFilters({
       <Card className="flex-row flex-wrap items-center gap-2 rounded-md p-6">
         {searchControl ?? (
           <Typography className="min-w-48 flex-1 text-sm text-muted-foreground">
-            {resultCount.toLocaleString('en-US')} {resultCount === 1 ? ui('item') : ui('items')}
+            {ui('itemCount', { count: resultCount })}
           </Typography>
         )}
         <Button
@@ -275,7 +275,7 @@ export function MarketplaceFilters({
               {countryOptions.map(([code, count]) => (
                 <SelectItem className={FILTER_ITEM_CLASS} key={code} value={code}>
                   <MapPin aria-hidden="true" className="size-4" />
-                  {countryLabel(code)} · {count}
+                  {countryLabel(code, locale)} · {count.toLocaleString(locale)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -361,7 +361,7 @@ export function MarketplaceFilters({
           }}
         >
           <SelectTrigger
-            aria-label={ui('displayCurrencyName', { name: String(LISTING_CURRENCY_REGISTRY[displayCurrency].name) })}
+            aria-label={ui('displayCurrencyName', { name: listingCurrencyName(displayCurrency, locale) })}
             className={FILTER_TRIGGER_CLASS}
           >
             <DisplayCurrencyGlyph code={displayCurrency} />
@@ -370,7 +370,7 @@ export function MarketplaceFilters({
             {LISTING_CURRENCY_CODES.map((code) => (
               <SelectItem key={code} className={FILTER_ITEM_CLASS} value={code}>
                 <DisplayCurrencyGlyph code={code} />
-                {LISTING_CURRENCY_REGISTRY[code].name}
+                {listingCurrencyName(code, locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -408,6 +408,7 @@ function MarketplaceCategoryNavigation({
   onSelect: (categoryId: string | null) => void;
 }) {
   const ui = useTranslations('MarketplaceFilters');
+  const taxonomy = useMarketplaceTaxonomy();
   const selected = categoryId ? resolveCommerceCategory(categoryId) : null;
   const Icon = selected ? (MARKETPLACE_CATEGORY_ICONS[selected.node.label] ?? Package) : Layers;
   return (
@@ -415,7 +416,7 @@ function MarketplaceCategoryNavigation({
       <DropdownMenuTrigger asChild>
         <Button variant="secondary" size="sm" className={FILTER_TRIGGER_CLASS} aria-label={ui('category')}>
           <Icon aria-hidden="true" className="size-4" />
-          <span className="max-w-40 truncate">{selected?.node.label ?? ui('category')}</span>
+          <span className="max-w-40 truncate">{selected ? taxonomy.category(selected.node.id) : ui('category')}</span>
           <ChevronDown aria-hidden="true" className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
@@ -445,13 +446,14 @@ function CategoryMenuItems({
   onSelect: (categoryId: string | null) => void;
 }) {
   const ui = useTranslations('MarketplaceFilters');
+  const taxonomy = useMarketplaceTaxonomy();
   return commerceCategoryChildren(parentId).map((node) => {
     const Icon = MARKETPLACE_CATEGORY_ICONS[node.label] ?? Package;
     const selected = categoryId === node.id;
     const content = (
       <>
         <Icon className="size-4" aria-hidden="true" />
-        <span className="flex-1">{node.label}</span>
+        <span className="flex-1">{taxonomy.category(node.id)}</span>
         {selected && <Check className="size-4 text-foreground-strong" aria-hidden="true" />}
       </>
     );
@@ -480,7 +482,7 @@ function CategoryMenuItems({
               onSelect={() => onSelect(node.id)}
             >
               <Icon className="size-4" aria-hidden="true" />
-              {ui('all')} {node.label}
+              {ui('allInCategory', { category: taxonomy.category(node.id) })}
               {selected && <Check className="ml-auto size-4 text-foreground-strong" aria-hidden="true" />}
             </DropdownMenuItem>
             <CategoryMenuItems parentId={node.id} categoryId={categoryId} onSelect={onSelect} />
@@ -509,6 +511,7 @@ function MarketplaceAttributeFacets({
   onToggle: (key: string, value: string | null) => void;
 }) {
   const ui = useTranslations('MarketplaceFilters');
+  const taxonomy = useMarketplaceTaxonomy();
   if (!categoryId) return null;
   const categoryFacetKeys = commerceAttributeSetKeys(categoryId).filter((key) =>
     (FACET_KEYS as readonly string[]).includes(key),
@@ -529,7 +532,7 @@ function MarketplaceAttributeFacets({
             as="span"
             className="shrink-0 text-[11px] leading-4 font-medium tracking-[1.2px] text-muted-foreground uppercase"
           >
-            {commerceAttributeLabel(key)}
+            {taxonomy.attribute(key)}
           </Typography>
           {values.map(({ value, count }) => {
             const isActive = attributeFilters[key] === value;
@@ -542,7 +545,7 @@ function MarketplaceAttributeFacets({
                 aria-pressed={isActive}
                 onClick={() => onToggle(key, isActive ? null : value)}
               >
-                {commerceAttributeValueLabel(key, value)} · {count}
+                {taxonomy.value(key, value)} · {count}
               </Button>
             );
           })}
@@ -554,7 +557,7 @@ function MarketplaceAttributeFacets({
               aria-pressed
               onClick={() => onToggle(key, null)}
             >
-              {commerceAttributeValueLabel(key, attributeFilters[key])}
+              {taxonomy.value(key, attributeFilters[key])}
             </Button>
           )}
         </div>

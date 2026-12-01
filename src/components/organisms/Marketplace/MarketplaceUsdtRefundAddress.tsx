@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Checkbox } from '@/atoms/Checkbox/Checkbox';
@@ -66,7 +66,8 @@ export function MarketplaceUsdtRefundAddress({
 
 function AddressLine({ address, confirmedAt }: { address: string; confirmedAt?: string }) {
   const ui = useTranslations('MarketplaceUsdtRefundAddress');
-  const confirmed = formatOrderInstant(confirmedAt);
+  const locale = useLocale();
+  const confirmed = formatOrderInstant(confirmedAt, locale);
   return (
     <div className="grid gap-1" data-testid="usdt-refund-destination">
       <Typography as="p" className="font-mono text-sm break-all" data-sentry-mask>

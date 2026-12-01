@@ -9,14 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   type CommerceAdapterMode,
   getCommerceAdapterMode,
   getCommercePollIntervalMs,
   isTransactionalCommerceMode,
 } from '@/config/commerce';
-import { REVIEW_PENDING_COPY } from '@/config/commerce-copy';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { readReviewResultPending } from '@/libs/commerce/attestation';
@@ -25,6 +24,7 @@ import {
   marketplaceErrorCode,
   marketplaceFailureMessage,
 } from '@/libs/commerce/failure-messages';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { LOCKS_TASK_LIVE_REFUSAL_REASON } from '@/libs/commerce/locks-cancel-paused';
 import { orderShowsCommandResult } from '@/libs/commerce/order-command-result';
 import { formatReviewDate, isReviewWindowClosedRefusal } from '@/libs/commerce/order-reviews';
@@ -99,6 +99,9 @@ const EMPTY_ORDER_LIST: OrderListState = { orders: [], parseErrors: [], error: n
 export function useMarketplaceOrders() {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('useMarketplaceOrders');
+  const flow = useTranslations('CommerceFlow');
+  const failureText = useTranslations('CheckoutFailures');
+  const locale = useLocale();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
@@ -133,25 +136,25 @@ export function useMarketplaceOrders() {
     };
   }, [scope]);
 
-  const readOrders = () => loadOrders(scope, activeScope, setList);
+  const readOrders = () => loadOrders(scope, activeScope, setList, failureText);
   const refresh = async () => {
     await readOrders();
   };
 
   useEffect(() => {
     if (!scope.currentUserPubky || !isTransactionalCommerceMode(scope.adapterMode)) return;
-    const read = () => void loadOrders(scope, activeScope, setList);
+    const read = () => void loadOrders(scope, activeScope, setList, failureText);
     read();
     const timer = window.setInterval(read, getCommercePollIntervalMs());
     return () => window.clearInterval(timer);
-  }, [scope]);
+  }, [scope, failureText]);
 
   const markSessionRequired = () => {
     if (isCurrentOrderScope(scope, activeScope.current)) {
       setList((previous) => ({
         ...(previous ?? EMPTY_ORDER_LIST),
         needsSession: true,
-        error: MARKETPLACE_FAILURE_MESSAGES.session,
+        error: failureText('service_session'),
       }));
     }
   };
@@ -226,7 +229,7 @@ export function useMarketplaceOrders() {
           }
           toast({
             variant: 'error',
-            description: orderChangedMessage(order, current),
+            description: orderChangedMessage(flow, order, current),
           });
           return false;
         }
@@ -261,9 +264,9 @@ export function useMarketplaceOrders() {
           toast({ variant: 'error', description: productText('weVeSeenAPaymentForThisOrderSo') });
           return false;
         }
-        // The service's own words: a seller's review after the window is refused, not failed.
+        // The service identifies a closed review window by its refusal message.
         if (kind === 'review.create' && isReviewWindowClosedRefusal(response)) {
-          toast({ variant: 'error', description: response.error.message });
+          toast({ variant: 'error', description: failureText('reviewClosed') });
           return false;
         }
         if (isPaymentNotFinalRefusal(response)) {
@@ -279,7 +282,7 @@ export function useMarketplaceOrders() {
           (kind === 'order.cancel_request' && order.fulfillment === 'pickup');
         const usdtRefusal =
           kind === 'refund.record_external' || kind === CONFIRM_REFUND_DESTINATION_KIND
-            ? usdtRefundRefusalMessage(response.error, { seller: kind === 'refund.record_external' })
+            ? usdtRefundRefusalMessage(response.error, { seller: kind === 'refund.record_external', text: failureText })
             : null;
         const refundRefusal =
           usdtRefusal ?? (kind === 'refund.record_external' ? plainRefundRefusal(response.error.message) : null);
@@ -287,13 +290,17 @@ export function useMarketplaceOrders() {
           variant: 'error',
           description:
             pickupRefusal || isPickupCommand
-              ? pickupRefusalFailureMessage(pickupRefusal)
-              : (refundRefusal ?? marketplaceFailureMessage(response.error.code, MARKETPLACE_FAILURE_MESSAGES.order)),
+              ? pickupRefusalFailureMessage(pickupRefusal, failureText)
+              : (refundRefusal ??
+                marketplaceFailureMessage(response.error.code, failureText('service_order'), undefined, failureText)),
         });
         return false;
       }
       if (kind === 'review.create' || kind === 'review.update') {
-        await publishReviewRecord(order, response.result, order.buyerPubky === currentUserPubky ? 'buyer' : 'seller');
+        await publishReviewRecord(order, response.result, order.buyerPubky === currentUserPubky ? 'buyer' : 'seller', {
+          text: flow,
+          locale,
+        });
       }
       await refresh();
       return true;
@@ -325,6 +332,7 @@ async function publishReviewRecord(
   order: MarketplaceOrder,
   result: unknown,
   reviewerRole: 'buyer' | 'seller',
+  copy: CommerceFlowContext,
 ): Promise<void> {
   const resultRecord = (result ?? {}) as Record<string, unknown>;
   try {
@@ -333,25 +341,23 @@ async function publishReviewRecord(
     if (withheld !== null) {
       // A double-blind window holds the review back: it is saved and publishes at release.
       toast({
-        description: REVIEW_PENDING_COPY.savedToast(
-          reviewerRole,
-          withheld.releaseAt === null ? null : formatReviewDate(withheld.releaseAt),
-        ),
+        description:
+          withheld.releaseAt === null
+            ? copy.text(reviewerRole === 'buyer' ? 'reviewBuyerWait' : 'reviewSellerWait')
+            : copy.text(reviewerRole === 'buyer' ? 'reviewBuyerUntil' : 'reviewSellerUntil', {
+                date: formatReviewDate(withheld.releaseAt, copy.locale),
+              }),
       });
       return;
     }
     if (published.length === 0) return; // No attestation issued: review stays service-only.
     toast({
-      description:
-        published.length === 1
-          ? 'Review published to your homeserver with its purchase attestation.'
-          : `${published.length} reviews published to your homeserver with their purchase attestations.`,
+      description: copy.text('reviewPublished', { count: published.length }),
     });
   } catch {
     toast({
       variant: 'error',
-      description:
-        'Your review was saved, but publishing the public record to your homeserver failed. It will retry when your orders next load.',
+      description: copy.text('reviewPublishFailed'),
     });
   }
 }
@@ -360,6 +366,7 @@ async function loadOrders(
   scope: OrderReadScope,
   activeScope: RefObject<OrderReadScope | null>,
   setList: Dispatch<SetStateAction<OrderListState | null>>,
+  failureText: (key: string) => string,
 ): Promise<MarketplaceOrderView[] | null> {
   const isCurrent = () => isCurrentOrderScope(scope, activeScope.current);
   if (!scope.currentUserPubky || !isTransactionalCommerceMode(scope.adapterMode) || !isCurrent()) return null;
@@ -401,8 +408,9 @@ async function loadOrders(
       needsSession: isMarketplaceSessionRequiredError(loadError),
       error: marketplaceFailureMessage(
         marketplaceErrorCode(loadError),
-        MARKETPLACE_FAILURE_MESSAGES.ordersUnavailable,
+        failureText('ordersUnavailable'),
         loadError,
+        failureText,
       ),
     }));
     return null;

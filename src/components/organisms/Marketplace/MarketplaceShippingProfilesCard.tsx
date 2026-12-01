@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Globe, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Container } from '@/atoms/Container/Container';
@@ -11,7 +11,7 @@ import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
-import { isListingCurrencyCode, LISTING_CURRENCY_CODES, LISTING_CURRENCY_REGISTRY } from '@/config/currencies';
+import { isListingCurrencyCode, LISTING_CURRENCY_CODES, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
@@ -75,6 +75,7 @@ function reachSummary(snapshot: ShippingProfileSnapshot): string {
 
 /** The seller's reusable shipping profiles: where they ship from, which countries they ship to, and what each zone charges. */
 export function MarketplaceShippingProfilesCard() {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceShippingProfilesCard');
   const { state, save, remove } = useMarketplaceShippingProfiles();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -181,7 +182,7 @@ export function MarketplaceShippingProfilesCard() {
                   <SelectContent>
                     {LISTING_CURRENCY_CODES.map((code) => (
                       <SelectItem key={code} value={code}>
-                        {LISTING_CURRENCY_REGISTRY[code].pickerLabel}
+                        {listingCurrencyPickerLabel(code, locale)}
                       </SelectItem>
                     ))}
                     {editingStored && !knownCurrency && (

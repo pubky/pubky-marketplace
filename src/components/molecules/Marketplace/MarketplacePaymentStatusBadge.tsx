@@ -2,23 +2,29 @@ import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
-import {
-  bitcoinPaidConfirmation,
-  bitcoinSeenBadgeLabel,
-  PAYMENT_CONFIRMED_ON_CHAIN_LABEL,
-  PAYMENT_SELLER_CONFIRMED_LABEL,
-} from '@/libs/commerce/bitcoin-buyer-status';
+import { bitcoinPaidConfirmation, bitcoinSeenBadgeLabel } from '@/libs/commerce/bitcoin-buyer-status';
 import { isCancelledNotLapsed } from '@/libs/commerce/checkout-hold';
 import { type BuyerVisiblePaymentStatus, buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import { isPaykitOrder, observedPaymentRail, PAYMENT_RAIL_BADGE } from '@/libs/commerce/paykit-rail';
-import { USDT_PHASE_BADGE_LABEL, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
+import { type UsdtSettlementPhase, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 
-const BUYER_VISIBLE_STATUS_LABELS: Record<BuyerVisiblePaymentStatus, string> = {
-  awaiting_entitlement: 'Awaiting payment',
-  confirmed: 'Payment confirmed',
-  expired: 'Payment window expired',
-  manual_review: 'Under manual review',
+const BUYER_VISIBLE_STATUS_LABELS: Record<BuyerVisiblePaymentStatus, 'awaiting' | 'confirmed' | 'expired' | 'manual'> =
+  {
+    awaiting_entitlement: 'awaiting',
+    confirmed: 'confirmed',
+    expired: 'expired',
+    manual_review: 'manual',
+  };
+
+const USDT_BADGE_KEYS: Record<Exclude<UsdtSettlementPhase, 'awaiting'>, string> = {
+  seen: 'ProductCopy.paymentSeen',
+  received: 'PaymentDetails.badge_received',
+  final: 'BitcoinStatus.confirmed',
+  rechecking: 'PaymentDetails.badge_rechecking',
+  review: 'BitcoinStatus.manual',
+  abandoned: 'PaymentDetails.badge_abandoned',
+  refunded: 'ReviewDetails.refunded',
 };
 
 export function MarketplacePaymentStatusBadge({
@@ -28,21 +34,23 @@ export function MarketplacePaymentStatusBadge({
   order: MarketplaceOrder;
   payment: MarketplacePayment;
 }) {
+  const paymentMessage = useTranslations();
   const ui = useTranslations('MarketplacePaymentStatusBadge');
+  const tStatus = useTranslations('BitcoinStatus');
   const visibleStatus = buyerVisiblePaymentStatus(payment.state);
   const isTerminal = ['completed', 'cancelled', 'refunded_external', 'refunded_partial', 'closed'].includes(
     order.state,
   );
   const seenBadge =
-    visibleStatus === 'awaiting_entitlement' && !isTerminal ? bitcoinSeenBadgeLabel(order, payment) : null;
+    visibleStatus === 'awaiting_entitlement' && !isTerminal ? bitcoinSeenBadgeLabel(order, payment, tStatus) : null;
   const paidBitcoin = bitcoinPaidConfirmation(order, payment);
   const paidBitcoinBadge = paidBitcoin
     ? paidBitcoin.sellerConfirmed
-      ? PAYMENT_SELLER_CONFIRMED_LABEL
-      : PAYMENT_CONFIRMED_ON_CHAIN_LABEL
+      ? tStatus('sellerBadge')
+      : tStatus('chainBadge')
     : null;
   const usdtPhase = usdtSettlementPhase(order, payment);
-  const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? USDT_PHASE_BADGE_LABEL[usdtPhase] : null;
+  const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? paymentMessage(USDT_BADGE_KEYS[usdtPhase]) : null;
   // A reorged USDT payment stays paid but is not settled, so it never wears the confirmed check.
   const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking';
   // A cancel expires the payment too: a stated reason other than a lapse the service
@@ -57,7 +65,7 @@ export function MarketplacePaymentStatusBadge({
       ? order.state === 'cancelled'
         ? ui('orderCancelled')
         : ui('notPaid')
-      : BUYER_VISIBLE_STATUS_LABELS[visibleStatus]);
+      : tStatus(BUYER_VISIBLE_STATUS_LABELS[visibleStatus]));
 
   return (
     <Badge variant={settled ? 'default' : 'outline'}>

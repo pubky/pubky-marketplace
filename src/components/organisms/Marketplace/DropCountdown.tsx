@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { dropClockTickMs, formatDropCountdown, readDropClock } from '@/libs/commerce/drop-clock';
 import { cn } from '@/libs/utils/utils';
@@ -49,6 +49,8 @@ export function DropCountdown({
   hideWhenExpired,
   announcePhaseLabel = true,
 }: DropCountdownProps) {
+  const locale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('DropCountdown');
   const reducedMotion = useReducedMotion();
   const offset = clockOffsetMs ?? 0;
@@ -63,16 +65,13 @@ export function DropCountdown({
     return () => window.clearTimeout(timer);
   }, [nowMs, offset, startsAt, endsAt]);
 
-  const label = formatDropCountdown(remainingMs);
+  const label = formatDropCountdown(remainingMs, locale);
   const wholeMinutes = Math.floor(remainingMs / 60_000);
-  const announcement =
-    remainingMs <= 0
-      ? `${phaseLabel}: now`
-      : wholeMinutes === 0
-        ? `${announcePhaseLabel ? `${phaseLabel}: ` : ''}under a minute`
-        : `${announcePhaseLabel ? `${phaseLabel}: ` : ''}about ${wholeMinutes} ${
-            wholeMinutes === 1 ? 'minute' : 'minutes'
-          }`;
+  const timeAnnouncement =
+    wholeMinutes === 0 ? labels('underAMinute') : labels('aboutMinutes', { count: wholeMinutes });
+  const announcement = announcePhaseLabel
+    ? labels('phaseTime', { phase: phaseLabel, time: timeAnnouncement })
+    : timeAnnouncement;
 
   if (remainingMs <= 0 && hideWhenExpired) return null;
 

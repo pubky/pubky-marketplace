@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { isDigitalContentType } from './digital-file';
 import { commercePubkySchema } from './transaction-contracts';
 
@@ -471,10 +472,20 @@ export const DIGITAL_CHECKOUT_COPY = {
 } as const;
 
 /** The line under a digital checkout item: how it arrives, or that it cannot be bought yet. */
-export function digitalCheckoutLineLabel(kind: MarketplaceDigitalDeliveryKind | null | undefined): string {
-  if (kind === null) return DIGITAL_CHECKOUT_REFUSAL_COPY.not_ready;
-  if (kind === undefined) return DIGITAL_DELIVERY_COPY.badge;
-  return `${DIGITAL_DELIVERY_COPY.badge} · ${digitalDeliveryBadgeLabel({ kind })}`;
+export function digitalCheckoutLineLabel(
+  copy: CommerceFlowContext,
+  kind: MarketplaceDigitalDeliveryKind | null | undefined,
+): string {
+  if (kind === null) return copy.text('digitalNotReady');
+  if (kind === undefined) return copy.text('digitalBadge');
+  const labels = {
+    file: 'digitalFile',
+    link: 'digitalAccess',
+    text: 'digitalAccess',
+    email: 'digitalEmail',
+    message: 'digitalMessage',
+  } as const;
+  return copy.text(labels[kind]);
 }
 
 // -----------------------------------------------------------------------------

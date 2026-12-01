@@ -17,25 +17,25 @@ type ReturnState = NonNullable<MarketplaceOrder['returnRequest']>['state'];
 export const RETURN_STATUS_COPY = {
   title: 'Return',
   chip: {
-    requested: 'Return requested',
-    approved: 'Return approved',
-    received: 'Return received',
-    refunded: 'Refunded',
+    requested: 'returnRequested',
+    approved: 'returnApproved',
+    received: 'returnReceived',
+    refunded: 'refunded',
   } satisfies Record<ReturnState, string>,
   buyerNext: {
-    requested: 'Waiting for the seller to approve your return. You can cancel it until they do.',
-    approved: 'Send the item back to the seller. They record your refund once it arrives.',
-    received: 'The seller has the item back. Your refund comes next.',
-    refunded: 'The seller recorded your refund.',
+    requested: 'buyerReturnRequested',
+    approved: 'buyerReturnApproved',
+    received: 'buyerReturnReceived',
+    refunded: 'theSellerRecordedYourRefund',
   } satisfies Record<ReturnState, string>,
   sellerNext: {
-    requested: 'Approve the return so the buyer can send the item back.',
-    approved: 'Mark the return received when the item arrives, then refund the buyer.',
-    received: 'Refund the buyer and record it here.',
-    refunded: 'You recorded the refund.',
+    requested: 'sellerReturnRequested',
+    approved: 'sellerReturnApproved',
+    received: 'refundTheBuyerAndRecordItHere',
+    refunded: 'youRecordedTheRefund',
   } satisfies Record<ReturnState, string>,
   cancel: 'Cancel return',
-  cancelling: 'Cancelling…',
+  cancelling: 'cancelling',
   confirmTitle: 'Cancel this return?',
   confirmBody: 'You may not be able to request another one after the return window closes.',
   keep: 'Keep return',
@@ -58,13 +58,14 @@ export function MarketplaceReturnStatus({
 }) {
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceReturnStatus');
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const request = order.returnRequest;
   if (!request) return null;
   const amount = formatCommerceMoney({ ...order.total, amountMinor: request.requestedAmountMinor }, displayLocale);
-  const requestedAt = formatOrderInstant(request.requestedAt);
+  const requestedAt = formatOrderInstant(request.requestedAt, displayLocale);
   const canCancel = isBuyer && order.state === 'return_requested' && request.state === 'requested';
 
   const cancel = async () => {
@@ -88,11 +89,11 @@ export function MarketplaceReturnStatus({
           {productText('return')}
         </Heading>
         <Badge variant="outline" data-testid="order-return-chip">
-          {RETURN_STATUS_COPY.chip[request.state]}
+          {labels(RETURN_STATUS_COPY.chip[request.state])}
         </Badge>
       </div>
       <Typography as="p" className="text-sm text-foreground" data-testid="order-return-next">
-        {(isBuyer ? RETURN_STATUS_COPY.buyerNext : RETURN_STATUS_COPY.sellerNext)[request.state]}
+        {labels((isBuyer ? RETURN_STATUS_COPY.buyerNext : RETURN_STATUS_COPY.sellerNext)[request.state])}
       </Typography>
       <Typography as="p" className="text-sm [overflow-wrap:anywhere] text-muted-foreground">
         {amount} · {request.reason}
@@ -125,7 +126,7 @@ export function MarketplaceReturnStatus({
               {productText('keepReturn')}
             </Button>
             <Button className="rounded-full" disabled={cancelling} onClick={() => void cancel()}>
-              {cancelling ? RETURN_STATUS_COPY.cancelling : productText('cancelReturn')}
+              {cancelling ? labels(RETURN_STATUS_COPY.cancelling) : productText('cancelReturn')}
             </Button>
           </DialogFooter>
         </DialogContent>

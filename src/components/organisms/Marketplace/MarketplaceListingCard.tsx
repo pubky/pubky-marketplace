@@ -2,18 +2,19 @@
 
 import { type CSSProperties, useState } from 'react';
 import { Bell, Clock3, Gavel, Heart, PackageX, Star } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Image } from '@/atoms/Image/Image';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
-import { commerceAttributeValueLabel, commerceCardAttributeKeys } from '@/config/taxonomy/taxonomy';
+import { commerceCardAttributeKeys } from '@/config/taxonomy/taxonomy';
 import { useCommerceFavorite } from '@/hooks/useCommerceFavorite/useCommerceFavorite';
 import type { MarketplaceCatalogItem } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
 import { useMarketplaceLiveBid } from '@/hooks/useMarketplaceLiveBid/useMarketplaceLiveBid';
 import { useMarketplaceFirstMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { formatCommerceCondition, formatCommerceMoney } from '@/libs/commerce/format';
 import { cn } from '@/libs/utils/utils';
 import { MarketplaceCategoryIcon } from '@/molecules/Marketplace/MarketplaceCategoryIcon';
@@ -55,6 +56,7 @@ export interface MarketplaceListingCardProps {
  * guessing.
  */
 export function MarketplaceListingCard({ listing, shopName, layout = 'grid', index = 0 }: MarketplaceListingCardProps) {
+  const locale = useLocale();
   const listingText = useTranslations('MarketplaceListingForm');
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceListingCard');
@@ -157,7 +159,7 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
           </button>
           {listing.auction && (
             <Badge variant="secondary" className="absolute right-3 bottom-3 bg-background/85 backdrop-blur-md">
-              {ui('ends')} {formatAuctionEnd(listing.auction.endsAt)}
+              {ui('ends')} {formatAuctionEnd(listing.auction.endsAt, locale)}
             </Badge>
           )}
         </div>
@@ -233,13 +235,14 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
  * cards honestly show nothing rather than a guess.
  */
 function CardTopAttributes({ listing }: { listing: MarketplaceCatalogItem }) {
+  const taxonomy = useMarketplaceTaxonomy();
   if (listing.attributes === null) return null;
   const parts = commerceCardAttributeKeys(listing.categoryId)
     .filter((key) => key !== 'age')
     .map((key) => {
       const value = listing.attributes?.[key];
       const first = Array.isArray(value) ? value[0] : value;
-      return first !== undefined ? commerceAttributeValueLabel(key, first) : null;
+      return first !== undefined ? taxonomy.value(key, first) : null;
     })
     .filter((part): part is string => part !== null)
     .slice(0, 2);
@@ -263,6 +266,6 @@ function colorIndex(listingId: string): number {
   return sum;
 }
 
-function formatAuctionEnd(endsAt: string): string {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(endsAt));
+function formatAuctionEnd(endsAt: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(endsAt));
 }

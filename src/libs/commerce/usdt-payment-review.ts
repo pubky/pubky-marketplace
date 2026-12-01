@@ -137,13 +137,16 @@ export const USDT_PAYMENT_REVIEW_COPY = {
  * The USDT figure is the service's quoted amount when it sent one, else parity
  * from a USD total; a total that is neither shows only its own price.
  */
-export function usdtReviewTotalLine(order: { total: CommerceMoney; paymentAmountMinor?: number | null }): string {
-  const price = formatCommerceMoney(order.total);
+export function usdtReviewTotalLine(
+  order: { total: CommerceMoney; paymentAmountMinor?: number | null },
+  locale?: string,
+): string {
+  const price = formatCommerceMoney(order.total, locale);
   const quoted = order.paymentAmountMinor;
   const usdt =
     quoted !== null && quoted !== undefined && Number.isSafeInteger(quoted) && quoted >= 0
-      ? formatUsdt(quoted)
-      : formatUsdtParity(order.total);
+      ? formatUsdt(quoted, { locale })
+      : formatUsdtParity(order.total, { locale });
   return usdt ? `${price} · ${usdt}` : price;
 }
 

@@ -18,7 +18,7 @@ import { Link } from '@/atoms/Link/Link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
-import { isListingCurrencyCode, LISTING_CURRENCY_CODES, LISTING_CURRENCY_REGISTRY } from '@/config/currencies';
+import { isListingCurrencyCode, LISTING_CURRENCY_CODES, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { useDisplayCurrency } from '@/hooks/useDisplayCurrency/useDisplayCurrency';
 import { useMarketplaceShippingIntegration } from '@/hooks/useMarketplaceShippingIntegration/useMarketplaceShippingIntegration';
@@ -417,7 +417,7 @@ export function MarketplaceShippingSettings() {
                     <SelectContent>
                       {LISTING_CURRENCY_CODES.map((code) => (
                         <SelectItem key={code} value={code}>
-                          {LISTING_CURRENCY_REGISTRY[code].pickerLabel}
+                          {listingCurrencyPickerLabel(code, displayLocale)}
                         </SelectItem>
                       ))}
                     </SelectContent>

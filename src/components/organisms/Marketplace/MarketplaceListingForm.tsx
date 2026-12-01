@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { getAuctionDurationsMinutes } from '@/config/commerce';
-import { LISTING_CURRENCY_CODES, LISTING_CURRENCY_REGISTRY, type ListingCurrencyCode } from '@/config/currencies';
+import { LISTING_CURRENCY_CODES, type ListingCurrencyCode, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { commerceAttributeFieldsFor, resolveCommerceCategory } from '@/config/taxonomy/taxonomy';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -115,11 +115,11 @@ import type { Money } from '@/pipes/money/money.types';
 import { useMarketplaceDisplayStore } from '@/stores/marketplace-display/marketplace-display.store';
 
 const LISTING_FORM_SECTIONS = [
-  { id: 'listing-section-photos', label: 'Photos', icon: Images },
-  { id: 'listing-section-item', label: 'Item', icon: Package },
-  { id: 'listing-section-price', label: 'Price & format', icon: Tag },
-  { id: 'listing-section-shipping', label: 'Delivery & returns', icon: Truck },
-  { id: 'listing-section-review', label: 'Review & publish', icon: ClipboardCheck },
+  { id: 'listing-section-photos', label: 'photos', icon: Images },
+  { id: 'listing-section-item', label: 'item', icon: Package },
+  { id: 'listing-section-price', label: 'priceFormat', icon: Tag },
+  { id: 'listing-section-shipping', label: 'deliveryReturns', icon: Truck },
+  { id: 'listing-section-review', label: 'reviewPublish', icon: ClipboardCheck },
 ] as const;
 
 type ListingFormSectionId = (typeof LISTING_FORM_SECTIONS)[number]['id'];
@@ -198,6 +198,8 @@ export function MarketplaceListingForm({
   sidebarFooter,
 }: MarketplaceListingFormProps) {
   const productText = useTranslations('ProductCopy');
+  const locale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceListingForm');
   const {
     items: mediaItems,
@@ -372,13 +374,13 @@ export function MarketplaceListingForm({
   });
   const mediaError =
     pickerError === 'invalid-type'
-      ? 'Choose JPEG, PNG or WebP images.'
+      ? labels('chooseJPEGPNGOrWebPImages')
       : pickerError === 'too-large'
-        ? 'An image is too large.'
+        ? labels('anImageIsTooLarge')
         : pickerError === 'decode-failed'
-          ? 'A photo could not be processed.'
+          ? labels('aPhotoCouldNotBeProcessed')
           : pickerError === 'limit-reached'
-            ? `Listings support up to ${maxPhotos} photos.`
+            ? labels('photoLimit', { max: maxPhotos })
             : null;
   const photosReady = isListingMediaPublishReady(mediaItems);
   const publishMinimumMet = isCreateMarketplaceListingPublishReady(formValues, mediaItems.length) && photosReady;
@@ -698,7 +700,7 @@ export function MarketplaceListingForm({
               disabled={isPublishing || saleTermsLocked || followsPrice}
               options={LISTING_CURRENCY_CODES.map((code) => ({
                 value: code,
-                label: LISTING_CURRENCY_REGISTRY[code].pickerLabel,
+                label: listingCurrencyPickerLabel(code, locale),
               }))}
             />
             <ControlledInputField
@@ -1202,6 +1204,7 @@ function SectionProgressRail({
   sectionStatuses: Record<ListingFormSectionId, boolean>;
   onNavigate: (sectionId: ListingFormSectionId) => void;
 }) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceListingForm');
   return (
     <aside className="sticky top-(--header-offset-main) z-10 hidden h-fit flex-col gap-6 self-start rounded-xl bg-background/95 py-1 backdrop-blur lg:flex">
@@ -1217,7 +1220,7 @@ function SectionProgressRail({
               onClick={() => onNavigate(section.id)}
             >
               <FilterItemIcon icon={section.icon} className="shrink-0" aria-hidden="true" />
-              <FilterItemLabel>{section.label}</FilterItemLabel>
+              <FilterItemLabel>{labels(section.label)}</FilterItemLabel>
               <span className="sr-only">{complete ? ' ' + ui('complete') : ' ' + ui('incomplete')}</span>
             </FilterItem>
           );
@@ -1239,6 +1242,7 @@ function MobileSectionStepper({
 }) {
   const ui = useTranslations('MarketplaceListingForm');
   const safeIndex = Math.max(0, activeSectionIndex);
+  const labels = useTranslations('MarketplaceUiLabels');
   const activeSection = LISTING_FORM_SECTIONS[safeIndex];
   const previousSection = LISTING_FORM_SECTIONS[safeIndex - 1];
   const nextSection = LISTING_FORM_SECTIONS[safeIndex + 1];
@@ -1257,7 +1261,7 @@ function MobileSectionStepper({
             {ui('step')} {safeIndex + 1} {ui('of')} {LISTING_FORM_SECTIONS.length}
           </Typography>
           <Typography as="p" className="font-semibold">
-            {activeSection.label}
+            {labels(activeSection.label)}
           </Typography>
         </div>
         <div className="flex items-center gap-2">
@@ -1305,7 +1309,7 @@ function MobileSectionStepper({
             {index + 1}
             <span className="sr-only">
               {' '}
-              {section.label}
+              {labels(section.label)}
               {sectionStatuses[section.id] ? ' ' + ui('complete') : ' ' + ui('incomplete')}
             </span>
           </a>
@@ -1423,6 +1427,34 @@ function ListingFormSection({
   );
 }
 
+const CHECKLIST_MESSAGE_KEYS: Record<string, string> = {
+  'At least one photo': 'atLeastOnePhoto',
+  Category: 'category',
+  'Choose shipping or pickup': 'chooseShippingOrPickup',
+  Country: 'country',
+  'Delivery key': 'deliveryKey',
+  Description: 'description',
+  Inventory: 'inventory',
+  'Optional category specifics like brand, color, style, model, or material': 'optionalCategoryAttributes',
+  Paykit: 'paykit',
+  'Payment method': 'paymentMethod',
+  'Payment settings': 'paymentSettings',
+  Price: 'price',
+  Region: 'region',
+  'Required item specifics': 'requiredItemSpecifics',
+  'Returns policy': 'returnsPolicy',
+  'Selling approval': 'sellingApproval',
+  'Shipping details': 'shippingDetails',
+  'Sign in': 'signIn',
+  Title: 'title',
+  'Variant SKUs, options, and price overrides': 'variantSKUsOptionsAndPriceOverrides',
+};
+
+function checklistLabel(item: string, translate: (key: string) => string) {
+  const key = CHECKLIST_MESSAGE_KEYS[item];
+  return key ? translate(key) : item;
+}
+
 function ReviewPublishChecklist({
   remainingRequired,
   optionalLaterItems,
@@ -1434,16 +1466,17 @@ function ReviewPublishChecklist({
   publishMinimumMet: boolean;
   onSelectRequired: (item: string) => void;
 }) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceListingForm');
   return (
     <div className="grid gap-4 rounded-md bg-card/60">
       <RequiredToPublishSummary
         items={remainingRequired.map((item) => ({
           id: `required-${item.toLowerCase().replaceAll(' ', '-')}`,
-          label: item,
+          label: checklistLabel(item, labels),
           onSelect: () => onSelectRequired(item),
         }))}
-        emptyMessage="Every schema-required field is valid and at least one photo is attached."
+        emptyMessage={labels('allRequiredFieldsComplete')}
         isComplete={publishMinimumMet}
       />
       <div>
@@ -1453,7 +1486,7 @@ function ReviewPublishChecklist({
         {optionalLaterItems.length > 0 ? (
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             {optionalLaterItems.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item}>{checklistLabel(item, labels)}</li>
             ))}
           </ul>
         ) : (
@@ -1573,9 +1606,9 @@ function getOptionalLaterItems(values: CreateMarketplaceListingData): string[] {
 }
 
 const DELIVERY_OPTIONS: ReadonlyArray<{ key: keyof ListingFulfillmentFlags; id: string; label: string }> = [
-  { key: 'ship', id: 'listing-delivery-ship', label: 'Ship' },
-  { key: 'pickup', id: 'listing-delivery-pickup', label: 'Local pickup' },
-  { key: 'digital', id: 'listing-delivery-digital', label: 'Digital delivery' },
+  { key: 'ship', id: 'listing-delivery-ship', label: 'ship' },
+  { key: 'pickup', id: 'listing-delivery-pickup', label: 'localPickup' },
+  { key: 'digital', id: 'listing-delivery-digital', label: 'digitalDelivery' },
 ];
 
 /**
@@ -1602,6 +1635,7 @@ function ListingDeliveryOptions({
   digitalAvailable: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceListingForm');
   const flags = fulfillmentFlags(value);
   const checkedCount = Number(flags.ship) + Number(flags.pickup) + Number(flags.digital);
@@ -1620,7 +1654,7 @@ function ListingDeliveryOptions({
           <div key={option.key} className="flex items-center gap-2">
             <Checkbox
               id={option.id}
-              aria-label={option.label}
+              aria-label={labels(option.label)}
               checked={checked}
               disabled={disabled || isOnlyChecked || (!checked && !available[option.key])}
               onCheckedChange={(next) => {
@@ -1629,7 +1663,7 @@ function ListingDeliveryOptions({
               }}
             />
             <Label htmlFor={option.id} className="cursor-pointer text-sm">
-              {option.label}
+              {labels(option.label)}
             </Label>
           </div>
         );

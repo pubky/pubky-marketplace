@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   orderChangedMessage,
   REFUND_ORDER_NOTICES,
@@ -17,14 +18,20 @@ const refund = (amountMinor: number) => ({
 
 describe('refund copy', () => {
   it('names a full refund "Refunded" instead of the raw state', () => {
-    expect(refundStateLabel({ state: 'refunded_external', total, externalRefund: refund(250) })).toBe('Refunded');
-    expect(refundStateLabel({ state: 'paid', total })).toBeNull();
+    expect(
+      refundStateLabel(englishCommerceFlow, { state: 'refunded_external', total, externalRefund: refund(250) }),
+    ).toBe('Refunded');
+    expect(refundStateLabel(englishCommerceFlow, { state: 'paid', total })).toBeNull();
   });
 
   it('names a fully reversed payment and keeps the partial amount first', () => {
     const reversed = { state: 'refunded_external', total, paymentReversedAt: '2026-09-24T18:00:00.000Z' };
-    expect(refundStateLabel({ ...reversed, externalRefund: refund(250) })).toBe('Payment reversed');
-    expect(refundStateLabel({ state: 'shipped', total, externalRefund: refund(100) })).toBe('Refunded $1.00 of $2.50');
+    expect(refundStateLabel(englishCommerceFlow, { ...reversed, externalRefund: refund(250) })).toBe(
+      'Payment reversed',
+    );
+    expect(refundStateLabel(englishCommerceFlow, { state: 'shipped', total, externalRefund: refund(100) })).toBe(
+      'Refunded $1.00 of $2.50',
+    );
   });
 
   it('measures a USD order paid in USDT against the USDT it received', () => {
@@ -34,21 +41,27 @@ describe('refund copy', () => {
       paymentAsset: 'USDT',
       paymentAmountMinor: 136_000_000,
     };
-    expect(refundStateLabel({ ...usdt, externalRefund: refund(13_600) })).toBe('Refund recorded');
-    expect(refundStateLabel({ ...usdt, externalRefund: refund(10_000) })).toBe('Refunded $100.00 of $136.00');
-    expect(refundStateLabel({ ...usdt, paymentAmountMinor: 138_000_000, externalRefund: refund(13_700) })).toBe(
-      'Refunded $137.00 of $138.00',
+    expect(refundStateLabel(englishCommerceFlow, { ...usdt, externalRefund: refund(13_600) })).toBe('Refund recorded');
+    expect(refundStateLabel(englishCommerceFlow, { ...usdt, externalRefund: refund(10_000) })).toBe(
+      'Refunded $100.00 of $136.00',
     );
+    expect(
+      refundStateLabel(englishCommerceFlow, {
+        ...usdt,
+        paymentAmountMinor: 138_000_000,
+        externalRefund: refund(13_700),
+      }),
+    ).toBe('Refunded $137.00 of $138.00');
   });
 
   it('states the refund amount and reference in plain words', () => {
-    expect(refundRecordLine({ state: 'refunded_external', total, externalRefund: refund(250) })).toBe(
-      'Refunded in full ($2.50). Reference: 9RF12345AB678901C',
-    );
-    expect(refundRecordLine({ state: 'paid', total, externalRefund: refund(100) })).toBe(
+    expect(
+      refundRecordLine(englishCommerceFlow, { state: 'refunded_external', total, externalRefund: refund(250) }),
+    ).toBe('Refunded in full ($2.50). Reference: 9RF12345AB678901C');
+    expect(refundRecordLine(englishCommerceFlow, { state: 'paid', total, externalRefund: refund(100) })).toBe(
       'Refunded $1.00 of $2.50. Reference: 9RF12345AB678901C',
     );
-    expect(refundRecordLine({ state: 'paid', total })).toBeNull();
+    expect(refundRecordLine(englishCommerceFlow, { state: 'paid', total })).toBeNull();
   });
 
   it('puts the payment-code equation on a Bitcoin refund record', () => {
@@ -62,13 +75,13 @@ describe('refund copy', () => {
       total: { amountMinor: 1_255, currency: 'BTC', exponent: 8 },
     };
     const equation = 'Items ₿1,000 · Shipping ₿0 · Payment code ₿255 = Total ₿1,255';
-    expect(refundRecordLine({ state: 'refunded_external', ...bitcoin, externalRefund: refund(1_255) })).toBe(
-      `Refunded in full (${equation}). Reference: 9RF12345AB678901C`,
-    );
-    expect(refundRecordLine({ state: 'paid', ...bitcoin, externalRefund: refund(500) })).toBe(
+    expect(
+      refundRecordLine(englishCommerceFlow, { state: 'refunded_external', ...bitcoin, externalRefund: refund(1_255) }),
+    ).toBe(`Refunded in full (${equation}). Reference: 9RF12345AB678901C`);
+    expect(refundRecordLine(englishCommerceFlow, { state: 'paid', ...bitcoin, externalRefund: refund(500) })).toBe(
       `Refunded ₿500 of ₿1,255. ${equation}. Reference: 9RF12345AB678901C`,
     );
-    expect(refundStateLabel({ state: 'paid', ...bitcoin, externalRefund: refund(500) })).toBe(
+    expect(refundStateLabel(englishCommerceFlow, { state: 'paid', ...bitcoin, externalRefund: refund(500) })).toBe(
       'Refunded ₿500 of ₿1,255',
     );
   });
@@ -93,44 +106,60 @@ describe('refund copy', () => {
     it("reads the seller's sats against the sats received, not the cents", () => {
       const seller = { ...usdPriced, refundCap: received(51_637) };
       const full = { ...seller, externalRefundFull: true };
-      expect(refundStateLabel({ state, ...full, externalRefund: sats(51_637) })).toBe('Refunded');
-      expect(refundRecordLine({ state, ...full, externalRefund: sats(51_637) })).toBe(
+      expect(refundStateLabel(englishCommerceFlow, { state, ...full, externalRefund: sats(51_637) })).toBe('Refunded');
+      expect(refundRecordLine(englishCommerceFlow, { state, ...full, externalRefund: sats(51_637) })).toBe(
         'Refunded in full (₿51,637). Reference: 9RF12345AB678901C',
       );
       // More sats than the order's cents, and still part of what was paid.
       const partial = { ...seller, externalRefundFull: false };
-      expect(refundStateLabel({ state, ...partial, externalRefund: sats(20_000) })).toBe('Refunded ₿20,000 of ₿51,637');
-      expect(refundRecordLine({ state, ...partial, externalRefund: sats(5_000) })).toBe(
+      expect(refundStateLabel(englishCommerceFlow, { state, ...partial, externalRefund: sats(20_000) })).toBe(
+        'Refunded ₿20,000 of ₿51,637',
+      );
+      expect(refundRecordLine(englishCommerceFlow, { state, ...partial, externalRefund: sats(5_000) })).toBe(
         'Refunded ₿5,000 of ₿51,637. Reference: 9RF12345AB678901C',
       );
     });
 
     it('reads an overpayment against what the seller received, not the payable', () => {
       const overpaid = { ...usdPriced, refundCap: received(53_000) };
-      expect(refundStateLabel({ state, ...overpaid, externalRefundFull: false, externalRefund: sats(51_637) })).toBe(
-        'Refunded ₿51,637 of ₿53,000',
-      );
-      expect(refundRecordLine({ state, ...overpaid, externalRefundFull: true, externalRefund: sats(53_000) })).toBe(
-        'Refunded in full (₿53,000). Reference: 9RF12345AB678901C',
-      );
+      expect(
+        refundStateLabel(englishCommerceFlow, {
+          state,
+          ...overpaid,
+          externalRefundFull: false,
+          externalRefund: sats(51_637),
+        }),
+      ).toBe('Refunded ₿51,637 of ₿53,000');
+      expect(
+        refundRecordLine(englishCommerceFlow, {
+          state,
+          ...overpaid,
+          externalRefundFull: true,
+          externalRefund: sats(53_000),
+        }),
+      ).toBe('Refunded in full (₿53,000). Reference: 9RF12345AB678901C');
     });
 
     it('tells the buyer a partial refund from a full one without the seller-only cap', () => {
       // 25,819 of the 51,637 sats received.
       const partial = { state, ...usdPriced, externalRefundFull: false, externalRefund: sats(25_819) };
-      expect(refundStateLabel(partial)).toBe('Partly refunded ₿25,819');
-      expect(refundRecordLine(partial)).toBe('Partly refunded ₿25,819. Reference: 9RF12345AB678901C');
+      expect(refundStateLabel(englishCommerceFlow, partial)).toBe('Partly refunded ₿25,819');
+      expect(refundRecordLine(englishCommerceFlow, partial)).toBe(
+        'Partly refunded ₿25,819. Reference: 9RF12345AB678901C',
+      );
       // An overpaid order refunded in full is not "₿53,000 of ₿51,637".
       const full = { state, ...usdPriced, externalRefundFull: true, externalRefund: sats(53_000) };
-      expect(refundStateLabel(full)).toBe('Refunded');
-      expect(refundRecordLine(full)).toBe('Refunded in full (₿53,000). Reference: 9RF12345AB678901C');
+      expect(refundStateLabel(englishCommerceFlow, full)).toBe('Refunded');
+      expect(refundRecordLine(englishCommerceFlow, full)).toBe(
+        'Refunded in full (₿53,000). Reference: 9RF12345AB678901C',
+      );
     });
 
     it('claims neither part nor all when nothing says which', () => {
       const unknown = { state, ...usdPriced, externalRefund: sats(25_819) };
-      expect(refundStateLabel(unknown)).toBe('Refunded');
-      expect(refundRecordLine(unknown)).toBe('Refunded ₿25,819. Reference: 9RF12345AB678901C');
-      expect(refundRecordLine({ ...unknown, externalRefundFull: null })).toBe(
+      expect(refundStateLabel(englishCommerceFlow, unknown)).toBe('Refunded');
+      expect(refundRecordLine(englishCommerceFlow, unknown)).toBe('Refunded ₿25,819. Reference: 9RF12345AB678901C');
+      expect(refundRecordLine(englishCommerceFlow, { ...unknown, externalRefundFull: null })).toBe(
         'Refunded ₿25,819. Reference: 9RF12345AB678901C',
       );
     });
@@ -148,22 +177,24 @@ describe('refund copy', () => {
         externalRefundFull: true,
       };
       for (const order of [underpaid, { ...underpaid, refundCap: received(1_200) }]) {
-        expect(refundStateLabel({ state, ...order, externalRefund: sats(1_200) })).toBe('Refunded');
-        expect(refundRecordLine({ state, ...order, externalRefund: sats(1_200) })).toBe(
+        expect(refundStateLabel(englishCommerceFlow, { state, ...order, externalRefund: sats(1_200) })).toBe(
+          'Refunded',
+        );
+        expect(refundRecordLine(englishCommerceFlow, { state, ...order, externalRefund: sats(1_200) })).toBe(
           'Refunded in full (₿1,200). Reference: 9RF12345AB678901C',
         );
       }
-      expect(refundRecordLine({ state, ...underpaid, externalRefund: sats(1_255) })).toBe(
+      expect(refundRecordLine(englishCommerceFlow, { state, ...underpaid, externalRefund: sats(1_255) })).toBe(
         'Refunded in full (Items ₿1,000 · Shipping ₿0 · Payment code ₿255 = Total ₿1,255). Reference: 9RF12345AB678901C',
       );
     });
 
     it("reads a record that names no unit in the order's own units", () => {
       const legacy = { ...usdPriced, refundCap: received(51_637), externalRefundFull: null };
-      expect(refundRecordLine({ state, ...legacy, externalRefund: refund(5_000) })).toBe(
+      expect(refundRecordLine(englishCommerceFlow, { state, ...legacy, externalRefund: refund(5_000) })).toBe(
         'Refunded $50.00 of $137.00. Reference: 9RF12345AB678901C',
       );
-      expect(refundRecordLine({ state, ...legacy, externalRefund: refund(13_700) })).toBe(
+      expect(refundRecordLine(englishCommerceFlow, { state, ...legacy, externalRefund: refund(13_700) })).toBe(
         'Refunded in full ($137.00). Reference: 9RF12345AB678901C',
       );
     });
@@ -197,22 +228,28 @@ describe('refund copy', () => {
 
   it('names the refund or reversal that caused a revision conflict', () => {
     const before = { state: 'shipped', total };
-    expect(orderChangedMessage(before, { state: 'refunded_external', total, externalRefund: refund(250) })).toBe(
-      MARKETPLACE_FAILURE_MESSAGES.orderRefundedMeanwhile,
-    );
     expect(
-      orderChangedMessage(before, {
+      orderChangedMessage(englishCommerceFlow.text, before, {
+        state: 'refunded_external',
+        total,
+        externalRefund: refund(250),
+      }),
+    ).toBe(MARKETPLACE_FAILURE_MESSAGES.orderRefundedMeanwhile);
+    expect(
+      orderChangedMessage(englishCommerceFlow.text, before, {
         state: 'refunded_external',
         total,
         externalRefund: refund(250),
         paymentReversedAt: '2026-09-24T18:00:00.000Z',
       }),
     ).toBe(MARKETPLACE_FAILURE_MESSAGES.orderReversedMeanwhile);
-    expect(orderChangedMessage(before, { state: 'shipped', total, externalRefund: refund(100) })).toBe(
-      MARKETPLACE_FAILURE_MESSAGES.orderRefundRecordedMeanwhile,
+    expect(
+      orderChangedMessage(englishCommerceFlow.text, before, { state: 'shipped', total, externalRefund: refund(100) }),
+    ).toBe(MARKETPLACE_FAILURE_MESSAGES.orderRefundRecordedMeanwhile);
+    expect(orderChangedMessage(englishCommerceFlow.text, before, { state: 'delivered', total })).toBe(
+      MARKETPLACE_FAILURE_MESSAGES.orderChanged,
     );
-    expect(orderChangedMessage(before, { state: 'delivered', total })).toBe(MARKETPLACE_FAILURE_MESSAGES.orderChanged);
-    expect(orderChangedMessage(before, null)).toBe(MARKETPLACE_FAILURE_MESSAGES.orderChanged);
+    expect(orderChangedMessage(englishCommerceFlow.text, before, null)).toBe(MARKETPLACE_FAILURE_MESSAGES.orderChanged);
     expect(MARKETPLACE_FAILURE_MESSAGES.orderReversedMeanwhile).toMatch(/^PayPal reversed the payment/);
     expect(MARKETPLACE_FAILURE_MESSAGES.orderRefundedMeanwhile).toMatch(/^This order was refunded/);
     expect(MARKETPLACE_FAILURE_MESSAGES.orderRefundRecordedMeanwhile).toMatch(/^A refund was recorded/);
@@ -235,15 +272,15 @@ describe('USDT refund copy', () => {
   };
 
   it('names a recorded USDT refund as recorded, never as refunded or verified', () => {
-    expect(refundStateLabel(usdtOrder)).toBe('Refund recorded');
-    expect(refundRecordLine(usdtOrder)).toBe(
+    expect(refundStateLabel(englishCommerceFlow, usdtOrder)).toBe('Refund recorded');
+    expect(refundRecordLine(englishCommerceFlow, usdtOrder)).toBe(
       `The seller recorded a refund of 2.500000 USDT to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed (transaction 0x${'ab'.repeat(32)}). The Shop hasn't checked it on Arbitrum.`,
     );
   });
 
   it('leaves every non-USDT refund line exactly as before', () => {
     const bitcoinAsset = { ...usdtOrder, paymentAsset: null, refundDestination: null };
-    expect(refundStateLabel(bitcoinAsset)).toBe('Refunded');
-    expect(refundRecordLine(bitcoinAsset)).toMatch(/^Refunded in full \(\$2\.50\)\. Reference: /);
+    expect(refundStateLabel(englishCommerceFlow, bitcoinAsset)).toBe('Refunded');
+    expect(refundRecordLine(englishCommerceFlow, bitcoinAsset)).toMatch(/^Refunded in full \(\$2\.50\)\. Reference: /);
   });
 });

@@ -11,13 +11,13 @@ import type { MarketplacePickupAddress, MarketplacePickupAvailabilityWindow } fr
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 
 const WEEKDAY_LABELS: Record<MarketplacePickupAvailabilityWindow['day'], string> = {
-  mon: 'Mondays',
-  tue: 'Tuesdays',
-  wed: 'Wednesdays',
-  thu: 'Thursdays',
-  fri: 'Fridays',
-  sat: 'Saturdays',
-  sun: 'Sundays',
+  mon: 'mondays',
+  tue: 'tuesdays',
+  wed: 'wednesdays',
+  thu: 'thursdays',
+  fri: 'fridays',
+  sat: 'saturdays',
+  sun: 'sundays',
 };
 
 /**
@@ -34,6 +34,7 @@ const WEEKDAY_LABELS: Record<MarketplacePickupAvailabilityWindow['day'], string>
  * never raw errors, never toasts.
  */
 export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrder }) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplacePickupRevealDialog');
   const [open, setOpen] = useState(false);
   const reveal = usePickupReveal(order.id);
@@ -115,7 +116,7 @@ export function MarketplacePickupRevealDialog({ order }: { order: MarketplaceOrd
                         <ul className="mt-1 list-disc pl-5">
                           {details.availability.windows.map((window, index) => (
                             <li key={index}>
-                              {WEEKDAY_LABELS[window.day]} {window.start}–{window.end}
+                              {labels(WEEKDAY_LABELS[window.day])} {window.start}–{window.end}
                             </li>
                           ))}
                         </ul>

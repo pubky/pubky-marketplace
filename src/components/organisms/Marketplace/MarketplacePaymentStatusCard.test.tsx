@@ -23,7 +23,7 @@ import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
-setupFixedDateLocale();
+setupFixedDateLocale('en-US');
 
 const runtime = vi.hoisted(() => ({
   deployEnv: 'production' as 'production' | 'staging' | undefined,
@@ -1545,7 +1545,7 @@ describe('MarketplacePaymentStatusCard', () => {
     }
     const { unmount } = renderBound('delivered');
     expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
-      `Payment request sent. Open Bitkit to approve and pay by 20 Aug 2026, 21:15.`,
+      `Payment request sent. Open Bitkit to approve and pay by Aug 20, 2026, 9:15 PM.`,
     );
     expect(screen.getByTestId('paykit-delivery-status')).not.toHaveTextContent(/contact/);
     fireEvent.click(screen.getByRole('button', { name: 'Need help?' }));
@@ -1614,20 +1614,20 @@ describe('MarketplacePaymentStatusCard', () => {
     it('shows the activated Paykit request deadline, the wallet deadline', () => {
       renderAuction({ paykitRequestState: 'pending', paykitExpiresAt: REQUEST });
 
-      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by 20 Aug 2026, 21:07.`);
-      expect(screen.getByTestId('paykit-delivery-status')).not.toHaveTextContent('20 Aug 2026, 21:15');
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by Aug 20, 2026, 9:07 PM.`);
+      expect(screen.getByTestId('paykit-delivery-status')).not.toHaveTextContent('Aug 20, 2026, 9:15 PM');
     });
 
     it('shows the reservation-based deadline before the request activates', () => {
       renderAuction({ paykitRequestState: 'preparing', paykitExpiresAt: null });
 
-      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by 20 Aug 2026, 21:15.`);
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by Aug 20, 2026, 9:15 PM.`);
     });
 
     it('keeps the hold deadline on an ordinary bitcoin order', () => {
       renderAuction({ auctionAggregateId: null, paykitRequestState: 'pending', paykitExpiresAt: REQUEST });
 
-      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by 20 Aug 2026, 21:15.`);
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(`pay by Aug 20, 2026, 9:15 PM.`);
     });
   });
 
@@ -1661,7 +1661,7 @@ describe('MarketplacePaymentStatusCard', () => {
       "Payment seen — waiting for confirmation. You don't need to do anything else.",
     );
     expect(screen.getByTestId('bitcoin-seller-confirms-by')).toHaveTextContent(
-      `Seller confirms by 29 Sept 2026, 10:56.`,
+      `Seller confirms by Sep 29, 2026, 10:56 AM.`,
     );
     expect(screen.queryByText(/Open Bitkit to (?:approve and )?pay/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay exactly/)).not.toBeInTheDocument();
@@ -1739,7 +1739,7 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByText('Awaiting payment')).toBeInTheDocument();
       expect(screen.queryByText('Payment seen')).not.toBeInTheDocument();
       expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
-        `Payment request sent. Open Bitkit to approve and pay by 29 Sept 2026, 10:56.`,
+        `Payment request sent. Open Bitkit to approve and pay by Sep 29, 2026, 10:56 AM.`,
       );
       const help = screen.getByRole('button', { name: 'Need help?' });
       expect(help).toHaveAttribute('aria-expanded', 'false');
@@ -1762,7 +1762,7 @@ describe('MarketplacePaymentStatusCard', () => {
         'Your payment was seen, so the item is held for you for up to 24 hours while the seller confirms it.',
       );
       expect(screen.getByTestId('bitcoin-seller-confirms-by')).toHaveTextContent(
-        `Seller confirms by 29 Sept 2026, 10:56.`,
+        `Seller confirms by Sep 29, 2026, 10:56 AM.`,
       );
       expect(screen.getByTestId('bitcoin-hold-countdown')).toHaveTextContent('23:56:41 left');
 
@@ -1788,7 +1788,7 @@ describe('MarketplacePaymentStatusCard', () => {
       renderBitcoin({ requestState: 'awaiting_seller_confirmation' });
       expect(screen.queryByTestId('bitcoin-hold-countdown')).not.toBeInTheDocument();
       expect(screen.getByTestId('bitcoin-seller-confirms-by')).toHaveTextContent(
-        `Seller confirms by 29 Sept 2026, 10:56.`,
+        `Seller confirms by Sep 29, 2026, 10:56 AM.`,
       );
     });
 
@@ -2442,8 +2442,8 @@ describe('MarketplacePaymentStatusCard', () => {
       renderSellerReview();
       const deadline = screen.getByTestId('seller-bitcoin-confirm-deadline');
       expect(deadline).toHaveTextContent('Confirm by');
-      expect(deadline).toHaveTextContent(`2 Oct 2026, 09:28 · 23:59:40 left`);
-      expect(screen.getByText(`1 Oct 2026, 09:28`)).toBeInTheDocument();
+      expect(deadline).toHaveTextContent(`Oct 2, 2026, 9:28 AM · 23:59:40 left`);
+      expect(screen.getByText(`Oct 1, 2026, 9:28 AM`)).toBeInTheDocument();
       expect(screen.queryByText(/2026-10-0\dT/)).not.toBeInTheDocument();
 
       act(() => {
@@ -2456,7 +2456,7 @@ describe('MarketplacePaymentStatusCard', () => {
       vi.setSystemTime(new Date('2026-10-02T10:00:00.000Z'));
       renderSellerReview();
       const deadline = screen.getByTestId('seller-bitcoin-confirm-deadline');
-      expect(deadline).toHaveTextContent(`2 Oct 2026, 09:28`);
+      expect(deadline).toHaveTextContent(`Oct 2, 2026, 9:28 AM`);
       expect(deadline).not.toHaveTextContent('left');
     });
   });

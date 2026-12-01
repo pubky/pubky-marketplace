@@ -7,6 +7,7 @@ import {
   USDT_RESOLVE_TX_HASH,
 } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   REASON_TOO_LONG_COPY,
   sellerPaymentConfirmationInputSchema,
@@ -153,7 +154,7 @@ describe('USDT resolve wire contract', () => {
       externalRefund: { amountMinor: 13_700, transactionId: USDT_RESOLVE_TX_HASH },
       refundDestination: { address: REFUND_FIXTURE_ADDRESS },
     });
-    expect(usdtRefundRecordLine(order)).toBe(
+    expect(usdtRefundRecordLine(englishCommerceFlow, order)).toBe(
       `The seller recorded a refund of 137.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${USDT_RESOLVE_TX_HASH}). The Shop hasn't checked it on Arbitrum.`,
     );
   });

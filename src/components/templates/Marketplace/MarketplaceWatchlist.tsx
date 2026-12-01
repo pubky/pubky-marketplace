@@ -237,6 +237,7 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
   const title = item?.title ?? snapshot?.title ?? rawListingId;
   const mediaUrl = useMarketplaceFirstMediaUrl(item?.mediaUrls ?? []);
   const endsAt = item?.auction?.endsAt ?? snapshot?.auction_ends_at ?? null;
+  const labels = useTranslations('MarketplaceUiLabels');
   const state = deriveWatchlistState(entry);
 
   return (
@@ -274,7 +275,7 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
                 variant="outline"
                 className={state.tone === 'warn' ? 'border-amber-500/50 text-warning-foreground' : undefined}
               >
-                {state.label}
+                {labels(state.label)}
               </Badge>
             )}
             {endsAt && <EndsAtBadge endsAt={endsAt} />}
@@ -305,6 +306,7 @@ function WatchlistItemRow({ entry }: { entry: MarketplaceWatchlistEntry }) {
 }
 
 function EndsAtBadge({ endsAt }: { endsAt: string }) {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceWatchlist');
   // Captured once per mount: the countdown label reflects when the row
   // rendered, matching the page's visit-triggered freshness model.
@@ -316,10 +318,10 @@ function EndsAtBadge({ endsAt }: { endsAt: string }) {
   }
   const label =
     remaining < 48 * 60 * 60 * 1_000
-      ? ui('endsInValue1', { value1: String(formatRemaining(remaining)) })
+      ? ui('endsInValue1', { value1: String(formatRemaining(remaining, locale)) })
       : ui('endsValue1', {
           value1: String(
-            new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
+            new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
               new Date(endsMs),
             ),
           ),
@@ -332,32 +334,34 @@ function EndsAtBadge({ endsAt }: { endsAt: string }) {
   );
 }
 
-function formatRemaining(remainingMs: number): string {
+function formatRemaining(remainingMs: number, locale: string): string {
   const totalMinutes = Math.floor(remainingMs / 60_000);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  const unit = (value: number, name: 'hour' | 'minute') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
+  return hours > 0 ? `${unit(hours, 'hour')} ${unit(minutes, 'minute')}` : unit(minutes, 'minute');
 }
 
 function deriveWatchlistState(entry: MarketplaceWatchlistEntry): { label: string; tone: 'normal' | 'warn' } | null {
   // The projection's sale state (a real per-listing read) wins over the
   // index state when this device has observed one.
   const projectionState = entry.snapshot?.projection_state;
-  if (projectionState === 'sold') return { label: 'Sold out', tone: 'warn' };
-  if (projectionState === 'reserved') return { label: 'Reserved', tone: 'warn' };
+  if (projectionState === 'sold') return { label: 'soldOut', tone: 'warn' };
+  if (projectionState === 'reserved') return { label: 'reserved', tone: 'warn' };
 
   const endsAt = entry.item?.auction?.endsAt ?? entry.snapshot?.auction_ends_at ?? null;
   const indexState = entry.item?.state ?? entry.snapshot?.index_state ?? null;
   const state = indexState ? effectiveListingState(indexState, endsAt) : null;
   switch (state) {
     case 'active':
-      return { label: 'Active', tone: 'normal' };
+      return { label: 'active', tone: 'normal' };
     case 'paused':
-      return { label: 'Unlisted', tone: 'warn' };
+      return { label: 'unlisted', tone: 'warn' };
     case 'ended':
-      return { label: 'Ended', tone: 'warn' };
+      return { label: 'ended', tone: 'warn' };
     case 'removed':
-      return { label: 'Removed', tone: 'warn' };
+      return { label: 'removed', tone: 'warn' };
     default:
       return null;
   }

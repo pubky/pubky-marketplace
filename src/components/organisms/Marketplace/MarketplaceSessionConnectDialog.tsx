@@ -27,24 +27,24 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 
 const APPROVAL_COPY = {
   buy: {
-    title: 'Enable purchases',
-    success: 'Purchases approved',
-    description: 'Authorize with your keychain to let the marketplace handle your purchases and marketplace data.',
+    title: 'enablePurchases',
+    success: 'purchasesApproved',
+    description: 'approvePurchasesDescription',
   },
   sell: {
-    title: 'Enable selling',
-    success: 'Selling enabled',
-    description: 'Authorize with your keychain to let the marketplace handle your sales and marketplace data.',
+    title: 'enableSelling',
+    success: 'sellingEnabled',
+    description: 'approveSellingDescription',
   },
   sync: {
-    title: 'Enable device sync',
-    success: 'Device sync approved',
-    description: 'Authorize with your keychain to sync your watchlist across devices and enable selling and buying.',
+    title: 'enableDeviceSync',
+    success: 'deviceSyncApproved',
+    description: 'approveSyncDescription',
   },
   messages: {
-    title: 'Enable messages',
-    success: 'Messages enabled',
-    description: 'Approve the chat storage scopes with your keychain to send and receive messages on this device.',
+    title: 'enableMessages',
+    success: 'messagesEnabled',
+    description: 'approveMessagesDescription',
   },
 } as const;
 
@@ -89,6 +89,8 @@ export function MarketplaceSessionConnectDialog({
   hideTrigger?: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
+  const labels = useTranslations('MarketplaceUiLabels');
+  const disclosure = useTranslations('MarketplaceApprovalDisclosure');
   const ui = useTranslations('MarketplaceSessionConnectDialog');
   const copy = APPROVAL_COPY[intent];
   const [internalOpen, setInternalOpen] = useState(false);
@@ -111,7 +113,7 @@ export function MarketplaceSessionConnectDialog({
     signer: signerChoice,
     onConnected: () => {
       toast({
-        title: copy.success,
+        title: labels(copy.success),
       });
       // Before the close: a parent that treats `onOpenChange(false)` as a dismissal must see the session first.
       void onConnected?.();
@@ -166,25 +168,27 @@ export function MarketplaceSessionConnectDialog({
   const introCopy = session.requiresSignIn
     ? null
     : passportDisabled && !signerChoice
-      ? 'Pubky Passport is disabled on this deployment. Choose Pubky Ring or Bitkit with the same pubky to approve marketplace access.'
+      ? labels('passportDisabled')
       : needsSignerChoice && !signerChoice
-        ? 'Choose the signer that holds the same pubky as this Shop session. A recovery file must first be imported into a compatible signer to approve marketplace access.'
+        ? labels('chooseMatchingSigner')
         : requestsGrantBootstrap
           ? bootstrapSigner
-            ? `Approve with ${bootstrapSigner} to connect the marketplace for the identity signed in to Shop. Nothing is charged until you pay.`
-            : 'Choose the signer that holds the pubky signed in to Shop. Nothing is charged until you pay.'
+            ? labels('signerConnect', { signer: bootstrapSigner })
+            : labels('chooseCurrentSigner')
           : requestsGrantReconnect
             ? requestsPassport
-              ? 'Approve with Pubky Passport to reconnect the marketplace session for the identity already signed in to Shop. Nothing is charged until you pay.'
-              : `Approve with ${selectedSignerName} to reconnect the marketplace session for the identity already signed in to Shop. Nothing is charged until you pay.`
+              ? labels('passportReconnect')
+              : labels('signerReconnect', { signer: selectedSignerName })
             : ['awaiting', 'creating'].includes(session.status)
-              ? copy.description
+              ? labels(copy.description)
               : null;
   const retry = () => {
     session.start();
     if (requestsPassport) session.startPassport();
   };
-  const approvalDisclosure = session.authorizationUrl ? marketplaceApprovalDisclosure(session.authorizationUrl) : null;
+  const approvalDisclosure = session.authorizationUrl
+    ? marketplaceApprovalDisclosure(session.authorizationUrl, disclosure)
+    : null;
   const showCopyLink =
     !refusesGrantSession &&
     !session.requiresSignIn &&
@@ -204,7 +208,7 @@ export function MarketplaceSessionConnectDialog({
       )}
       <DialogContent className="w-[386px] border-border bg-popover">
         <DialogHeader>
-          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogTitle>{labels(copy.title)}</DialogTitle>
         </DialogHeader>
 
         {introCopy && (

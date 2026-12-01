@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useLocale } from 'next-intl';
 import { type DropClockReading, dropClockTickMs, formatDropCountdown, readDropClock } from '@/libs/commerce/drop-clock';
 
 export interface DropStudioCountdown {
@@ -28,6 +29,7 @@ export function useDropStudioCountdown(
   endsAtIso: string | null,
   offsetMs: number,
 ): DropStudioCountdown {
+  const locale = useLocale();
   const [reading, setReading] = useState<DropClockReading>(() =>
     readDropClock(Date.now(), offsetMs, startsAtIso, endsAtIso),
   );
@@ -54,8 +56,8 @@ export function useDropStudioCountdown(
   }, [startsAtIso, endsAtIso, offsetMs]);
 
   const targetMs = reading.phase === 'before_start' ? reading.msUntilStart : (reading.msUntilEnd ?? 0);
-  const label = formatDropCountdown(targetMs);
-  const announcedLabel = formatDropCountdown(Math.floor(targetMs / 60_000) * 60_000);
+  const label = formatDropCountdown(targetMs, locale);
+  const announcedLabel = formatDropCountdown(Math.floor(targetMs / 60_000) * 60_000, locale);
 
   return { reading, label, announcedLabel };
 }

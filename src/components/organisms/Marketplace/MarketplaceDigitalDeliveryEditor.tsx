@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { FileUp, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { RadioGroup, RadioGroupItem } from '@/atoms/RadioGroup/RadioGroup';
@@ -40,6 +40,7 @@ export function MarketplaceDigitalDeliveryEditor({
   published: boolean;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceDigitalDeliveryEditor');
   const editor = useDigitalDeliveryEditor({ listingId, enabled: available === true && published, maxBytes });
@@ -182,8 +183,7 @@ export function MarketplaceDigitalDeliveryEditor({
                 disabled={busy}
               />
               <Typography as="p" className="text-xs text-muted-foreground">
-                {Array.from(text ?? '').length.toLocaleString('en-US')} /{' '}
-                {DIGITAL_TEXT_MAX_CHARS.toLocaleString('en-US')}
+                {Array.from(text ?? '').length.toLocaleString(locale)} / {DIGITAL_TEXT_MAX_CHARS.toLocaleString(locale)}
               </Typography>
             </div>
           )}

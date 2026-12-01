@@ -49,7 +49,7 @@ import {
   sellerBitcoinConfirmPrompt,
   sellerConfirmsByCopy,
 } from '@/libs/commerce/bitcoin-buyer-status';
-import { bitcoinPaymentCodeCheckoutNote } from '@/libs/commerce/bitcoin-payment-code';
+import { hasBitcoinPaymentCode } from '@/libs/commerce/bitcoin-payment-code';
 import {
   approveInBitkitCopy,
   buyerPayByDeadline,
@@ -71,7 +71,6 @@ import { formatCommerceMoney } from '@/libs/commerce/format';
 import { locksAdmissionFailureCopy, locksTerminalReasonCopy } from '@/libs/commerce/locks-lifecycle';
 import { buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
-import { PAYKIT_OUTAGE_COPY } from '@/libs/commerce/paykit-rail';
 import {
   followsBitcoinFlow,
   isPaykitOrder,
@@ -91,7 +90,6 @@ import { formatUsdt } from '@/libs/commerce/payment-options';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { buildMarketplaceOrderAggregateId } from '@/libs/commerce/transaction-commands';
 import {
-  USDT_BUYER_PHASE_COPY,
   usdtAmountLabel,
   usdtFulfilmentWaitsForFinality,
   usdtPhaseCopy,
@@ -166,7 +164,10 @@ export function MarketplacePaymentStatusCard({
   confirmedStatusInOrderLabels?: boolean;
   className?: string;
 }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
+  const paymentMessage = useTranslations();
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isSandbox = adapterMode === 'sandbox';
@@ -240,7 +241,7 @@ export function MarketplacePaymentStatusCard({
   const buyerConnectionRequested =
     paykitBindOffered && buyerConnection?.owner === currentUserPubky && buyerConnection?.orderId === order.id;
   const supportsBuyerConnectionGuide = getPaykitServerApi() === 'upstream';
-  const paymentCodeNote = bitcoinPaymentCodeCheckoutNote(getPaykitServerApi());
+  const showPaymentCode = hasBitcoinPaymentCode(getPaykitServerApi());
   const buyerConnectionOpen =
     supportsBuyerConnectionGuide && buyerConnectionRequested && Boolean(buyerConnection?.open);
   const buyerWallet = useBuyerPaykitWallet(currentUserPubky, paykitBindOffered, buyerConnectionOpen);
@@ -345,7 +346,9 @@ export function MarketplacePaymentStatusCard({
       )}
       <MarketplaceBitcoinAmountBreakdown
         order={order}
-        showExact={isBuyer && isAwaiting && buyerBitcoinWalletCopy(order, payment).kind === 'pay' && !paykitOffersUsdt}
+        showExact={
+          isBuyer && isAwaiting && buyerBitcoinWalletCopy(order, payment, tStatus).kind === 'pay' && !paykitOffersUsdt
+        }
         explainCode={isBuyer}
       />
       <MarketplaceUsdtPaymentSummary order={order} payment={payment} isBuyer={isBuyer} />
@@ -395,13 +398,13 @@ export function MarketplacePaymentStatusCard({
       )}
       {refundRequired && (
         <Typography as="p" className="text-sm text-muted-foreground">
-          {refundRequiredCopyForRole(isBuyer, rail ?? order.paymentMethod)}
+          {refundRequiredCopyForRole(isBuyer, rail ?? order.paymentMethod, tStatus)}
         </Typography>
       )}
 
       {visibleStatus === 'expired' && locksTerminalReason && (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="locks-terminal-reason">
-          {locksTerminalReasonCopy(locksTerminalReason)}
+          {locksTerminalReasonCopy(locksTerminalReason, paymentMessage)}
         </Typography>
       )}
       {visibleStatus === 'expired' && !locksTerminalReason && !reviewAbandoned && isBuyerCancelledUnpaid(order) && (
@@ -416,7 +419,7 @@ export function MarketplacePaymentStatusCard({
       )}
       {abandonedReview && (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="payment-review-abandoned">
-          {abandonedReviewCopy(order, payment, isBuyer)}
+          {abandonedReviewCopy(order, payment, isBuyer, paymentMessage)}
         </Typography>
       )}
       {visibleStatus === 'expired' &&
@@ -459,10 +462,10 @@ export function MarketplacePaymentStatusCard({
                 ? productText('thePaymentProviderReportedAnInconsistentStateForThis')
                 : productText('thePaymentProviderReportedAnInconsistentPaymentStatusCheck')
             : isBuyer && rail === 'bitcoin'
-              ? buyerBitcoinReviewCopy(order, payment)
+              ? buyerBitcoinReviewCopy(order, payment, tStatus)
               : isBuyer && rail === 'usdt'
-                ? usdtPhaseCopy(order, payment, true)
-                : ((!isBuyer && rail === 'usdt' ? usdtSellerReviewCopy(payment) : null) ??
+                ? usdtPhaseCopy(paymentMessage, order, payment, true)
+                : ((!isBuyer && rail === 'usdt' ? usdtSellerReviewCopy(paymentMessage, payment) : null) ??
                   productText('aVerifiedEventArrivedOutsideTheNormalFlowFor'))}
         </Typography>
       )}
@@ -473,7 +476,11 @@ export function MarketplacePaymentStatusCard({
         payment.adapter === 'paykit' &&
         order.paykitRequestState === 'awaiting_seller_confirmation' && (
           <SellerBitcoinConfirmationReview
-            prompt={rail === 'usdt' ? sellerUsdtConfirmPrompt(order) : sellerBitcoinConfirmPrompt(order)}
+            prompt={
+              rail === 'usdt'
+                ? sellerUsdtConfirmPrompt(order, paymentMessage, locale)
+                : sellerBitcoinConfirmPrompt(order, tStatus, locale)
+            }
             observation={order.paykitObservation ?? null}
             deadline={order.paykitSellerConfirmationDeadline}
             releasesDigital={releasesOnConfirm}
@@ -582,13 +589,13 @@ export function MarketplacePaymentStatusCard({
               {methodPayment.bitcoinOfferUnavailable && (
                 <Typography as="p" aria-live="polite" className="text-sm text-muted-foreground">
                   {methodPayment.paykitOutage
-                    ? `${PAYKIT_OUTAGE_COPY.title} ${PAYKIT_OUTAGE_COPY.buyerOthers}`
+                    ? `${productText('paykitIsTemporarilyUnreachableRetrying')} ${productText('paykitReturnsOnItsOwnPaypalIsUnaffected')}`
                     : productText('bitcoinIsTemporarilyUnavailableOtherPaymentMethodsAreUnaffected')}
                 </Typography>
               )}
-              {paykitBindOffered && paymentCodeNote && (
+              {paykitBindOffered && showPaymentCode && (
                 <Typography as="p" className="text-xs text-muted-foreground" data-testid="bitcoin-payment-code-note">
-                  {paymentCodeNote}
+                  {paymentMessage('CommerceFlow.bitcoinCodeNote')}
                 </Typography>
               )}
               {methodPayment.deliveryAddress && (
@@ -598,7 +605,7 @@ export function MarketplacePaymentStatusCard({
                 />
               )}
               <Typography as="p" className="text-sm text-muted-foreground">
-                {ui('chooseAPaymentMethodToContinue')} {holderUnboundCopy(order.holdExpiresAt)}
+                {ui('chooseAPaymentMethodToContinue')} {holderUnboundCopy(order.holdExpiresAt, tStatus, locale)}
               </Typography>
               <div className="flex flex-wrap gap-2">
                 {methodPayment.availableMethods.includes('paykit') && (
@@ -776,9 +783,9 @@ export function MarketplacePaymentStatusCard({
           remain as the fallback when no notification arrives. */}
       {usesMethodFlow && isBuyer && order.paymentMethod === 'paypal' && order.fiatCheckoutUrl && (
         <div className="grid gap-4">
-          {!order.gatewayPaymentSeenAt && formatOrderInstant(order.holdExpiresAt) && (
+          {!order.gatewayPaymentSeenAt && formatOrderInstant(order.holdExpiresAt, locale) && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              {ui('payBy')} {formatOrderInstant(order.holdExpiresAt)} {ui('toKeepYourReservation')}
+              {ui('payBy')} {formatOrderInstant(order.holdExpiresAt, locale)} {ui('toKeepYourReservation')}
             </Typography>
           )}
           {order.gatewayPaymentSeenAt ? (
@@ -788,8 +795,10 @@ export function MarketplacePaymentStatusCard({
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
                 {productText('theSellerChecksTheirPaypalAccountAndConfirmsReceipt')}
-                {formatOrderInstant(order.holdExpiresAt)
-                  ? ui('yourItemStaysReservedUntilValue1', { value1: String(formatOrderInstant(order.holdExpiresAt)) })
+                {formatOrderInstant(order.holdExpiresAt, locale)
+                  ? ui('yourItemStaysReservedUntilValue1', {
+                      value1: String(formatOrderInstant(order.holdExpiresAt, locale)),
+                    })
                   : ''}
               </Typography>
               {checkoutActions}
@@ -924,7 +933,7 @@ export function MarketplacePaymentStatusCard({
             data-testid="locks-admission-failed"
           >
             <FileWarning className="size-4 shrink-0" />
-            {locksAdmissionFailureCopy(locks.admission.failure)}
+            {locksAdmissionFailureCopy(locks.admission.failure, paymentMessage)}
           </Typography>
         ) : (
           <div className="grid gap-2">
@@ -1020,7 +1029,7 @@ export function MarketplacePaymentStatusCard({
       {statusCard}
       {hasBuyerBitcoinProgress &&
         order.paykitDeliveryState !== 'failed' &&
-        buyerBitcoinWalletCopy(order, payment).kind === 'pay' && (
+        buyerBitcoinWalletCopy(order, payment, tStatus).kind === 'pay' && (
           <Collapsible className="grid gap-3">
             <CollapsibleTrigger className="group flex w-fit items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
               {ui('needHelp')}
@@ -1049,14 +1058,16 @@ function BuyerBitcoinPaymentProgress({
   payment: MarketplacePayment;
   checkoutActions?: ReactNode;
 }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplacePaymentStatusCard');
-  const progress = buyerBitcoinWalletCopy(order, payment);
-  const paymentDeadline = formatOrderInstant(buyerPayByDeadline(order));
+  const progress = buyerBitcoinWalletCopy(order, payment, tStatus);
+  const paymentDeadline = formatOrderInstant(buyerPayByDeadline(order), locale);
   const requestSent = order.paykitDeliveryState === 'delivered';
   const confirmDeadline = order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt;
   const nowMs = useNowMs(progress.kind === 'seen');
-  const countdown = holdCountdownCopy(confirmDeadline, nowMs);
+  const countdown = holdCountdownCopy(confirmDeadline, nowMs, tStatus);
   // Manual review and refund copy are rendered by the card paragraphs above.
   if (progress.kind === 'refund' || progress.kind === 'review') return null;
   if (progress.kind === 'seen') {
@@ -1067,7 +1078,7 @@ function BuyerBitcoinPaymentProgress({
         {awaitingSeller && (
           <>
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="bitcoin-seller-confirms-by">
-              {sellerConfirmsByCopy(confirmDeadline)}
+              {sellerConfirmsByCopy(confirmDeadline, tStatus, locale)}
               {countdown ? (
                 <>
                   {' '}
@@ -1091,7 +1102,7 @@ function BuyerBitcoinPaymentProgress({
   const deliveryMessage =
     requestSent && paymentDeadline
       ? ui('paymentRequestSentOpenBitkitToApproveAnd', { paymentDeadline: String(paymentDeadline) })
-      : `${progress.text}${paymentDeadline ? ` Pay by ${paymentDeadline}.` : ''}`;
+      : `${progress.text}${paymentDeadline ? ` ${tStatus('payDeadline', { time: paymentDeadline })}` : ''}`;
   return (
     <div className="grid gap-2">
       {order.paykitDeliveryState === 'failed' ? (
@@ -1143,13 +1154,15 @@ function BuyerPaykitPaymentProgress({
   order: MarketplaceOrder;
   checkoutActions?: ReactNode;
 }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const assets = orderOfferedAssets(order);
   const offersUsdt = assets.includes('USDT');
   return (
     <div className="grid gap-2" data-testid="paykit-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(buyerPayByDeadline(order))}
+        {holderBoundCopy(buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {order.paykitDeliveryState === 'failed' ? (
         <div key="delivery-failed" className="grid justify-items-start gap-2">
@@ -1167,13 +1180,13 @@ function BuyerPaykitPaymentProgress({
         <div className="grid gap-1" data-testid="paykit-awaiting-status">
           <div className="flex items-center gap-2 text-sm font-medium">
             <LoaderCircle className="size-4 animate-spin" />
-            {paykitAwaitingTitle(assets)}
+            {paykitAwaitingTitle(assets, tStatus, locale)}
           </div>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {paykitAwaitingBody(assets)}
+            {paykitAwaitingBody(assets, tStatus, locale)}
           </Typography>
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-            {approveInBitkitCopy(order)}
+            {approveInBitkitCopy(order, tStatus, locale)}
           </Typography>
         </div>
       )}
@@ -1194,14 +1207,16 @@ function BuyerPaykitPaymentProgress({
 
 /** A USDT transfer waiting for the seller: when they confirm by, and that the item is held meanwhile. */
 function BuyerUsdtSellerWindow({ order }: { order: MarketplaceOrder }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const confirmDeadline = order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt;
   const nowMs = useNowMs(true);
-  const countdown = holdCountdownCopy(confirmDeadline, nowMs);
+  const countdown = holdCountdownCopy(confirmDeadline, nowMs, tStatus);
   return (
     <div className="grid gap-2" data-testid="usdt-payment-seen">
       <Typography as="p" className="text-sm text-muted-foreground" data-testid="usdt-seller-confirms-by">
-        {sellerConfirmsByCopy(confirmDeadline)}
+        {sellerConfirmsByCopy(confirmDeadline, tStatus, locale)}
         {countdown ? (
           <>
             {' '}
@@ -1219,20 +1234,18 @@ function BuyerUsdtSellerWindow({ order }: { order: MarketplaceOrder }) {
 }
 
 /** The closure reason does not establish whether the buyer paid. */
-function abandonedReviewCopy(order: MarketplaceOrder, payment: MarketplacePayment, isBuyer: boolean): string {
-  const basis = payment.resolutionBasis;
-  const closed =
-    basis === 'seller_unresponsive'
-      ? 'its review closed after seven days without the seller\u2019s decision'
-      : basis === 'seller_attestation'
-        ? 'the seller closed its review without completing the order'
-        : 'its review was closed without completing the order';
-  if (isUnverifiedUpstreamPayment(order, payment)) {
-    return `The provider could not confirm a payment before ${closed}. Check your wallet for a transfer for this order.`;
-  }
-  return isBuyer
-    ? `Your payment arrived, but ${closed}, so the order was cancelled. The seller owes it back to you.`
-    : `The buyer\u2019s payment arrived, but ${closed}, so the order was cancelled. Return it to the buyer and record the refund.`;
+function abandonedReviewCopy(
+  order: MarketplaceOrder,
+  payment: MarketplacePayment,
+  isBuyer: boolean,
+  text: ReturnType<typeof useTranslations>,
+): string {
+  const key = isUnverifiedUpstreamPayment(order, payment)
+    ? 'PaymentDetails.abandonedUnverified'
+    : isBuyer
+      ? 'PaymentDetails.abandonedBuyer'
+      : 'PaymentDetails.abandonedSeller';
+  return text(key, { basis: payment.resolutionBasis ?? 'other' });
 }
 
 function BuyerUsdtPaymentProgress({
@@ -1242,15 +1255,18 @@ function BuyerUsdtPaymentProgress({
   order: MarketplaceOrder;
   checkoutActions?: ReactNode;
 }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
+  const paymentDetails = useTranslations('PaymentDetails');
   const productText = useTranslations('ProductCopy');
   return (
     <div className="grid gap-2" data-testid="usdt-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(buyerPayByDeadline(order))}
+        {holderBoundCopy(buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {order.paykitDeliveryState !== 'failed' && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-accept-by">
-          {approveInBitkitCopy(order)}
+          {approveInBitkitCopy(order, tStatus, locale)}
         </Typography>
       )}
       {order.paykitDeliveryState === 'failed' ? (
@@ -1268,7 +1284,7 @@ function BuyerUsdtPaymentProgress({
       ) : (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="usdt-awaiting-status">
           <LoaderCircle className="size-4 animate-spin" />
-          {USDT_BUYER_PHASE_COPY.awaiting}
+          {paymentDetails('buyer_awaiting')}
         </div>
       )}
       {order.paykitDeliveryState !== 'failed' && checkoutActions}
@@ -1287,18 +1303,25 @@ function BuyerUsdtPaymentProgress({
 /** The seller's confirm button on a digital order: the confirmation also releases the purchase. */
 
 /** The amount a Paykit observation saw, on the rail it saw it: Bitcoin in sats, USDT in USDT. */
-function observedAmountFact(observation: NonNullable<MarketplaceOrder['paykitObservation']>): string | null {
+function observedAmountFact(
+  observation: NonNullable<MarketplaceOrder['paykitObservation']>,
+  locale: string,
+): string | null {
   if (observation.asset === 'USDT') {
     if (observation.observedUnits == null) return null;
     const units = Number(observation.observedUnits);
-    return Number.isSafeInteger(units) && units >= 0 ? formatUsdt(units) : null;
+    return Number.isSafeInteger(units) && units >= 0 ? formatUsdt(units, { locale }) : null;
   }
-  return observation.observedSats == null ? null : formatBitcoinAmount(observation.observedSats);
+  return observation.observedSats == null ? null : formatBitcoinAmount(observation.observedSats, locale);
 }
 
-function sellerUsdtConfirmPrompt(order: MarketplaceOrder): string {
-  const amount = usdtAmountLabel(order);
-  return amount ? `Confirm you received ${amount}` : 'Confirm you received this USDT payment';
+function sellerUsdtConfirmPrompt(
+  order: MarketplaceOrder,
+  text: ReturnType<typeof useTranslations>,
+  locale: string,
+): string {
+  const amount = usdtAmountLabel(order, locale);
+  return amount ? text('BitcoinStatus.confirmAmount', { amount }) : text('PaymentDetails.confirmUsdt');
 }
 
 /**
@@ -1372,11 +1395,13 @@ function SellerPaypalConfirmation({
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const sellerConfirms = order.paymentConfirmation === 'seller';
-  const reference = order.fiatTransactionRef ? ` (ref ${order.fiatTransactionRef})` : '';
+  const reference = order.fiatTransactionRef
+    ? ` (${ui('transactionReference', { reference: order.fiatTransactionRef })})`
+    : '';
   const prompt = order.gatewayPaymentSeenAt
-    ? `PayPal reported a payment of ${formatCommerceMoney(order.total, displayLocale)}${reference}. Check your PayPal account; confirming receipt marks this order paid.`
+    ? ui('paypalReportedAmount', { amount: formatCommerceMoney(order.total, displayLocale), reference })
     : order.paymentReportedAt
-      ? `The buyer reported a PayPal payment${reference}. Check your PayPal account; confirming receipt marks this order paid.`
+      ? ui('buyerReportedPaypal', { reference })
       : null;
   if (!prompt) {
     return (
@@ -1426,10 +1451,12 @@ function SellerBitcoinConfirmationReview({
   error: string | null;
   onConfirm: () => void;
 }) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplacePaymentStatusCard');
-  const nowMs = useNowMs(formatOrderInstant(deadline) !== null);
-  const countdown = holdCountdownCopy(deadline, nowMs);
+  const nowMs = useNowMs(formatOrderInstant(deadline, locale) !== null);
+  const countdown = holdCountdownCopy(deadline, nowMs, tStatus);
   return (
     <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby="bitcoin-review-title">
       <Typography
@@ -1446,15 +1473,15 @@ function SellerBitcoinConfirmationReview({
       {observation && (
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <ReviewFact label={ui('transactionId2')} value={observation.txid} />
-          <ReviewFact label={ui('observedAmount')} value={observedAmountFact(observation)} />
+          <ReviewFact label={ui('observedAmount')} value={observedAmountFact(observation, locale)} />
           <ReviewFact label={ui('confirmations')} value={observation.confirmations} />
-          <ReviewFact label={ui('amountMatched')} value={formatBooleanFact(observation.amountMatched)} />
-          <ReviewFact label={ui('paymentDisappeared')} value={formatBooleanFact(observation.disappeared)} />
-          <ReviewFact label={ui('observedAt')} value={formatOrderInstant(observation.observedAt)} />
+          <ReviewFact label={ui('amountMatched')} value={observation.amountMatched} />
+          <ReviewFact label={ui('paymentDisappeared')} value={observation.disappeared} />
+          <ReviewFact label={ui('observedAt')} value={formatOrderInstant(observation.observedAt, locale)} />
           <div data-testid="seller-bitcoin-confirm-deadline">
             <dt className="text-muted-foreground">{ui('confirmBy')}</dt>
             <dd className="break-words">
-              {formatOrderInstant(deadline) ?? ui('notProvided')}
+              {formatOrderInstant(deadline, locale) ?? ui('notProvided')}
               {countdown ? (
                 <>
                   {' · '}
@@ -1536,7 +1563,7 @@ function SellerBitcoinResolutionReview({
         {ui('thisPaymentIsHeldForManualReviewChoose')}
       </Typography>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
-        <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? 'Not provided'} />
+        <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? ui('notProvided')} />
         {observation?.otherRailAsset ? (
           <>
             <ReviewFact label={ui('alsoPaidIn')} value={observation.otherRailAsset} />
@@ -1614,12 +1641,9 @@ function ReviewFact({ label, value }: { label: string; value: string | number | 
   return (
     <div>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-all">{value === null || value === undefined ? ui('notProvided') : value}</dd>
+      <dd className="break-all">
+        {typeof value === 'boolean' ? ui(value ? 'yes' : 'no') : (value ?? ui('notProvided'))}
+      </dd>
     </div>
   );
-}
-
-function formatBooleanFact(value: boolean | null | undefined): string | null {
-  if (value === null || value === undefined) return null;
-  return value ? 'Yes' : 'No';
 }

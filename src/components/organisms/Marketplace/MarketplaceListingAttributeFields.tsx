@@ -19,6 +19,7 @@ import {
   type CreateMarketplaceListingData,
   listingAttributeFormField,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { cn } from '@/libs/utils/utils';
 
 /** Radix selects cannot hold an empty-string item, so optional selects map this sentinel to "". */
@@ -62,7 +63,7 @@ export function MarketplaceListingAttributeFields({ form, isPublishing }: Market
 }
 
 function AttributeField({
-  field,
+  field: sourceField,
   form,
   isPublishing,
 }: {
@@ -70,6 +71,15 @@ function AttributeField({
   form: UseFormReturn<CreateMarketplaceListingData>;
   isPublishing: boolean;
 }) {
+  const taxonomy = useMarketplaceTaxonomy();
+  const field = {
+    ...sourceField,
+    label: taxonomy.attribute(sourceField.key),
+    options: sourceField.options?.map((option) => ({
+      ...option,
+      label: taxonomy.value(sourceField.key, option.value),
+    })),
+  };
   const formField = listingAttributeFormField(field.key);
   if (!formField) return null;
 
@@ -104,7 +114,7 @@ function AttributeSelect({ field, form, formField, isPublishing }: AttributeInpu
         data-required={field.required || undefined}
       >
         {field.label}
-        {!field.required && ' (optional)'}
+        {!field.required && ` ${ui('optional')}`}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_SIZE}
@@ -157,7 +167,7 @@ function AttributeMultiSelect({ field, form, formField, isPublishing }: Attribut
   return (
     <Container className="gap-2 sm:col-span-2">
       <Label className={FORM_LABEL_CLASSES}>
-        {field.label} {ui('optionalUpTo')} {field.maxValues})
+        {ui('optionalLimit', { label: field.label, limit: field.maxValues ?? 1 })}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_COLORS}

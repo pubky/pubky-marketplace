@@ -77,6 +77,7 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 export function MarketplaceDashboard() {
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceDashboard');
   const dashboard = useMarketplaceSellerDashboard();
   const isMobile = useIsMobile({ breakpoint: 'md' });
@@ -484,7 +485,7 @@ export function MarketplaceDashboard() {
                       {value}
                     </Typography>
                     <Typography as="p" className="text-xs text-muted-foreground">
-                      {label}
+                      {labels(label)}
                     </Typography>
                   </div>
                 ))}
@@ -499,7 +500,7 @@ export function MarketplaceDashboard() {
                           {value}
                         </Typography>
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          {label}
+                          {labels(label)}
                         </Typography>
                       </div>
                       <Icon className="size-6 shrink-0 text-brand" />
@@ -986,14 +987,14 @@ type DashboardMetrics = ReturnType<typeof useMarketplaceSellerDashboard>['metric
 
 function dashboardKpis(metrics: DashboardMetrics, locale: string) {
   return [
-    { label: 'Active listings', value: metrics.activeListings, icon: ShoppingBag },
-    { label: 'Inventory', value: metrics.totalInventory, icon: Package },
-    { label: 'Low stock', value: metrics.lowStock, icon: Package },
-    { label: 'Paid orders', value: metrics.paidOrders, icon: Banknote },
+    { label: 'activeListings', value: metrics.activeListings, icon: ShoppingBag },
+    { label: 'inventory', value: metrics.totalInventory, icon: Package },
+    { label: 'lowStock', value: metrics.lowStock, icon: Package },
+    { label: 'paidOrders', value: metrics.paidOrders, icon: Banknote },
     {
       // In sandbox mode this number is simulated and must say so; in the
       // durable modes it reflects real orders. One figure per pricing asset.
-      label: getCommerceAdapterMode() === 'sandbox' ? 'Sandbox revenue' : 'Revenue',
+      label: getCommerceAdapterMode() === 'sandbox' ? 'sandboxRevenue' : 'revenue',
       value: metrics.revenue.length
         ? metrics.revenue.map((money) => formatCommerceMoney(money, locale)).join(' + ')
         : formatCommerceMoney({ amountMinor: 0, currency: 'USD', exponent: 2 }, locale),

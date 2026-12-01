@@ -51,24 +51,21 @@ import { usePaykitOutage } from '@/hooks/usePaykitOutage/usePaykitOutage';
 import { useUsdtPaymentsCapability } from '@/hooks/useUsdtPaymentsCapability/useUsdtPaymentsCapability';
 import { getMarketplaceOrderViewRoute } from '@/libs/commerce/activity-links';
 import { buyerCheckoutProgressCopy } from '@/libs/commerce/bitcoin-buyer-status';
-import { bitcoinPaymentCodeCheckoutNote } from '@/libs/commerce/bitcoin-payment-code';
-import { cartLineStockLabel, SOLD_OUT_COPY } from '@/libs/commerce/cart-stock';
+import { hasBitcoinPaymentCode } from '@/libs/commerce/bitcoin-payment-code';
 import {
   getMarketplaceCheckoutRoute,
   intersectPaymentMethods,
   isPendingPaymentState,
   readCheckoutOrderId,
 } from '@/libs/commerce/checkout-phase';
-import { DIGITAL_CHECKOUT_COPY, digitalCheckoutLineLabel } from '@/libs/commerce/digital';
+import { digitalCheckoutLineLabel } from '@/libs/commerce/digital';
 import { marketplaceOfferCheckoutFailureMessage } from '@/libs/commerce/failure-messages';
 import { trustedFiatCheckoutUrl } from '@/libs/commerce/fiat-checkout-url';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { tracksVariantStock } from '@/libs/commerce/listing-variants';
-import { LOCKS_MIXED_CHECKOUT_COPY, locksCheckoutRoute } from '@/libs/commerce/locks-payment';
+import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import { commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
-import { PAYKIT_OUTAGE_COPY } from '@/libs/commerce/paykit-rail';
 import {
-  CHECKOUT_SUBMIT_LABEL,
   observedPaymentRail,
   orderMayPayInUsdt,
   paykitCheckoutCancellable,
@@ -77,12 +74,7 @@ import {
   sharedPaykitAssets,
   unboundOrderMayPayInUsdt,
 } from '@/libs/commerce/paykit-rail';
-import {
-  bitcoinWalletUnsupportedBody,
-  bitcoinWalletUnsupportedPayReason,
-  bitcoinWalletUnverifiedBody,
-  bitcoinWalletUnverifiedPayReason,
-} from '@/libs/commerce/paykit-wallet';
+import { bitcoinWalletUnsupportedBody, bitcoinWalletUnverifiedBody } from '@/libs/commerce/paykit-wallet';
 import { availablePaymentMethods, type PaymentMethodKind, sellerPaykitAssets } from '@/libs/commerce/payment-methods';
 import { formatUsdt, type PaymentAsset } from '@/libs/commerce/payment-options';
 import { sumMoneyByAsset } from '@/libs/commerce/pricing';
@@ -143,8 +135,9 @@ const CHECKOUT_FIELD_ORDER = (
 ).filter((name) => !['requiresDeliveryAddress', 'shipsTo', 'requiresDeliveryEmail', 'saveAddress'].includes(name));
 
 function MethodLabel({ method, paykitAssets }: { method: CheckoutRail; paykitAssets: readonly PaymentAsset[] }) {
+  const flow = useTranslations('CommerceFlow');
   if (method === 'paypal') return 'PayPal';
-  const label = paykitPickerLabel(paykitAssets);
+  const label = paykitPickerLabel(paykitAssets, flow);
   return (
     <span className="grid min-w-0 text-left leading-tight">
       <span>{label.assets}</span> <span className="text-sm font-normal opacity-80">{label.wallet}</span>
@@ -164,6 +157,8 @@ function MarketplaceCartCheckout() {
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceCheckout');
+  const bitcoin = useTranslations('BitcoinStatus');
+  const flow = useTranslations('CommerceFlow');
   const searchParams = useSearchParams();
   const router = useRouter();
   const offerReference = searchParams.get('offer');
@@ -504,7 +499,9 @@ function MarketplaceCartCheckout() {
     focusedPaying.every(({ payment }) => payment?.state === 'confirmed');
   const headerView = focusedPaying.find(({ order }) => isPendingPaymentState(order.state));
   const headerOrder = headerView?.order;
-  const holdCopy = headerOrder ? buyerCheckoutProgressCopy(headerOrder, headerView.payment, nowMs) : null;
+  const holdCopy = headerOrder
+    ? buyerCheckoutProgressCopy(headerOrder, headerView.payment, nowMs, bitcoin, displayLocale)
+    : null;
 
   useEffect(() => {
     if (!showPaying) return;
@@ -586,47 +583,47 @@ function MarketplaceCartCheckout() {
     input?.focus({ preventScroll: true });
   };
 
-  const paymentCodeNote = paykitSelected ? bitcoinPaymentCodeCheckoutNote(getPaykitServerApi()) : null;
+  const showPaymentCodeNote = paykitSelected && hasBitcoinPaymentCode(getPaykitServerApi());
   const checkoutPayDisabledReason = stock.hasSoldOut
-    ? SOLD_OUT_COPY.payBlocked
+    ? flow('stockBlocked')
     : approvalNeeded
-      ? 'Enable purchases to pay.'
+      ? flow('enablePurchases')
       : isPaying
-        ? 'Payment is in progress.'
+        ? flow('paymentInProgress')
         : checkout.hasFulfillmentConflict
-          ? "Some items can't be checked out together — see the note above."
+          ? flow('fulfillmentConflict')
           : !checkout.isDigitalReady
             ? checkout.digitalNotReadyItemIds.length > 0
-              ? DIGITAL_CHECKOUT_COPY.payReasonNotReady
-              : DIGITAL_CHECKOUT_COPY.payReasonLoading
+              ? flow('digitalSetup')
+              : flow('deliveryLoading')
             : buyerWalletMissing
-              ? 'A compatible Bitkit wallet is required to pay with Paykit.'
+              ? flow('walletRequired')
               : buyerWalletUnsupported
-                ? bitcoinWalletUnsupportedPayReason(canPayWithPaypal)
+                ? flow(canPayWithPaypal ? 'unsupportedWithPaypal' : 'unsupportedWallet')
                 : buyerWalletUnverified
-                  ? bitcoinWalletUnverifiedPayReason(canPayWithPaypal)
+                  ? flow(canPayWithPaypal ? 'unverifiedWithPaypal' : 'unverifiedWallet')
                   : buyerWalletChecking
-                    ? 'Pay unlocks once your Bitkit wallet is checked.'
+                    ? flow('checkingWallet')
                     : railsFailed
-                      ? 'Pay unlocks once payment options load.'
+                      ? flow('loadingRails')
                       : paykitBlocksPay || (paykitOutageForCart && sharedMethods?.length === 0)
-                        ? PAYKIT_OUTAGE_COPY.title
+                        ? flow('paykitOutage')
                         : sharedMethods && sharedMethods.length === 0 && !isSandbox
                           ? isMultiSeller
-                            ? 'Choose sellers that share a payment method.'
-                            : 'Pay unlocks once this seller sets up a payment method.'
+                            ? flow('sharedRail')
+                            : flow('sellerSetup')
                           : buyerConnectionRequired
-                            ? 'Check your Bitkit connection to pay with Paykit.'
+                            ? flow('checkConnection')
                             : isOfferCheckout && !offerEligible
-                              ? 'This offer is not available for checkout.'
+                              ? flow('offerUnavailable')
                               : zoneShippingBlocksPay
-                                ? 'Pay unlocks once every shipping price above is ready.'
-                                : 'Fill in delivery details and choose a payment method to pay.';
+                                ? flow('shippingPending')
+                                : flow('deliveryAndMethod');
   const payDisabledReason =
     locksRoute === 'mixed'
-      ? LOCKS_MIXED_CHECKOUT_COPY
+      ? flow('locksSeparate')
       : region.blocked
-        ? (region.refusal ?? 'Tell us the country you live in to continue.')
+        ? (region.refusal ?? flow('countryRequired'))
         : checkoutPayDisabledReason;
 
   const removeAwardLine = async () => {
@@ -949,7 +946,7 @@ function MarketplaceCartCheckout() {
                   className="text-muted-foreground lg:hidden"
                   data-testid="marketplace-checkout-bitkit-notice"
                 >
-                  {paykitRequirementCopy(paykitAssets)}
+                  {paykitRequirementCopy(paykitAssets, flow)}
                 </Typography>
               )}
               {isOfferCheckout && award ? <MarketplaceAwardTerms award={award} /> : null}
@@ -1091,7 +1088,7 @@ function MarketplaceCartCheckout() {
                                   className="mt-2 border-destructive/50 text-destructive"
                                   data-testid="marketplace-checkout-line-sold-out"
                                 >
-                                  {cartLineStockLabel(lineStock)}
+                                  {flow(lineStock === 'listing_sold_out' ? 'soldOut' : 'sizeSoldOut')}
                                 </Badge>
                               )}
                               {checkout.fulfillmentForItem(item.id) === 'digital' && (
@@ -1101,7 +1098,10 @@ function MarketplaceCartCheckout() {
                                   className="mt-1 text-sm text-muted-foreground"
                                   data-testid="checkout-digital-line"
                                 >
-                                  {digitalCheckoutLineLabel(checkout.digitalKindForItem(item.id))}
+                                  {digitalCheckoutLineLabel(
+                                    { text: flow, locale: displayLocale },
+                                    checkout.digitalKindForItem(item.id),
+                                  )}
                                 </Typography>
                               )}
                             </div>
@@ -1431,7 +1431,7 @@ function MarketplaceCartCheckout() {
                             className="text-muted-foreground"
                             data-testid="marketplace-checkout-paykit-requirement"
                           >
-                            {paykitRequirementCopy(paykitAssets)}
+                            {paykitRequirementCopy(paykitAssets, flow)}
                           </Typography>
                         )}
                         {usdtMissingExplanation && <MarketplaceUsdtMissingNote explanation={usdtMissingExplanation} />}
@@ -1439,8 +1439,8 @@ function MarketplaceCartCheckout() {
                           <div className="grid gap-1" data-testid="marketplace-checkout-paykit-note">
                             {usdtMillionths !== null && (
                               <Typography as="p" className="text-sm" data-testid="marketplace-checkout-usdt-amount">
-                                {formatUsdt(usdtMillionths)} · {productText('usdt0OnArbitrumOne')}{' '}
-                                {ui('ifYouPayInUsdt')}
+                                {formatUsdt(usdtMillionths, { locale: displayLocale })} ·{' '}
+                                {productText('usdt0OnArbitrumOne')} {ui('ifYouPayInUsdt')}
                               </Typography>
                             )}
                             <Typography as="p" className="text-xs text-muted-foreground">
@@ -1592,13 +1592,13 @@ function MarketplaceCartCheckout() {
                           </Typography>
                         )}
                         <DeliveryKeyBlockedNotice block={checkout.deliveryKeyBlock ?? offerPay.deliveryKeyBlock} />
-                        {paymentCodeNote && (
+                        {showPaymentCodeNote && (
                           <Typography
                             as="p"
                             className="text-xs text-muted-foreground"
                             data-testid="bitcoin-payment-code-note"
                           >
-                            {paymentCodeNote}
+                            {flow('bitcoinCodeNote')}
                           </Typography>
                         )}
                         {payRefusal && (
@@ -1629,7 +1629,7 @@ function MarketplaceCartCheckout() {
                             isLocksCheckout && selectedMethod === 'paykit' ? (
                               productText('continueToPayment')
                             ) : (
-                              CHECKOUT_SUBMIT_LABEL[selectedMethod]
+                              flow(selectedMethod === 'paykit' ? 'sendToBitkit' : 'continuePaypal')
                             )
                           ) : (
                             ui('pay')
@@ -1731,6 +1731,7 @@ function MarketplaceAwardOutcome({
 }) {
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceCheckout');
+  const flow = useTranslations('CommerceFlow');
   if (outcome === 'success') {
     return (
       <Card className="rounded-md p-0">
@@ -1813,7 +1814,7 @@ function MarketplaceAwardOutcome({
         <Heading level={2} size="lg">
           {ui('checkoutCouldNotBeCompleted')}
         </Heading>
-        <Typography as="p">{marketplaceOfferCheckoutFailureMessage(errorCode)}</Typography>
+        <Typography as="p">{marketplaceOfferCheckoutFailureMessage(errorCode, flow)}</Typography>
         <Button className="w-fit rounded-full" onClick={onRetry}>
           {ui('retry')}
         </Button>

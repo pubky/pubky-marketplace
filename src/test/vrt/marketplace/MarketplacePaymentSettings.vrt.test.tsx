@@ -45,7 +45,7 @@ vi.mock('@/config/commerce', async (importOriginal) => {
 });
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/marketplace/settings',
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -126,6 +126,33 @@ describe('Marketplace payment settings — visual regression', () => {
       },
     });
     useAuthStore.setState({ currentUserPubky: 'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco' });
+  });
+
+  it.each([
+    { phone: false, width: 1440, height: 900 },
+    { phone: true, width: 390, height: 844 },
+  ])('selects a flagged language from account settings at $width px', async ({ phone, width, height }) => {
+    try {
+      const screen = await renderForVRT(<MarketplacePaymentSettings />, { viewport: { width, height } });
+      const trigger = screen.getByRole(phone ? 'button' : 'combobox', { name: 'Select language' });
+      await expect.element(trigger).toHaveTextContent('🇺🇸');
+      await trigger.click();
+      const picker = screen.getByRole(phone ? 'dialog' : 'listbox');
+      await expect.element(picker).toBeVisible();
+      expect(picker.element().querySelectorAll('[lang]')).toHaveLength(6);
+      if (phone) {
+        const bounds = picker.element().getBoundingClientRect();
+        expect(Math.abs(bounds.bottom - window.innerHeight)).toBeLessThan(2);
+        expect(Math.abs(bounds.width - window.innerWidth)).toBeLessThan(2);
+      }
+      const option = picker.getByRole(phone ? 'button' : 'option', { name: 'Português (Portugal)' });
+      await expect.element(option).toHaveTextContent('🇵🇹');
+      await option.click();
+      await expect.poll(() => document.cookie.includes('pubky-language=pt-PT')).toBe(true);
+      await expect.element(picker).not.toBeInTheDocument();
+    } finally {
+      document.cookie = 'pubky-language=; Path=/; Max-Age=0';
+    }
   });
 
   it('renders the payments setup at desktop viewport', async () => {

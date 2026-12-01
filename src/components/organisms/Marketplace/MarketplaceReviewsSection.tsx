@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { BadgeCheck, Ellipsis, Flag, MessageSquareReply, Star } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getMarketplaceShopRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -17,12 +17,7 @@ import { Link } from '@/atoms/Link/Link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Textarea } from '@/atoms/Textarea/Textarea';
 import { Typography } from '@/atoms/Typography/Typography';
-import {
-  REVIEW_FILTER_COPY,
-  REVIEW_MODERATION_COPY,
-  REVIEW_OUTCOME_COPY,
-  REVIEW_SORT_COPY,
-} from '@/config/commerce-copy';
+import { REVIEW_MODERATION_REASON_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAttestorKeyWindowsVersion } from '@/hooks/useAttestorKeyWindows/useAttestorKeyWindows';
 import { useMarketplaceFirstMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
@@ -99,6 +94,7 @@ export function MarketplaceReviewsSection({
   infoCard = false,
 }: MarketplaceReviewsSectionProps) {
   const productText = useTranslations('ProductCopy');
+  const details = useTranslations('ReviewDetails');
   const ui = useTranslations('MarketplaceReviewsSection');
   const {
     status,
@@ -176,7 +172,7 @@ export function MarketplaceReviewsSection({
                 size="sm"
                 theme="secondary"
                 className="ml-auto text-xs"
-                aria-label={REVIEW_SORT_COPY.label}
+                aria-label={details('sort')}
                 data-testid="marketplace-reviews-sort"
               >
                 <SelectValue />
@@ -184,7 +180,7 @@ export function MarketplaceReviewsSection({
               <SelectContent align="end">
                 {MARKETPLACE_REVIEW_SORTS.map((option) => (
                   <SelectItem key={option} value={option}>
-                    {REVIEW_SORT_COPY.options[option]}
+                    {details(option)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -198,14 +194,14 @@ export function MarketplaceReviewsSection({
           <MarketplaceReviewsListSkeleton />
         ) : filterRejected ? (
           <MarketplaceReviewsFilterNotice
-            message={REVIEW_FILTER_COPY.rejected}
+            message={details('filterRejected')}
             infoCard={infoCard}
             onShowAll={() => setFilter({ kind: 'all' })}
           />
         ) : reviews.length === 0 && filterActive ? (
           <MarketplaceReviewsFilterNotice
-            message={REVIEW_FILTER_COPY.emptyList}
-            hint={REVIEW_FILTER_COPY.emptyHint}
+            message={details('filterEmpty')}
+            hint={details('filterHint')}
             infoCard={infoCard}
             onShowAll={() => setFilter({ kind: 'all' })}
           />
@@ -223,7 +219,7 @@ export function MarketplaceReviewsSection({
             {notCounted.length > 0 && (
               <div className="flex flex-col gap-2" data-testid="marketplace-reviews-not-counted">
                 <Typography as="h3" overrideDefaults className="text-xs font-medium text-muted-foreground">
-                  {REVIEW_MODERATION_COPY.notCountedHeading(notCounted.length)}
+                  {details('notCounted', { count: notCounted.length })}
                 </Typography>
                 <ul className="flex flex-col gap-4">{notCounted.map(renderReview)}</ul>
               </div>
@@ -295,6 +291,8 @@ function MarketplaceReviewItem({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceReviewsSection');
+  const details = useTranslations('ReviewDetails');
+  const locale = useLocale();
   const isSubject = currentUserPubky !== null && currentUserPubky === review.subjectId;
   const isReviewer = currentUserPubky !== null && currentUserPubky === review.reviewerId;
   const moderation = review.moderation ?? null;
@@ -315,7 +313,7 @@ function MarketplaceReviewItem({
         </Link>
         <ProfileOnPubkyLink pubky={review.reviewerId} />
         <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
-          {formatReviewDate(review.createdAt)}
+          {formatReviewDate(review.createdAt, locale)}
         </Typography>
         {review.editedLate && (
           <Typography
@@ -340,7 +338,15 @@ function MarketplaceReviewItem({
         >
           {moderation.state === 'excluded'
             ? productText('excludedByPubkyMarketModerationFraud')
-            : REVIEW_MODERATION_COPY.textHidden(moderation.reason)}
+            : details('hiddenReason', {
+                reason: details(
+                  Object.hasOwn(REVIEW_MODERATION_REASON_COPY, moderation.reason)
+                    ? moderation.reason === 'harassement'
+                      ? 'harassment'
+                      : moderation.reason
+                    : 'genericReason',
+                ),
+              })}
         </Typography>
       ) : (
         review.text.length > 0 && (
@@ -358,7 +364,7 @@ function MarketplaceReviewItem({
           >
             <MessageSquareReply className="size-3.5" />
             {ui('responseFrom')} {response.responderId === review.subjectId ? ui('theReviewedParty') : ui('theSubject')}{' '}
-            · {formatReviewDate(response.updatedAt)}
+            · {formatReviewDate(response.updatedAt, locale)}
           </Typography>
           <Typography as="p" overrideDefaults className="text-sm whitespace-pre-wrap text-foreground">
             {response.text}
@@ -443,6 +449,8 @@ function MarketplaceReviewMenu({ review }: { review: CommerceIndexedReview }) {
  * its place in the list and its moderation display do not depend on it.
  */
 function MarketplaceReviewOutcomes({ review, outcomes }: { review: CommerceIndexedReview; outcomes: ReviewOutcome[] }) {
+  const details = useTranslations('ReviewDetails');
+  const locale = useLocale();
   const attestorLabel = indexedReviewTrustedAttestor(review)?.label;
   if (outcomes.length === 0 || attestorLabel === undefined) return null;
   return outcomes.map(({ kind, on }) => (
@@ -450,11 +458,14 @@ function MarketplaceReviewOutcomes({ review, outcomes }: { review: CommerceIndex
       key={kind}
       variant="outline"
       className="gap-1 text-muted-foreground"
-      title={REVIEW_OUTCOME_COPY.detail(kind, attestorLabel, formatReviewDate(on))}
+      title={details(kind === 'refunded' ? 'refundedBy' : 'returnedBy', {
+        attestor: attestorLabel,
+        date: formatReviewDate(on, locale),
+      })}
       data-testid={`marketplace-review-outcome-${kind}`}
     >
-      {REVIEW_OUTCOME_COPY.label[kind]}
-      <span className="font-normal">· {formatReviewDate(on)}</span>
+      {details(kind)}
+      <span className="font-normal">· {formatReviewDate(on, locale)}</span>
     </Badge>
   ));
 }
@@ -584,8 +595,8 @@ function MarketplaceReviewResponseComposer({
   );
 }
 
-function formatReviewDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
+function formatReviewDate(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(iso),
   );
 }

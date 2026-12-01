@@ -9,10 +9,11 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES, FORM_REQUIRED_LABEL_CLASSES } from '@/config/forms';
 import {
   commerceCategoryChildren,
-  commerceCategoryPathLabels,
+  commerceCategoryLabel,
   type CommerceTaxonomyNode,
   resolveCommerceCategory,
 } from '@/config/taxonomy/taxonomy';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { cn } from '@/libs/utils/utils';
 
 export interface MarketplaceCategoryPickerProps {
@@ -40,6 +41,7 @@ export function MarketplaceCategoryPicker({
   markRequired = false,
 }: MarketplaceCategoryPickerProps) {
   const ui = useTranslations('MarketplaceCategoryPicker');
+  const taxonomy = useMarketplaceTaxonomy();
   const resolved = value ? resolveCommerceCategory(value) : null;
   // Legacy nodes are not offered by the selects, so the cascade renders from
   // their deepest non-legacy ancestor while the stored id stays untouched.
@@ -77,7 +79,7 @@ export function MarketplaceCategoryPicker({
             {ui('publishedAs')}
           </Typography>
           <Badge variant="outline" data-cy="marketplace-category-published-as">
-            {commerceCategoryPathLabels(value).join(' › ')}
+            {resolved ? resolved.path.map(({ id }) => taxonomy.category(id)).join(' › ') : commerceCategoryLabel(value)}
           </Badge>
         </div>
       )}
@@ -101,7 +103,7 @@ export function MarketplaceCategoryPicker({
             <SelectContent>
               {level.options.map((option) => (
                 <SelectItem key={option.id} value={option.id}>
-                  {option.label}
+                  {taxonomy.category(option.id)}
                 </SelectItem>
               ))}
             </SelectContent>

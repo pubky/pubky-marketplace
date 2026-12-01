@@ -1,4 +1,4 @@
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
   usdtAmountLabel,
@@ -29,15 +29,16 @@ export function MarketplaceUsdtPaymentSummary({
   isBuyer: boolean;
   className?: string;
 }) {
+  const paymentCopy = { text: useTranslations(), locale: useLocale() };
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtPaymentSummary');
   const phase = usdtSettlementPhase(order, payment);
   if (phase === null) return null;
-  const amount = usdtAmountLabel(order);
+  const amount = usdtAmountLabel(order, paymentCopy.locale);
   // Money never applied to the order is shown as what arrived, never as the quote.
   const unapplied = phase === 'review' || phase === 'abandoned' || phase === 'refunded';
-  const paidAs = unapplied ? usdtReceivedLine(order) : usdtPaidAsLine(order);
-  const copy = usdtPhaseCopy(order, payment, isBuyer);
+  const paidAs = unapplied ? usdtReceivedLine(paymentCopy, order) : usdtPaidAsLine(paymentCopy, order);
+  const copy = usdtPhaseCopy(paymentCopy.text, order, payment, isBuyer);
   const awaiting = phase === 'awaiting';
   // The buyer's awaiting sentence rides the status card's progress line; review copy rides its review paragraph.
   const showCopy = phase !== 'review' && (!awaiting || !isBuyer);

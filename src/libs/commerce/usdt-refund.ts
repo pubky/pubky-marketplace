@@ -1,6 +1,7 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { isUnverifiedUpstreamPayment, observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from '@/libs/commerce/payment-options';
@@ -238,7 +239,7 @@ export function usdtRefundCap(
 export function formatUsdtRefundAmount(
   order: Pick<UsdtRefundOrder, 'total' | 'paymentAsset' | 'paymentAmountMinor'>,
   amountMinor: number,
-  options: { grouped?: boolean } = {},
+  options: { grouped?: boolean; locale?: string } = {},
 ): string | null {
   if (usdtRefundCap(order)) return Number.isSafeInteger(amountMinor) ? formatUsdt(amountMinor, options) : null;
   return formatUsdtParity({ ...order.total, amountMinor }, options);
@@ -246,7 +247,7 @@ export function formatUsdtRefundAmount(
 
 export function formatUsdtParity(
   money: { amountMinor: number; currency: string; exponent: number },
-  options: { grouped?: boolean } = {},
+  options: { grouped?: boolean; locale?: string } = {},
 ): string | null {
   const millionths = usdtParityMillionths(money);
   return millionths === null ? null : formatUsdt(millionths, options);
@@ -360,14 +361,14 @@ export const USDT_SELLER_REFUND_REFUSAL_COPY: ReadonlyMap<string, string> = new 
  */
 export function usdtRefundRefusalMessage(
   error: { reason?: unknown; message?: unknown },
-  { seller = false }: { seller?: boolean } = {},
+  { seller = false, text }: { seller?: boolean; text?: (key: string) => string } = {},
 ): string | null {
   for (const candidate of [error.reason, error.message]) {
     if (typeof candidate !== 'string') continue;
     const token = candidate.trim();
     const copy =
       USDT_REFUND_REFUSAL_COPY.get(token) ?? (seller ? USDT_SELLER_REFUND_REFUSAL_COPY.get(token) : undefined);
-    if (copy) return copy;
+    if (copy) return text?.('refund_' + token) ?? copy;
   }
   return null;
 }
@@ -380,29 +381,40 @@ export function usdtRefundRefusalMessage(
  * `refunded` outcome is an annotation, never an independently verified
  * on-chain refund (D5).
  */
-export function usdtRefundRecordLine(order: UsdtRefundOrder): string | null {
+export function usdtRefundRecordLine(copy: CommerceFlowContext, order: UsdtRefundOrder): string | null {
   const refund = order.externalRefund;
   if (!refund || !isUsdtRefundOrder(order)) return null;
   const cap = usdtRefundCap(order);
-  const amount = formatUsdtRefundAmount(order, refund.amountMinor, { grouped: true });
-  const destination = order.refundDestination ? ` to ${order.refundDestination.address}` : '';
+  const formatOptions = { grouped: true, locale: copy.locale };
+  const amount = formatUsdtRefundAmount(order, refund.amountMinor, formatOptions);
   const capMinor = usdtRefundCapMinor(order) ?? order.total.amountMinor;
   const isPartial = order.state === 'refunded_partial' || refund.amountMinor < capMinor;
-  const scope = isPartial
-    ? cap
-      ? ` (${formatUsdt(refund.amountMinor, { grouped: true })} of ${formatUsdt(cap.amountMinor, { grouped: true })})`
-      : ` (${formatCommerceMoney({ ...order.total, amountMinor: refund.amountMinor })} of ${formatCommerceMoney({ ...order.total, amountMinor: capMinor })})`
-    : '';
-  const what = amount ? `a refund of ${amount}${scope}` : `a refund${scope}`;
+  const displayAmount = (minor: number) =>
+    cap ? formatUsdt(minor, formatOptions) : formatCommerceMoney({ ...order.total, amountMinor: minor }, copy.locale);
+  const values = {
+    amount: amount ?? '',
+    hasAmount: amount ? 'yes' : 'no',
+    scope: isPartial
+      ? copy.text('scopeAmount', {
+          part: displayAmount(refund.amountMinor),
+          total: displayAmount(cap?.amountMinor ?? capMinor),
+        })
+      : '',
+    address: order.refundDestination?.address ?? '',
+    hasAddress: order.refundDestination ? 'yes' : 'no',
+    tx: refund.transactionId,
+  };
   const received = refund.receivedUnits;
-  if (typeof received !== 'number') {
-    return `The seller recorded ${what}${destination} (transaction ${refund.transactionId}). ${USDT_REFUND_COPY.notChecked}`;
-  }
+  if (typeof received !== 'number') return copy.text('usdtRecorded', values);
   const recordedUnits = cap
     ? refund.amountMinor
     : usdtParityMillionths({ ...order.total, amountMinor: refund.amountMinor });
   if (recordedUnits !== null && received < recordedUnits) {
-    return `The seller recorded ${what}${destination} (transaction ${refund.transactionId}). Arbitrum shows ${formatUsdt(received, { grouped: true })} received of ${formatUsdt(recordedUnits, { grouped: true })}.`;
+    return copy.text('usdtShort', {
+      ...values,
+      received: formatUsdt(received, formatOptions),
+      recorded: formatUsdt(recordedUnits, formatOptions),
+    });
   }
-  return `The seller refunded ${amount ?? formatUsdt(received, { grouped: true })}${scope}${destination} (transaction ${refund.transactionId}). ${USDT_REFUND_COPY.checked}`;
+  return copy.text('usdtVerified', { ...values, amount: amount ?? formatUsdt(received, formatOptions) });
 }

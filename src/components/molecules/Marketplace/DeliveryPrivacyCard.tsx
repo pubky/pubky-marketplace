@@ -26,14 +26,9 @@ export type DeliveryPrivacyCardProps = {
   onPublish: () => Promise<boolean>;
 };
 
-const CUSTODY_COPY =
-  'The key is created in this browser and its private half stays on this device. Buyers encrypt their delivery ' +
-  'address to it, and only this device can open it: the marketplace service never can. If you lose this device or ' +
-  "clear this browser's site data, addresses already sent to you cannot be opened, and you would ask the buyer to " +
-  'send it again.';
-
 /** Get Paid, Delivery privacy: create, publish and rotate the seller's delivery key. */
 export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, onPublish }: DeliveryPrivacyCardProps) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('DeliveryPrivacyCard');
   const [confirming, setConfirming] = useState(false);
   const local = status?.local ?? null;
@@ -109,10 +104,10 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
       </CardContent>
 
       <Dialog open={confirming} onOpenChange={(open) => !isWorking && setConfirming(open)}>
-        <DialogContent hiddenTitle={rotating ? 'Rotate delivery key' : 'Create delivery key'}>
+        <DialogContent hiddenTitle={rotating ? ui('rotateYourDeliveryKey') : ui('createYourDeliveryKey')}>
           <DialogHeader>
             <DialogTitle>{rotating ? ui('rotateYourDeliveryKey') : ui('createYourDeliveryKey')}</DialogTitle>
-            <DialogDescription>{CUSTODY_COPY}</DialogDescription>
+            <DialogDescription>{labels('deliveryKeyCustody')}</DialogDescription>
           </DialogHeader>
           {rotating && (
             <Typography as="p" className="text-sm text-muted-foreground">

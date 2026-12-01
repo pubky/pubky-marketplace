@@ -111,7 +111,9 @@ export function MarketplaceAuctionPanel({
                 {auctionPhase !== 'ended' ? (
                   <Typography as="p" className="text-sm leading-5 font-semibold">
                     {ui('endsIn')}{' '}
-                    <span className="font-semibold tabular-nums">{formatDropCountdown(remainingMs)}</span>
+                    <span className="font-semibold tabular-nums">
+                      {formatDropCountdown(remainingMs, displayLocale)}
+                    </span>
                     <span className="text-muted-foreground"> · {formatDateTime(new Date(endsAt))}</span>
                   </Typography>
                 ) : (

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useState } from 'react';
 import { Check, Copy, ExternalLink } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Link } from '@/atoms/Link/Link';
 import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
@@ -24,7 +24,8 @@ export function MarketplaceOrderReference({
   const ui = useTranslations('MarketplaceOrderReference');
   const reference = shortOrderReference(order.id);
   const paypalUrl = sellerPaypalActivityUrl(order, isBuyer);
-  const placedAt = showPlacedAt ? formatOrderInstant(order.createdAt) : null;
+  const locale = useLocale();
+  const placedAt = showPlacedAt ? formatOrderInstant(order.createdAt, locale) : null;
   const [copied, setCopied] = useState(false);
 
   return (

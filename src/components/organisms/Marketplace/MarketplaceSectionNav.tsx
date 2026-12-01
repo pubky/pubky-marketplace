@@ -138,14 +138,6 @@ export function MarketplaceSectionNav({
                     : badge === 'messages'
                       ? messagesCount
                       : 0;
-            const badgeNoun =
-              badge === 'cart'
-                ? 'cart items'
-                : badge === 'orders'
-                  ? 'orders needing you'
-                  : badge === 'messages'
-                    ? 'unread messages'
-                    : 'activity needing you';
             return (
               <Link
                 key={label}
@@ -166,10 +158,10 @@ export function MarketplaceSectionNav({
               >
                 <Icon className="size-5 shrink-0" aria-hidden="true" />
                 <span className={cn(!active && 'sr-only sm:not-sr-only')}>{navigation(label)}</span>
-                {count > 0 && (
+                {badge && count > 0 && (
                   <Badge
                     data-testid={`marketplace-section-nav-${badge}-badge`}
-                    aria-label={`${count} ${badgeNoun}`}
+                    aria-label={ui(`${badge}Count`, { count })}
                     className="h-5 min-w-5 rounded-full bg-brand px-1.5 shadow-sm"
                     variant="secondary"
                   >

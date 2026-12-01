@@ -33,7 +33,7 @@ import {
   sellerBitcoinDecision,
 } from '@/libs/commerce/bitcoin-buyer-status';
 import { bitcoinPaymentBreakdown, formatBitcoinAwareMoney } from '@/libs/commerce/bitcoin-payment-code';
-import { CHECKOUT_HOLD_COPY, isHoldExpiredNoLateMoney } from '@/libs/commerce/checkout-hold';
+import { isHoldExpiredNoLateMoney } from '@/libs/commerce/checkout-hold';
 import {
   getMarketplaceCheckoutRoute,
   isAbandonedCheckout,
@@ -46,13 +46,8 @@ import {
   sellerReservationCopy,
   unlistedOrderStateLabel,
 } from '@/libs/commerce/checkout-phase';
-import {
-  awaitsSellerRelease,
-  DIGITAL_ORDER_COPY,
-  DIGITAL_SELLER_COPY,
-  digitalOrderManualChannels,
-  isInstantDigitalDeliveryKind,
-} from '@/libs/commerce/digital';
+import { awaitsSellerRelease, digitalOrderManualChannels, isInstantDigitalDeliveryKind } from '@/libs/commerce/digital';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { listingIdFromOrder } from '@/libs/commerce/listing-aggregate';
 import { buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
@@ -60,12 +55,7 @@ import { deliveredCompletionNote } from '@/libs/commerce/order-returns';
 import { buyerShipmentTracking } from '@/libs/commerce/order-tracking';
 import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
-import {
-  REFUND_ORDER_NOTICES,
-  refundOrderNotices,
-  refundRecordLine,
-  refundStateLabel,
-} from '@/libs/commerce/refund-copy';
+import { refundOrderNotices, refundRecordLine, refundStateLabel } from '@/libs/commerce/refund-copy';
 import { awaitsSellerConfirmation } from '@/libs/commerce/seller-auto-confirm';
 import { usdtPaidAsLine } from '@/libs/commerce/usdt-buyer-status';
 import { isUsdtRefundOrder } from '@/libs/commerce/usdt-refund';
@@ -100,19 +90,17 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 type OrdersTab = 'needs_action' | 'waiting_other' | 'in_transit' | 'completed' | 'cancelled' | 'all';
 
-const ORDER_TABS: { id: OrdersTab; label: string }[] = [
-  { id: 'needs_action', label: 'Needs my action' },
-  { id: 'waiting_other', label: 'Waiting on seller' },
-  { id: 'in_transit', label: 'In transit' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'cancelled', label: 'Cancelled' },
-  { id: 'all', label: 'All' },
-];
+const ORDER_TABS = ['needs_action', 'waiting_other', 'in_transit', 'completed', 'cancelled', 'all'] as const;
 
 export function MarketplaceOrders() {
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
+  const paymentCopy = { text: useTranslations(), locale: displayLocale };
   const ui = useTranslations('MarketplaceOrders');
+  const flow = useTranslations('CommerceFlow');
+  const bitcoin = useTranslations('BitcoinStatus');
+  const reauthText = useTranslations('MarketplaceReauthDialog');
+  const copy: CommerceFlowContext = { text: flow, locale: displayLocale };
   const router = useRouter();
   const searchParams = useSearchParams();
   const anchorOrderId = readLinkedOrderId(searchParams);
@@ -154,7 +142,15 @@ export function MarketplaceOrders() {
   const orderCounts = getOrderTabCounts(historyOrders, currentUserPubky);
   const visibleOrders = historyOrders.filter((view) => isOrderInTab(view, activeTab, currentUserPubky));
   const waitingLabel = waitingTabLabel(historyOrders, currentUserPubky);
-  const orderTabs = ORDER_TABS.map((tab) => (tab.id === 'waiting_other' ? { ...tab, label: waitingLabel } : tab));
+  const tabLabels = {
+    needs_action: 'needsMyAction',
+    waiting_other: waitingLabel,
+    in_transit: 'inTransit',
+    completed: 'tabCompleted',
+    cancelled: 'tabCancelled',
+    all: 'tabAll',
+  } as const;
+  const orderTabs = ORDER_TABS.map((id) => ({ id, label: flow(tabLabels[id]) }));
   const listedOrderIds = new Set(
     [...buyerCheckouts, ...sellerReservations, ...historyOrders, ...abandonedCheckouts].map(({ order }) => order.id),
   );
@@ -291,7 +287,7 @@ export function MarketplaceOrders() {
             icon={ReceiptText}
             title={ui('approveTheMarketplaceToSeeYourOrders')}
             description={ui('yourPurchasesAndSalesShowHereAfterOne')}
-            action={<MarketplaceSessionConnectDialog triggerLabel="Approve" onConnected={refresh} />}
+            action={<MarketplaceSessionConnectDialog triggerLabel={flow('approve')} onConnected={refresh} />}
           />
         ) : error ? (
           <div role="alert" className="rounded-md border border-destructive/40 p-4">
@@ -333,7 +329,7 @@ export function MarketplaceOrders() {
                         {currentUserPubky === linkedUnlistedOrder.buyerPubky ? ui('yourPurchase') : ui('yourSale')}
                       </Badge>
                       <Badge variant="outline" data-testid="marketplace-linked-order-state">
-                        {unlistedOrderStateLabel(linkedUnlistedOrder)}
+                        {unlistedOrderStateLabel(copy, linkedUnlistedOrder)}
                       </Badge>
                     </div>
                   </CardContent>
@@ -365,7 +361,7 @@ export function MarketplaceOrders() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         {order.paymentMethod && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            {buyerCheckoutProgressCopy(order, payment, nowMs)}
+                            {buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
                           </Typography>
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
@@ -404,7 +400,7 @@ export function MarketplaceOrders() {
                           />
                         ))}
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          {decision ? productText('paymentSeen') : sellerReservationCopy(order.holdExpiresAt)}
+                          {decision ? productText('paymentSeen') : sellerReservationCopy(copy, order.holdExpiresAt)}
                         </Typography>
                         {!decision && <MarketplaceUsdtPaymentSummary order={order} payment={payment} isBuyer={false} />}
                         {decision && (
@@ -460,7 +456,8 @@ export function MarketplaceOrders() {
                 <div className="grid gap-4">
                   {visibleOrders.map(({ order, payment, receipt }) => {
                     const isBuyer = currentUserPubky === order.buyerPubky;
-                    const refundRecord = refundRecordLine(order);
+                    const receiptUsdt = receipt ? usdtPaidAsLine(paymentCopy, order) : null;
+                    const refundRecord = refundRecordLine(copy, order);
                     const nextActorHint = getNextActorHint(order, payment, isBuyer);
                     const nextActorBadge = nextActorHint && (
                       <Badge
@@ -469,7 +466,7 @@ export function MarketplaceOrders() {
                           nextActorHint.isCurrentUser ? 'bg-orange-400 text-bright-fill-foreground' : undefined
                         }
                       >
-                        {nextActorHint.label}
+                        {flow(nextActorHint.label)}
                       </Badge>
                     );
                     const paymentConfirmed =
@@ -498,9 +495,9 @@ export function MarketplaceOrders() {
                             <Badge variant="outline">
                               {isPendingPaymentState(order.state)
                                 ? isBuyer
-                                  ? buyerCheckoutBadgeLabel(order, payment)
+                                  ? buyerCheckoutBadgeLabel(order, payment, bitcoin)
                                   : ui('held')
-                                : orderStateLabel(order)}
+                                : orderStateLabel(order, copy)}
                             </Badge>
                             {order.fulfillment === 'pickup' && <Badge variant="outline">{ui('localPickup')}</Badge>}
                             {order.fulfillment === 'digital' && (
@@ -525,7 +522,7 @@ export function MarketplaceOrders() {
                                 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold text-brand"
                               >
                                 {bitcoinBreakdown
-                                  ? formatBitcoinAwareMoney(bitcoinBreakdown.payable)
+                                  ? formatBitcoinAwareMoney(bitcoinBreakdown.payable, displayLocale)
                                   : formatCommerceMoney(order.total, displayLocale)}{' '}
                                 <MarketplaceOrderBitcoinAmount order={order} />
                               </Typography>
@@ -565,8 +562,8 @@ export function MarketplaceOrders() {
                                 )) && (
                                 <Typography as="p" className="mt-2 text-sm text-muted-foreground">
                                   {isBuyer
-                                    ? buyerCheckoutProgressCopy(order, payment, nowMs)
-                                    : sellerReservationCopy(order.holdExpiresAt)}
+                                    ? buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)
+                                    : sellerReservationCopy(copy, order.holdExpiresAt)}
                                 </Typography>
                               )}
                             {/* A post-payment terms change (§A3): the buyer is told
@@ -590,9 +587,9 @@ export function MarketplaceOrders() {
                                   {ui('receipt')}
                                 </summary>
                                 <MarketplaceBitcoinAmountBreakdown order={order} className="mt-2" />
-                                {usdtPaidAsLine(order) && (
+                                {receiptUsdt && (
                                   <Typography as="p" className="mt-2 text-sm" data-testid="order-receipt-usdt-paid-as">
-                                    {usdtPaidAsLine(order)}
+                                    {receiptUsdt}
                                   </Typography>
                                 )}
                                 <div
@@ -611,7 +608,7 @@ export function MarketplaceOrders() {
                                   {ui('receiptNotSavedToYourPrivateStorageYet')}
                                 </Typography>
                                 <MarketplaceReauthDialog
-                                  triggerLabel="Sign in again"
+                                  triggerLabel={reauthText('signInAgain')}
                                   refusal="homeserver"
                                   onReauthenticated={refresh}
                                 />
@@ -623,7 +620,7 @@ export function MarketplaceOrders() {
                                   {ui('receiptNotSavedToYourPrivateStorageYet2')}
                                 </Typography>
                                 <MarketplaceReauthDialog
-                                  triggerLabel="Approve private storage"
+                                  triggerLabel={flow('approvePrivate')}
                                   refusal="purchase_session"
                                   onReauthenticated={refresh}
                                 />
@@ -634,12 +631,20 @@ export function MarketplaceOrders() {
                                 {(() => {
                                   const tracking = buyerShipmentTracking(order.shipment);
                                   if (tracking.kind === 'pending') {
-                                    return <Typography as="p">{tracking.label}</Typography>;
+                                    return (
+                                      <Typography as="p">
+                                        {flow(
+                                          order.shipment.state === 'delivered'
+                                            ? 'deliveredNoTracking'
+                                            : 'shippedNoTracking',
+                                        )}
+                                      </Typography>
+                                    );
                                   }
                                   return (
                                     <>
                                       <Typography as="p">
-                                        {tracking.carrier} · {tracking.trackingNumber} · {order.shipment.state}
+                                        {tracking.carrier} · {tracking.trackingNumber} · {flow(order.shipment.state)}
                                       </Typography>
                                       {/* Only carriers the curated registry can resolve get a
                                     link — an unrecognized carrier stays plain text
@@ -670,7 +675,7 @@ export function MarketplaceOrders() {
                             )}
                             {order.state === 'delivered' && order.fulfillment !== 'digital' && (
                               <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-                                {deliveredCompletionNote(order)}
+                                {deliveredCompletionNote(copy, order)}
                               </Typography>
                             )}
                             <MarketplaceReturnStatus order={order} isBuyer={isBuyer} actOnOrder={actOnOrder} />
@@ -699,7 +704,7 @@ export function MarketplaceOrders() {
                                 className="mt-2 text-sm text-muted-foreground"
                                 data-testid={`order-refund-notice-${notice}`}
                               >
-                                {REFUND_ORDER_NOTICES[notice]}
+                                {flow(notice)}
                               </Typography>
                             ))}
                             <MarketplaceUsdtRefundAddress
@@ -895,7 +900,7 @@ function isOrderNeedingCurrentUser(order: MarketplaceOrder, currentUserPubky: st
  * an account with both reads "Waiting on others". An empty tab follows whether
  * the viewer buys, sells or both.
  */
-function waitingTabLabel(orders: MarketplaceOrderView[], currentUserPubky: string | null): string {
+function waitingTabLabel(orders: MarketplaceOrderView[], currentUserPubky: string | null) {
   const waiting = orders.filter((view) => isOrderWaitingOnOtherSide(view, currentUserPubky));
   // With nothing waiting, the viewer's own roles in their orders pick the side.
   const onSeller =
@@ -908,9 +913,9 @@ function waitingTabLabel(orders: MarketplaceOrderView[], currentUserPubky: strin
       : orders.some(
           ({ order }) => isCurrentUserSeller(order, currentUserPubky) && !isCurrentUserBuyer(order, currentUserPubky),
         );
-  if (onSeller && onBuyer) return 'Waiting on others';
-  if (onBuyer) return 'Waiting on buyer';
-  return 'Waiting on seller';
+  if (onSeller && onBuyer) return 'waitingOnOthers';
+  if (onBuyer) return 'waitingOnBuyer';
+  return 'waitingOnSeller';
 }
 
 function isOrderWaitingOnOtherSide(
@@ -928,28 +933,28 @@ function isOrderWaitingOnOtherSide(
  * (§A6): paid means paid-and-not-yet-collected, ready_for_pickup speaks for
  * itself, and a delivered pickup order was handed over in person.
  */
-function orderStateLabel(order: MarketplaceOrder): string {
-  const refund = refundStateLabel(order);
+function orderStateLabel(order: MarketplaceOrder, copy: CommerceFlowContext): string {
+  const refund = refundStateLabel(copy, order);
+  const flow = copy.text;
   if (refund) return refund;
   if (
     order.fulfillment === 'digital' &&
     order.state === 'delivered' &&
     order.lines.some((line) => line.digitalKind !== undefined && isInstantDigitalDeliveryKind(line.digitalKind))
   ) {
-    return DIGITAL_ORDER_COPY.readyToDownload;
+    return flow('readyToDownload');
   }
   if (order.fulfillment === 'pickup') {
     switch (order.state) {
       case 'paid':
-        return 'Paid';
+        return flow('paid');
       case 'ready_for_pickup':
-        return 'Ready for pickup';
+        return flow('ready_for_pickup');
       case 'delivered':
-        return 'Picked up';
+        return flow('pickedUp');
     }
   }
-  const label = order.state.replaceAll('_', ' ');
-  return label.charAt(0).toUpperCase() + label.slice(1);
+  return flow(order.state);
 }
 
 function getNextActorHint(
@@ -961,15 +966,13 @@ function getNextActorHint(
     return null;
   }
   if (isHoldExpiredNoLateMoney(order, payment)) {
-    return { label: CHECKOUT_HOLD_COPY.expiredNoLateMoney, isCurrentUser: false };
+    return { label: 'expiredNoLateMoney', isCurrentUser: false };
   }
   if (order.nextActor === 'buyer') {
-    return isBuyer
-      ? { label: 'Needs action', isCurrentUser: true }
-      : { label: 'Waiting on buyer', isCurrentUser: false };
+    return isBuyer ? { label: 'needsAction', isCurrentUser: true } : { label: 'waitingOnBuyer', isCurrentUser: false };
   }
   if (order.nextActor === 'seller') {
-    if (isBuyer) return { label: 'Waiting on seller', isCurrentUser: false };
+    if (isBuyer) return { label: 'waitingOnSeller', isCurrentUser: false };
     // Digital delivery design §3 "Seller's orders": a paid digital order the seller sends by hand,
     // or whose purchase waits for the seller's release.
     if (
@@ -977,9 +980,9 @@ function getNextActorHint(
       order.state === 'paid' &&
       (digitalOrderManualChannels(order.lines).length > 0 || awaitsSellerRelease(order))
     ) {
-      return { label: DIGITAL_SELLER_COPY.toDeliver, isCurrentUser: true };
+      return { label: 'toDeliver', isCurrentUser: true };
     }
-    return { label: 'Needs action', isCurrentUser: true };
+    return { label: 'needsAction', isCurrentUser: true };
   }
   return null;
 }

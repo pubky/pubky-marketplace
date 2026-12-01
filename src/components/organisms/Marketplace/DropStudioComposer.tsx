@@ -45,6 +45,7 @@ export interface DropStudioComposerProps {
  */
 export function DropStudioComposer({ studio }: DropStudioComposerProps) {
   const displayLocale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('DropStudioComposer');
   const { form, listings, registration, publishStatus } = studio;
   const selectedListingIds = useWatch({ control: form.control, name: DROP_STUDIO_FIELDS.LISTING_IDS });
@@ -242,7 +243,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
               name={DROP_STUDIO_FIELDS.TOTAL_QUANTITY}
               control={form.control}
               label={ui('totalQuantity')}
-              labelHint={`1 to ${DROP_MAX_TOTAL_QUANTITY.toLocaleString('en-US')} units across the whole drop`}
+              labelHint={labels('totalQuantityHint', { max: DROP_MAX_TOTAL_QUANTITY })}
               placeholder={ui('howManyUnitsInTotal')}
               disabled={isPublishing}
             />
@@ -250,7 +251,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
               name={DROP_STUDIO_FIELDS.PER_BUYER_LIMIT}
               control={form.control}
               label={ui('perBuyerLimit')}
-              labelHint={`1 to ${DROP_MAX_PER_BUYER_LIMIT} units per buyer, never more than the total`}
+              labelHint={labels('perBuyerQuantityHint', { max: DROP_MAX_PER_BUYER_LIMIT })}
               placeholder="1"
               disabled={isPublishing}
             />
@@ -304,7 +305,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </Typography>
         <SettingsSectionContent>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary">FCFS</Badge>
+            <Badge variant="secondary">{labels('firstComeFirstServed')}</Badge>
             <Typography as="p" className="text-sm text-muted-foreground">
               {ui('fcfsIsARaceTheServiceAnswersInstantly')}
             </Typography>
@@ -358,7 +359,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
             <RequiredToPublishSummary
               items={publishIssues.map(({ field, label, message }) => ({
                 id: field,
-                label,
+                label: DROP_STUDIO_FIELD_LABELS[field] ? labels(label) : label,
                 description: message,
                 onSelect: () => scrollToDropStudioField(field),
               }))}
@@ -382,14 +383,14 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
 }
 
 const DROP_STUDIO_FIELD_LABELS: Record<string, string> = {
-  title: 'Drop title',
-  description: 'Description',
-  listingIds: 'Listings',
-  startsAtLocal: 'Launch time',
-  endsAtLocal: 'End time',
-  totalQuantity: 'Total quantity',
-  perBuyerLimit: 'Per-buyer limit',
-  stockDisplay: 'Stock display',
+  title: 'dropTitle',
+  description: 'description',
+  listingIds: 'listings',
+  startsAtLocal: 'launchTime',
+  endsAtLocal: 'endTime',
+  totalQuantity: 'totalQuantity',
+  perBuyerLimit: 'perBuyerLimit',
+  stockDisplay: 'stockDisplay',
 };
 
 function getDropPublishIssues(
@@ -424,15 +425,14 @@ function DropStudioPublishTruths({ studio }: { studio: UseDropStudioResult }) {
   const ui = useTranslations('DropStudioComposer');
   const { publishStatus, publishedDropId } = studio;
   if (publishStatus.record === 'idle' || publishStatus.record === 'publishing') return null;
-  const statusLabel = publishStatus.record === 'ok' && publishStatus.sync === 'ok' ? ui('scheduled') : ui('draft');
+  const isScheduled = publishStatus.record === 'ok' && publishStatus.sync === 'ok';
+  const statusLabel = isScheduled ? ui('scheduled') : ui('draft');
   return (
     <div className="flex flex-col gap-2 rounded-md p-4" role="status">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={statusLabel === 'Scheduled' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
+        <Badge variant={isScheduled ? 'secondary' : 'outline'}>{statusLabel}</Badge>
         <Typography as="p" className="text-sm text-muted-foreground">
-          {statusLabel === 'Scheduled'
-            ? ui('theDropIsRegisteredAndWaitingForThe')
-            : ui('theDropIsNotRegisteredWithTheService')}
+          {isScheduled ? ui('theDropIsRegisteredAndWaitingForThe') : ui('theDropIsNotRegisteredWithTheService')}
         </Typography>
       </div>
       <details className="rounded-md p-3">
@@ -545,6 +545,7 @@ function DropStudioScheduleField({
   disabled: boolean;
 }) {
   const ui = useTranslations('DropStudioComposer');
+  const locale = useLocale();
   const parsedMs = value.trim() === '' ? Number.NaN : Date.parse(value);
   const error = form.formState.errors[name];
   return (
@@ -578,7 +579,7 @@ function DropStudioScheduleField({
       />
       {!Number.isNaN(parsedMs) && (
         <Typography as="p" className="text-xs text-muted-foreground">
-          {ui('local')} {new Date(parsedMs).toLocaleString()} {ui('utc')}{' '}
+          {ui('local')} {new Date(parsedMs).toLocaleString(locale)} {ui('utc')}{' '}
           {new Date(parsedMs).toISOString().replace('T', ' ').slice(0, 16)}
         </Typography>
       )}

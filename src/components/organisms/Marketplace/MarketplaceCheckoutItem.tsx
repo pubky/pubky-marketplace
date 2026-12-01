@@ -23,6 +23,7 @@ export function MarketplaceCheckoutItem({
 }) {
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceCheckoutItem');
+  const orders = useTranslations('MarketplaceOffers');
   const coverUrl = useMarketplaceOrderItemMedia(line.listingAggregateId);
   const listing = parseListingAggregateId(line.listingAggregateId);
   const variantDetails = line.variantOptions?.map(({ name, value }) => `${name}: ${value}`);
@@ -33,7 +34,7 @@ export function MarketplaceCheckoutItem({
       inset
       title={line.title}
       href={orderHref ?? listingHref}
-      linkLabel={orderHref ? 'View order' : undefined}
+      linkLabel={orderHref ? orders('viewOrder') : undefined}
       details={
         orderHref && listingHref ? (
           <Link href={listingHref} overrideDefaults className="underline-offset-4 hover:text-brand hover:underline">

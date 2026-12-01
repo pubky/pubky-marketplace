@@ -36,12 +36,12 @@ export interface MarketplaceDropProps {
 }
 
 const DISPLAY_STATE_BADGES: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
-  unregistered: { label: 'Announced · not registered yet', variant: 'outline' },
-  announced: { label: 'Announced', variant: 'secondary' },
-  live: { label: 'Live', variant: 'default' },
-  ended_sold_out: { label: 'Sold out', variant: 'outline' },
-  ended_closed: { label: 'Ended', variant: 'outline' },
-  ended_cancelled: { label: 'Cancelled by seller', variant: 'outline' },
+  unregistered: { label: 'announcedNotRegisteredYet', variant: 'outline' },
+  announced: { label: 'announced', variant: 'secondary' },
+  live: { label: 'live', variant: 'default' },
+  ended_sold_out: { label: 'soldOut', variant: 'outline' },
+  ended_closed: { label: 'ended', variant: 'outline' },
+  ended_cancelled: { label: 'cancelledBySeller', variant: 'outline' },
 };
 
 /**
@@ -54,6 +54,7 @@ const DISPLAY_STATE_BADGES: Record<string, { label: string; variant: 'default' |
  */
 export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
   const productText = useTranslations('ProductCopy');
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceDrop');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -150,7 +151,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
-          {stateBadge && <Badge variant={stateBadge.variant}>{stateBadge.label}</Badge>}
+          {stateBadge && <Badge variant={stateBadge.variant}>{labels(stateBadge.label)}</Badge>}
           {projection && <DropStockDisplay projection={projection} />}
           <Badge variant="secondary">
             <Users className="mr-1 size-3" />
@@ -208,7 +209,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
           startsAt={projection?.startsAt ?? record.startsAt}
           endsAt={projection?.endsAt ?? record.endsAt ?? null}
           clockOffsetMs={drop.clockOffsetMs}
-          phaseLabel={projection ? 'Starts in' : 'Starts in (estimate)'}
+          phaseLabel={projection ? labels('startsIn') : labels('startsInEstimate')}
         />
       )}
 
@@ -239,7 +240,7 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
               startsAt={projection.startsAt}
               endsAt={projection.endsAt}
               clockOffsetMs={drop.clockOffsetMs}
-              phaseLabel="Ends in"
+              phaseLabel={labels('endsIn')}
             />
           )}
           <DropClaimPanel

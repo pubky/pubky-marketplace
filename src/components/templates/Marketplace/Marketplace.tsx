@@ -53,6 +53,7 @@ export function Marketplace({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('Marketplace');
+  const filters = useTranslations('MarketplaceFilters');
   const router = useRouter();
   const { requireAuth } = useRequireAuth();
   const sellingAccess = useMarketplaceSellingAccess();
@@ -191,12 +192,12 @@ export function Marketplace({
                 </Heading>
                 <div className="relative mt-6 hidden w-full gap-6 sm:grid sm:grid-cols-3">
                   {[
-                    { icon: Gavel, label: ui('fairAuctions'), detail: 'Verified bids. Clear outcomes.' },
-                    { icon: ShieldCheck, label: ui('signedByOwner'), detail: 'Listings remain tied to a pubky.' },
+                    { icon: Gavel, label: ui('fairAuctions'), detail: ui('verifiedBidSummary') },
+                    { icon: ShieldCheck, label: ui('signedByOwner'), detail: ui('signedListingSummary') },
                     {
                       icon: ArrowRight,
                       label: ui('localFirst'),
-                      detail: 'Browser cached catalog records.',
+                      detail: ui('localCatalogSummary'),
                     },
                   ].map(({ icon: Icon, label, detail }) => (
                     <Card key={label} className="flex-row items-start gap-4 rounded-md bg-background p-6">
@@ -250,7 +251,7 @@ export function Marketplace({
                   className="shrink-0 text-xs font-medium whitespace-nowrap text-muted-foreground"
                   aria-live="polite"
                 >
-                  {resultCount.toLocaleString('en-US')} {resultCount === 1 ? ui('item') : ui('items')}
+                  {filters('itemCount', { count: resultCount })}
                 </span>
                 <MarketplaceSavedSearches />
               </div>

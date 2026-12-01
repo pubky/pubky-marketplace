@@ -8,6 +8,8 @@
 4. Write each sentence as one ICU message so a locale can move the subject, amount or link. Preserve argument types, rich-text tag names, select values and exact-count cases with distinct behavior. Choose plural categories for the target language. Use the existing locale formatters for dates, prices and counts.
 5. Run `npm test -- src/i18n` and the affected component tests. Read the changed flow in all five locales, with realistic values in each changed state. For counts try 0, 1 and 2. For amounts try a decimal price and check the currency and separators. Check long buttons at mobile width and the accessible names of icon-only actions. Mention new terminology decisions, their sources and any unverified flow in the PR.
 
+Follow each visible label back to its source, including taxonomy data, filter options, status maps and payment helpers. Switch languages on the rendered screen and open its menus on desktop and mobile. Check that the selection, price, payment state and current route survive the change. Guests use the language control in navigation. On phones, both navigation and account settings present the choices in a bottom sheet.
+
 ## Regional wording
 
 Use existing Marketplace catalogs for established terms. For vocabulary shared with the social app, consult `docs/localization.md` on the current App branch. [Pubky App repository](https://github.com/pubky/pubky-app) · [Glossary used for this rollout](https://github.com/pubky/pubky-app/blob/ac49ae3105137eb0e0b4ad7fe7ec94b7169c10eb/docs/localization.md#shared-vocabulary-for-review)

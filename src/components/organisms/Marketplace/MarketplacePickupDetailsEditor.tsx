@@ -25,13 +25,13 @@ import { MarketplaceAddressFields } from '@/molecules/MarketplaceAddressFields/M
 import { SETTINGS_SECTION_CONTENT_CLASSNAME } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
 
 const WEEKDAY_OPTIONS = [
-  { value: 'mon', label: 'Mondays' },
-  { value: 'tue', label: 'Tuesdays' },
-  { value: 'wed', label: 'Wednesdays' },
-  { value: 'thu', label: 'Thursdays' },
-  { value: 'fri', label: 'Fridays' },
-  { value: 'sat', label: 'Saturdays' },
-  { value: 'sun', label: 'Sundays' },
+  { value: 'mon', label: 'mondays' },
+  { value: 'tue', label: 'tuesdays' },
+  { value: 'wed', label: 'wednesdays' },
+  { value: 'thu', label: 'thursdays' },
+  { value: 'fri', label: 'fridays' },
+  { value: 'sat', label: 'saturdays' },
+  { value: 'sun', label: 'sundays' },
 ] as const;
 
 /**
@@ -298,6 +298,7 @@ function PickupAvailabilityFields({
   editor: ReturnType<typeof usePickupDetailsForm>;
   disabled: boolean;
 }) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplacePickupDetailsEditor');
   const windows = useFieldArray({ control: editor.form.control, name: PICKUP_DETAILS_FORM_FIELDS.WINDOWS });
   const mode = editor.form.watch(PICKUP_DETAILS_FORM_FIELDS.AVAILABILITY_MODE);
@@ -349,7 +350,7 @@ function PickupAvailabilityFields({
                         <SelectContent>
                           {WEEKDAY_OPTIONS.map((option) => (
                             <SelectItem key={option.value} value={option.value}>
-                              {option.label}
+                              {labels(option.label)}
                             </SelectItem>
                           ))}
                         </SelectContent>

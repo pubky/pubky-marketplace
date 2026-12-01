@@ -36,6 +36,7 @@ export type MarketplaceOfferCheckoutResult =
 
 export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | void) {
   const productText = useTranslations('ProductCopy');
+  const flow = useTranslations('CommerceFlow');
   const ui = useTranslations('useMarketplaceOfferCheckout');
   const submittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -129,7 +130,7 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
             variant: 'error',
             description:
               marketplaceRegionRefusalMessage(response.error) ??
-              marketplaceOfferCheckoutFailureMessage(response.error.code),
+              marketplaceOfferCheckoutFailureMessage(response.error.code, flow),
           });
           return { ok: false, code: response.error.code };
         }

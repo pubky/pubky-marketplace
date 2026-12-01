@@ -123,8 +123,8 @@ export function isReviewWindowClosedRefusal(response: unknown): boolean {
 }
 
 /** A review date as the Shop shows it (UTC, so every device reads the same day). */
-export function formatReviewDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
+export function formatReviewDate(iso: string, locale = 'en-US'): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(iso),
   );
 }

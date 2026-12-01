@@ -19,16 +19,8 @@ import { cn } from '@/libs/utils/utils';
 const ANY = 'any';
 const TRIGGER_CLASS = cn(secondarySelectClasses('sm'), 'max-w-64 text-xs');
 
-const STATE_LABELS: Record<string, string> = { active: 'Active', paused: 'Paused', ended: 'Ended', removed: 'Removed' };
-const SORT_LABELS: Record<ListingSortKey, string> = {
-  created: 'Date listed',
-  title: 'Title',
-  price: 'Price',
-  inventory: 'Inventory',
-  state: 'State',
-};
-
-export const stateLabel = (state: string) => STATE_LABELS[state] ?? state;
+const STATE_LABELS: Record<string, string> = { active: 'active', paused: 'paused', ended: 'ended', removed: 'removed' };
+const SORT_KEYS: readonly ListingSortKey[] = ['created', 'title', 'price', 'inventory', 'state'];
 
 interface FilterSelectProps {
   label: string;
@@ -65,6 +57,7 @@ export interface MarketplaceListingFilterBarProps {
 }
 
 export function MarketplaceListingFilterBar({ table, counts, states, sourcesReady }: MarketplaceListingFilterBarProps) {
+  const labels = useTranslations('MarketplaceUiLabels');
   const ui = useTranslations('MarketplaceListingTableControls');
   const { query, update } = table;
   const sortValue = `${query.sort}:${query.dir}`;
@@ -89,7 +82,11 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
           label={ui('state')}
           value={query.state}
           onChange={(state) => update({ state })}
-          options={states.map((state) => ({ value: state, label: stateLabel(state), count: counts.state[state] ?? 0 }))}
+          options={states.map((state) => ({
+            value: state,
+            label: STATE_LABELS[state] ? labels(STATE_LABELS[state]) : state,
+            count: counts.state[state] ?? 0,
+          }))}
         />
         <FilterSelect
           label={ui('format')}
@@ -141,10 +138,10 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">
-            {(Object.keys(SORT_LABELS) as ListingSortKey[]).flatMap((sort) =>
+            {SORT_KEYS.flatMap((sort) =>
               (['asc', 'desc'] as const).map((dir) => (
                 <SelectItem key={`${sort}:${dir}`} value={`${sort}:${dir}`}>
-                  {sortOptionLabel(sort, dir)}
+                  {labels(sortOptionLabel(sort, dir))}
                 </SelectItem>
               )),
             )}
@@ -162,11 +159,11 @@ export function MarketplaceListingFilterBar({ table, counts, states, sourcesRead
 }
 
 function sortOptionLabel(sort: ListingSortKey, dir: 'asc' | 'desc'): string {
-  if (sort === 'created') return dir === 'desc' ? 'Newest first' : 'Oldest first';
-  if (sort === 'title') return dir === 'asc' ? 'Title A to Z' : 'Title Z to A';
-  if (sort === 'price') return dir === 'asc' ? 'Price low to high' : 'Price high to low';
-  if (sort === 'inventory') return dir === 'asc' ? 'Inventory low to high' : 'Inventory high to low';
-  return dir === 'asc' ? 'State (active first)' : 'State (active last)';
+  if (sort === 'created') return dir === 'desc' ? 'newestFirst' : 'oldestFirst';
+  if (sort === 'title') return dir === 'asc' ? 'titleAToZ' : 'titleZToA';
+  if (sort === 'price') return dir === 'asc' ? 'priceLowToHigh' : 'priceHighToLow';
+  if (sort === 'inventory') return dir === 'asc' ? 'inventoryLowToHigh' : 'inventoryHighToLow';
+  return dir === 'asc' ? 'stateActiveFirst' : 'stateActiveLast';
 }
 
 export interface SortableHeaderProps {

@@ -16,8 +16,8 @@ import { usdtRefundCap, usdtRefundCapMinor } from './usdt-refund';
  */
 export const BITCOIN_PAYMENT_CODE_MIN_SATS = 1;
 
-export function bitcoinPaymentCodeCheckoutNote(api: PaykitServerApi): string | null {
-  return api === 'fork' ? 'Bitcoin payments include an extra ₿1–₿999 to help the seller match your payment.' : null;
+export function hasBitcoinPaymentCode(api: PaykitServerApi): boolean {
+  return api === 'fork';
 }
 
 export const BITCOIN_PAYMENT_CODE_EXPLANATION = 'The payment code helps the seller match your payment.';

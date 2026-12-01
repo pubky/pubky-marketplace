@@ -1,7 +1,7 @@
 'use client';
 
 import { LoaderCircle } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
@@ -12,9 +12,9 @@ import type {
   SellerPaymentResolutionForm,
   SellerPaymentResolutionSubmission,
 } from '@/hooks/useMarketplaceSellerPaymentReview/useMarketplaceSellerPaymentReviewForm';
+import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
 import {
   isUsdtResolutionReferenceInput,
-  USDT_PAYMENT_REVIEW_COPY,
   usdtReviewRefundAddress,
   usdtReviewTotalLine,
 } from '@/libs/commerce/usdt-payment-review';
@@ -51,10 +51,13 @@ export function SellerUsdtResolutionReview({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtPaymentReview');
+  const paymentText = useTranslations('MarketplacePaymentStatusCard');
+  const flow = useTranslations('CommerceFlow');
+  const locale = useLocale();
   const outcome = form.watch('outcome');
   const refundReference = form.watch('externalRefundReference') ?? '';
   const refundAddress = usdtReviewRefundAddress(order);
-  const totalLine = usdtReviewTotalLine(order);
+  const totalLine = usdtReviewTotalLine(order, locale);
   const validRefundReference = isUsdtResolutionReferenceInput(refundReference);
   const refundBlocked = outcome === 'refunded' && (refundAddress === null || !validRefundReference);
   const canResolve = !isSubmitting && (allowPaid || outcome !== 'paid') && !refundBlocked;
@@ -71,7 +74,10 @@ export function SellerUsdtResolutionReview({
         {productText('thisPaymentIsHeldForManualReviewChooseAn')}
       </Typography>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
-        <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? 'Not provided'} />
+        <ReviewFact
+          label={ui('manualReviewEntered')}
+          value={formatOrderInstant(enteredAt, locale) ?? paymentText('notProvided')}
+        />
         <ReviewFact label={productText('orderTotal')} value={totalLine} testId="usdt-resolution-total" />
       </dl>
       <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-outcome">
@@ -109,12 +115,12 @@ export function SellerUsdtResolutionReview({
               className="text-sm text-warning-foreground"
               data-testid="usdt-resolution-no-address"
             >
-              {USDT_PAYMENT_REVIEW_COPY.refundAddressMissing}
+              {flow('refundAddressMissing')}
             </Typography>
           )}
           {refundAddress && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              {USDT_PAYMENT_REVIEW_COPY.refundHint}
+              {flow('refundHint')}
             </Typography>
           )}
           <Controller
@@ -122,7 +128,7 @@ export function SellerUsdtResolutionReview({
             name="externalRefundReference"
             render={({ field }) => (
               <label className="grid gap-1 text-sm" htmlFor="usdt-refund-reference">
-                {USDT_PAYMENT_REVIEW_COPY.referenceLabel}
+                {flow('referenceLabel')}
                 <Input
                   theme="dashed"
                   {...field}
@@ -145,7 +151,7 @@ export function SellerUsdtResolutionReview({
               className="text-sm text-warning-foreground"
               data-testid="usdt-resolution-reference-error"
             >
-              {USDT_PAYMENT_REVIEW_COPY.referenceError}
+              {flow('referenceError')}
             </Typography>
           )}
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-resolution-recorded-note">

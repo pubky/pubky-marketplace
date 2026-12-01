@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LANGUAGE_COOKIE } from '@/i18n/locales';
@@ -16,19 +16,42 @@ describe('Language selector in Settings', () => {
     vi.unstubAllGlobals();
   });
 
-  it('distinguishes both Portuguese variants and persists a manual choice at the origin root', () => {
+  it.each([false, true])('persists a choice at the origin root (compact guest control: %s)', (compact) => {
     vi.stubGlobal('BroadcastChannel', undefined);
     render(
       <NextIntlClientProvider locale="pt-PT" messages={portuguese} timeZone="UTC">
-        <LanguageSelector />
+        <LanguageSelector compact={compact} />
       </NextIntlClientProvider>,
     );
     const trigger = screen.getByRole('combobox', { name: 'Selecionar idioma' });
-    expect(trigger).toHaveTextContent('Português (Portugal)');
+    if (!compact) expect(trigger).toHaveTextContent('Português (Portugal)');
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const options = screen.getAllByRole('option');
+    expect(
+      options.map((option) => option.querySelector('[lang]')?.previousElementSibling?.textContent).filter(Boolean),
+    ).toEqual(['🇺🇸', '🇧🇷', '🇵🇹', '🇪🇸', '🇹🇷', '🇮🇩']);
+    expect(screen.getByRole('option', { name: 'Português (Brasil)' })).toHaveClass('cursor-pointer');
+    expect(trigger).toHaveClass('cursor-pointer');
     fireEvent.click(screen.getByRole('option', { name: 'Português (Brasil)' }));
     expect(document.cookie).toContain(LANGUAGE_COOKIE + '=pt-BR');
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it.each([false, true])('opens a phone sheet and marks the active language (compact: %s)', (compact) => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('BroadcastChannel', undefined);
+    render(
+      <NextIntlClientProvider locale="pt-PT" messages={portuguese} timeZone="UTC">
+        <LanguageSelector compact={compact} />
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar idioma' }));
+    const sheet = screen.getByRole('dialog', { name: 'Selecionar idioma' });
+    expect(within(sheet).getByRole('button', { name: 'Português (Portugal)', pressed: true })).toHaveTextContent('🇵🇹');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Türkçe' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.cookie).toContain(LANGUAGE_COOKIE + '=tr');
     expect(refresh).toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { marketplaceListingProjectionSchema } from '@/core/services/marketplace/marketplace-projections';
 import { serviceListingProjectionWire as serviceListingSample } from '@/test/fixtures/commerce/listing-projection.wire';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   awaitsSellerRelease,
   bindOrderDigitalLine,
@@ -349,13 +350,19 @@ describe('digital checkout contract (§3 "Checkout", §6 B4, B5, F1–F3)', () =
 
 describe('digital checkout lines (§3 "Checkout")', () => {
   it('says how each kind arrives, and when a line cannot be bought yet', () => {
-    expect(digitalCheckoutLineLabel('file')).toBe('Digital delivery · Instant download');
-    expect(digitalCheckoutLineLabel('link')).toBe('Digital delivery · Instant access');
-    expect(digitalCheckoutLineLabel('text')).toBe('Digital delivery · Instant access');
-    expect(digitalCheckoutLineLabel('email')).toBe('Digital delivery · Emailed by the seller after payment');
-    expect(digitalCheckoutLineLabel('message')).toBe('Digital delivery · Sent by the seller in messages after payment');
-    expect(digitalCheckoutLineLabel(null)).toBe("The seller hasn't finished setting up delivery for this item.");
-    expect(digitalCheckoutLineLabel(undefined)).toBe('Digital delivery');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'file')).toBe('Digital delivery · Instant download');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'link')).toBe('Digital delivery · Instant access');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'text')).toBe('Digital delivery · Instant access');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'email')).toBe(
+      'Digital delivery · Emailed by the seller after payment',
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'message')).toBe(
+      'Digital delivery · Sent by the seller in messages after payment',
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, null)).toBe(
+      "The seller hasn't finished setting up delivery for this item.",
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, undefined)).toBe('Digital delivery');
   });
 
   it('carries the design copy for the email field and consent lines', () => {
