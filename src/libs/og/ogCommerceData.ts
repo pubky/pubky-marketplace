@@ -33,15 +33,15 @@ import { fetchImageAsDataUriResult, type OgMediaFetchResult, resetOgImageDecodeS
  */
 export const OG_COMMERCE_REVALIDATE = 300;
 export const OG_COMMERCE_CACHE_TTL_MS = OG_COMMERCE_REVALIDATE * 1_000;
-export const OG_COMMERCE_NOT_FOUND_TTL_MS = 60_000;
+const OG_COMMERCE_NOT_FOUND_TTL_MS = 60_000;
 export const OG_COMMERCE_CACHE_MAX_ENTRIES = 500;
-export const OG_COMMERCE_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+const OG_COMMERCE_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 export const OG_RECORD_MAX_BYTES = 256 * 1024;
 export const OG_RECORD_MAX_JSON_DEPTH = 32;
-export const OG_RECORD_MAX_JSON_NODES = 10_000;
-export const OG_MEDIA_CACHE_MAX_ENTRIES = 50;
+const OG_RECORD_MAX_JSON_NODES = 10_000;
+const OG_MEDIA_CACHE_MAX_ENTRIES = 50;
 export const OG_MEDIA_CACHE_MAX_ENTRY_BYTES = 1024 * 1024;
-export const OG_MEDIA_CACHE_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
+const OG_MEDIA_CACHE_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
 export interface BoundedTtlCacheOptions {
   maxEntries: number;

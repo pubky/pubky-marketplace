@@ -187,7 +187,37 @@ describe('fetchMarketplaceCatalogForSsr', () => {
 
       expect(catalog).toHaveLength(7);
       expect(shops).toHaveLength(6);
-      expect(CATALOG_SHOP_FETCH_TIMEOUT_MS).toBe(1_200);
+      expect(CATALOG_SHOP_FETCH_TIMEOUT_MS).toBe(3_000);
+    });
+
+    it('preserves shop names when a cold seller lookup takes 2 seconds (within the 3s budget)', async () => {
+      const fixture = createNexusListingDetailsFixture();
+      const shop = createCommerceShopFixture();
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+        const url = String(input);
+        if (url.includes('/v0/stream/listings')) {
+          return Promise.resolve(
+            new Response(JSON.stringify([fixture]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          setTimeout(
+            () =>
+              resolve(
+                new Response(JSON.stringify(shop), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+              ),
+            2_000,
+          );
+        });
+      });
+
+      const pending = fetchMarketplaceCatalogForSsr();
+      await vi.advanceTimersByTimeAsync(2_000);
+      const { listings, shops } = await pending;
+
+      expect(listings).toHaveLength(1);
+      expect(shops).toHaveLength(1);
+      expect(shops[0]?.name).toBe(shop.name);
     });
   });
 

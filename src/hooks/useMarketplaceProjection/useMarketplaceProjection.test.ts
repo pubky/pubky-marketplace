@@ -7,7 +7,11 @@ import type { MarketplaceListingProjection } from '@/services/marketplace/market
 import { marketplaceSessionRequired } from '@/services/marketplace/marketplace-approval-failure';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
-import { MAX_LISTING_SYNC_ATTEMPTS, useMarketplaceProjection } from './useMarketplaceProjection';
+import {
+  LISTING_SYNC_COOLDOWN_MS,
+  MAX_LISTING_SYNC_ATTEMPTS,
+  useMarketplaceProjection,
+} from './useMarketplaceProjection';
 
 const config = vi.hoisted(() => ({
   mode: 'sandbox' as string,
@@ -260,24 +264,56 @@ describe('useMarketplaceProjection', () => {
     expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
   });
 
-  it('bounds listing.sync attempts on unregistered listings across repeated poll ticks', async () => {
+  it('bounds immediate listing.sync retries during cooldown and heals once the cooldown elapses', async () => {
     vi.useFakeTimers();
     vi.spyOn(Logger, 'warn').mockImplementation(() => {});
     try {
       config.mode = 'locks-paykit';
+      const seller = 'y'.repeat(52);
+      const healed = {
+        aggregateId: `listing:${seller}_unregistered`,
+        sellerPubky: seller,
+        listingId: 'unregistered',
+        listingRevision: 1,
+        contentHash: 'c'.repeat(64),
+        serverRevision: 1,
+        state: 'available',
+        availableQuantity: 1,
+        reservedQuantity: 0,
+        unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+        saleFormat: 'fixed_price',
+        fulfillmentMethods: ['shipping'],
+        auction: null,
+      };
       vi.mocked(CommerceController.getMarketplaceListingProjection).mockResolvedValue(null);
       vi.mocked(CommerceController.syncListingRegistration).mockResolvedValue({
         ok: false,
         error: { code: 'NOT_FOUND', message: 'missing' },
       } as never);
 
-      renderHook(() => useMarketplaceProjection('y'.repeat(52), 'unregistered'));
+      const { result } = renderHook(() => useMarketplaceProjection(seller, 'unregistered'));
       await act(async () => vi.advanceTimersByTimeAsync(0));
       expect(CommerceController.syncListingRegistration).toHaveBeenCalledTimes(1);
 
-      // Advance through many poll cycles: sync attempts stay bounded at MAX_LISTING_SYNC_ATTEMPTS.
-      await act(async () => vi.advanceTimersByTimeAsync(600_000));
+      // Second poll exhausts the initial immediate burst and enters cooldown.
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
       expect(CommerceController.syncListingRegistration).toHaveBeenCalledTimes(MAX_LISTING_SYNC_ATTEMPTS);
+
+      // Subsequent ticks and focus events during the cooldown window do NOT spam listing.sync.
+      window.dispatchEvent(new Event('focus'));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(CommerceController.syncListingRegistration).toHaveBeenCalledTimes(MAX_LISTING_SYNC_ATTEMPTS);
+
+      // Service recovers; once LISTING_SYNC_COOLDOWN_MS elapses, the next poll runs a sync and heals the projection.
+      vi.mocked(CommerceController.syncListingRegistration).mockResolvedValueOnce({ ok: true, revision: 1 } as never);
+      vi.mocked(CommerceController.getMarketplaceListingProjection)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(healed as never);
+
+      await act(async () => vi.advanceTimersByTimeAsync(LISTING_SYNC_COOLDOWN_MS));
+      expect(CommerceController.syncListingRegistration).toHaveBeenCalledTimes(MAX_LISTING_SYNC_ATTEMPTS + 1);
+      expect(result.current.projection).toMatchObject({ listingId: 'unregistered', serverRevision: 1 });
+      expect(result.current.error).toBeNull();
     } finally {
       vi.useRealTimers();
     }

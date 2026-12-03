@@ -112,7 +112,7 @@ import { MarketplaceSessionService } from './marketplace-session';
 /** In-memory TTL for public `GET /health` capability responses. */
 export const HEALTH_CACHE_TTL_MS = 20_000;
 /** Bounded timeout for a single `GET /health` read so a hung socket cannot wedge the single-flight slot. */
-export const HEALTH_REQUEST_TIMEOUT_MS = 10_000;
+const HEALTH_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
  * Command kinds the durable Rust service implements (its envelope contract

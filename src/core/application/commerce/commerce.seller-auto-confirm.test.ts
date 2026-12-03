@@ -37,7 +37,10 @@ describe('CommerceApplication.autoConfirmSellerPayments', () => {
   });
 
   function stubService() {
-    vi.spyOn(MarketplaceGatewayService, 'getOrders').mockResolvedValue([bitcoin, paypal, short, unrelated]);
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({
+      orders: [bitcoin, paypal, short, unrelated],
+      parseErrors: [],
+    });
     const full = new Map([
       [bitcoin.id, { ...bitcoin, paykitObservation: { amountMatched: true, disappeared: false } }],
       [paypal.id, paypal],
@@ -70,7 +73,7 @@ describe('CommerceApplication.autoConfirmSellerPayments', () => {
 
   it('releases a digital purchase in the same confirmation', async () => {
     const { confirmPaykit } = stubService();
-    vi.spyOn(MarketplaceGatewayService, 'getOrders').mockResolvedValue([bitcoin]);
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({ orders: [bitcoin], parseErrors: [] });
     vi.spyOn(MarketplaceGatewayService, 'getOrder').mockResolvedValue({
       ...bitcoin,
       fulfillment: 'digital',
@@ -123,5 +126,45 @@ describe('CommerceApplication.autoConfirmSellerPayments', () => {
 
     await expect(result).resolves.toEqual([]);
     expect(confirmPaypal).not.toHaveBeenCalled();
+  });
+
+  it('reports whether any open seller-confirmed orders remain at the end of a pass', async () => {
+    const summary = vi.fn();
+    stubService();
+    // `short` stays unconfirmed while `bitcoin` and `paypal` confirm -> remaining seller-confirmed order exists.
+    await CommerceApplication.autoConfirmSellerPayments(SELLER, () => true, live, summary);
+    expect(summary).toHaveBeenLastCalledWith({ checkedOrders: true, hasRemainingSellerConfirmed: true });
+
+    // Once only `bitcoin` (which confirms) and `unrelated` (already paid) exist -> zero remaining.
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({
+      orders: [bitcoin, unrelated],
+      parseErrors: [],
+    });
+    await CommerceApplication.autoConfirmSellerPayments(SELLER, () => true, live, summary);
+    expect(summary).toHaveBeenLastCalledWith({ checkedOrders: true, hasRemainingSellerConfirmed: false });
+
+    // Non-empty parseErrors keep hasRemainingSellerConfirmed true even when zero parsed seller-confirmed rows remain,
+    // while still confirming any valid parsed row on that same pass.
+    const malformedRowError = {
+      kind: 'parse_error' as const,
+      index: 0,
+      orderId: '00000000-0000-4000-8000-000000000099',
+      issues: [{ path: 'orders[0].state', message: 'invalid' }],
+    };
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({
+      orders: [],
+      parseErrors: [malformedRowError],
+    });
+    await expect(CommerceApplication.autoConfirmSellerPayments(SELLER, () => true, live, summary)).resolves.toEqual([]);
+    expect(summary).toHaveBeenLastCalledWith({ checkedOrders: true, hasRemainingSellerConfirmed: true });
+
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({
+      orders: [bitcoin],
+      parseErrors: [malformedRowError],
+    });
+    await expect(CommerceApplication.autoConfirmSellerPayments(SELLER, () => true, live, summary)).resolves.toEqual([
+      bitcoin.id,
+    ]);
+    expect(summary).toHaveBeenLastCalledWith({ checkedOrders: true, hasRemainingSellerConfirmed: true });
   });
 });

@@ -1699,9 +1699,17 @@ export class CommerceController {
    * order ids it confirmed; a signed-out or opted-out session confirms nothing,
    * and so does any seller other than the store seller signed in to a store.
    */
-  static async autoConfirmSellerPayments(): Promise<string[]> {
-    if (!this.sellsHere() || !isDurableCommerceMode(getCommerceAdapterMode())) return [];
-    if (!CommerceApplication.hasActiveMarketplaceSession()) return [];
+  static async autoConfirmSellerPayments(options?: {
+    onPassComplete?: (summary: { checkedOrders: boolean; hasRemainingSellerConfirmed: boolean }) => void;
+  }): Promise<string[]> {
+    if (!this.sellsHere() || !isDurableCommerceMode(getCommerceAdapterMode())) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
+    if (!CommerceApplication.hasActiveMarketplaceSession()) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
     const pubky = useAuthStore.getState().currentUserPubky;
     const scope = captureAuthScope();
     const isEnabled = () =>
@@ -1709,15 +1717,18 @@ export class CommerceController {
       !scope.aborted &&
       useAuthStore.getState().currentUserPubky === pubky &&
       useSellerPaymentConfirmStore.getState().autoConfirmByPubky[pubky] !== false;
-    if (!pubky || !isEnabled()) return [];
-    if ((await CommerceApplication.fetchPaymentConfirmationMode()) !== 'seller') return [];
-    if (!isEnabled()) return [];
+    if (!pubky || !isEnabled()) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
     const pass = new AbortController();
     const deadline = setTimeout(() => pass.abort(), SELLER_AUTO_CONFIRM_PASS_TIMEOUT_MS);
     const endPass = () => pass.abort();
     scope.addEventListener('abort', endPass, { once: true });
     try {
-      return await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal);
+      return options?.onPassComplete
+        ? await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal, options.onPassComplete)
+        : await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal);
     } finally {
       clearTimeout(deadline);
       scope.removeEventListener('abort', endPass);

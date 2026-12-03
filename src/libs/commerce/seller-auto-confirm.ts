@@ -62,13 +62,27 @@ export function autoConfirmableRail(order: AutoConfirmOrder, sellerPubky: string
 }
 
 /**
+ * Whether `order` is an open order of `sellerPubky` frozen in seller-confirmed
+ * payment mode. Even after a deployment switches its default to `automatic`,
+ * earlier orders keep their frozen `paymentConfirmation === 'seller'` until
+ * paid or closed.
+ */
+export function isOpenSellerConfirmedOrder(order: AutoConfirmOrder, sellerPubky: string): boolean {
+  return (
+    order.sellerPubky === sellerPubky &&
+    order.state === 'pending_payment' &&
+    !order.receiptId &&
+    order.paymentConfirmation === 'seller'
+  );
+}
+
+/**
  * Whether a list row may be waiting for the seller. List rows can omit the
  * seller-only observation, so a candidate is re-read in full before any
  * confirmation.
  */
 export function mayAwaitSellerConfirmation(order: AutoConfirmOrder, sellerPubky: string): boolean {
-  if (order.sellerPubky !== sellerPubky || order.state !== 'pending_payment') return false;
-  if (order.paymentConfirmation !== 'seller') return false;
+  if (!isOpenSellerConfirmedOrder(order, sellerPubky)) return false;
   return (
     order.paykitRequestState === 'awaiting_seller_confirmation' ||
     (order.paymentMethod === 'paypal' && Boolean(order.gatewayPaymentSeenAt))

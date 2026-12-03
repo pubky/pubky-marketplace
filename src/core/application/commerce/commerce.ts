@@ -148,6 +148,7 @@ import type { MarketplaceReviewSortParam } from '@/libs/commerce/review-sort';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
 import {
   autoConfirmableRail,
+  isOpenSellerConfirmedOrder,
   mayAwaitSellerConfirmation,
   SELLER_AUTO_CONFIRM_REASON,
 } from '@/libs/commerce/seller-auto-confirm';
@@ -2019,8 +2020,12 @@ export class CommerceApplication {
     sellerPubky: string,
     isStillEnabled: () => boolean,
     signal: AbortSignal,
+    onPassComplete?: (summary: { checkedOrders: boolean; hasRemainingSellerConfirmed: boolean }) => void,
   ): Promise<string[]> {
-    const orders = await MarketplaceGatewayService.getOrders(sellerPubky, { signal });
+    const { orders, parseErrors } = await MarketplaceGatewayService.getOrderList(sellerPubky, { signal });
+    const openSellerConfirmedIds = new Set(
+      orders.filter((row) => isOpenSellerConfirmedOrder(row, sellerPubky)).map((row) => row.id),
+    );
     const confirmed: string[] = [];
     for (const row of orders) {
       if (signal.aborted) break;
@@ -2044,6 +2049,7 @@ export class CommerceApplication {
           continue;
         }
         confirmed.push(row.id);
+        openSellerConfirmedIds.delete(row.id);
       } catch (error) {
         Logger.warn('Automatic seller payment confirmation failed; the order stays with the seller', {
           orderId: row.id,
@@ -2051,6 +2057,10 @@ export class CommerceApplication {
         });
       }
     }
+    onPassComplete?.({
+      checkedOrders: true,
+      hasRemainingSellerConfirmed: openSellerConfirmedIds.size > 0 || parseErrors.length > 0,
+    });
     return confirmed;
   }
 

@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CommerceApplication } from '@/application/commerce/commerce';
 import type { CommerceAdapterMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { SellerPaymentConfirmCoordinator } from '@/coordinators/seller-payment-confirm/seller-payment-confirm';
 import { SELLER_AUTO_CONFIRM_INTERVAL_MS } from '@/libs/commerce/seller-auto-confirm';
 import { Logger } from '@/libs/logger/logger';
+import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import { MarketplaceTransactionService } from '@/services/marketplace/marketplace-transaction';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { createOrderFixture } from '@/test/fixtures/commerce/orders';
 import { mockSession } from '@/test-utils/pubky';
 
 const commerceConfig = vi.hoisted(() => ({ mode: 'locks-paykit' as CommerceAdapterMode }));
@@ -141,10 +144,13 @@ describe('SellerPaymentConfirmCoordinator', () => {
   });
 
   it.each(['automatic', null] as const)(
-    'stays completely inert when paymentConfirmation is %s and stops polling',
+    'runs one drain pass when paymentConfirmation is %s and goes inactive cleanly when zero seller-confirmed orders remain',
     async (mode) => {
       const fetchMode = vi.spyOn(CommerceController, 'fetchPaymentConfirmationMode').mockResolvedValue(mode);
-      const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockResolvedValue([]);
+      const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockImplementation(async (options) => {
+        options?.onPassComplete?.({ checkedOrders: true, hasRemainingSellerConfirmed: false });
+        return [];
+      });
       useAuthStore.getState().init({ session: mockSession(), currentUserPubky: 's'.repeat(52), hasProfile: true });
       const coordinator = SellerPaymentConfirmCoordinator.getInstance();
       await coordinator.setRoute('/marketplace/orders');
@@ -152,13 +158,131 @@ describe('SellerPaymentConfirmCoordinator', () => {
       await flushPromises();
 
       expect(fetchMode).toHaveBeenCalledTimes(1);
-      expect(pass).not.toHaveBeenCalled();
+      expect(pass).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS * 5);
       expect(fetchMode).toHaveBeenCalledTimes(1);
-      expect(pass).not.toHaveBeenCalled();
+      expect(pass).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('drains orders already frozen in seller-confirmed mode even when global paymentConfirmation is automatic, then stops polling', async () => {
+    const seller = 's'.repeat(52);
+    const frozenOrder = createOrderFixture('pending_payment', {
+      id: '00000000-0000-4000-8000-000000000911',
+      sellerPubky: seller,
+      paymentMethod: 'paykit',
+      paymentConfirmation: 'seller',
+      paykitRequestState: 'detected',
+    });
+    const frozenReady = {
+      ...frozenOrder,
+      paykitRequestState: 'awaiting_seller_confirmation' as const,
+      paykitObservation: { amountMatched: true, disappeared: false },
+    };
+    const automaticOrder = createOrderFixture('pending_payment', {
+      id: '00000000-0000-4000-8000-000000000912',
+      sellerPubky: seller,
+      paymentMethod: 'paykit',
+      paymentConfirmation: 'automatic',
+      paykitRequestState: 'awaiting_seller_confirmation',
+    });
+
+    vi.spyOn(CommerceApplication, 'hasActiveMarketplaceSession').mockReturnValue(true);
+    const fetchMode = vi.spyOn(CommerceController, 'fetchPaymentConfirmationMode').mockResolvedValue('automatic');
+    const getOrderList = vi
+      .spyOn(MarketplaceGatewayService, 'getOrderList')
+      .mockResolvedValueOnce({ orders: [frozenOrder, automaticOrder], parseErrors: [] })
+      .mockResolvedValueOnce({ orders: [frozenReady, automaticOrder], parseErrors: [] });
+    vi.spyOn(MarketplaceGatewayService, 'getOrder').mockResolvedValue(frozenReady);
+    const confirmPaykit = vi
+      .spyOn(MarketplaceGatewayService, 'confirmBitcoinPayment')
+      .mockResolvedValue({ order: null, confirmation: {} as never });
+
+    useAuthStore.getState().init({ session: mockSession(), currentUserPubky: seller, hasProfile: true });
+    const coordinator = SellerPaymentConfirmCoordinator.getInstance();
+    await coordinator.setRoute('/marketplace/orders');
+    await coordinator.start();
+    await flushPromises();
+
+    // Pass 1 sees the open frozen seller-confirmed order still in 'detected' state -> keeps draining.
+    expect(fetchMode).toHaveBeenCalledTimes(1);
+    expect(getOrderList).toHaveBeenCalledTimes(1);
+    expect(confirmPaykit).not.toHaveBeenCalled();
+
+    // Pass 2 confirms the frozen order once it reaches awaiting_seller_confirmation and ignores the automatic order.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(getOrderList).toHaveBeenCalledTimes(2);
+    expect(confirmPaykit).toHaveBeenCalledTimes(1);
+    expect(confirmPaykit).toHaveBeenCalledWith(seller, frozenOrder.id, expect.any(String), false, {
+      signal: expect.any(AbortSignal),
+    });
+
+    // Zero open seller-confirmed orders remain -> coordinator latches inactive with no further polling.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS * 5);
+    expect(getOrderList).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps draining when getOrderList reports parseErrors and confirms once the malformed row recovers', async () => {
+    const seller = 's'.repeat(52);
+    const recoveredOrder = createOrderFixture('pending_payment', {
+      id: '00000000-0000-4000-8000-000000000913',
+      sellerPubky: seller,
+      paymentMethod: 'paykit',
+      paymentConfirmation: 'seller',
+      paykitRequestState: 'awaiting_seller_confirmation',
+    });
+    const recoveredFull = {
+      ...recoveredOrder,
+      paykitObservation: { amountMatched: true, disappeared: false },
+    };
+
+    vi.spyOn(CommerceApplication, 'hasActiveMarketplaceSession').mockReturnValue(true);
+    const fetchMode = vi.spyOn(CommerceController, 'fetchPaymentConfirmationMode').mockResolvedValue('automatic');
+    const getOrderList = vi
+      .spyOn(MarketplaceGatewayService, 'getOrderList')
+      .mockResolvedValueOnce({
+        orders: [],
+        parseErrors: [
+          {
+            kind: 'parse_error',
+            index: 0,
+            orderId: recoveredOrder.id,
+            issues: [{ path: 'orders[0].payment.reviewReason', message: 'invalid' }],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ orders: [recoveredOrder], parseErrors: [] });
+    vi.spyOn(MarketplaceGatewayService, 'getOrder').mockResolvedValue(recoveredFull);
+    const confirmPaykit = vi
+      .spyOn(MarketplaceGatewayService, 'confirmBitcoinPayment')
+      .mockResolvedValue({ order: null, confirmation: {} as never });
+
+    useAuthStore.getState().init({ session: mockSession(), currentUserPubky: seller, hasProfile: true });
+    const coordinator = SellerPaymentConfirmCoordinator.getInstance();
+    await coordinator.setRoute('/marketplace/orders');
+    await coordinator.start();
+    await flushPromises();
+
+    // Pass 1 had orders: [] with non-empty parseErrors -> must NOT latch inactive.
+    expect(fetchMode).toHaveBeenCalledTimes(1);
+    expect(getOrderList).toHaveBeenCalledTimes(1);
+    expect(confirmPaykit).not.toHaveBeenCalled();
+
+    // Pass 2 sees the recovered frozen seller-confirmed order, confirms it, and drains cleanly to inactive.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(getOrderList).toHaveBeenCalledTimes(2);
+    expect(confirmPaykit).toHaveBeenCalledTimes(1);
+    expect(confirmPaykit).toHaveBeenCalledWith(seller, recoveredOrder.id, expect.any(String), false, {
+      signal: expect.any(AbortSignal),
+    });
+
+    // Zero open seller-confirmed orders and zero parseErrors remain -> stops polling.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS * 5);
+    expect(getOrderList).toHaveBeenCalledTimes(2);
+  });
 
   it('stays completely inert without an active marketplace session and starts when a session connects', async () => {
     const hasSession = vi.spyOn(CommerceController, 'hasActiveMarketplaceSession').mockReturnValue(false);
@@ -227,15 +351,22 @@ describe('SellerPaymentConfirmCoordinator', () => {
       .spyOn(CommerceController, 'fetchPaymentConfirmationMode')
       .mockResolvedValueOnce('automatic')
       .mockResolvedValueOnce('seller');
-    const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockResolvedValue([]);
+    const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockImplementation(async (options) => {
+      options?.onPassComplete?.({ checkedOrders: true, hasRemainingSellerConfirmed: false });
+      return [];
+    });
     useAuthStore.getState().init({ session: mockSession(), currentUserPubky: 's'.repeat(52), hasProfile: true });
     const coordinator = SellerPaymentConfirmCoordinator.getInstance();
     await coordinator.setRoute('/marketplace/orders');
     await coordinator.start();
     await flushPromises();
 
+    // One drain pass runs under automatic mode, finds zero seller-confirmed orders, and latches inactive.
     expect(fetchMode).toHaveBeenCalledTimes(1);
-    expect(pass).not.toHaveBeenCalled();
+    expect(pass).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS * 3);
+    expect(pass).toHaveBeenCalledTimes(1);
 
     useCommerceStore.getState().setMarketplaceSession({
       pubky: 's'.repeat(52),
@@ -246,7 +377,12 @@ describe('SellerPaymentConfirmCoordinator', () => {
     await flushPromises();
 
     expect(fetchMode).toHaveBeenCalledTimes(2);
-    expect(pass).toHaveBeenCalledTimes(1);
+    expect(pass).toHaveBeenCalledTimes(2);
+
+    // Now in seller mode, regular interval polling continues.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(pass).toHaveBeenCalledTimes(3);
   });
 
   it('stays unchecked and retries after a valid-JSON 503 /health response', async () => {

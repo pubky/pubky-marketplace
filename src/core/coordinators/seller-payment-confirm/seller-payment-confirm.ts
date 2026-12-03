@@ -10,6 +10,7 @@ import type {
 import { SELLER_AUTO_CONFIRM_INTERVAL_MS } from '@/libs/commerce/seller-auto-confirm';
 import { Logger } from '@/libs/logger/logger';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { useSellerPaymentConfirmStore } from '@/stores/seller-payment-confirm/seller-payment-confirm.store';
 
 /**
  * SellerPaymentConfirmCoordinator
@@ -34,7 +35,8 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
 
   private unsubscribeSettingSync: (() => void) | null = null;
   private unsubscribeCommerceSession: (() => void) | null = null;
-  private paymentConfirmationMode: 'unchecked' | 'seller' | 'inactive' = 'unchecked';
+  private unsubscribeAutoConfirmSetting: (() => void) | null = null;
+  private paymentConfirmationMode: 'unchecked' | 'seller' | 'draining' | 'inactive' = 'unchecked';
   private modeEpoch = 0;
   private passInFlight = false;
 
@@ -73,6 +75,13 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
         this.evaluateAndStartPolling();
       }
     });
+    this.unsubscribeAutoConfirmSetting ??= useSellerPaymentConfirmStore.subscribe((state, prevState) => {
+      if (state.autoConfirmByPubky !== prevState.autoConfirmByPubky && this.paymentConfirmationMode === 'inactive') {
+        this.modeEpoch += 1;
+        this.paymentConfirmationMode = 'unchecked';
+        this.evaluateAndStartPolling();
+      }
+    });
     await super.start();
   }
 
@@ -81,6 +90,8 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
     this.unsubscribeSettingSync = null;
     this.unsubscribeCommerceSession?.();
     this.unsubscribeCommerceSession = null;
+    this.unsubscribeAutoConfirmSetting?.();
+    this.unsubscribeAutoConfirmSetting = null;
     super.destroy();
   }
 
@@ -106,16 +117,24 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
       if (this.paymentConfirmationMode === 'unchecked') {
         const mode = await CommerceController.fetchPaymentConfirmationMode();
         if (epoch !== this.modeEpoch) return;
-        if (mode !== 'seller') {
-          this.paymentConfirmationMode = 'inactive';
-          this.evaluateAndStartPolling();
-          return;
-        }
-        this.paymentConfirmationMode = 'seller';
+        // Even when the deployment default is `automatic`, earlier orders can
+        // remain frozen in `paymentConfirmation === 'seller'`. Drain any open
+        // seller-confirmed orders before going inactive.
+        this.paymentConfirmationMode = mode === 'seller' ? 'seller' : 'draining';
       }
       if (epoch !== this.modeEpoch || !CommerceController.hasActiveMarketplaceSession()) return;
-      const confirmed = await CommerceController.autoConfirmSellerPayments();
+      let passSummary: { checkedOrders: boolean; hasRemainingSellerConfirmed: boolean } | undefined;
+      const confirmed = await CommerceController.autoConfirmSellerPayments({
+        onPassComplete: (summary) => {
+          passSummary = summary;
+        },
+      });
       if (confirmed.length > 0) Logger.info('Confirmed seller payments automatically', { count: confirmed.length });
+      if (epoch !== this.modeEpoch) return;
+      if (this.paymentConfirmationMode === 'draining' && !passSummary?.hasRemainingSellerConfirmed) {
+        this.paymentConfirmationMode = 'inactive';
+        this.evaluateAndStartPolling();
+      }
     } catch (error) {
       Logger.warn('Automatic seller payment confirmation pass failed', { error });
     } finally {

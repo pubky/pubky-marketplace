@@ -155,9 +155,12 @@ async function readImageBody(res: Response, signal?: AbortSignal): Promise<Image
 }
 
 /**
- * Fetches a remote image, transcodes it to PNG, and returns it as a base64
- * `data:` URI — or `null` on any failure (missing URL, network error, non-2xx,
- * decode failure).
+ * Fetches a remote image, transcodes it to PNG, and returns a tagged
+ * {@link OgMediaFetchResult}: `{ kind: 'ok', dataUri }` on success,
+ * `{ kind: 'missing' }` for ordinary non-transient absence (empty URL, other
+ * 4xx, non-image content-type, oversized body, corrupt/pixel-limit decode), or
+ * `{ kind: 'degraded', reason }` for transient failures (Sharp concurrency
+ * saturation, timeout/abort, or upstream 5xx/408/429/network error).
  *
  * Two reasons this is done up-front rather than letting satori fetch `<img src>`
  * directly:
@@ -206,6 +209,11 @@ export async function fetchImageAsDataUriResult(
   }
 }
 
+/**
+ * Convenience wrapper around {@link fetchImageAsDataUriResult} that returns
+ * the base64 PNG `data:` URI on success or `null` on any missing/degraded
+ * outcome.
+ */
 export async function fetchImageAsDataUri(
   url: string | null | undefined,
   fetcher: (input: string, init?: RequestInit) => Promise<Response> = fetch,

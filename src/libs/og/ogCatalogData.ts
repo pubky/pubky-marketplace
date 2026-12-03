@@ -163,12 +163,12 @@ export async function fetchMarketplaceCatalogForSsr(): Promise<MarketplaceCatalo
 }
 
 /**
- * Per-seller budget for catalog shop names. A seller whose record misses it
- * renders with the pubky fallback instead of holding up the catalog HTML.
- * One page caps the fan-out at `NEXUS_LISTINGS_PER_PAGE` sellers, and warm
- * reads hit the 5-minute in-process cache in `ogCommerceData` without network IO.
+ * Per-seller budget for catalog shop names on a cold cache miss. Kept at 3s
+ * so cold PKARR + `/info` + `shop.json` lookups resolve shop names instead of
+ * falling back to shortened seller pubkys; warm reads hit `ogCommerceData`'s
+ * 5-minute in-process cache in O(1) without network IO.
  */
-export const CATALOG_SHOP_FETCH_TIMEOUT_MS = 1_200;
+export const CATALOG_SHOP_FETCH_TIMEOUT_MS = 3_000;
 
 async function fetchShopsForCatalogSellers(listings: MarketplaceCatalogItem[]): Promise<CommerceShopRecord[]> {
   const sellers = [...new Set(listings.map((listing) => listing.sellerId))];

@@ -91,13 +91,16 @@ describe('CommerceController seller auto-confirm', () => {
     expect(pass).not.toHaveBeenCalled();
   });
 
-  it.each(['automatic', null] as const)('does nothing when deployment paymentConfirmation is %s', async (mode) => {
-    const pass = vi.spyOn(CommerceApplication, 'autoConfirmSellerPayments').mockResolvedValue(['order-1']);
-    vi.spyOn(CommerceApplication, 'fetchPaymentConfirmationMode').mockResolvedValue(mode);
+  it.each(['automatic', null] as const)(
+    'still runs a pass to drain frozen seller-confirmed orders when deployment paymentConfirmation is %s',
+    async (mode) => {
+      const pass = vi.spyOn(CommerceApplication, 'autoConfirmSellerPayments').mockResolvedValue(['order-1']);
+      vi.spyOn(CommerceApplication, 'fetchPaymentConfirmationMode').mockResolvedValue(mode);
 
-    await expect(CommerceController.autoConfirmSellerPayments()).resolves.toEqual([]);
-    expect(pass).not.toHaveBeenCalled();
-  });
+      await expect(CommerceController.autoConfirmSellerPayments()).resolves.toEqual(['order-1']);
+      expect(pass).toHaveBeenCalledWith(SELLER, expect.any(Function), expect.any(AbortSignal));
+    },
+  );
 
   it('does nothing without an active marketplace session', async () => {
     const pass = vi.spyOn(CommerceApplication, 'autoConfirmSellerPayments').mockResolvedValue(['order-1']);

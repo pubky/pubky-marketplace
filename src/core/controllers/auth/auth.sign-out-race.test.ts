@@ -407,7 +407,7 @@ describe('work started for an account writes nothing for it once its sign-out st
       paymentConfirmation: 'seller',
       paykitRequestState: 'awaiting_seller_confirmation',
     });
-    vi.spyOn(MarketplaceGatewayService, 'getOrders').mockResolvedValue([order]);
+    vi.spyOn(MarketplaceGatewayService, 'getOrderList').mockResolvedValue({ orders: [order], parseErrors: [] });
     const detail = deferred<Awaited<ReturnType<typeof MarketplaceGatewayService.getOrder>>>();
     vi.spyOn(MarketplaceGatewayService, 'getOrder').mockReturnValue(detail.promise);
     const confirm = vi

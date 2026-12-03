@@ -24,11 +24,19 @@ import type { MarketplaceListingProjection } from '@/services/marketplace/market
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
-/** Maximum automatic `listing.sync` attempts per mount/session for an unregistered listing. */
+/** Maximum immediate automatic `listing.sync` attempts before entering cooldown. */
 export const MAX_LISTING_SYNC_ATTEMPTS = 2;
+
+/**
+ * Cooldown before retrying `listing.sync` after exhausting the initial burst
+ * on transient failures, so buyers recover once the service heals without
+ * spamming `listing.sync` on every poll tick.
+ */
+export const LISTING_SYNC_COOLDOWN_MS = 120_000;
 
 interface ListingSyncBudget {
   attempts: number;
+  cooldownUntilMs: number;
   removed: boolean;
 }
 
@@ -110,13 +118,13 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
     createEmptyProjectionState(currentScope, isTransactional && !isLoggingOut),
   );
   const generationRef = useRef(0);
-  const syncBudgetRef = useRef<ListingSyncBudget>({ attempts: 0, removed: false });
+  const syncBudgetRef = useRef<ListingSyncBudget>({ attempts: 0, cooldownUntilMs: 0, removed: false });
   const pollerRef = useRef<CommercePoller | null>(null);
   const activeGuardRef = useRef<() => boolean>(() => false);
   const activeScopeRef = useRef<ProjectionScope>(currentScope);
 
   const refresh = () => {
-    syncBudgetRef.current = { attempts: 0, removed: false };
+    syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
     if (pollerRef.current) {
       pollerRef.current.restart();
       return;
@@ -163,7 +171,7 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
         window.removeEventListener('storage', onStorage);
       }
     };
-    syncBudgetRef.current = { attempts: 0, removed: false };
+    syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
     activeGuardRef.current = isCurrent;
     activeScopeRef.current = effectScope;
     const nextIsLoading = isTransactional && !isLoggingOut;
@@ -231,14 +239,22 @@ async function loadProjection(
     let removed = tickBudget.removed;
     // An unregistered listing is healable by ANY signed-in user: the service
     // fetches the canonical seller-signed record from the homeserver itself
-    // (`listing.sync`). Attempts are bounded per mount/session so unregistered
-    // listings do not amplify into repeated sync loops every tick.
+    // (`listing.sync`). Immediate retries are bounded, then enter a cooldown
+    // so transient failures recover once the service heals without amplifying
+    // into repeated sync loops every tick.
     if (!next && isDurableCommerceMode(getCommerceAdapterMode()) && !tickBudget.removed) {
-      if (tickBudget.attempts < MAX_LISTING_SYNC_ATTEMPTS) {
+      const canSync =
+        tickBudget.attempts < MAX_LISTING_SYNC_ATTEMPTS ||
+        (tickBudget.cooldownUntilMs > 0 && Date.now() >= tickBudget.cooldownUntilMs);
+      if (canSync) {
         tickBudget.attempts += 1;
         ({ projection: next, removed } = await syncThenReread(sellerPubky, listingId, isActiveTick));
         if (!isActiveTick()) return 'stop';
-        if (removed) tickBudget.removed = true;
+        if (removed) {
+          tickBudget.removed = true;
+        } else if (!next && tickBudget.attempts >= MAX_LISTING_SYNC_ATTEMPTS) {
+          tickBudget.cooldownUntilMs = Date.now() + LISTING_SYNC_COOLDOWN_MS;
+        }
       }
     }
     if (!isActiveTick()) return 'stop';
@@ -248,6 +264,7 @@ async function loadProjection(
     });
     if (next) {
       tickBudget.attempts = 0;
+      tickBudget.cooldownUntilMs = 0;
       tickBudget.removed = false;
       await cacheProjection(next);
       if (!isActiveTick()) return 'stop';
