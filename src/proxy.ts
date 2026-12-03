@@ -4,6 +4,7 @@ import { decideStoreRoute, STORE_NOT_FOUND_PATHNAME } from '@/app/store-route-po
 import type { StoreState } from '@/config/store-mode';
 import { getEmbeddedFlag, getFrameAncestors } from '@/libs/runtime-config/runtime-config';
 import { buildFramingHeaders } from '@/libs/security/headers';
+import { STORE_UNAVAILABLE_HTML } from '@/libs/store-claim/store-unavailable-document';
 import { resolveStoreState } from '@/libs/store-state/store-state.server';
 
 /**
@@ -16,7 +17,6 @@ import { resolveStoreState } from '@/libs/store-state/store-state.server';
  *
  * In store mode it also applies the store route policy (`src/app/store-route-policy.ts`).
  */
-const STORE_UNAVAILABLE_HTML = `<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>This shop is temporarily unavailable</title></head><body><main><h1>This shop is temporarily unavailable</h1><p>Please check back soon.</p></main></body></html>`;
 
 export async function proxy(request: NextRequest) {
   const state = await resolveStoreState();

@@ -11,6 +11,8 @@ import {
 } from './store-claim-code';
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const OPERATOR_CODE_WITH_U = `${CROCKFORD.slice(0, 31)}U`;
+const VALID_HEX = '0123456789ABCDEF'.repeat(4);
 
 describe('store claim code', () => {
   it.each([
@@ -26,16 +28,28 @@ describe('store claim code', () => {
     expect(normalizeValidStoreClaimCode(grouped)).toBe(CROCKFORD);
   });
 
-  it('accepts 64 hexadecimal characters after normalizing case', () => {
-    expect(normalizeValidStoreClaimCode('a'.repeat(64))).toBe('A'.repeat(64));
+  it('accepts an operator-configured 32-character code containing U that meets the distinct-character rule', () => {
+    const grouped = OPERATOR_CODE_WITH_U.toLowerCase().match(/.{4}/g)?.join('-') ?? '';
+    expect(normalizeValidStoreClaimCode(grouped)).toBe(OPERATOR_CODE_WITH_U);
+    expect(isValidStoreClaimCode(OPERATOR_CODE_WITH_U)).toBe(true);
   });
 
-  it.each(['A'.repeat(26), 'A'.repeat(40), `${CROCKFORD.slice(0, 31)}U`, 'G'.repeat(64)])(
-    'rejects malformed code %s',
-    (code) => {
-      expect(isValidStoreClaimCode(normalizeStoreClaimCode(code))).toBe(false);
-    },
-  );
+  it('accepts 64 hexadecimal characters with at least ten distinct characters after normalizing case', () => {
+    expect(normalizeValidStoreClaimCode(VALID_HEX.toLowerCase())).toBe(VALID_HEX);
+  });
+
+  it.each([
+    'A'.repeat(26),
+    'A'.repeat(40),
+    'A'.repeat(32),
+    'A'.repeat(64),
+    `${'012345678'.repeat(3)}01234`,
+    `${'012345678'.repeat(7)}0`,
+    `${VALID_HEX.slice(0, 63)}G`,
+    `${CROCKFORD.slice(0, 30)}ß`,
+  ])('rejects malformed or low-entropy code %s', (code) => {
+    expect(isValidStoreClaimCode(normalizeStoreClaimCode(code))).toBe(false);
+  });
 });
 
 describe('store claim code intake script', () => {

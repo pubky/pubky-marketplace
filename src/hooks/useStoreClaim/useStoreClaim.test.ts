@@ -16,7 +16,7 @@ import { STORE_CLAIM_FORM_FIELDS } from './useStoreClaim.types';
 const PUBKY_A = 'o'.repeat(52);
 const PUBKY_B = 'y'.repeat(52);
 const CODE_A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const CODE_B = 'A'.repeat(64);
+const CODE_B = '0123456789ABCDEF'.repeat(4);
 const BEARER_A = 'bearer-a';
 const BEARER_B = 'bearer-b';
 

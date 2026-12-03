@@ -2,6 +2,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreState } from '@/config/store-mode';
+import { STORE_UNAVAILABLE_HTML } from '@/libs/store-claim/store-unavailable-document';
 import { config, proxy } from './proxy';
 
 const runtime = vi.hoisted(() => ({
@@ -201,7 +202,7 @@ describe('proxy in store mode', () => {
     expect(response.status).toBe(503);
     expect(response.headers.get('x-middleware-rewrite')).toBeNull();
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.text()).toContain('This shop is temporarily unavailable');
+    expect(await response.text()).toBe(STORE_UNAVAILABLE_HTML);
   });
 
   it('answers unavailable API requests with JSON and no-store', async () => {

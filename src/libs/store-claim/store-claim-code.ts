@@ -3,15 +3,20 @@ export const STORE_CLAIM_CODE_SESSION_KEY = 'shop:store-claim-code:v1';
 export const STORE_CLAIM_LANDING_RETRY_SESSION_KEY = 'shop:store-claim-landing-retry:v1';
 
 const STORE_CLAIM_CODE_CHANGE_EVENT = 'shop:store-claim-code-change';
-const CROCKFORD_CODE = /^[0-9A-HJKMNP-TV-Z]{32}$/;
+const CLAIM_CODE_MIN_DISTINCT_CHARS = 10;
+const BASE32_CODE = /^[0-9A-Z]{32}$/;
 const HEX_CODE = /^[0-9A-F]{64}$/;
 
 export function normalizeStoreClaimCode(value: string): string {
-  return value.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return value
+    .replace(/[\s-]/g, '')
+    .replace(/[a-z]/g, (character) => character.toUpperCase())
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1');
 }
 
 export function isValidStoreClaimCode(value: string): boolean {
-  return CROCKFORD_CODE.test(value) || HEX_CODE.test(value);
+  return (BASE32_CODE.test(value) || HEX_CODE.test(value)) && new Set(value).size >= CLAIM_CODE_MIN_DISTINCT_CHARS;
 }
 
 export function normalizeValidStoreClaimCode(value: string): string | null {

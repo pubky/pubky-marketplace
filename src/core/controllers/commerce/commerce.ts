@@ -99,7 +99,9 @@ export interface CommerceCatalogUiFilters {
   countryCode?: string | null;
 }
 
-type GrantSessionMintOutcome = { ok: true; session: MarketplaceSessionInfo | null } | { ok: false; error: unknown };
+type GrantSessionMintOutcome =
+  | { ok: true; session: MarketplaceSessionInfo | null; source: 'none' | 'restored' | 'minted' }
+  | { ok: false; error: unknown };
 
 export class CommerceController {
   private constructor() {}
@@ -418,7 +420,8 @@ export class CommerceController {
     const inFlight = this.grantSessionMint;
     if (inFlight?.session === session) {
       if (!options.forceFresh || inFlight.forceFresh) return applyOutcome(await inFlight.promise);
-      await inFlight.promise;
+      const outcome = await inFlight.promise;
+      if (outcome.ok && outcome.source === 'minted' && outcome.session) return outcome.session;
       return await this.ensureMarketplaceSessionFromGrant(options);
     }
     if (this.grantSessionFailures.has(session) && !options.retryAfterFailure && !options.forceFresh) return null;
@@ -449,13 +452,13 @@ export class CommerceController {
           if (capturedGrantRecordId !== null && persistedGrantRecordId === null) return false;
           return true;
         };
-        if (!isCurrent()) return { ok: true, session: null };
+        if (!isCurrent()) return { ok: true, session: null, source: 'none' };
         const restored = options.forceFresh ? null : this.restorePersistedMarketplaceSession(pubky);
-        if (restored) return { ok: true, session: restored };
+        if (restored) return { ok: true, session: restored, source: 'restored' };
         const minted = await CommerceApplication.mintMarketplaceSessionFromGrant({ grant, pubky });
         if (!isCurrent()) {
           await CommerceApplication.revokeGrantMarketplaceSession(minted);
-          return { ok: true, session: null };
+          return { ok: true, session: null, source: 'none' };
         }
         let installed: MarketplaceSessionInfo;
         try {
@@ -467,7 +470,7 @@ export class CommerceController {
         this.grantSessionInstalled = { authSession: session, issuedAt: installed.issuedAt };
         this.writeMarketplaceSessionStore(installed);
         this.grantSessionFailures.delete(session);
-        return { ok: true, session: installed };
+        return { ok: true, session: installed, source: 'minted' };
       } catch (error) {
         if (isCurrent()) this.grantSessionFailures.add(session);
         // SDK errors may carry proof material in their message; log the kind only.

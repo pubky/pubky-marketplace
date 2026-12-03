@@ -7,10 +7,14 @@ import { expectVrtSurface, preloadImages, renderForVRT, VRT_ROOT_TESTID } from '
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { createZustandLikeHook } from '@/test-utils/stores';
 import { STORE_CLAIM_CODE_SESSION_KEY } from '@/libs/store-claim/store-claim-code';
+import {
+  STORE_UNAVAILABLE_HTML,
+  STORE_UNAVAILABLE_MESSAGE,
+  STORE_UNAVAILABLE_TITLE,
+} from '@/libs/store-claim/store-unavailable-document';
 import { StoreClaimedView } from '@/molecules/StoreClaim/StoreClaimedView';
 import { StoreClaimFlow } from '@/organisms/StoreClaim/StoreClaimFlow';
 import { StoreHolding } from '@/templates/Store/StoreHolding/StoreHolding';
-import { StoreUnavailable } from '@/templates/Store/StoreUnavailable/StoreUnavailable';
 
 const SELLER_PUBKY = '68rkfi1d78baobycj6w4b7dga43o8qtnuhubban5at6qywrieb5y';
 const SETUP_CODE = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -153,9 +157,36 @@ describe('Solo store claim setup — visual regression', () => {
   it.each([
     { name: 'desktop', viewport: VRT_VIEWPORT_DESKTOP },
     { name: 'mobile', viewport: VRT_VIEWPORT_MOBILE },
-  ])('renders the temporarily unavailable store screen at $name viewport', async ({ name, viewport }) => {
-    const screen = await renderForVRT(<StoreUnavailable />, { viewport, disableHover: true });
-    await expect(screen.getByRole('heading', { name: 'This shop is temporarily unavailable' })).toBeVisible();
-    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`store-unavailable-${name}`);
+  ])('renders the proxy 503 unavailable document at $name viewport', async ({ name, viewport }) => {
+    // Inject only the vendored @font-face declarations from vrt.setup.ts into the
+    // iframe document so both local Linux and CI render identical glyphs without
+    // overriding any layout, color, or typography rule in STORE_UNAVAILABLE_HTML.
+    const rawFontCss = document.getElementById('__vrt_inter_tight__')?.textContent ?? '';
+    const fontCss = rawFontCss.replace(/url\((['"]?)(\/[^)'"]+)\1\)/g, `url($1${window.location.origin}$2$1)`);
+    const proxyDocument = fontCss
+      ? STORE_UNAVAILABLE_HTML.replace('</head>', `<style>${fontCss}</style></head>`)
+      : STORE_UNAVAILABLE_HTML;
+    const screen = await renderForVRT(
+      <iframe
+        title={STORE_UNAVAILABLE_TITLE}
+        srcDoc={proxyDocument}
+        style={{ display: 'block', width: `${viewport.width}px`, height: `${viewport.height}px`, border: 0 }}
+      />,
+      { viewport, disableHover: true },
+    );
+    const frame = screen.getByTitle(STORE_UNAVAILABLE_TITLE);
+    await expect(frame).toBeVisible();
+    await vi.waitFor(async () => {
+      const iframe = frame.element() as HTMLIFrameElement;
+      const doc = iframe.contentDocument;
+      expect(doc?.querySelector('h1')?.textContent).toBe(STORE_UNAVAILABLE_TITLE);
+      expect(doc?.querySelector('p')?.textContent).toBe(STORE_UNAVAILABLE_MESSAGE);
+      await doc?.fonts.ready;
+      const loaded = Array.from(doc?.fonts ?? []).some(
+        (face) => face.family.replace(/['"]/g, '') === 'Inter Tight' && face.status === 'loaded',
+      );
+      expect(loaded).toBe(true);
+    });
+    await expect(frame).toMatchScreenshot(`store-unavailable-${name}`);
   });
 });

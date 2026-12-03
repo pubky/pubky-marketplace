@@ -179,6 +179,46 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(restore).toHaveBeenCalledTimes(1);
   });
 
+  it('reuses a fresh mint from a concurrent non-fresh flight instead of starting a second mint', async () => {
+    signIn();
+    const inFlight = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(inFlight.promise).mockRejectedValueOnce(new Error('unexpected_second_mint'));
+
+    const nonFresh = CommerceController.ensureMarketplaceSessionFromGrant();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+      forceFresh: true,
+    });
+    inFlight.resolve(MINTED);
+
+    await expect(nonFresh).resolves.toEqual(INFO);
+    await expect(forced).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the coordinator fresh mint triggered when clearing a rejected bearer during claim recovery', async () => {
+    signIn();
+    useCommerceStore.getState().setMarketplaceSession({ ...INFO, issuedAt: '2026-10-15T00:00:01.000Z' });
+    const coordinatorFlight = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(coordinatorFlight.promise).mockRejectedValueOnce(new Error('second_mint_must_not_run'));
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+
+    // Clearing the rejected bearer synchronously wakes the coordinator's normal flight.
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const recovered = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+      forceFresh: true,
+    });
+    coordinatorFlight.resolve(MINTED);
+
+    await expect(recovered).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a fresh mint for a non-throwing forceFresh caller after a failing non-fresh flight', async () => {
     signIn();
     const firstFlight = deferred<MintedGrantSession>();

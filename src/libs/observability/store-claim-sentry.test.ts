@@ -1,7 +1,11 @@
 import type { TransactionEvent } from '@sentry/core';
 import type { ErrorEvent } from '@sentry/nextjs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as basePathConfig from '@/config/base-path';
+import type { StoreState } from '@/config/store-mode';
+import * as storeMode from '@/config/store-mode';
 import { scrubBreadcrumb, scrubSensitiveData, scrubTransactionEvent } from './sentry.utils';
+import { shouldEnableSentryReplay } from './sentry-replay';
 
 describe('store claim Sentry scrubbing', () => {
   it('removes claim fragments from event and breadcrumb URLs', () => {
@@ -92,5 +96,52 @@ describe('store claim Sentry scrubbing', () => {
     expect(transaction?.request?.query_string).toBe('from=link');
     expect(JSON.stringify(scrubbed)).not.toContain('secret-code');
     expect(JSON.stringify(transaction)).not.toContain('secret-code');
+  });
+});
+
+describe('shouldEnableSentryReplay', () => {
+  const SELLER = 'y'.repeat(52);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each<[string, StoreState]>([
+    ['unclaimed store', { kind: 'unclaimed', claimMode: true }],
+    ['unavailable store', { kind: 'unavailable', claimMode: true }],
+    ['claimed store in claim mode', { kind: 'claimed', seller: SELLER, source: 'claim', claimMode: true }],
+  ])('disables Replay for %s on every route', (_label, state) => {
+    expect(shouldEnableSentryReplay(state, '/')).toBe(false);
+    expect(shouldEnableSentryReplay(state, '/setup')).toBe(false);
+    expect(shouldEnableSentryReplay(state, '/sign-in')).toBe(false);
+  });
+
+  it('disables Replay on /setup (with trailing slash or base path) even outside claim mode', () => {
+    const off: StoreState = { kind: 'off' };
+    const pinned: StoreState = { kind: 'claimed', seller: SELLER, source: 'pinned', claimMode: false };
+
+    expect(shouldEnableSentryReplay(off, '/setup')).toBe(false);
+    expect(shouldEnableSentryReplay(off, '/setup/')).toBe(false);
+    expect(shouldEnableSentryReplay(pinned, '/SETUP')).toBe(false);
+
+    vi.spyOn(basePathConfig, 'getBasePath').mockReturnValue('/shop');
+    expect(shouldEnableSentryReplay(off, '/shop/setup')).toBe(false);
+    expect(shouldEnableSentryReplay(off, '/shop/setup/')).toBe(false);
+  });
+
+  it('keeps Replay enabled for non-claim deployments outside /setup', () => {
+    const off: StoreState = { kind: 'off' };
+    const pinned: StoreState = { kind: 'claimed', seller: SELLER, source: 'pinned', claimMode: false };
+
+    expect(shouldEnableSentryReplay(off, '/marketplace')).toBe(true);
+    expect(shouldEnableSentryReplay(pinned, `/marketplace/shop/${SELLER}`)).toBe(true);
+  });
+
+  it('fails closed when store state resolution throws', () => {
+    vi.spyOn(storeMode, 'getStoreState').mockImplementation(() => {
+      throw new Error('runtime config unavailable');
+    });
+
+    expect(shouldEnableSentryReplay(undefined, '/marketplace')).toBe(false);
   });
 });
