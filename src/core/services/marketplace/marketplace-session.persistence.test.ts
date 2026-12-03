@@ -393,4 +393,67 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     expect(MarketplaceSessionService.restorePersistedSession(PUBKY)).toBeNull();
     expect(stored()).toBeNull();
   });
+
+  it('adopts a newer valid persisted bearer for the same pubky without BFF/remote calls or onSessionEnded', async () => {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    const replaced = vi.fn();
+    const unbindEnded = MarketplaceSessionService.onSessionEnded(ended);
+    const unbindReplaced = MarketplaceSessionService.onSessionReplaced(replaced);
+    try {
+      const stale = thisTabHolds(HOUR);
+      const newerBlob = otherTabPersists(2 * HOUR);
+      fetchSpy.mockClear();
+
+      expect(MarketplaceSessionService.adoptPersistedNewerBearer('z'.repeat(52), THIS_TAB.token)).toBeNull();
+
+      const adopted = MarketplaceSessionService.adoptPersistedNewerBearer(PUBKY, THIS_TAB.token);
+      expect(adopted).not.toBeNull();
+      expect(adopted?.pubky).toBe(PUBKY);
+      expect(Date.parse(adopted!.issuedAt)).toBeGreaterThan(Date.parse(stale.issuedAt));
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: OTHER_TAB.token, pubky: PUBKY });
+      expect(MarketplaceSessionService.adoptPersistedNewerBearer(PUBKY, OTHER_TAB.token)).toBeNull();
+      expect(stored()).toBe(newerBlob);
+      expect(replaced).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Flush queueMicrotask listeners before asserting onSessionEnded was not emitted.
+      await Promise.resolve();
+      expect(ended).not.toHaveBeenCalled();
+    } finally {
+      unbindEnded();
+      unbindReplaced();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores expired persisted records in adoptPersistedNewerBearer', () => {
+    vi.useFakeTimers();
+    try {
+      thisTabHolds(HOUR);
+      otherTabPersists(10_000);
+      vi.advanceTimersByTime(20_000);
+
+      expect(MarketplaceSessionService.adoptPersistedNewerBearer(PUBKY, THIS_TAB.token)).toBeNull();
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses to downgrade a broader active bearer to a longer-lived narrower persisted bearer', () => {
+    thisTabHolds(HOUR);
+    window.localStorage.setItem(
+      MARKETPLACE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...OTHER_TAB,
+        pubky: PUBKY,
+        capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+        expiresAt: iso(Date.now() + 4 * HOUR),
+      }),
+    );
+
+    expect(MarketplaceSessionService.adoptPersistedNewerBearer(PUBKY, THIS_TAB.token)).toBeNull();
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+  });
 });

@@ -3,6 +3,7 @@
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { Typography } from '@/atoms/Typography/Typography';
+import { getStoreState } from '@/config/store-mode';
 import { HOSTED_SIGN_IN_MESSAGE } from '@/libs/auth/sign-in-error-copy';
 import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { SignInContent, SignInFooter } from '@/organisms/SignIn/SignIn';
@@ -27,7 +28,7 @@ export function SignInPage() {
   if (hosted) return <HostedSignIn />;
   return (
     <Container size="container" className="max-w-screen-xl px-6 lg:px-10">
-      <SignInContent />
+      <SignInContent showPassport={getStoreState().kind !== 'unclaimed'} />
       <SignInFooter />
       <SignInNavigation />
     </Container>
