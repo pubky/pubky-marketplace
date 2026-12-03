@@ -14,6 +14,38 @@ HEAVY_LOCK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/heavy-lock-test.XXXXXX")"
 # shellcheck source=heavy-lock.sh
 source "$DIR/heavy-lock.sh"
 
+HAS_COMPAT_FLOCK=0
+if heavy_flock_supported "$HEAVY_LOCK_DIR/test-probe.lock"; then
+  HAS_COMPAT_FLOCK=1
+fi
+
+# Explicitly reset SIGPIPE to SIG_DFL before exec'ing the test command so
+# default/caught SIGPIPE cases stay deterministic even when the test runner
+# starts with SIGPIPE=SIG_IGN (such as GitHub Actions / Node job runners).
+# Falls back from python3 to perl on flock-only hosts without Python.
+run_with_sigpipe_dfl() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import os, signal, sys
+if hasattr(signal, "SIGPIPE"):
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])
+' "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    perl -e '$SIG{PIPE} = "DEFAULT"; exec { $ARGV[0] } @ARGV; exit 127' -- "$@"
+  else
+    "$@"
+  fi
+}
+
+# Returns 0 when run_with_sigpipe_dfl delivers SIG_DFL for SIGPIPE (either
+# python3/perl can reset it, or SIGPIPE is already deliverable).
+can_test_sigpipe_dfl() {
+  local st=0
+  run_with_sigpipe_dfl "${BASH:-bash}" -c 'kill -s PIPE "$$"; exit 0' >/dev/null 2>&1 || st=$?
+  [ "$st" -eq 141 ]
+}
+
 pids=""
 bg_pids=""
 trial_pid=""
@@ -28,6 +60,13 @@ reset_lock_dir() {
 
 cleanup() {
   local p
+  # Never let a forked subshell remove the shared test fixture directory.
+  if [ "${BASH_SUBSHELL:-0}" -ne 0 ]; then
+    return 0
+  fi
+  if [ -n "${BASHPID:-}" ] && [ "$BASHPID" != "$$" ]; then
+    return 0
+  fi
   for p in $pids; do
     kill -9 -- "-$p" 2>/dev/null || true
     kill -9 "$p" 2>/dev/null || true
@@ -233,7 +272,7 @@ active_holder_direct_term() {
 }
 
 echo "test: direct SIGTERM to active holder cancels payload and releases slot"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   active_holder_direct_term flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -429,7 +468,7 @@ PY
 
 echo "test: controlling PTY with stty tostop, TTY read, and direct SIGTERM/SIGINT"
 if command -v python3 >/dev/null 2>&1; then
-  if command -v flock >/dev/null 2>&1; then
+  if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
     pty_controlling_tty_test flock
   fi
   pty_controlling_tty_test python3
@@ -519,7 +558,7 @@ PY
 }
 
 echo "test: slot releases immediately when foreground command leaves background sleeper"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   background_grandchild_releases_slot flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -646,7 +685,7 @@ PY
 }
 
 echo "test: caller-passed FD 3 is preserved while lock FD stays closed in descendants"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   inherited_fd_preserved flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -680,7 +719,7 @@ sig_ign_preserved() {
 }
 
 echo "test: SIG_IGN (trap \"\" INT) is preserved under flock and python3"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   sig_ign_preserved flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -1009,7 +1048,7 @@ while True:
 }
 
 echo "test: canceling active wrapper never continues to next payload command"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   cancel_wrapper_no_continuation flock 15
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -1020,7 +1059,7 @@ cancel_tree_direct_no_continuation 15
 
 echo "test: SIGTERM during graceful payload cleanup keeps slot lock held until payload exits"
 if command -v python3 >/dev/null 2>&1; then
-  if command -v flock >/dev/null 2>&1; then
+  if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
     graceful_term_holds_slot_lock flock
   fi
   graceful_term_holds_slot_lock python3
@@ -1394,7 +1433,7 @@ subshell_traps_preserved() {
 }
 
 echo "test: subshell-installed EXIT/INT/TERM traps are preserved without firing parent cleanup"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   subshell_traps_preserved flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -1592,7 +1631,7 @@ PY
 }
 
 echo "test: builtins and exported functions work through run_heavy under flock and python3"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   builtin_and_exported_function_resolution flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -1615,7 +1654,7 @@ sigpipe_disposition_parity() {
   ign_direct="$logdir/ign-direct"
   ign_run="$logdir/ign-run"
   HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
-    "${BASH:-bash}" -c '
+    run_with_sigpipe_dfl "${BASH:-bash}" -c '
       set -euo pipefail
       source "$1"
       trap "" PIPE
@@ -1664,61 +1703,65 @@ EOF
     || fail "sigpipe ($backend): run_heavy did not preserve execve-inherited SIG_IGN"
 
   # 3. Default SIGPIPE terminates wrapped Bash with exit 141 (SIGPIPE) without leaking.
-  dfl_direct="$logdir/dfl-direct"
-  dfl_run="$logdir/dfl-run"
-  set +e
-  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
-    "${BASH:-bash}" -c '
-      source "$1"
-      heavy_with_lock try "$2" "${BASH:-bash}" -c '\''
-        kill -s PIPE "$$"
-        printf leaked > "$1"
-      '\'' _ "$3"
-    ' _ "$DIR/heavy-lock.sh" "$lockf" "$dfl_direct" \
-    >"$logdir/dfld.out" 2>"$logdir/dfld.err"
-  st=$?
-  set -e
-  [ "$st" = 141 ] || fail "sigpipe ($backend): default heavy_with_lock expected 141, got $st"
-  [ ! -e "$dfl_direct" ] || fail "sigpipe ($backend): default heavy_with_lock survived SIGPIPE"
-
-  set +e
-  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
-    "${BASH:-bash}" -c '
-      source "$1"
-      run_heavy node "${BASH:-bash}" -c '\''
-        kill -s PIPE "$$"
-        printf leaked > "$1"
-      '\'' _ "$2"
-    ' _ "$DIR/heavy-lock.sh" "$dfl_run" \
-    >"$logdir/dflr.out" 2>"$logdir/dflr.err"
-  st=$?
-  set -e
-  [ "$st" = 141 ] || fail "sigpipe ($backend): default run_heavy expected 141, got $st"
-  [ ! -e "$dfl_run" ] || fail "sigpipe ($backend): default run_heavy survived SIGPIPE"
-
   # 4. Caught SIGPIPE handler in caller resets to SIG_DFL across exec (POSIX parity).
-  caught_run="$logdir/caught-run"
-  set +e
-  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
-    "${BASH:-bash}" -c '
-      source "$1"
-      trap "echo caught >/dev/null" PIPE
-      run_heavy node "${BASH:-bash}" -c '\''
-        kill -s PIPE "$$"
-        printf leaked > "$1"
-      '\'' _ "$2"
-    ' _ "$DIR/heavy-lock.sh" "$caught_run" \
-    >"$logdir/caught.out" 2>"$logdir/caught.err"
-  st=$?
-  set -e
-  [ "$st" = 141 ] || fail "sigpipe ($backend): caught PIPE caller expected child 141, got $st"
-  [ ! -e "$caught_run" ] || fail "sigpipe ($backend): caught PIPE caller leaked SIG_IGN"
+  if can_test_sigpipe_dfl; then
+    dfl_direct="$logdir/dfl-direct"
+    dfl_run="$logdir/dfl-run"
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      run_with_sigpipe_dfl "${BASH:-bash}" -c '
+        source "$1"
+        heavy_with_lock try "$2" "${BASH:-bash}" -c '\''
+          kill -s PIPE "$$"
+          printf leaked > "$1"
+        '\'' _ "$3"
+      ' _ "$DIR/heavy-lock.sh" "$lockf" "$dfl_direct" \
+      >"$logdir/dfld.out" 2>"$logdir/dfld.err"
+    st=$?
+    set -e
+    [ "$st" = 141 ] || fail "sigpipe ($backend): default heavy_with_lock expected 141, got $st"
+    [ ! -e "$dfl_direct" ] || fail "sigpipe ($backend): default heavy_with_lock survived SIGPIPE"
+
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      run_with_sigpipe_dfl "${BASH:-bash}" -c '
+        source "$1"
+        run_heavy node "${BASH:-bash}" -c '\''
+          kill -s PIPE "$$"
+          printf leaked > "$1"
+        '\'' _ "$2"
+      ' _ "$DIR/heavy-lock.sh" "$dfl_run" \
+      >"$logdir/dflr.out" 2>"$logdir/dflr.err"
+    st=$?
+    set -e
+    [ "$st" = 141 ] || fail "sigpipe ($backend): default run_heavy expected 141, got $st"
+    [ ! -e "$dfl_run" ] || fail "sigpipe ($backend): default run_heavy survived SIGPIPE"
+
+    caught_run="$logdir/caught-run"
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      run_with_sigpipe_dfl "${BASH:-bash}" -c '
+        source "$1"
+        trap "echo caught >/dev/null" PIPE
+        run_heavy node "${BASH:-bash}" -c '\''
+          kill -s PIPE "$$"
+          printf leaked > "$1"
+        '\'' _ "$2"
+      ' _ "$DIR/heavy-lock.sh" "$caught_run" \
+      >"$logdir/caught.out" 2>"$logdir/caught.err"
+    st=$?
+    set -e
+    [ "$st" = 141 ] || fail "sigpipe ($backend): caught PIPE caller expected child 141, got $st"
+    [ ! -e "$caught_run" ] || fail "sigpipe ($backend): caught PIPE caller leaked SIG_IGN"
+  else
+    echo "SKIP: sigpipe ($backend) default/caught assertions (inherited SIGPIPE=SIG_IGN and neither python3 nor perl available)"
+  fi
 
   echo "sigpipe ($backend) ok"
 }
 
 echo "test: ignored and default SIGPIPE dispositions are preserved under flock and python3"
-if command -v flock >/dev/null 2>&1; then
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   sigpipe_disposition_parity flock
 fi
 if command -v python3 >/dev/null 2>&1; then
@@ -1726,14 +1769,24 @@ if command -v python3 >/dev/null 2>&1; then
 fi
 
 echo "test: Bash 3.2 inherited-SIGPIPE probe distinguishes SIG_IGN from SIG_DFL and caught PIPE"
-set +e
-"${BASH:-bash}" -c 'source "$1"; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
-st=$?
-set -e
-[ "$st" = 1 ] || fail "sigpipe-probe: SIG_DFL expected 1, got $st"
+if can_test_sigpipe_dfl; then
+  set +e
+  run_with_sigpipe_dfl "${BASH:-bash}" -c 'source "$1"; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+  st=$?
+  set -e
+  [ "$st" = 1 ] || fail "sigpipe-probe: SIG_DFL expected 1, got $st"
+
+  set +e
+  run_with_sigpipe_dfl "${BASH:-bash}" -c 'source "$1"; trap "echo caught >/dev/null" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+  st=$?
+  set -e
+  [ "$st" = 1 ] || fail "sigpipe-probe: caught PIPE expected 1, got $st"
+else
+  echo "SKIP: sigpipe-probe SIG_DFL/caught assertions (inherited SIGPIPE=SIG_IGN and neither python3 nor perl available)"
+fi
 
 set +e
-"${BASH:-bash}" -c 'source "$1"; trap "" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
+run_with_sigpipe_dfl "${BASH:-bash}" -c 'source "$1"; trap "" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
 st=$?
 set -e
 [ "$st" = 0 ] || fail "sigpipe-probe: in-shell SIG_IGN expected 0, got $st"
@@ -1746,12 +1799,1258 @@ set +e
 st=$?
 set -e
 [ "$st" = 0 ] || fail "sigpipe-probe: execve-inherited SIG_IGN expected 0, got $st"
-
-set +e
-"${BASH:-bash}" -c 'source "$1"; trap "echo caught >/dev/null" PIPE; heavy_sigpipe_probe_inherited_ign' _ "$DIR/heavy-lock.sh"
-st=$?
-set -e
-[ "$st" = 1 ] || fail "sigpipe-probe: caught PIPE expected 1, got $st"
 echo "sigpipe-probe ok"
+
+echo "test: run_with_sigpipe_dfl falls back to perl without python3 and reports unresettable SIG_IGN"
+if command -v perl >/dev/null 2>&1; then
+  perl_bin_dir="$HEAVY_LOCK_DIR/perl-only-bin"
+  empty_bin_dir="$HEAVY_LOCK_DIR/no-reset-bin"
+  (umask 077 && mkdir -p "$perl_bin_dir" "$empty_bin_dir")
+  ln -s "$(command -v perl)" "$perl_bin_dir/perl"
+  ln -s "${BASH:-$(command -v bash)}" "$perl_bin_dir/bash"
+  ln -s "${BASH:-$(command -v bash)}" "$empty_bin_dir/bash"
+
+  # Exercise the actual run_with_sigpipe_dfl and can_test_sigpipe_dfl helpers
+  # under execve-inherited SIG_IGN with python3 removed from PATH.
+  set +e
+  (
+    export -f run_with_sigpipe_dfl can_test_sigpipe_dfl
+    "${BASH:-bash}" -c '
+      trap "" PIPE
+      exec "${BASH:-bash}" -c '\''
+        PATH="$1"
+        if command -v python3 >/dev/null 2>&1; then
+          exit 91
+        fi
+        can_test_sigpipe_dfl
+      '\'' _ "$1"
+    ' _ "$perl_bin_dir"
+  )
+  st=$?
+  set -e
+  [ "$st" = 0 ] || fail "sigpipe-perl-fallback: perl failed to reset inherited SIG_IGN (rc=$st)"
+
+  # Under inherited SIG_IGN with neither python3 nor perl on PATH, can_test_sigpipe_dfl
+  # must return non-zero so default-SIGPIPE tests explicitly skip instead of false-failing.
+  set +e
+  (
+    export -f run_with_sigpipe_dfl can_test_sigpipe_dfl
+    "${BASH:-bash}" -c '
+      trap "" PIPE
+      exec "${BASH:-bash}" -c '\''
+        PATH="$1"
+        if command -v python3 >/dev/null 2>&1 || command -v perl >/dev/null 2>&1; then
+          exit 92
+        fi
+        ! can_test_sigpipe_dfl
+      '\'' _ "$1"
+    ' _ "$empty_bin_dir"
+  )
+  st=$?
+  set -e
+  [ "$st" = 0 ] || fail "sigpipe-no-reset-probe: expected unresettable SIG_IGN detection (rc=$st)"
+  echo "sigpipe-perl-fallback ok"
+fi
+
+# Single-cancellation-per-process regression: a foreground payload spending
+# longer than the rescan intervals (200ms/500ms) in SIGTERM cleanup must
+# receive only one SIGTERM (without ignoring later signals), while newly
+# spawned descendants discovered on a rescan are still signaled once.
+single_term_per_process_and_rescan_new_descendant() {
+  local backend="$1"
+  local logdir ready cleaned countf wrapper_pid st
+  local r_ready p_countf c_countf c_rcf r_pid
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  # 1. Foreground process with >500ms cleanup (spanning both i=4 and i=10 rescans)
+  #    aborts with exit 99 if it ever receives a second SIGTERM.
+  ready="$logdir/single-term.ready"
+  cleaned="$logdir/single-term.cleaned"
+  countf="$logdir/single-term.count"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy vrt python3 -c '\''
+import signal, sys, time
+ready, cleaned, countf = sys.argv[1:4]
+terms = [0]
+def handle_term(signum, frame):
+    terms[0] += 1
+    with open(countf, "w") as f:
+        f.write(str(terms[0]) + "\n")
+    if terms[0] > 1:
+        sys.exit(99)
+    deadline = time.monotonic() + 0.55
+    while time.monotonic() < deadline:
+        time.sleep(0.02)
+    with open(cleaned, "w") as f:
+        f.write("cleaned\n")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, handle_term)
+with open(ready, "w") as f:
+    f.write("ready\n")
+while True:
+    time.sleep(1)
+'\'' "$2" "$3" "$4"
+    ' _ "$DIR/heavy-lock.sh" "$ready" "$cleaned" "$countf" \
+    >"$logdir/single-term.out" 2>"$logdir/single-term.err" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+  wait_for "$ready" ready || fail "single-term ($backend): payload did not start"
+  kill -s TERM "$wrapper_pid"
+  set +e
+  wait "$wrapper_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "single-term ($backend): wrapper expected 143, got $st"
+  [ "$(cat "$countf" 2>/dev/null || true)" = "1" ] \
+    || fail "single-term ($backend): expected exactly 1 SIGTERM, got '$(cat "$countf" 2>/dev/null || true)'"
+  [ "$(cat "$cleaned" 2>/dev/null || true)" = "cleaned" ] \
+    || fail "single-term ($backend): payload cleanup did not complete"
+  ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+    && fail "single-term ($backend): leftover ticket"
+
+  # 2. Newly spawned descendant discovered on rescan is signaled once while
+  #    the parent still receives only one SIGTERM.
+  r_ready="$logdir/rescan.ready"
+  p_countf="$logdir/rescan-parent.count"
+  c_countf="$logdir/rescan-child.count"
+  c_rcf="$logdir/rescan-child.rc"
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy vrt python3 -c '\''
+import signal, subprocess, sys, time
+ready, p_countf, c_countf, c_rcf = sys.argv[1:5]
+terms = [0]
+child_code = """
+import signal, sys, time
+c_countf = sys.argv[1]
+t0 = time.monotonic()
+cterms = [0]
+def on_term(signum, frame):
+    cterms[0] += 1
+    with open(c_countf, "w") as f:
+        f.write(str(cterms[0]) + "\\n")
+    if cterms[0] > 1:
+        sys.exit(98)
+    wait_s = 0.35 if (time.monotonic() - t0) < 0.30 else 0.12
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        time.sleep(0.02)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, on_term)
+end = time.monotonic() + 3.0
+while time.monotonic() < end:
+    time.sleep(0.05)
+sys.exit(97)
+"""
+def handle_term(signum, frame):
+    terms[0] += 1
+    with open(p_countf, "w") as f:
+        f.write(str(terms[0]) + "\n")
+    if terms[0] > 1:
+        sys.exit(99)
+    time.sleep(0.05)
+    proc = subprocess.Popen([sys.executable, "-c", child_code, c_countf])
+    try:
+        rc = proc.wait(timeout=2.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        rc = 96
+    with open(c_rcf, "w") as f:
+        f.write(str(rc) + "\n")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, handle_term)
+with open(ready, "w") as f:
+    f.write("ready\n")
+while True:
+    time.sleep(1)
+'\'' "$2" "$3" "$4" "$5"
+    ' _ "$DIR/heavy-lock.sh" "$r_ready" "$p_countf" "$c_countf" "$c_rcf" \
+    >"$logdir/rescan.out" 2>"$logdir/rescan.err" &
+  r_pid=$!
+  trial_pid="$r_pid"
+  wait_for "$r_ready" ready || fail "single-term-rescan ($backend): payload did not start"
+  kill -s TERM "$r_pid"
+  set +e
+  wait "$r_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "single-term-rescan ($backend): wrapper expected 143, got $st"
+  [ "$(cat "$p_countf" 2>/dev/null || true)" = "1" ] \
+    || fail "single-term-rescan ($backend): parent expected 1 SIGTERM, got '$(cat "$p_countf" 2>/dev/null || true)'"
+  [ "$(cat "$c_countf" 2>/dev/null || true)" = "1" ] \
+    || fail "single-term-rescan ($backend): new child expected 1 SIGTERM, got '$(cat "$c_countf" 2>/dev/null || true)'"
+  [ "$(cat "$c_rcf" 2>/dev/null || true)" = "0" ] \
+    || fail "single-term-rescan ($backend): new child expected rc 0, got '$(cat "$c_rcf" 2>/dev/null || true)'"
+  ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+    && fail "single-term-rescan ($backend): leftover ticket"
+
+  echo "single-term ($backend) ok"
+}
+
+echo "test: cancellation forwards a single SIGTERM per process and still signals newly spawned descendants once"
+if command -v python3 >/dev/null 2>&1; then
+  if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
+    single_term_per_process_and_rescan_new_descendant flock
+  fi
+  single_term_per_process_and_rescan_new_descendant python3
+fi
+
+# Incompatible flock fallback regression: if an older or third-party flock
+# (such as discoteq/flock 0.2.3 on macOS PATH) rejects --close/-E or does not
+# honor -E 75 on contention, HEAVY_LOCK_BACKEND=auto must detect that via its
+# capability probe and fall back cleanly to python3.
+incompatible_flock_falls_back_to_python3() {
+  local logdir fakebin fakebin2 lockf holder_pid next_pid st
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fakebin="$HEAVY_LOCK_DIR/fakebin-discoteq"
+  fakebin2="$HEAVY_LOCK_DIR/fakebin-wrong-exit"
+  (umask 077 && mkdir -p "$logdir" "$fakebin" "$fakebin2")
+
+  # Fake 1: rejects --close and -E (mimics discoteq/flock 0.2.3).
+  cat > "$fakebin/flock" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    --close|-E)
+      echo "flock: unrecognized option '$arg'" >&2
+      exit 64
+      ;;
+  esac
+done
+exit 64
+EOF
+  chmod 700 "$fakebin/flock"
+
+  # Fake 2: accepts unlocked call (exit 0) but ignores -E 75 on contention (returns 1).
+  cat > "$fakebin2/flock" <<'EOF'
+#!/usr/bin/env bash
+nonblock=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -n) nonblock=1; shift ;;
+    -E) shift 2 ;;
+    --close) shift ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+lockfile="$1"
+shift
+if [ "$nonblock" = 1 ]; then
+  if [ -e "${lockfile}.held" ]; then
+    exit 1
+  fi
+  exec -- "$@"
+fi
+: > "${lockfile}.held"
+st=0
+"$@" || st=$?
+rm -f "${lockfile}.held"
+exit "$st"
+EOF
+  chmod 700 "$fakebin2/flock"
+
+  # 1. discoteq-like flock on PATH -> auto falls back to python3 for run_heavy.
+  PATH="$fakebin:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/discoteq.out" 2>"$logdir/discoteq.err" \
+    || fail "flock-fallback: run_heavy failed with discoteq-like flock: $(cat "$logdir/discoteq.err")"
+  grep -q "unrecognized option" "$logdir/discoteq.err" \
+    && fail "flock-fallback: fake flock error leaked to stderr"
+
+  # 2. Contended heavy_with_lock try returns 75 under auto fallback, and queued
+  #    run_heavy vrt waits for the holder then completes cleanly.
+  lockf="$HEAVY_LOCK_DIR/fallback-try.lock"
+  PATH="$fakebin:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      heavy_with_lock block "$2" "${BASH:-bash}" -c '\''
+        printf held > "$1"
+        sleep 2
+      '\'' _ "$3"
+    ' _ "$DIR/heavy-lock.sh" "$lockf" "$logdir/try-held" \
+    >"$logdir/try-h.out" 2>"$logdir/try-h.err" &
+  holder_pid=$!
+  track "$holder_pid"
+  wait_for "$logdir/try-held" held || fail "flock-fallback: holder did not acquire lock"
+  set +e
+  PATH="$fakebin:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c 'source "$1"; heavy_with_lock try "$2" true' _ "$DIR/heavy-lock.sh" "$lockf" \
+    >"$logdir/try-c.out" 2>"$logdir/try-c.err"
+  st=$?
+  set -e
+  [ "$st" = 75 ] || fail "flock-fallback: contended try expected 75, got $st"
+  wait "$holder_pid" || fail "flock-fallback: holder failed"
+
+  PATH="$fakebin:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      run_heavy vrt "${BASH:-bash}" -c '\''printf h > "$1"; sleep 1'\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$logdir/vrt-h" \
+    >"$logdir/vrt-h.out" 2>"$logdir/vrt-h.err" &
+  holder_pid=$!
+  track "$holder_pid"
+  wait_for "$logdir/vrt-h" h || fail "flock-fallback: vrt holder did not start"
+  PATH="$fakebin:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      run_heavy vrt "${BASH:-bash}" -c '\''printf n > "$1"'\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$logdir/vrt-n" \
+    >"$logdir/vrt-n.out" 2>"$logdir/vrt-n.err" &
+  next_pid=$!
+  track "$next_pid"
+  wait "$holder_pid" || fail "flock-fallback: vrt holder exited non-zero"
+  wait "$next_pid" || fail "flock-fallback: vrt queued waiter exited non-zero"
+  [ "$(cat "$logdir/vrt-n" 2>/dev/null || true)" = "n" ] \
+    || fail "flock-fallback: vrt queued waiter did not run"
+
+  # 3. Fake flock that accepts flags unlocked but returns 1 instead of 75 on
+  #    contention is also rejected by the probe and falls back to python3.
+  PATH="$fakebin2:$PATH" HEAVY_LOCK_BACKEND=auto HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      run_heavy node true
+      [ "${HEAVY_FLOCK_PROBE_OK:-unset}" = "0" ]
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/wrong-exit.out" 2>"$logdir/wrong-exit.err" \
+    || fail "flock-fallback: wrong-exit fake flock was not rejected by probe"
+
+  # 4. No leftover flock-probe.* files in lock dir.
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "flock-fallback: leftover flock-probe.* file in lock dir"
+
+  echo "flock-fallback ok"
+}
+
+echo "test: incompatible flock on PATH falls back cleanly to python3 under auto"
+if command -v python3 >/dev/null 2>&1; then
+  incompatible_flock_falls_back_to_python3
+fi
+
+# Bounded probe timeout + interrupt cleanup regression:
+# 1. A fake flock that hangs on the contended -n probe (or unlocked probe) with
+#    a SIGTERM-ignoring sleeper child must be terminated (TERM then KILL) within
+#    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS, leave zero leaked descendants and
+#    zero flock-probe.* files, and fall back cleanly to python3.
+# 2. Sending SIGTERM to an invoking shell while a flock probe is blocked must
+#    clean up both the flock-probe.* file and the probe process tree.
+hanging_and_interrupted_flock_probe_cleanup() {
+  local logdir fake_contend fake_unlock fake_block
+  local hang_flock_pid hang_child_pid hang_fg_pid unlock_flock_pid unlock_child_pid unlock_fg_pid
+  local int_flock_pid int_child_pid int_fg_pid invoke_pid trap_log st t0 t1 elapsed
+  local deadline found_probe
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_contend="$HEAVY_LOCK_DIR/fakebin-hang-contend"
+  fake_unlock="$HEAVY_LOCK_DIR/fakebin-hang-unlock"
+  fake_block="$HEAVY_LOCK_DIR/fakebin-block-term"
+  (umask 077 && mkdir -p "$logdir" "$fake_contend" "$fake_unlock" "$fake_block")
+
+  # Fake A: accepts unlocked probe, hangs forever on contended -n with a
+  # SIGTERM-ignoring child sleeper and a tracked foreground sleeper to verify
+  # TERM then KILL tree cleanup across every spawned descendant.
+  cat > "$fake_contend/flock" <<'EOF'
+#!/usr/bin/env bash
+nonblock=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -n) nonblock=1; shift ;;
+    -E) shift 2 ;;
+    --close) shift ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+shift
+if [ "$nonblock" = 1 ]; then
+  if [ -e "${HEAVY_TEST_CONTEND_HELD}" ]; then
+    printf '%s\n' "$$" > "${HEAVY_TEST_HANG_FLOCK_PID}"
+    bash -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "${HEAVY_TEST_HANG_CHILD_PID}"
+    sleep 30 >/dev/null 2>&1 &
+    fg_sleep=$!
+    printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_HANG_FG_PID}"
+    wait "$fg_sleep"
+    exit 1
+  fi
+  exec -- "$@"
+fi
+: > "${HEAVY_TEST_CONTEND_HELD}"
+st=0
+"$@" || st=$?
+rm -f "${HEAVY_TEST_CONTEND_HELD}"
+exit "$st"
+EOF
+  chmod 700 "$fake_contend/flock"
+
+  # Fake B: hangs immediately on the unlocked probe with tracked sleepers.
+  cat > "$fake_unlock/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_UNLOCK_FLOCK_PID}"
+sleep 30 >/dev/null 2>&1 &
+printf '%s\n' "$!" > "${HEAVY_TEST_UNLOCK_CHILD_PID}"
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_UNLOCK_FG_PID}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_unlock/flock"
+
+  # Fake C: blocks on probe, records all PIDs and readiness for mid-probe SIGTERM.
+  cat > "$fake_block/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_INT_FLOCK_PID}"
+bash -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 &
+printf '%s\n' "$!" > "${HEAVY_TEST_INT_CHILD_PID}"
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_INT_FG_PID}"
+printf 'blocked\n' > "${HEAVY_TEST_INT_READY}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_block/flock"
+
+  # 1. Contended-branch hang times out within bound, kills TERM-ignoring child,
+  #    removes flock-probe.*, preserves caller traps, and falls back to python3.
+  trap_log="$logdir/caller-traps.log"
+  : > "$trap_log"
+  t0=$(date +%s)
+  PATH="$fake_contend:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=1 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_CONTEND_HELD="$logdir/contend.held" \
+    HEAVY_TEST_HANG_FLOCK_PID="$logdir/hang-flock.pid" \
+    HEAVY_TEST_HANG_CHILD_PID="$logdir/hang-child.pid" \
+    HEAVY_TEST_HANG_FG_PID="$logdir/hang-fg.pid" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      log="$2"
+      trap "printf CALLER_EXIT: >> \"$log\"" EXIT
+      trap "printf CALLER_TERM: >> \"$log\"" TERM
+      run_heavy node true
+      [ "${HEAVY_FLOCK_PROBE_OK:-unset}" = "0" ]
+      case "$(trap -p TERM || true)" in
+        *CALLER_TERM:*) ;;
+        *) exit 92 ;;
+      esac
+    ' _ "$DIR/heavy-lock.sh" "$trap_log" \
+    >"$logdir/hang-contend.out" 2>"$logdir/hang-contend.err" \
+    || fail "flock-probe-hang: contended hang did not fall back to python3: $(cat "$logdir/hang-contend.err")"
+  t1=$(date +%s)
+  elapsed=$((t1 - t0))
+  [ "$elapsed" -le 6 ] || fail "flock-probe-hang: contended hang took ${elapsed}s (>6s)"
+  [ "$(cat "$trap_log")" = "CALLER_EXIT:" ] \
+    || fail "flock-probe-hang: caller EXIT trap was clobbered: $(cat "$trap_log")"
+
+  hang_flock_pid="$(tr -cd '0-9' < "$logdir/hang-flock.pid")"
+  hang_child_pid="$(tr -cd '0-9' < "$logdir/hang-child.pid")"
+  hang_fg_pid="$(tr -cd '0-9' < "$logdir/hang-fg.pid")"
+  [ -n "$hang_flock_pid" ] || fail "flock-probe-hang: contended fake flock never ran"
+  [ -n "$hang_child_pid" ] || fail "flock-probe-hang: contended fake child never spawned"
+  [ -n "$hang_fg_pid" ] || fail "flock-probe-hang: contended foreground sleeper never spawned"
+  track_pid_only "$hang_flock_pid"
+  track_pid_only "$hang_child_pid"
+  track_pid_only "$hang_fg_pid"
+  process_gone "$hang_flock_pid" || fail "flock-probe-hang: leaked fake flock pid $hang_flock_pid"
+  process_gone "$hang_child_pid" || fail "flock-probe-hang: leaked SIGTERM-ignoring child pid $hang_child_pid"
+  process_gone "$hang_fg_pid" || fail "flock-probe-hang: leaked foreground sleeper pid $hang_fg_pid"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "flock-probe-hang: leftover flock-probe.* after contended timeout"
+
+  # 2. Unlocked-branch hang times out within bound, cleans descendants, and falls back.
+  t0=$(date +%s)
+  PATH="$fake_unlock:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=1 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_UNLOCK_FLOCK_PID="$logdir/unlock-flock.pid" \
+    HEAVY_TEST_UNLOCK_CHILD_PID="$logdir/unlock-child.pid" \
+    HEAVY_TEST_UNLOCK_FG_PID="$logdir/unlock-fg.pid" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      run_heavy node true
+      [ "${HEAVY_FLOCK_PROBE_OK:-unset}" = "0" ]
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/hang-unlock.out" 2>"$logdir/hang-unlock.err" \
+    || fail "flock-probe-hang: unlocked hang did not fall back to python3: $(cat "$logdir/hang-unlock.err")"
+  t1=$(date +%s)
+  elapsed=$((t1 - t0))
+  [ "$elapsed" -le 6 ] || fail "flock-probe-hang: unlocked hang took ${elapsed}s (>6s)"
+
+  unlock_flock_pid="$(tr -cd '0-9' < "$logdir/unlock-flock.pid")"
+  unlock_child_pid="$(tr -cd '0-9' < "$logdir/unlock-child.pid")"
+  unlock_fg_pid="$(tr -cd '0-9' < "$logdir/unlock-fg.pid")"
+  [ -n "$unlock_flock_pid" ] || fail "flock-probe-hang: unlocked fake flock never ran"
+  [ -n "$unlock_child_pid" ] || fail "flock-probe-hang: unlocked fake child never spawned"
+  [ -n "$unlock_fg_pid" ] || fail "flock-probe-hang: unlocked foreground sleeper never spawned"
+  track_pid_only "$unlock_flock_pid"
+  track_pid_only "$unlock_child_pid"
+  track_pid_only "$unlock_fg_pid"
+  process_gone "$unlock_flock_pid" || fail "flock-probe-hang: leaked unlocked fake flock pid $unlock_flock_pid"
+  process_gone "$unlock_child_pid" || fail "flock-probe-hang: leaked unlocked child pid $unlock_child_pid"
+  process_gone "$unlock_fg_pid" || fail "flock-probe-hang: leaked unlocked foreground sleeper pid $unlock_fg_pid"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "flock-probe-hang: leftover flock-probe.* after unlocked timeout"
+
+  # 3. Direct SIGTERM to invoking shell mid-probe cleans up flock-probe.* and probe tree.
+  trap - EXIT
+  PATH="$fake_block:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_INT_FLOCK_PID="$logdir/int-flock.pid" \
+    HEAVY_TEST_INT_CHILD_PID="$logdir/int-child.pid" \
+    HEAVY_TEST_INT_FG_PID="$logdir/int-fg.pid" \
+    HEAVY_TEST_INT_READY="$logdir/int-ready" \
+    "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/int.out" 2>"$logdir/int.err" &
+  invoke_pid=$!
+  trap cleanup EXIT
+  trial_pid="$invoke_pid"
+  wait_for "$logdir/int-ready" blocked || fail "flock-probe-int: blocked fake flock did not start"
+  found_probe=0
+  if ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1; then
+    found_probe=1
+  fi
+  [ "$found_probe" -eq 1 ] || fail "flock-probe-int: expected flock-probe.* to exist while blocked"
+
+  int_flock_pid="$(tr -cd '0-9' < "$logdir/int-flock.pid")"
+  int_child_pid="$(tr -cd '0-9' < "$logdir/int-child.pid")"
+  int_fg_pid="$(tr -cd '0-9' < "$logdir/int-fg.pid")"
+  track_pid_only "$int_flock_pid"
+  track_pid_only "$int_child_pid"
+  track_pid_only "$int_fg_pid"
+
+  kill -s TERM "$invoke_pid"
+  set +e
+  wait "$invoke_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "flock-probe-int: invoking shell expected 143 on SIGTERM, got $st"
+
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "flock-probe-int: residual flock-probe.* file remained after mid-probe SIGTERM"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$int_flock_pid" || ! process_gone "$int_child_pid" || ! process_gone "$int_fg_pid"; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      fail "flock-probe-int: leaked probe process after mid-probe SIGTERM (flock=$int_flock_pid child=$int_child_pid fg=$int_fg_pid)"
+    fi
+    sleep 0.05
+  done
+
+  echo "flock-probe-watchdog-and-interrupt ok"
+}
+
+echo "test: hanging flock probe times out cleanly and mid-probe SIGTERM cleans probe files and tree"
+if command -v python3 >/dev/null 2>&1; then
+  hanging_and_interrupted_flock_probe_cleanup
+fi
+
+# Stale inherited HEAVY_SELF regression: when a parent shell populates
+# HEAVY_SELF via an explicit backend (python3) and a subshell enters an auto
+# flock probe (via run_heavy or direct heavy_with_lock), sending SIGTERM to the
+# subshell mid-probe must kill only the subshell (exit 143, no continuation),
+# leave the parent alive to finish normally, and clean up probe files and tree.
+subshell_probe_term_does_not_kill_parent() {
+  local logdir fake_block parent_pid sub_pid fl_pid ch_pid fg_pid st deadline mode
+  local sub_pid_file ready_file fl_pid_file ch_pid_file fg_pid_file sub_rc_file leaked_file parent_ok
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_block="$HEAVY_LOCK_DIR/fakebin-subshell-term"
+  (umask 077 && mkdir -p "$logdir" "$fake_block")
+
+  cat > "$fake_block/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_SUB_FLOCK_PID}"
+bash -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 &
+printf '%s\n' "$!" > "${HEAVY_TEST_SUB_CHILD_PID}"
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_SUB_FG_PID}"
+printf 'blocked\n' > "${HEAVY_TEST_SUB_READY}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_block/flock"
+
+  for mode in run_heavy heavy_with_lock; do
+    sub_pid_file="$logdir/${mode}-sub.pid"
+    ready_file="$logdir/${mode}-ready"
+    fl_pid_file="$logdir/${mode}-flock.pid"
+    ch_pid_file="$logdir/${mode}-child.pid"
+    fg_pid_file="$logdir/${mode}-fg.pid"
+    sub_rc_file="$logdir/${mode}-sub.rc"
+    leaked_file="$logdir/${mode}-leaked"
+    parent_ok="$logdir/${mode}-parent.ok"
+    rm -f "$sub_pid_file" "$ready_file" "$fl_pid_file" "$ch_pid_file" "$fg_pid_file" "$sub_rc_file" "$leaked_file" "$parent_ok"
+
+    trap - EXIT
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+      HEAVY_TEST_FAKE_BIN="$fake_block" \
+      HEAVY_TEST_SUB_PID_FILE="$sub_pid_file" \
+      HEAVY_TEST_SUB_READY="$ready_file" \
+      HEAVY_TEST_SUB_FLOCK_PID="$fl_pid_file" \
+      HEAVY_TEST_SUB_CHILD_PID="$ch_pid_file" \
+      HEAVY_TEST_SUB_FG_PID="$fg_pid_file" \
+      HEAVY_TEST_SUB_RC_FILE="$sub_rc_file" \
+      HEAVY_TEST_SUB_LEAKED="$leaked_file" \
+      HEAVY_TEST_PARENT_OK="$parent_ok" \
+      HEAVY_TEST_SUB_MODE="$mode" \
+      "${BASH:-bash}" -c '
+        set -euo pipefail
+        source "$1"
+        HEAVY_LOCK_BACKEND=python3 run_heavy node true
+        sub_rc=0
+        (
+          sh -c '\''echo "$PPID"'\'' > "$HEAVY_TEST_SUB_PID_FILE"
+          PATH="$HEAVY_TEST_FAKE_BIN:$PATH"
+          HEAVY_LOCK_BACKEND=auto
+          if [ "$HEAVY_TEST_SUB_MODE" = "run_heavy" ]; then
+            run_heavy node true
+          else
+            heavy_with_lock try "$HEAVY_LOCK_DIR/direct-sub.lock" true
+          fi
+          printf leaked > "$HEAVY_TEST_SUB_LEAKED"
+        ) || sub_rc=$?
+        printf "%s\n" "$sub_rc" > "$HEAVY_TEST_SUB_RC_FILE"
+        printf survived > "$HEAVY_TEST_PARENT_OK"
+      ' _ "$DIR/heavy-lock.sh" \
+      >"$logdir/${mode}.out" 2>"$logdir/${mode}.err" &
+    parent_pid=$!
+    trap cleanup EXIT
+    trial_pid="$parent_pid"
+
+    wait_for "$ready_file" blocked || fail "subshell-probe ($mode): blocked fake flock did not start"
+    sub_pid="$(tr -cd '0-9' < "$sub_pid_file")"
+    fl_pid="$(tr -cd '0-9' < "$fl_pid_file")"
+    ch_pid="$(tr -cd '0-9' < "$ch_pid_file")"
+    fg_pid="$(tr -cd '0-9' < "$fg_pid_file")"
+    [ -n "$sub_pid" ] || fail "subshell-probe ($mode): missing subshell pid"
+    [ "$sub_pid" != "$parent_pid" ] || fail "subshell-probe ($mode): expected distinct subshell pid"
+    track_pid_only "$fl_pid"
+    track_pid_only "$ch_pid"
+    track_pid_only "$fg_pid"
+
+    kill -s TERM "$sub_pid"
+    set +e
+    wait "$parent_pid"
+    st=$?
+    set -e
+    trial_pid=""
+
+    [ "$st" = 0 ] || fail "subshell-probe ($mode): parent died unexpectedly (rc=$st)"
+    [ "$(cat "$parent_ok" 2>/dev/null || true)" = "survived" ] \
+      || fail "subshell-probe ($mode): parent did not complete after subshell SIGTERM"
+    [ "$(cat "$sub_rc_file" 2>/dev/null || true)" = "143" ] \
+      || fail "subshell-probe ($mode): expected subshell rc=143, got $(cat "$sub_rc_file" 2>/dev/null || echo missing)"
+    [ ! -e "$leaked_file" ] \
+      || fail "subshell-probe ($mode): subshell continued executing after probe SIGTERM"
+    ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+      && fail "subshell-probe ($mode): residual flock-probe.* file remained"
+    deadline=$(( $(date +%s) + 2 ))
+    while ! process_gone "$fl_pid" || ! process_gone "$ch_pid" || ! process_gone "$fg_pid"; do
+      if [ "$(date +%s)" -gt "$deadline" ]; then
+        fail "subshell-probe ($mode): leaked probe process (flock=$fl_pid child=$ch_pid fg=$fg_pid)"
+      fi
+      sleep 0.05
+    done
+  done
+
+  echo "subshell-probe-isolation ok"
+}
+
+echo "test: mid-probe SIGTERM in a subshell inheriting HEAVY_SELF kills only the subshell"
+if command -v python3 >/dev/null 2>&1; then
+  subshell_probe_term_does_not_kill_parent
+fi
+
+# Probe signal-deferral and startup-interrupt stress regression:
+# 1. Signals arriving while HEAVY_FLOCK_PROBE_DEFER_SIGNAL=1 are deferred until
+#    heavy_flock_probe_flush_signal, which then removes HEAVY_FLOCK_PROBE_FILE,
+#    terminates HEAVY_FLOCK_PROBE_PID (including SIGTERM-ignoring children),
+#    and exits 143 without executing post-flush code.
+# 2. Caller umask and noclobber (set -C / set +C) are preserved across probes.
+# 3. Repeated rapid SIGTERM bursts during probe startup leave zero residual
+#    flock-probe.* files and zero surviving fake-flock/sleeper processes.
+flock_probe_deferred_signal_and_startup_interrupt_stress() {
+  local logdir fake_fail fake_block defer_file defer_child_pid defer_leaked st
+  local i p pid_log pid deadline delay start_marker w
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_fail="$HEAVY_LOCK_DIR/fakebin-state-fail"
+  fake_block="$HEAVY_LOCK_DIR/fakebin-stress-block"
+  (umask 077 && mkdir -p "$logdir" "$fake_fail" "$fake_block")
+
+  # 1. Deterministic test of heavy_flock_probe_on_signal deferral + flush.
+  defer_file="$HEAVY_LOCK_DIR/flock-probe.defertest"
+  defer_leaked="$logdir/defer-leaked"
+  set +e
+  HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_DEFER_FILE="$defer_file" \
+    HEAVY_TEST_DEFER_CHILD_PID="$logdir/defer-child.pid" \
+    HEAVY_TEST_DEFER_LEAKED="$defer_leaked" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      heavy_flock_probe_arm_traps 1
+      HEAVY_FLOCK_PROBE_SELF_PID="$$"
+      # Deliver SIGTERM while deferral is active, before resources are published.
+      kill -s TERM "$$"
+      [ "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" = "TERM" ]
+      (umask 077 && : > "$HEAVY_TEST_DEFER_FILE")
+      HEAVY_FLOCK_PROBE_FILE="$HEAVY_TEST_DEFER_FILE"
+      bash -c '\''trap "" TERM; exec sleep 30'\'' >/dev/null 2>&1 &
+      HEAVY_FLOCK_PROBE_PID=$!
+      printf "%s\n" "$HEAVY_FLOCK_PROBE_PID" > "$HEAVY_TEST_DEFER_CHILD_PID"
+      heavy_flock_probe_flush_signal
+      printf leaked > "$HEAVY_TEST_DEFER_LEAKED"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/defer.out" 2>"$logdir/defer.err"
+  st=$?
+  set -e
+  [ "$st" = 143 ] || fail "flock-probe-defer: expected rc=143 after flush, got $st ($(cat "$logdir/defer.err"))"
+  [ ! -e "$defer_leaked" ] || fail "flock-probe-defer: execution continued past flush"
+  [ ! -e "$defer_file" ] || fail "flock-probe-defer: deferred flush did not remove probe file"
+  defer_child_pid="$(tr -cd '0-9' < "$logdir/defer-child.pid")"
+  [ -n "$defer_child_pid" ] || fail "flock-probe-defer: child pid not recorded"
+  track_pid_only "$defer_child_pid"
+  process_gone "$defer_child_pid" || fail "flock-probe-defer: deferred flush leaked SIGTERM-ignoring child $defer_child_pid"
+
+  # 2. Caller umask and noclobber state (both set -C and set +C) survive probes.
+  cat > "$fake_fail/flock" <<'EOF'
+#!/usr/bin/env bash
+exit 64
+EOF
+  chmod 700 "$fake_fail/flock"
+
+  HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" PATH="$fake_fail:$PATH" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      umask 0027
+      set -C
+      heavy_flock_supported "$HEAVY_LOCK_DIR/state1.lock" && exit 91 || true
+      [ "$(umask)" = "0027" ] || exit 92
+      case "$-" in *C*) ;; *) exit 93 ;; esac
+      set +C
+      HEAVY_FLOCK_PROBE_BIN=""
+      heavy_flock_supported "$HEAVY_LOCK_DIR/state2.lock" && exit 94 || true
+      [ "$(umask)" = "0027" ] || exit 95
+      case "$-" in *C*) exit 96 ;; *) ;; esac
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/state.out" 2>"$logdir/state.err" \
+    || fail "flock-probe-state: caller umask/noclobber was not preserved ($(cat "$logdir/state.err"))"
+
+  # 3. Rapid startup interrupt stress across staggered early SIGTERM delays.
+  # Record fake flock, TERM-ignoring background sleeper, AND foreground sleeper
+  # in pid_log so no descendant can escape verification.
+  cat > "$fake_block/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" >> "${HEAVY_TEST_STRESS_PIDS}"
+bash -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 &
+printf '%s\n' "$!" >> "${HEAVY_TEST_STRESS_PIDS}"
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" >> "${HEAVY_TEST_STRESS_PIDS}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_block/flock"
+  pid_log="$logdir/stress-pids.log"
+  : > "$pid_log"
+  i=0
+  for delay in 0.00 0.00 0.01 0.01 0.02 0.02 0.03 0.04 0.06 0.08 0.12 0.16; do
+    i=$((i + 1))
+    start_marker="$logdir/stress-${i}.started"
+    rm -f "$start_marker"
+    # Disarm parent EXIT trap across fork so Bash 3.2 background children can
+    # never inherit and execute cleanup (which removes HEAVY_LOCK_DIR).
+    trap - EXIT
+    PATH="$fake_block:$PATH" \
+      HEAVY_LOCK_BACKEND=auto \
+      HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+      HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_TEST_STRESS_PIDS="$pid_log" \
+      HEAVY_TEST_STRESS_START="$start_marker" \
+      "${BASH:-bash}" -c '
+        source "$1"
+        printf started > "$HEAVY_TEST_STRESS_START"
+        heavy_flock_supported "$HEAVY_LOCK_DIR/stress.lock" || true
+      ' _ "$DIR/heavy-lock.sh" \
+      >"$logdir/stress-${i}.out" 2>"$logdir/stress-${i}.err" &
+    p=$!
+    trap cleanup EXIT
+    trial_pid="$p"
+    w=0
+    while [ "$w" -lt 200 ]; do
+      if [ -s "$start_marker" ]; then
+        break
+      fi
+      sleep 0.01
+      w=$((w + 1))
+    done
+    [ -s "$start_marker" ] \
+      || fail "flock-probe-stress: trial $i did not enter heavy_flock_supported"
+    if [ "$delay" != "0.00" ]; then
+      sleep "$delay"
+    fi
+    kill -s TERM "$p" 2>/dev/null || true
+    # Send a second immediate TERM on even iterations to verify cleanup is not aborted mid-way.
+    if [ $((i % 2)) -eq 0 ]; then
+      kill -s TERM "$p" 2>/dev/null || true
+    fi
+    set +e
+    wait "$p"
+    st=$?
+    set -e
+    trial_pid=""
+    [ "$st" -eq 143 ] \
+      || fail "flock-probe-stress: trial $i expected rc=143, got $st"
+    [ -d "$HEAVY_LOCK_DIR" ] \
+      || fail "flock-probe-stress: HEAVY_LOCK_DIR disappeared during trial $i"
+    [ -d "$logdir" ] \
+      || fail "flock-probe-stress: logdir disappeared during trial $i"
+    [ -f "$logdir/stress-${i}.out" ] \
+      || fail "flock-probe-stress: missing $logdir/stress-${i}.out after trial $i"
+    [ -f "$logdir/stress-${i}.err" ] \
+      || fail "flock-probe-stress: missing $logdir/stress-${i}.err after trial $i"
+    ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+      && fail "flock-probe-stress: residual flock-probe.* after trial $i"
+  done
+
+  [ -d "$HEAVY_LOCK_DIR" ] \
+    || fail "flock-probe-stress: HEAVY_LOCK_DIR missing after stress loop"
+  [ -d "$logdir" ] \
+    || fail "flock-probe-stress: logdir missing after stress loop"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "flock-probe-stress: residual flock-probe.* file after rapid startup SIGTERM burst"
+  [ -s "$pid_log" ] \
+    || fail "flock-probe-stress: pid log empty (no trial entered fake flock probe)"
+
+  deadline=$(( $(date +%s) + 3 ))
+  while read -r pid; do
+    pid="$(printf '%s' "$pid" | tr -cd '0-9')"
+    [ -n "$pid" ] || continue
+    track_pid_only "$pid"
+    while ! process_gone "$pid"; do
+      if [ "$(date +%s)" -gt "$deadline" ]; then
+        fail "flock-probe-stress: leaked probe descendant pid $pid after rapid SIGTERM burst"
+      fi
+      sleep 0.05
+    done
+  done < "$pid_log"
+
+  echo "flock-probe-defer-and-stress ok"
+}
+
+echo "test: probe signal deferral, caller option preservation, and rapid startup SIGTERM stress"
+flock_probe_deferred_signal_and_startup_interrupt_stress
+
+# Build a restricted PATH directory containing standard POSIX utilities needed
+# by heavy-lock.sh while omitting every command listed in mask_list.
+make_masked_path_dir() {
+  local dest="$1" mask_list="$2" cmd resolved
+  (umask 077 && mkdir -p "$dest")
+  for cmd in \
+    bash sh ps pgrep sleep date mktemp rm mkdir chmod cat tr ls kill env uname \
+    dirname pwd grep stat id mv ln flock setsid python3 perl df awk sed head \
+    tail wc sort find basename cut readlink true false; do
+    case " ${mask_list} " in
+      *" ${cmd} "*) continue ;;
+    esac
+    resolved="$(command -v "$cmd" 2>/dev/null || true)"
+    if [ -n "$resolved" ] && [ -x "$resolved" ] && [ ! -e "$dest/$cmd" ]; then
+      ln -s "$resolved" "$dest/$cmd" 2>/dev/null || true
+    fi
+  done
+}
+
+# Regression: reparented PID-1 orphan (double-forked TERM-ignoring sleeper whose
+# intermediate parent exits before timeout or SIGTERM) is terminated across all
+# available isolated probe launchers (setsid, python3, perl).
+reparented_orphan_double_fork_isolation_matrix() {
+  local logdir fake_hang fake_term launcher mask_list bin_dir test_path
+  local mid_pid orphan_pid fl_pid fg_pid invoke_pid st deadline ran=0
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_hang="$HEAVY_LOCK_DIR/fakebin-orphan-hang"
+  fake_term="$HEAVY_LOCK_DIR/fakebin-orphan-term"
+  (umask 077 && mkdir -p "$logdir" "$fake_hang" "$fake_term")
+
+  cat > "$fake_hang/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_ORPHAN_FLOCK_PID}"
+# Spawn intermediate child that forks a TERM-ignoring sleeper and exits
+# immediately, reparenting the sleeper before the probe timeout fires.
+bash -c '
+  printf "%s\n" "$$" > "$1"
+  bash -c '\''trap "" TERM; exec sleep 30'\'' </dev/null >/dev/null 2>&1 &
+  printf "%s\n" "$!" > "$2"
+  exit 0
+' _ "${HEAVY_TEST_ORPHAN_MID_PID}" "${HEAVY_TEST_ORPHAN_PID}" </dev/null >/dev/null 2>&1
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_ORPHAN_FG_PID}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_hang/flock"
+
+  cat > "$fake_term/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_ORPHAN_FLOCK_PID}"
+bash -c '
+  printf "%s\n" "$$" > "$1"
+  bash -c '\''trap "" TERM; exec sleep 30'\'' </dev/null >/dev/null 2>&1 &
+  printf "%s\n" "$!" > "$2"
+  exit 0
+' _ "${HEAVY_TEST_ORPHAN_MID_PID}" "${HEAVY_TEST_ORPHAN_PID}" </dev/null >/dev/null 2>&1
+sleep 30 >/dev/null 2>&1 &
+fg_sleep=$!
+printf '%s\n' "$fg_sleep" > "${HEAVY_TEST_ORPHAN_FG_PID}"
+printf 'ready\n' > "${HEAVY_TEST_ORPHAN_READY}"
+wait "$fg_sleep"
+exit 1
+EOF
+  chmod 700 "$fake_term/flock"
+
+  for launcher in setsid python3 perl; do
+    command -v "$launcher" >/dev/null 2>&1 || continue
+    case "$launcher" in
+      setsid) mask_list="" ;;
+      python3) mask_list="setsid" ;;
+      perl) mask_list="setsid python3" ;;
+    esac
+    bin_dir="$HEAVY_LOCK_DIR/bin-${launcher}"
+    make_masked_path_dir "$bin_dir" "$mask_list"
+    test_path="$bin_dir"
+    ran=$((ran + 1))
+
+    # 1. Watchdog timeout with pre-reparented TERM-ignoring orphan.
+    rm -f "$logdir/${launcher}-t-flock.pid" "$logdir/${launcher}-t-mid.pid" \
+      "$logdir/${launcher}-t-orphan.pid" "$logdir/${launcher}-t-fg.pid"
+    PATH="$fake_hang:$test_path" \
+      HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=1 \
+      HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_TEST_ORPHAN_FLOCK_PID="$logdir/${launcher}-t-flock.pid" \
+      HEAVY_TEST_ORPHAN_MID_PID="$logdir/${launcher}-t-mid.pid" \
+      HEAVY_TEST_ORPHAN_PID="$logdir/${launcher}-t-orphan.pid" \
+      HEAVY_TEST_ORPHAN_FG_PID="$logdir/${launcher}-t-fg.pid" \
+      "${BASH:-bash}" -c '
+        set -euo pipefail
+        source "$1"
+        if heavy_flock_supported "$HEAVY_LOCK_DIR/orphan-timeout.lock"; then
+          exit 91
+        fi
+        [ "${HEAVY_FLOCK_PROBE_OK:-unset}" = "0" ]
+      ' _ "$DIR/heavy-lock.sh" \
+      >"$logdir/${launcher}-t.out" 2>"$logdir/${launcher}-t.err" \
+      || fail "reparented-orphan ($launcher timeout): probe failed unexpectedly: $(cat "$logdir/${launcher}-t.err")"
+
+    fl_pid="$(tr -cd '0-9' < "$logdir/${launcher}-t-flock.pid")"
+    mid_pid="$(tr -cd '0-9' < "$logdir/${launcher}-t-mid.pid")"
+    orphan_pid="$(tr -cd '0-9' < "$logdir/${launcher}-t-orphan.pid")"
+    fg_pid="$(tr -cd '0-9' < "$logdir/${launcher}-t-fg.pid")"
+    [ -n "$fl_pid" ] && [ -n "$mid_pid" ] && [ -n "$orphan_pid" ] && [ -n "$fg_pid" ] \
+      || fail "reparented-orphan ($launcher timeout): missing recorded PIDs"
+    track_pid_only "$fl_pid"
+    track_pid_only "$mid_pid"
+    track_pid_only "$orphan_pid"
+    track_pid_only "$fg_pid"
+    process_gone "$mid_pid" || fail "reparented-orphan ($launcher timeout): intermediate child $mid_pid did not exit"
+    process_gone "$fl_pid" || fail "reparented-orphan ($launcher timeout): leaked fake flock $fl_pid"
+    process_gone "$fg_pid" || fail "reparented-orphan ($launcher timeout): leaked fg sleeper $fg_pid"
+    process_gone "$orphan_pid" || fail "reparented-orphan ($launcher timeout): leaked reparented orphan $orphan_pid"
+    ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+      && fail "reparented-orphan ($launcher timeout): leftover flock-probe.*"
+
+    # 2. Mid-probe SIGTERM after intermediate parent exited (orphan already reparented).
+    rm -f "$logdir/${launcher}-s-flock.pid" "$logdir/${launcher}-s-mid.pid" \
+      "$logdir/${launcher}-s-orphan.pid" "$logdir/${launcher}-s-fg.pid" \
+      "$logdir/${launcher}-s.ready"
+    trap - EXIT
+    PATH="$fake_term:$test_path" \
+      HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+      HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_TEST_ORPHAN_FLOCK_PID="$logdir/${launcher}-s-flock.pid" \
+      HEAVY_TEST_ORPHAN_MID_PID="$logdir/${launcher}-s-mid.pid" \
+      HEAVY_TEST_ORPHAN_PID="$logdir/${launcher}-s-orphan.pid" \
+      HEAVY_TEST_ORPHAN_FG_PID="$logdir/${launcher}-s-fg.pid" \
+      HEAVY_TEST_ORPHAN_READY="$logdir/${launcher}-s.ready" \
+      "${BASH:-bash}" -c 'source "$1"; heavy_flock_supported "$HEAVY_LOCK_DIR/orphan-term.lock" || true' _ "$DIR/heavy-lock.sh" \
+      >"$logdir/${launcher}-s.out" 2>"$logdir/${launcher}-s.err" &
+    invoke_pid=$!
+    trap cleanup EXIT
+    trial_pid="$invoke_pid"
+
+    wait_for "$logdir/${launcher}-s.ready" ready \
+      || fail "reparented-orphan ($launcher term): fake flock did not become ready"
+    fl_pid="$(tr -cd '0-9' < "$logdir/${launcher}-s-flock.pid")"
+    mid_pid="$(tr -cd '0-9' < "$logdir/${launcher}-s-mid.pid")"
+    orphan_pid="$(tr -cd '0-9' < "$logdir/${launcher}-s-orphan.pid")"
+    fg_pid="$(tr -cd '0-9' < "$logdir/${launcher}-s-fg.pid")"
+    [ -n "$fl_pid" ] && [ -n "$mid_pid" ] && [ -n "$orphan_pid" ] && [ -n "$fg_pid" ] \
+      || fail "reparented-orphan ($launcher term): missing recorded PIDs"
+    track_pid_only "$fl_pid"
+    track_pid_only "$mid_pid"
+    track_pid_only "$orphan_pid"
+    track_pid_only "$fg_pid"
+    process_gone "$mid_pid" \
+      || fail "reparented-orphan ($launcher term): intermediate parent $mid_pid still alive before SIGTERM"
+
+    kill -s TERM "$invoke_pid"
+    set +e
+    wait "$invoke_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    [ "$st" = 143 ] || fail "reparented-orphan ($launcher term): expected rc=143, got $st"
+    ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+      && fail "reparented-orphan ($launcher term): leftover flock-probe.*"
+
+    deadline=$(( $(date +%s) + 2 ))
+    while ! process_gone "$fl_pid" || ! process_gone "$fg_pid" || ! process_gone "$orphan_pid"; do
+      if [ "$(date +%s)" -gt "$deadline" ]; then
+        fail "reparented-orphan ($launcher term): leaked process (flock=$fl_pid fg=$fg_pid orphan=$orphan_pid)"
+      fi
+      sleep 0.05
+    done
+  done
+
+  if [ "$ran" -eq 0 ]; then
+    echo "SKIP: reparented-orphan-matrix (no setsid/python3/perl available)"
+    return 0
+  fi
+  echo "reparented-orphan-matrix ($ran launchers) ok"
+}
+
+echo "test: double-forked reparented PID-1 orphans are killed across setsid, python3, and perl launchers"
+reparented_orphan_double_fork_isolation_matrix
+
+# Regression: compatible fake flock that leaves a reparented TERM-ignoring
+# orphan behind and exits 0 has its orphan drained cleanly on BOTH normal
+# completion (preserving heavy_flock_supported exit 0) and deferred SIGTERM
+# right before normal completion (exiting 143 with zero leaked orphans).
+normal_completion_orphan_drain_and_deferred_signal() {
+  local logdir fake_compat orphan_pid mid_pid invoke_pid st deadline probe_file
+  if ! command -v pgrep >/dev/null 2>&1; then
+    echo "SKIP: normal-completion-orphan-drain (pgrep unavailable)"
+    return 0
+  fi
+  if ! command -v setsid >/dev/null 2>&1 \
+    && ! command -v python3 >/dev/null 2>&1 \
+    && ! command -v perl >/dev/null 2>&1; then
+    echo "SKIP: normal-completion-orphan-drain (no PGID isolator available)"
+    return 0
+  fi
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_compat="$HEAVY_LOCK_DIR/fakebin-compat-orphan"
+  (umask 077 && mkdir -p "$logdir" "$fake_compat")
+
+  cat > "$fake_compat/flock" <<'EOF'
+#!/usr/bin/env bash
+nonblock=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -n) nonblock=1; shift ;;
+    -E) shift 2 ;;
+    --close) shift ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+shift
+if [ ! -e "${HEAVY_TEST_COMPAT_SPAWNED}" ]; then
+  : > "${HEAVY_TEST_COMPAT_SPAWNED}"
+  bash -c '
+    printf "%s\n" "$$" > "$1"
+    bash -c '\''trap "" TERM; exec sleep 30'\'' </dev/null >/dev/null 2>&1 &
+    printf "%s\n" "$!" > "$2"
+    exit 0
+  ' _ "${HEAVY_TEST_COMPAT_MID_PID}" "${HEAVY_TEST_COMPAT_ORPHAN_PID}" </dev/null >/dev/null 2>&1
+  if [ -n "${HEAVY_TEST_COMPAT_SYNC:-}" ]; then
+    printf 'orphan_ready\n' > "${HEAVY_TEST_COMPAT_SYNC}"
+  fi
+fi
+if [ "$nonblock" = 1 ]; then
+  if [ -e "${HEAVY_TEST_COMPAT_HELD}" ]; then
+    exit 75
+  fi
+  exec -- "$@"
+fi
+: > "${HEAVY_TEST_COMPAT_HELD}"
+st=0
+"$@" || st=$?
+rm -f "${HEAVY_TEST_COMPAT_HELD}"
+exit "$st"
+EOF
+  chmod 700 "$fake_compat/flock"
+
+  # 1. Normal completion with no signal: preserves exit 0 AND drains orphan.
+  PATH="$fake_compat:$PATH" \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=5 \
+    HEAVY_TEST_COMPAT_HELD="$logdir/c1.held" \
+    HEAVY_TEST_COMPAT_SPAWNED="$logdir/c1.spawned" \
+    HEAVY_TEST_COMPAT_MID_PID="$logdir/c1-mid.pid" \
+    HEAVY_TEST_COMPAT_ORPHAN_PID="$logdir/c1-orphan.pid" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      heavy_flock_supported "$HEAVY_LOCK_DIR/compat-normal.lock"
+      [ "${HEAVY_FLOCK_PROBE_OK:-unset}" = "1" ]
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/c1.out" 2>"$logdir/c1.err" \
+    || fail "compat-orphan-normal: expected heavy_flock_supported exit 0: $(cat "$logdir/c1.err")"
+
+  mid_pid="$(tr -cd '0-9' < "$logdir/c1-mid.pid")"
+  orphan_pid="$(tr -cd '0-9' < "$logdir/c1-orphan.pid")"
+  [ -n "$mid_pid" ] && [ -n "$orphan_pid" ] \
+    || fail "compat-orphan-normal: missing recorded PIDs"
+  track_pid_only "$mid_pid"
+  track_pid_only "$orphan_pid"
+  process_gone "$mid_pid" || fail "compat-orphan-normal: intermediate parent $mid_pid did not exit"
+  process_gone "$orphan_pid" || fail "compat-orphan-normal: leaked reparented orphan $orphan_pid on normal exit 0"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "compat-orphan-normal: residual flock-probe.* after normal completion"
+
+  # 2. SIGTERM delivered right as compatible fake flock finishes and enters
+  #    DONE:0:HOLD (pre-wait): invoking shell exits 143 and drains orphan.
+  trap - EXIT
+  PATH="$fake_compat:$PATH" \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=5 \
+    HEAVY_TEST_COMPAT_HELD="$logdir/c2.held" \
+    HEAVY_TEST_COMPAT_SPAWNED="$logdir/c2.spawned" \
+    HEAVY_TEST_COMPAT_MID_PID="$logdir/c2-mid.pid" \
+    HEAVY_TEST_COMPAT_ORPHAN_PID="$logdir/c2-orphan.pid" \
+    HEAVY_TEST_COMPAT_SYNC="$logdir/c2.sync" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      heavy_flock_supported "$HEAVY_LOCK_DIR/compat-term.lock" || true
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/c2.out" 2>"$logdir/c2.err" &
+  invoke_pid=$!
+  trap cleanup EXIT
+  trial_pid="$invoke_pid"
+
+  wait_for "$logdir/c2.sync" orphan_ready \
+    || fail "compat-orphan-term: compatible fake flock did not signal orphan_ready"
+  kill -s TERM "$invoke_pid" 2>/dev/null || true
+  set +e
+  wait "$invoke_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || [ "$st" = 0 ] \
+    || fail "compat-orphan-term: unexpected exit status $st"
+  orphan_pid="$(tr -cd '0-9' < "$logdir/c2-orphan.pid")"
+  [ -n "$orphan_pid" ] || fail "compat-orphan-term: missing orphan pid"
+  track_pid_only "$orphan_pid"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "compat-orphan-term: residual flock-probe.* after normal/SIGTERM race"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$orphan_pid"; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      fail "compat-orphan-term: leaked reparented orphan $orphan_pid"
+    fi
+    sleep 0.05
+  done
+
+  # 3. Deterministic deferred-SIGTERM flush before wait while isolated probe
+  #    holds a reparented PID-1 orphan: exits exact 143 and drains orphan.
+  probe_file="$HEAVY_LOCK_DIR/flock-probe.defer-pgrp"
+  cat > "$logdir/c3-hold.sh" <<'EOF'
+#!/usr/bin/env bash
+bash -c '
+  bash -c '\''trap "" TERM; exec sleep 30'\'' </dev/null >/dev/null 2>&1 &
+  printf "%s\n" "$!" > "$1"
+  exit 0
+' _ "$1" </dev/null >/dev/null 2>&1
+trap ':' TERM
+printf 'ready\n' > "$2"
+i=0
+while [ "$i" -lt 300 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+EOF
+  chmod 700 "$logdir/c3-hold.sh"
+  set +e
+  HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_DEFER_PGRP_FILE="$probe_file" \
+    HEAVY_TEST_DEFER_PGRP_HOLD="$logdir/c3-hold.sh" \
+    HEAVY_TEST_DEFER_PGRP_ORPHAN="$logdir/c3-orphan.pid" \
+    HEAVY_TEST_DEFER_PGRP_READY="$logdir/c3.ready" \
+    HEAVY_TEST_DEFER_PGRP_LEAKED="$logdir/c3.leaked" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      heavy_flock_probe_arm_traps 1
+      HEAVY_FLOCK_PROBE_SELF_PID="$$"
+      (umask 077 && : > "$HEAVY_TEST_DEFER_PGRP_FILE")
+      HEAVY_FLOCK_PROBE_FILE="$HEAVY_TEST_DEFER_PGRP_FILE"
+      if command -v setsid >/dev/null 2>&1; then
+        setsid "$HEAVY_TEST_DEFER_PGRP_HOLD" "$HEAVY_TEST_DEFER_PGRP_ORPHAN" "$HEAVY_TEST_DEFER_PGRP_READY" </dev/null >/dev/null 2>&1 &
+      elif command -v python3 >/dev/null 2>&1; then
+        python3 -c "import os, sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])" \
+          "$HEAVY_TEST_DEFER_PGRP_HOLD" "$HEAVY_TEST_DEFER_PGRP_ORPHAN" "$HEAVY_TEST_DEFER_PGRP_READY" </dev/null >/dev/null 2>&1 &
+      else
+        perl -e "setpgrp(0, 0); exec { \$ARGV[0] } @ARGV; exit 127" -- \
+          "$HEAVY_TEST_DEFER_PGRP_HOLD" "$HEAVY_TEST_DEFER_PGRP_ORPHAN" "$HEAVY_TEST_DEFER_PGRP_READY" </dev/null >/dev/null 2>&1 &
+      fi
+      HEAVY_FLOCK_PROBE_PID=$!
+      HEAVY_FLOCK_PROBE_ISOLATED_PGRP=1
+      w=0
+      while [ "$w" -lt 100 ] && [ ! -s "$HEAVY_TEST_DEFER_PGRP_READY" ]; do
+        sleep 0.02
+        w=$((w + 1))
+      done
+      [ -s "$HEAVY_TEST_DEFER_PGRP_READY" ]
+      # Defer SIGTERM right before normal wait, then flush before clearing handles.
+      kill -s TERM "$HEAVY_FLOCK_PROBE_SELF_PID"
+      [ "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" = "TERM" ]
+      heavy_flock_probe_flush_signal
+      printf leaked > "$HEAVY_TEST_DEFER_PGRP_LEAKED"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/c3.out" 2>"$logdir/c3.err"
+  st=$?
+  set -e
+  [ "$st" = 143 ] || fail "compat-orphan-defer: expected exact rc=143, got $st ($(cat "$logdir/c3.err"))"
+  [ ! -e "$logdir/c3.leaked" ] || fail "compat-orphan-defer: execution continued past flush"
+  [ ! -e "$probe_file" ] || fail "compat-orphan-defer: probe file not removed"
+  orphan_pid="$(tr -cd '0-9' < "$logdir/c3-orphan.pid")"
+  [ -n "$orphan_pid" ] || fail "compat-orphan-defer: missing orphan pid"
+  track_pid_only "$orphan_pid"
+  process_gone "$orphan_pid" || fail "compat-orphan-defer: leaked reparented orphan $orphan_pid on deferred flush"
+
+  echo "normal-completion-orphan-drain ok"
+}
+
+echo "test: normal probe completion drains reparented orphans and honors deferred SIGTERM"
+normal_completion_orphan_drain_and_deferred_signal
 
 echo "ALL OK"
