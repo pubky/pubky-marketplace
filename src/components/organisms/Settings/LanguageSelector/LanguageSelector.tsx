@@ -1,15 +1,14 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
 import { Check, ChevronDown, Languages } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { getBreakpoint } from '@/config/theme';
-import { notifyLanguageChange } from '@/i18n/LanguageSync';
-import { isLanguage, type Language, LANGUAGE_COOKIE, LANGUAGES } from '@/i18n/locales';
+import { isLanguage, type Language, LANGUAGES } from '@/i18n/locales';
+import { useLanguagePreference } from '@/i18n/useLanguagePreference';
 
 const FLAGS: Record<Language, string> = {
   'en-US': '🇺🇸',
@@ -41,26 +40,18 @@ function LanguageName({ code }: { code: Language }) {
 }
 
 export function LanguageSelector({ compact = false }: { compact?: boolean } = {}) {
-  const locale = useLocale();
+  const { locale, selectLanguage, pending } = useLanguagePreference();
   const t = useTranslations('Language');
-  const router = useRouter();
   const phone = useSyncExternalStore(subscribeToPhoneViewport, isPhoneViewport, () => false);
 
-  function selectLanguage(code: string) {
-    if (!isLanguage(code)) return;
-    document.cookie = `${LANGUAGE_COOKIE}=${code}; Path=/; Max-Age=31536000; SameSite=Lax`;
-    if (code === locale) return;
-    notifyLanguageChange(code);
-    router.refresh();
-  }
-
   const active = isLanguage(locale) ? locale : 'en-US';
-  if (phone) return <PhoneLanguageSelector active={active} compact={compact} onSelect={selectLanguage} />;
+  if (phone)
+    return <PhoneLanguageSelector pending={pending} active={active} compact={compact} onSelect={selectLanguage} />;
 
   return (
-    <Select value={active} onValueChange={selectLanguage}>
+    <Select disabled={pending} value={active} onValueChange={selectLanguage}>
       <SelectTrigger
-        aria-label={t('select')}
+        aria-label={compact ? t('select') : t('select') + ' · ' + LANGUAGES[active]}
         title={compact ? t('title') : undefined}
         className={
           compact
@@ -82,10 +73,12 @@ export function LanguageSelector({ compact = false }: { compact?: boolean } = {}
 }
 
 function PhoneLanguageSelector({
+  pending,
   active,
   compact,
   onSelect,
 }: {
+  pending: boolean;
   active: Language;
   compact: boolean;
   onSelect: (language: Language) => void;
@@ -97,8 +90,9 @@ function PhoneLanguageSelector({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
+          disabled={pending}
           variant={compact ? 'ghost' : 'outline'}
-          aria-label={t('select')}
+          aria-label={compact ? t('select') : t('select') + ' · ' + LANGUAGES[active]}
           title={compact ? t('title') : undefined}
           className={
             compact ? 'size-12 shrink-0 justify-center rounded-full border bg-glass p-0' : 'w-full justify-between'
@@ -121,6 +115,7 @@ function PhoneLanguageSelector({
         <div className="flex flex-col">
           {languages.map((code) => (
             <Button
+              disabled={pending}
               key={code}
               variant="ghost"
               aria-pressed={active === code}

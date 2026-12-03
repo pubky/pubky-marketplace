@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bareHttpFailure, connectorRefusal } from '@/test-utils/connector-errors';
 import { connectionFixture } from '@/test-utils/connector-fixtures';
 import messages from '../../../messages/en-US.json';
+import indonesian from '../../../messages/id.json';
 import {
   classifyShopifyAddress,
   connectionHealth,
@@ -46,6 +47,22 @@ function connection(overrides: Record<string, unknown> = {}): ConnectorConnectio
 }
 
 const refusals = createTranslator({ locale: 'en-US', messages: messages.ConnectorRefusals as Record<string, string> });
+
+const statusText = createTranslator({ locale: 'en-US', messages: messages.ConnectorStatus as Record<string, string> });
+
+it('renders connector states and fallback details with the caller’s locale', () => {
+  const t = createTranslator({ locale: 'id', messages: indonesian.ConnectorStatus as Record<string, string> });
+  expect(shopifyReturnErrorCopy('invalid_state', t)).toBe(indonesian.ConnectorStatus.shopify_invalid_state);
+  expect(shopifyReturnErrorCopy('unrecognized.code', t)).toBe(indonesian.ConnectorStatus.unknownReturn);
+  expect(quarantineReasonCopy('unknown', t)).toBe(
+    'Toko Anda menolak pesanan ini (unknown). Periksa pesanan di toko, lalu coba lagi.',
+  );
+  expect(quarantineReasonCopy(null, t)).toBe(indonesian.ConnectorStatus.missingReason);
+  expect(connectorAlertCopy('merchant_refunded', t)).toBe(indonesian.ConnectorStatus.alert_merchant_refunded);
+  expect(pushStateLabel({ state: 'quarantined', quarantineSeverity: 'info' }, t)).toBe(
+    indonesian.ConnectorStatus.push_notSent,
+  );
+});
 
 describe('normalizeShopifyDomain', () => {
   it.each([
@@ -291,17 +308,17 @@ describe('parseConnectionReturn', () => {
 
 describe('copy', () => {
   it('explains known return and refusal codes, with a fallback for the rest', () => {
-    expect(shopifyReturnErrorCopy('shop_in_use')).toContain('already connected');
-    expect(shopifyReturnErrorCopy('unheard_of')).toContain('install did not finish');
+    expect(shopifyReturnErrorCopy('shop_in_use', statusText)).toContain('already connected');
+    expect(shopifyReturnErrorCopy('unheard_of', statusText)).toContain('install did not finish');
     expect(connectorFailureCopy('already_connected', 'x', refusals)).toBe('That store is already connected.');
     expect(connectorFailureCopy('nope', 'fallback', refusals)).toBe('fallback');
     expect(connectorFailureCopy(null, 'fallback', refusals)).toBe('fallback');
   });
 
   it('explains quarantine reasons, including the provider own codes', () => {
-    expect(quarantineReasonCopy('unmapped_variant')).toContain('not linked to a product');
-    expect(quarantineReasonCopy('weird_code')).toContain('(weird_code)');
-    expect(quarantineReasonCopy(null)).toContain('did not take this order');
+    expect(quarantineReasonCopy('unmapped_variant', statusText)).toContain('not linked to a product');
+    expect(quarantineReasonCopy('weird_code', statusText)).toContain('(weird_code)');
+    expect(quarantineReasonCopy(null, statusText)).toContain('did not take this order');
   });
 
   it('offers a one-click entry only for the two commands the service names, to an order id', () => {
@@ -316,13 +333,13 @@ describe('copy', () => {
     expect(
       connectorAlertAction(alert({ kind: 'approve_cancellation', command: 'order.cancel_approve', orderId: 'o-1' })),
     ).toEqual({
-      label: "Approve the buyer's cancellation request",
+      labelKey: 'approveCancellation',
       orderId: 'o-1',
     });
     expect(
       connectorAlertAction(alert({ kind: 'record_refund', command: 'refund.record_external', orderId: 'o-1' })),
     ).toEqual({
-      label: 'Record the refund you sent the buyer',
+      labelKey: 'recordRefund',
       orderId: 'o-1',
     });
     expect(
@@ -339,7 +356,7 @@ describe('copy', () => {
   });
 
   it('says the seller must cancel and refund in Pubky after a store-side cancel', () => {
-    expect(connectorAlertCopy('merchant_cancelled')).toContain('nothing is refunded automatically');
+    expect(connectorAlertCopy('merchant_cancelled', statusText)).toContain('nothing is refunded automatically');
   });
 
   it.each([
@@ -349,8 +366,8 @@ describe('copy', () => {
     ['listings_unmapped', 'Import each variant again'],
   ])('explains the %s alert in plain words, never the generic fallback', (kind, phrase) => {
     expect(CONNECTOR_ALERT_KINDS).toContain(kind);
-    expect(connectorAlertCopy(kind)).toContain(phrase);
-    expect(connectorAlertCopy(kind)).not.toBe(connectorAlertCopy('something_new'));
+    expect(connectorAlertCopy(kind, statusText)).toContain(phrase);
+    expect(connectorAlertCopy(kind, statusText)).not.toBe(connectorAlertCopy('something_new', statusText));
   });
 
   it('links the alerts that need the catalog to the picker of their own connection, and no others', () => {
@@ -412,13 +429,18 @@ describe('copy', () => {
   });
 
   it('labels push states and treats info quarantines as nothing to do', () => {
-    expect(pushStateLabel({ state: 'created', quarantineSeverity: null })).toBe('In your store');
-    expect(pushStateLabel({ state: 'quarantined', quarantineSeverity: 'action_required' })).toBe('Needs attention');
-    expect(pushStateLabel({ state: 'quarantined', quarantineSeverity: 'info' })).toBe('Not sent');
+    expect(pushStateLabel({ state: 'created', quarantineSeverity: null }, statusText)).toBe('In your store');
+    expect(pushStateLabel({ state: 'quarantined', quarantineSeverity: 'action_required' }, statusText)).toBe(
+      'Needs attention',
+    );
+    expect(pushStateLabel({ state: 'quarantined', quarantineSeverity: 'info' }, statusText)).toBe('Not sent');
     expect(
-      pushStateLabel({ state: 'quarantined', quarantineSeverity: 'info', quarantineReason: 'no_mapped_lines' }),
+      pushStateLabel(
+        { state: 'quarantined', quarantineSeverity: 'info', quarantineReason: 'no_mapped_lines' },
+        statusText,
+      ),
     ).toBe('Not sent: listing not linked');
-    expect(quarantineReasonCopy('no_mapped_lines')).toContain('no listing in this order is linked');
+    expect(quarantineReasonCopy('no_mapped_lines', statusText)).toContain('no listing in this order is linked');
     expect(pushNeedsAction({ state: 'quarantined', quarantineSeverity: 'info' })).toBe(false);
     expect(pushNeedsAction({ state: 'quarantined', quarantineSeverity: 'action_required' })).toBe(true);
     expect(pushNeedsAction({ state: 'created', quarantineSeverity: null })).toBe(false);
@@ -511,7 +533,7 @@ describe('contract shapes', () => {
       createdAt: '2026-10-17T10:00:00.000Z',
     });
     expect(CONNECTOR_ALERT_KINDS).toContain('listing_not_linked');
-    expect(connectorAlertCopy('listing_not_linked')).toContain('Order not sent to your store');
+    expect(connectorAlertCopy('listing_not_linked', statusText)).toContain('Order not sent to your store');
     expect(connectorAlertLinkRoute(alert)).toBe(
       '/marketplace/settings/store-connections#listing-links-11111111-1111-4111-8111-111111111111',
     );

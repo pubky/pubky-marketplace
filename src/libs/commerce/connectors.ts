@@ -463,41 +463,27 @@ export function shopifyAdminUrl(domain: string): string {
   return `https://admin.shopify.com/store/${handle}`;
 }
 
-const PUSH_STATE_LABELS: Readonly<Record<ConnectorPushState, string>> = {
-  pending: 'Waiting to send',
-  sending: 'Sending',
-  created: 'In your store',
-  quarantined: 'Needs attention',
+type TranslateConnectorStatus = {
+  (key: string, values?: Record<string, string>): string;
+  has(key: string): boolean;
 };
 
 export function pushStateLabel(
   push: Pick<ConnectorPush, 'state' | 'quarantineSeverity'> & { quarantineReason?: string | null },
+  t: TranslateConnectorStatus,
 ): string {
-  if (push.state === 'quarantined' && push.quarantineReason === 'no_mapped_lines')
-    return 'Not sent: listing not linked';
-  if (push.state === 'quarantined' && push.quarantineSeverity === 'info') return 'Not sent';
-  return PUSH_STATE_LABELS[push.state];
+  if (push.state === 'quarantined' && push.quarantineReason === 'no_mapped_lines') return t('push_unlinked');
+  if (push.state === 'quarantined' && push.quarantineSeverity === 'info') return t('push_notSent');
+  return t('push_' + push.state);
 }
 
-const QUARANTINE_REASON_COPY: Readonly<Record<string, string>> = {
-  order_cancelled_before_push: 'The order was cancelled before it reached your store. Nothing to do.',
-  no_mapped_lines:
-    'Not sent: no listing in this order is linked to a product in your store. Link it in Store connections and the order is sent.',
-  order_not_paid: 'The order is not paid, so it was not sent to your store.',
-  order_not_found: 'The order could not be read to send it. Try again in a moment.',
-  unmapped_variant:
-    'An item in this order is not linked to a product in your store. Publish it from your store catalog, then retry.',
-  connection_unavailable: 'Your store could not be reached. Check the connection, then retry.',
-  credentials_rejected: 'Your store rejected the saved keys. Replace them in Store connections, then retry.',
-  max_attempts_exceeded: 'We tried several times and your store did not take the order. Check it, then retry.',
-  provider_rejected: 'Your store refused the order. Check the product and stock there, then retry.',
-  validation: 'Your store refused the order details. Check the product there, then retry.',
-  out_of_stock: 'Your store reports the item as out of stock. Add stock there, then retry.',
-};
+function hasCodeMessage(t: TranslateConnectorStatus, prefix: string, code: string): boolean {
+  return /^[a-z_]+$/.test(code) && t.has(prefix + code);
+}
 
-export function quarantineReasonCopy(reason: string | null | undefined): string {
-  if (!reason) return 'Your store did not take this order. Check it there, then retry.';
-  return QUARANTINE_REASON_COPY[reason] ?? `Your store refused this order (${reason}). Check it there, then retry.`;
+export function quarantineReasonCopy(reason: string | null | undefined, t: TranslateConnectorStatus): string {
+  if (!reason) return t('missingReason');
+  return hasCodeMessage(t, 'quarantine_', reason) ? t('quarantine_' + reason) : t('unknownReason', { reason });
 }
 
 /** A quarantined push the seller can act on; `info` ones (cancelled before the push) need nothing. */
@@ -505,45 +491,25 @@ export function pushNeedsAction(push: Pick<ConnectorPush, 'state' | 'quarantineS
   return push.state === 'quarantined' && push.quarantineSeverity !== 'info';
 }
 
-const ALERT_KIND_COPY: Readonly<Record<string, string>> = {
-  push_quarantined: 'An order could not be sent to your store.',
-  action_quarantined: 'A cancel or refund could not be mirrored in your store.',
-  merchant_cancelled:
-    'You cancelled this order in your store. Cancel it in Pubky too, and send the refund yourself: nothing is refunded automatically.',
-  merchant_refunded:
-    'You refunded this order in your store. Record the refund in Pubky: nothing is refunded automatically.',
-  store_uninstalled: 'The app was removed from your store, so the connection is closed.',
-  credentials_rejected: 'Your store rejected the saved keys. Replace them in Store connections.',
-  inbound_failed: 'An update from your store could not be applied.',
-  variant_mapping_error:
-    'A size in your store no longer matches a Pubky listing. Re-link the product to keep its stock in sync.',
-  refund_reversed_after_mirror:
-    'A refund recorded in your store was reversed or reduced in Pubky. Correct it in your store: Pubky cannot change it there.',
-  push_total_mismatch:
-    'An order reached your store with a different total than the buyer paid in Pubky, for example because the store added tax. Check the order in your store.',
-  listings_unmapped:
-    'Some listings that combined several variants were unlinked from your store when you switched to one listing per size or variant. Import each variant again, or end the combined listing.',
-  listing_not_linked:
-    'Order not sent to your store: its listing is not linked to a product there. Link the listing and the order is sent. If you sell it only on Pubky, dismiss this.',
-};
-
 /**
  * The one-click entry a store-side cancel or refund alert offers into the
  * existing Pubky flow (C13). Only the two commands the service names are
  * honoured; the seller still takes the step in the order itself, and nothing
  * here cancels or refunds.
  */
-const ALERT_ACTION_LABELS: Readonly<Record<string, { command: string; label: string }>> = {
-  approve_cancellation: { command: 'order.cancel_approve', label: "Approve the buyer's cancellation request" },
-  record_refund: { command: 'refund.record_external', label: 'Record the refund you sent the buyer' },
+const ALERT_ACTIONS: Readonly<Record<string, { command: string; labelKey: string }>> = {
+  approve_cancellation: { command: 'order.cancel_approve', labelKey: 'approveCancellation' },
+  record_refund: { command: 'refund.record_external', labelKey: 'recordRefund' },
 };
 
-export function connectorAlertAction(alert: Pick<ConnectorAlert, 'action'>): { label: string; orderId: string } | null {
+export function connectorAlertAction(
+  alert: Pick<ConnectorAlert, 'action'>,
+): { labelKey: string; orderId: string } | null {
   const action = alert.action;
   if (!action) return null;
-  const known = ALERT_ACTION_LABELS[action.kind];
+  const known = ALERT_ACTIONS[action.kind];
   if (!known || known.command !== action.command || !/^[A-Za-z0-9_-]{1,128}$/.test(action.orderId)) return null;
-  return { label: known.label, orderId: action.orderId };
+  return { labelKey: known.labelKey, orderId: action.orderId };
 }
 
 /** Alerts whose fix is to choose the store's products again, in the catalog picker for that connection. */
@@ -564,8 +530,8 @@ export function connectorListingRouteId(listingId: string): string | null {
   return /^[A-Za-z0-9_-]{1,128}$/.test(listingId) ? listingId : null;
 }
 
-export function connectorAlertCopy(kind: string): string {
-  return ALERT_KIND_COPY[kind] ?? 'Something needs your attention in your store connection.';
+export function connectorAlertCopy(kind: string, t: TranslateConnectorStatus): string {
+  return t(hasCodeMessage(t, 'alert_', kind) ? 'alert_' + kind : 'unknownAlert');
 }
 
 type TranslateConnectorRefusal = {
@@ -593,22 +559,8 @@ export function connectorErrorMessage(error: unknown, fallback: string, t: Trans
   return connectorFailureCopy(reason, fallback, t);
 }
 
-export const SHOPIFY_RETURN_ERROR_COPY: Readonly<Record<string, string>> = {
-  invalid_state: 'That install link expired or was already used. Install the app again from the Dev Dashboard.',
-  connect_rejected: 'Shopify did not approve the install. Check the Client ID and secret, then install again.',
-  credentials_missing: "Save the app's Client ID and secret here first, then install the app.",
-  credentials_unreadable: 'The saved keys could not be read. Replace them here, then install again.',
-  provider_unavailable: 'Shopify could not be reached. Try again in a moment.',
-  shop_in_use: 'That store is already connected to another Pubky shop.',
-  invalid_launch:
-    "Shopify's install request could not be verified. Check that the Client secret saved here is the app's current one, then install again.",
-  shop_mismatch:
-    'The app was opened for a different store than the one you entered. Use the same store address in both places.',
-  draft_expired: 'This connection expired or was disconnected. Start again from step 1.',
-};
-
-export function shopifyReturnErrorCopy(code: string | null): string {
-  return (code && SHOPIFY_RETURN_ERROR_COPY[code]) || 'The install did not finish. Install the app again.';
+export function shopifyReturnErrorCopy(code: string | null, t: TranslateConnectorStatus): string {
+  return t(code && hasCodeMessage(t, 'shopify_', code) ? 'shopify_' + code : 'unknownReturn');
 }
 
 /** The service's refusal code on an error thrown by the connector calls, when it sent one. */

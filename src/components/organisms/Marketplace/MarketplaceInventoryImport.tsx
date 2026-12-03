@@ -154,6 +154,7 @@ export function MarketplaceInventoryImport({
   onExportOrders,
 }: MarketplaceInventoryImportProps) {
   const ui = useTranslations('MarketplaceInventoryImport');
+  const gateText = useTranslations('ImportGate');
   const variantRows = counts ? counts.create + counts.update + counts.end : undefined;
   const rowsAreVariants = variantRows !== undefined && listingCount !== undefined && variantRows > listingCount;
   const currentStep = step || SCENE_STEP[scene];
@@ -362,10 +363,7 @@ export function MarketplaceInventoryImport({
               {publishNotice.keptLive && (
                 <div className="flex flex-col gap-1" data-testid="inventory-import-kept-live">
                   <Typography as="p" className="text-sm font-medium">
-                    {publishNotice.keptLive.total === 1
-                      ? ui('1ListingIsLive')
-                      : ui('totalListingsAreLive', { total: String(publishNotice.keptLive.total) })}
-                    : {publishNotice.keptLive.line}
+                    {publishNotice.keptLive.line}
                   </Typography>
                   <ul className="list-inside list-disc text-sm text-muted-foreground">
                     {publishNotice.keptLive.titles.map((title) => (
@@ -373,7 +371,9 @@ export function MarketplaceInventoryImport({
                     ))}
                     {publishNotice.keptLive.total > publishNotice.keptLive.titles.length && (
                       <li>
-                        {ui('and')} {publishNotice.keptLive.total - publishNotice.keptLive.titles.length} {ui('more')}
+                        {gateText('more', {
+                          count: publishNotice.keptLive.total - publishNotice.keptLive.titles.length,
+                        })}
                       </li>
                     )}
                   </ul>

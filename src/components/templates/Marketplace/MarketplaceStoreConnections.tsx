@@ -41,15 +41,10 @@ const PROVIDER_TABS: readonly { id: ConnectorProvider; label: string }[] = [
   { id: 'shopify', label: 'Shopify' },
 ];
 
-function returnNoticeCopy(returned: ConnectionReturn | null): string | null {
-  if (!returned) return null;
-  if (returned.kind === 'error') return shopifyReturnErrorCopy(returned.code);
-  return null;
-}
-
 /** Settings, Store connections: the seller's WooCommerce and Shopify stores. */
 export function MarketplaceStoreConnections() {
   const ui = useTranslations('MarketplaceStoreConnections');
+  const statusText = useTranslations('ConnectorStatus');
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -94,7 +89,7 @@ export function MarketplaceStoreConnections() {
 
   const liveCount = connections.connections.length;
   const atLimit = liveCount >= CONNECTOR_MAX_CONNECTIONS;
-  const notice = returnNoticeCopy(returned);
+  const notice = returned?.kind === 'error' ? shopifyReturnErrorCopy(returned.code, statusText) : null;
 
   const onCheckShopify = () => {
     const id = shopify.draft?.id;
@@ -154,7 +149,7 @@ export function MarketplaceStoreConnections() {
           >
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-              {connectorAlertCopy(alert.kind)} {ui('connectTheStoreAgainBelowToResume')}
+              {connectorAlertCopy(alert.kind, statusText)} {ui('connectTheStoreAgainBelowToResume')}
             </div>
             <Button
               type="button"
@@ -244,7 +239,7 @@ export function MarketplaceStoreConnections() {
 
             {atLimit ? (
               <Typography as="p" className="text-sm text-muted-foreground">
-                {ui('youHave')} {CONNECTOR_MAX_CONNECTIONS} {ui('storeConnectionsTheMostAShopCanHave')}
+                {statusText('limit', { limit: CONNECTOR_MAX_CONNECTIONS })}
               </Typography>
             ) : (
               <>

@@ -132,9 +132,10 @@ describe('Marketplace payment settings — visual regression', () => {
     { phone: false, width: 1440, height: 900 },
     { phone: true, width: 390, height: 844 },
   ])('selects a flagged language from account settings at $width px', async ({ phone, width, height }) => {
+    const save = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
     try {
       const screen = await renderForVRT(<MarketplacePaymentSettings />, { viewport: { width, height } });
-      const trigger = screen.getByRole(phone ? 'button' : 'combobox', { name: 'Select language' });
+      const trigger = screen.getByRole(phone ? 'button' : 'combobox', { name: /Select language/ });
       await expect.element(trigger).toHaveTextContent('🇺🇸');
       await trigger.click();
       const picker = screen.getByRole(phone ? 'dialog' : 'listbox');
@@ -148,10 +149,16 @@ describe('Marketplace payment settings — visual regression', () => {
       const option = picker.getByRole(phone ? 'button' : 'option', { name: 'Português (Portugal)' });
       await expect.element(option).toHaveTextContent('🇵🇹');
       await option.click();
-      await expect.poll(() => document.cookie.includes('pubky-language=pt-PT')).toBe(true);
+      await expect
+        .poll(() =>
+          save.mock.calls.some(
+            ([url, init]) => String(url).endsWith('/api/language') && init?.body === JSON.stringify('pt-PT'),
+          ),
+        )
+        .toBe(true);
       await expect.element(picker).not.toBeInTheDocument();
     } finally {
-      document.cookie = 'pubky-language=; Path=/; Max-Age=0';
+      save.mockRestore();
     }
   });
 
