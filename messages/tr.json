@@ -2384,12 +2384,29 @@
     "changeAddress": "Adresi değiştir",
     "arbitrumOneUsdtAddress": "Arbitrum One USDT adresi",
     "0x": "0x…",
-    "confirmRefundAddress": "İade adresini doğrula",
+    "confirmRefundAddress": "İade adresini onayla",
     "cancel": "İptal",
-    "refundAmount": "İade tutarı:",
     "copied": "Kopyalandı",
     "copyAddress": "Adresi kopyala",
-    "confirmedConfirmed": " · onay tarihi: {confirmed}"
+    "buyerNeededDue": "İade adresinizi onaylayın. Satıcı iade tutarını bu adrese gönderip iadeyi buraya kaydedecek.",
+    "buyerNeeded": "İade gerekirse satıcı parayı burada onayladığınız adrese gönderir. Adresi şimdi veya iade gerektiğinde onaylayabilirsiniz.",
+    "buyerConfirmed": "İade adresiniz onaylandı. Satıcı iade tutarını bu adrese gönderir ve iadeyi bu siparişe kaydeder.",
+    "buyerRecorded": "Satıcı iadeyi kaydettiği için iade adresinizi artık değiştiremezsiniz.",
+    "sellerAwaitingBuyer": "Alıcının iade adresini onaylaması bekleniyor. Adresi onayladığında iadeyi kaydedebilirsiniz.",
+    "sellerConfirmed": "İade tutarını Bitkit’ten gönderin. Ardından “Ücret iadesini kaydet” seçeneğiyle Arbitrum işlem hash’ini kaydedin.",
+    "sellerConfirmedInReview": "İade tutarını Bitkit’ten gönderin. Ardından ödemeyi iade edildi olarak işaretlerken Arbitrum işlem hash’ini kaydedin.",
+    "sellerRecorded": "Bu adrese yaptığınız iadeyi kaydettiniz. Mağaza işlemi Arbitrum ağında kontrol etmedi.",
+    "sellerRecordedChecked": "Bu adrese yaptığınız iadeyi kaydettiniz. Mağaza işlemi Arbitrum ağında kontrol etti.",
+    "referenceLabel": "Arbitrum işlem hash’i",
+    "buyerConfirmedUnverified": "Satıcının bir ödemeyi iade etmesi gerekirse kullanacağı adresi onayladınız.",
+    "sellerUnverifiedWithAddress": "Transferin gerçekleştiğini cüzdanınızdan doğrular ve tutarı iade etmeniz gerekirse alıcının onayladığı adresi kullanın.",
+    "sellerUnverifiedWithoutAddress": "Transferin gerçekleştiğini cüzdanınızdan doğrular ve tutarı iade etmeniz gerekirse alıcıdan iade adresini onaylamasını isteyin.",
+    "addressCopied": "İade adresi kopyalandı",
+    "networkConfirmedAt": "Arbitrum One ağında USDT · Adresin onay tarihi: {confirmed}",
+    "refundAmountValue": "İade tutarı: {amount}",
+    "bitcoinReference": "Harici Bitcoin işleminin referansı",
+    "paypalReference": "PayPal iade işleminin kimliği",
+    "externalReference": "Harici ödeme referansı"
   },
   "MarketplaceUsdtSellerSetup": {
     "acceptUsdt": "USDT kabul et",
@@ -3085,7 +3102,9 @@
     "nothingWatchedYet": "Henüz takip ettiğiniz ürün yok",
     "tapTheHeartOnAListingOrThe": "Bir ürünü takip etmek için ilandaki kalbe, bir açık artırmayı takip etmek için zil simgesine dokunun.",
     "haveMoreDevices": "Başka cihazlar da kullanıyor musunuz?",
-    "checked": "Kontrol edildi",
+    "checkedJustNow": "Az önce kontrol edildi",
+    "checkedSecondsAgo": "{count, number} saniye önce kontrol edildi",
+    "checkedAgo": "{elapsed} önce kontrol edildi",
     "bid": "teklif",
     "bids": "teklif",
     "auction": "Açık artırma",
@@ -3118,7 +3137,7 @@
     "couldNotUpdateThisShopFollow": "Mağazayı takip etme tercihiniz güncellenemedi."
   },
   "useConfirmRefundDestination": {
-    "refundAddressConfirmed": "Geri ödeme adresi doğrulandı"
+    "refundAddressConfirmed": "İade adresi onaylandı"
   },
   "useConnectShopify": {
     "couldNotFindYourStore": "Mağazanız bulunamadı",
@@ -3967,7 +3986,11 @@
     "expectedAPathLikeShopLeadingSlashNoTrailing": "/shop gibi bir yol girin. Yol / ile başlamalı, / ile bitmemeli ve yalnızca ayrılmamış karakterler içermelidir",
     "expectedALowercaseHostNameLikePubkyAppNo": "pubky.app gibi, şema, bağlantı noktası veya yol içermeyen, küçük harfli bir alan adı bekleniyor",
     "expectedALowercaseHttpHeaderNameLikeXClient": "x-client-region gibi küçük harfli HTTP başlık adı bekleniyor.",
-    "expectedANumberBetween0And1": "0 ile 1 arasında bir sayı bekleniyor"
+    "expectedANumberBetween0And1": "0 ile 1 arasında bir sayı bekleniyor",
+    "usdtAddressRequired": "Arbitrum One adresini girin.",
+    "usdtAddressInvalid": "Bu Arbitrum adresi geçersiz. Adresi kontrol edip tekrar deneyin.",
+    "usdtNetworkConfirmationRequired": "Bu adresin Arbitrum One ağında USDT kabul ettiğini onaylayın.",
+    "usdtRefundReference": "Arbitrum işlem hash’ini girin (0x ile başlayan ve ardından 64 karakter gelen değer)."
   },
   "ActivityLabels": {
     "message_received": "Yeni pazar mesajı",
@@ -5107,5 +5130,24 @@
     "notSent": "<order>{id} numaralı sipariş</order> <detail>{domain} mağazasına gönderilmedi.</detail>",
     "inStore": "<order>{id} numaralı sipariş</order> <detail>· {domain} ({provider})</detail>",
     "inStoreWithId": "<order>{id} numaralı sipariş</order> <detail>· {domain} ({provider}, #{externalId})</detail>"
+  },
+  "SellerPaymentReviewErrors": {
+    "confirmation_observation_mismatch": "Ödemeye ilişkin bilgiler değişti. Siparişin güncel durumunu kontrol edin.",
+    "confirmation_effects_failed": "Ödeme onaylanamadı. Siparişin güncel durumunu kontrol edin.",
+    "invalid_reason": "Bu neden, ödeme incelemesi için geçerli değil.",
+    "not_order_seller": "Bu ödemeyi yalnızca satıcı inceleyebilir.",
+    "order_not_awaiting_confirmation": "Bu ödeme artık satıcının onayını beklemiyor.",
+    "order_not_found": "Sipariş bulunamadı.",
+    "already_resolved": "Bu ödeme zaten sonuçlandırıldı. Siparişin güncel durumu yeniden yüklendi.",
+    "conflict": "Ödemeyi incelerken ödeme bilgileri değişti. Siparişin güncel durumu yeniden yüklendi.",
+    "invalid_idempotency_key": "Ödemeyle ilgili kararınız gönderilemedi.",
+    "invalid_outcome": "Ödeme için geçerli bir sonuç seçin.",
+    "invalid_refund_reference": "Harici iade işleminin referansı geçersiz.",
+    "missing_pin": "Ödemeyi sonuçlandırmak için önce satıcı onayı gerekir.",
+    "not_in_manual_review": "Bu ödeme artık manuel olarak sonuçlandırılmayı beklemiyor.",
+    "resolution_not_applicable": "Ödeme mevcut durumdayken sonuçlandırılamaz.",
+    "stock_unavailable": "Stok tükendi. “İade edildi” veya “Vazgeçildi” seçeneğini seçin.",
+    "failed": "Ödeme incelemesi tamamlanamadı.",
+    "reasonTooLong": "Daha kısa bir neden yazın. Sınır 500 bayttır. Türkçe harfler gibi birden fazla bayt kullanan karakterlerde bu sınıra daha çabuk ulaşılır."
   }
 }

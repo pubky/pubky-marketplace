@@ -2386,10 +2386,27 @@
     "0x": "0x…",
     "confirmRefundAddress": "Konfirmasi alamat pengembalian dana",
     "cancel": "Batal",
-    "refundAmount": "Jumlah pengembalian dana:",
     "copied": "Disalin",
     "copyAddress": "Salin alamat",
-    "confirmedConfirmed": " · dikonfirmasi {confirmed}"
+    "buyerNeededDue": "Konfirmasi alamat pengembalian dana Anda agar penjual dapat mengirim dana ke alamat tersebut dan mencatat pengembaliannya di sini.",
+    "buyerNeeded": "Jika dana perlu dikembalikan, penjual akan mengirimkannya ke alamat yang Anda konfirmasi di sini. Anda bisa mengonfirmasi alamatnya sekarang atau saat pengembalian dana diperlukan.",
+    "buyerConfirmed": "Alamat pengembalian dana Anda sudah dikonfirmasi. Penjual akan mengirim dana ke alamat tersebut dan mencatat pengembaliannya pada pesanan ini.",
+    "buyerRecorded": "Alamat pengembalian dana Anda tidak bisa diubah lagi karena penjual sudah mencatat pengembalian dana.",
+    "sellerAwaitingBuyer": "Menunggu pembeli mengonfirmasi alamat pengembalian dana. Setelah alamat dikonfirmasi, Anda dapat mencatat pengembalian dana.",
+    "sellerConfirmed": "Kirim dana dari Bitkit, lalu pilih “Catat pengembalian dana” untuk mencatat hash transaksi Arbitrum.",
+    "sellerConfirmedInReview": "Kirim dana dari Bitkit, lalu catat hash transaksi Arbitrum saat Anda menandai pembayaran ini sebagai sudah dikembalikan.",
+    "sellerRecorded": "Anda sudah mencatat pengembalian dana ke alamat ini. Toko belum memeriksa transaksinya di jaringan Arbitrum.",
+    "sellerRecordedChecked": "Anda sudah mencatat pengembalian dana ke alamat ini. Toko sudah memeriksa transaksinya di jaringan Arbitrum.",
+    "referenceLabel": "Hash transaksi Arbitrum",
+    "buyerConfirmedUnverified": "Anda sudah mengonfirmasi alamat pengembalian dana untuk digunakan jika penjual perlu mengembalikan pembayaran.",
+    "sellerUnverifiedWithAddress": "Jika Anda sudah memastikan di dompet Anda bahwa transfer telah diterima dan perlu mengembalikan dananya, gunakan alamat yang dikonfirmasi pembeli.",
+    "sellerUnverifiedWithoutAddress": "Jika Anda sudah memastikan di dompet Anda bahwa transfer telah diterima dan perlu mengembalikan dananya, minta pembeli mengonfirmasi alamat pengembalian dana.",
+    "addressCopied": "Alamat pengembalian dana disalin",
+    "networkConfirmedAt": "USDT di Arbitrum One · Alamat dikonfirmasi pada {confirmed}",
+    "refundAmountValue": "Jumlah pengembalian dana: {amount}",
+    "bitcoinReference": "Referensi transaksi Bitcoin eksternal",
+    "paypalReference": "ID transaksi pengembalian dana PayPal",
+    "externalReference": "Referensi pembayaran eksternal"
   },
   "MarketplaceUsdtSellerSetup": {
     "acceptUsdt": "Terima USDT",
@@ -3085,7 +3102,9 @@
     "nothingWatchedYet": "Belum ada barang yang dipantau",
     "tapTheHeartOnAListingOrThe": "Ketuk ikon hati pada iklan atau ikon lonceng pada lelang untuk memantaunya di sini.",
     "haveMoreDevices": "Menggunakan perangkat lain?",
-    "checked": "Diperiksa",
+    "checkedJustNow": "Baru saja diperiksa",
+    "checkedSecondsAgo": "Diperiksa {count, number} detik yang lalu",
+    "checkedAgo": "Diperiksa {elapsed} yang lalu",
     "bid": "tawaran",
     "bids": "tawaran",
     "auction": "Lelang",
@@ -3967,7 +3986,11 @@
     "expectedAPathLikeShopLeadingSlashNoTrailing": "Gunakan jalur seperti /shop: awali dengan garis miring, tanpa garis miring di akhir, dan gunakan hanya karakter yang tidak dicadangkan",
     "expectedALowercaseHostNameLikePubkyAppNo": "Gunakan nama host berhuruf kecil seperti pubky.app, tanpa skema, port, atau jalur",
     "expectedALowercaseHttpHeaderNameLikeXClient": "Gunakan nama header HTTP berhuruf kecil seperti x-client-region",
-    "expectedANumberBetween0And1": "Masukkan angka antara 0 dan 1"
+    "expectedANumberBetween0And1": "Masukkan angka antara 0 dan 1",
+    "usdtAddressRequired": "Masukkan alamat Arbitrum One.",
+    "usdtAddressInvalid": "Alamat Arbitrum ini tidak valid. Periksa alamatnya, lalu coba lagi.",
+    "usdtNetworkConfirmationRequired": "Konfirmasikan bahwa alamat ini menerima USDT di jaringan Arbitrum One.",
+    "usdtRefundReference": "Masukkan hash transaksi Arbitrum (0x diikuti 64 karakter)."
   },
   "ActivityLabels": {
     "message_received": "Pesan pasar baru",
@@ -5107,5 +5130,24 @@
     "notSent": "<order>Pesanan {id}</order> <detail>tidak dikirim ke {domain}.</detail>",
     "inStore": "<order>Pesanan {id}</order> <detail>di {domain} ({provider})</detail>",
     "inStoreWithId": "<order>Pesanan {id}</order> <detail>di {domain} ({provider}, #{externalId})</detail>"
+  },
+  "SellerPaymentReviewErrors": {
+    "confirmation_observation_mismatch": "Bukti pembayaran berubah. Periksa status terbaru pesanan.",
+    "confirmation_effects_failed": "Pembayaran tidak dapat dikonfirmasi. Periksa status terbaru pesanan.",
+    "invalid_reason": "Alasan ini tidak berlaku untuk pemeriksaan pembayaran ini.",
+    "not_order_seller": "Hanya penjual yang dapat memeriksa pembayaran ini.",
+    "order_not_awaiting_confirmation": "Pembayaran ini sudah tidak menunggu konfirmasi penjual.",
+    "order_not_found": "Pesanan tidak ditemukan.",
+    "already_resolved": "Pembayaran ini sudah ditindaklanjuti. Status terbaru pesanan telah dimuat ulang.",
+    "conflict": "Pembayaran berubah saat Anda memeriksanya. Status terbaru pesanan telah dimuat ulang.",
+    "invalid_idempotency_key": "Keputusan Anda mengenai pembayaran ini tidak dapat dikirim.",
+    "invalid_outcome": "Pilih hasil pemeriksaan yang valid untuk pembayaran ini.",
+    "invalid_refund_reference": "Referensi pengembalian dana eksternal tidak valid.",
+    "missing_pin": "Penjual harus menyelesaikan langkah konfirmasi terlebih dahulu sebelum pembayaran ini dapat dituntaskan.",
+    "not_in_manual_review": "Pembayaran ini sudah tidak menunggu penyelesaian manual.",
+    "resolution_not_applicable": "Pembayaran tidak dapat dituntaskan dalam statusnya saat ini.",
+    "stock_unavailable": "Stok sudah habis. Pilih “Dana dikembalikan” atau “Ditinggalkan”.",
+    "failed": "Pemeriksaan pembayaran tidak dapat diselesaikan.",
+    "reasonTooLong": "Persingkat alasan Anda. Batasnya 500 byte. Jika teks menggunakan karakter yang memerlukan lebih dari satu byte, jumlah karakter yang dapat dimasukkan lebih sedikit."
   }
 }

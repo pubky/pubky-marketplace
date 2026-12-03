@@ -24,6 +24,7 @@ import {
   type MarketplaceWatchlistEntry,
   useMarketplaceWatchlist,
 } from '@/hooks/useMarketplaceWatchlist/useMarketplaceWatchlist';
+import { useNowMs } from '@/hooks/useNowMs/useNowMs';
 import { useRelativeTime } from '@/hooks/useRelativeTime/useRelativeTime';
 import { effectiveListingState } from '@/libs/commerce/auction-phase';
 import { formatCommerceMoney } from '@/libs/commerce/format';
@@ -217,9 +218,20 @@ export function MarketplaceWatchlist() {
 function LastCheckedLabel({ checkedAt }: { checkedAt: number }) {
   const ui = useTranslations('MarketplaceWatchlist');
   const { formatRelativeTime } = useRelativeTime();
+  const nowMs = useNowMs(true);
+  const seconds = Math.max(0, Math.floor((nowMs - checkedAt) / 1000));
+  let label;
+  if (seconds === 0) {
+    label = ui('checkedJustNow');
+  } else if (seconds < 60) {
+    label = ui('checkedSecondsAgo', { count: seconds });
+  } else {
+    label = ui('checkedAgo', { elapsed: formatRelativeTime(new Date(checkedAt), nowMs) });
+  }
+
   return (
     <Typography as="span" className="text-xs text-muted-foreground">
-      {ui('checked')} {formatCheckedRelativeTime(formatRelativeTime(new Date(checkedAt)))}
+      {label}
     </Typography>
   );
 }
@@ -365,13 +377,4 @@ function deriveWatchlistState(entry: MarketplaceWatchlistEntry): { label: string
     default:
       return null;
   }
-}
-
-function formatCheckedRelativeTime(relativeTime: string): string {
-  if (relativeTime === '0s') return 'just now';
-
-  const seconds = relativeTime.match(/^(\d+)s$/);
-  if (seconds) return `${seconds[1]} sec ago`;
-
-  return relativeTime.endsWith('ago') ? relativeTime : `${relativeTime} ago`;
 }

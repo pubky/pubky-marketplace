@@ -45,7 +45,7 @@ import {
 import { formatUsdt } from '@/libs/commerce/payment-options';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { isUsdtFulfilmentBlocked } from '@/libs/commerce/usdt-buyer-status';
-import { formatUsdtRefundAmount, isUsdtRefundOrder, USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { formatUsdtRefundAmount, isUsdtRefundOrder } from '@/libs/commerce/usdt-refund';
 import { cn } from '@/libs/utils/utils';
 import type { CommerceReviewModelSchema } from '@/models/commerce/commerce.schema';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
@@ -98,6 +98,7 @@ export function MarketplaceOrderActions({
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceOrderActions');
+  const refundAddress = useTranslations('MarketplaceUsdtRefundAddress');
   const reloadOrders = onChanged ?? (() => undefined);
   const [open, setOpen] = useState(false);
   // Read once per mount (render must stay pure, so the clock is sampled in an
@@ -248,7 +249,7 @@ export function MarketplaceOrderActions({
     isUsdt &&
     actionType === 'refund' &&
     new RegExp(`^\\d+(?:\\.\\d{1,${Math.max(refundEntry.exponent, 1)}})?$`).test(refundAmountValue)
-      ? formatUsdtRefundAmount(order, majorToMinor(refundAmountValue, refundEntry.exponent))
+      ? formatUsdtRefundAmount(order, majorToMinor(refundAmountValue, refundEntry.exponent), { locale: displayLocale })
       : null;
   const amountLabel = ui('amountUnitlabel', {
     unitLabel: String((actionType === 'refund' ? refundEntry : returnEntry).unitLabel),
@@ -257,13 +258,13 @@ export function MarketplaceOrderActions({
     refundEntry.unitLabel === '₿'
       ? formatBitcoinAmount(refundedMinor, displayLocale)
       : refundEntry.unitLabel === 'USDT'
-        ? formatUsdt(refundedMinor)
+        ? formatUsdt(refundedMinor, { locale: displayLocale })
         : formatCommerceMoney({ ...order.total, amountMinor: refundedMinor }, displayLocale);
   const refundCapMoney =
     refundEntry.unitLabel === '₿'
       ? formatBitcoinAmount(refundEntry.amountMinor, displayLocale)
       : refundEntry.unitLabel === 'USDT'
-        ? formatUsdt(refundEntry.amountMinor)
+        ? formatUsdt(refundEntry.amountMinor, { locale: displayLocale })
         : formatCommerceMoney({ ...order.total, amountMinor: refundEntry.amountMinor }, displayLocale);
   const canReveal =
     isBuyer &&
@@ -598,7 +599,9 @@ export function MarketplaceOrderActions({
           avoidKeyboard
         >
           <DialogHeader>
-            <DialogTitle>{actionTitle(actionType, order.state)}</DialogTitle>
+            <DialogTitle>
+              {actionType === 'refund' ? ui('recordRefund') : actionTitle(actionType, order.state)}
+            </DialogTitle>
           </DialogHeader>
           {actionType === 'cancel' && (
             <Typography as="p" className="text-sm text-muted-foreground">
@@ -677,7 +680,7 @@ export function MarketplaceOrderActions({
             <ControlledInputField
               name="transactionId"
               control={action.form.control}
-              label={externalRefundReferenceLabel(observedPaymentRail(order) ?? order.paymentMethod)}
+              label={refundAddress(externalRefundReferenceLabelKey(observedPaymentRail(order) ?? order.paymentMethod))}
               placeholder={isUsdt ? ui('0x') : undefined}
             />
           )}
@@ -810,20 +813,20 @@ function reviewRecordStatus(record: CommerceReviewModelSchema | null): string {
   return 'Your review record is published, but its embedded attestation did not verify.';
 }
 
-function externalRefundReferenceLabel(paymentMethod: MarketplaceOrder['paymentMethod']): string {
+function externalRefundReferenceLabelKey(paymentMethod: MarketplaceOrder['paymentMethod']) {
   switch (paymentMethod) {
     case 'bitcoin':
-      return 'External Bitcoin transaction reference';
+      return 'bitcoinReference';
     case 'paypal':
-      return 'PayPal refund transaction id';
+      return 'paypalReference';
     case 'usdt':
-      return USDT_REFUND_COPY.referenceLabel;
+      return 'referenceLabel';
     default:
-      return 'External payment reference';
+      return 'externalReference';
   }
 }
 
-function actionTitle(action: MarketplaceOrderActionData['action'], orderState?: string): string {
+function actionTitle(action: Exclude<MarketplaceOrderActionData['action'], 'refund'>, orderState?: string): string {
   switch (action) {
     case 'cancel':
       return orderState === 'pending_payment' ? 'Cancel checkout' : 'Cancel order';
@@ -831,8 +834,6 @@ function actionTitle(action: MarketplaceOrderActionData['action'], orderState?: 
       return 'Mark as shipped';
     case 'return':
       return 'Request a return';
-    case 'refund':
-      return 'Record refund';
     case 'review':
       return 'Leave a review';
     case 'review_edit':

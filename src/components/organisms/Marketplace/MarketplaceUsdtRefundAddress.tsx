@@ -16,7 +16,6 @@ import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
 import {
   formatUsdtRefundAmount,
   isUsdtRefundOrder,
-  USDT_REFUND_COPY,
   usdtRefundDueMoney,
   usdtRefundSurface,
 } from '@/libs/commerce/usdt-refund';
@@ -74,8 +73,7 @@ function AddressLine({ address, confirmedAt }: { address: string; confirmedAt?: 
         {address}
       </Typography>
       <Typography as="p" className="text-xs text-muted-foreground">
-        {ui('usdtOnArbitrumOne')}
-        {confirmed ? ui('confirmedConfirmed', { confirmed: String(confirmed) }) : ''}
+        {confirmed ? ui('networkConfirmedAt', { confirmed }) : ui('usdtOnArbitrumOne')}
       </Typography>
       <ArbiscanLookupLink kind="address" value={address} />
     </div>
@@ -134,14 +132,14 @@ function BuyerRefundAddress({
   }, [showForm, order.buyerPubky]);
   const copy =
     phase === 'recorded'
-      ? USDT_REFUND_COPY.buyerRecorded
+      ? ui('buyerRecorded')
       : phase === 'confirmed'
         ? unverified
-          ? 'Your refund address is confirmed in case the seller needs to return a payment.'
-          : USDT_REFUND_COPY.buyerConfirmed
+          ? ui('buyerConfirmedUnverified')
+          : ui('buyerConfirmed')
         : refundDue
-          ? USDT_REFUND_COPY.buyerNeededDue
-          : USDT_REFUND_COPY.buyerNeeded;
+          ? ui('buyerNeededDue')
+          : ui('buyerNeeded');
 
   const confirm = async () => {
     if (await submit()) setEditing(false);
@@ -281,28 +279,29 @@ function SellerRefundAddress({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtRefundAddress');
+  const locale = useLocale();
   const [copied, setCopied] = useState(false);
   const { copyToClipboard } = useCopyToClipboard({
-    successTitle: 'Refund address copied',
+    successTitle: ui('addressCopied'),
     onSuccess: () => setCopied(true),
   });
   const destination = order.refundDestination ?? null;
   const due = usdtRefundDueMoney(order);
-  const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor) : null;
+  const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   const copy =
     phase === 'unverified'
       ? destination
-        ? 'If you verify a transfer in your wallet and need to return it, use the address the buyer confirmed.'
-        : 'If you verify a transfer in your wallet and need to return it, ask the buyer to confirm their refund address.'
+        ? ui('sellerUnverifiedWithAddress')
+        : ui('sellerUnverifiedWithoutAddress')
       : phase === 'recorded'
         ? typeof order.externalRefund?.receivedUnits === 'number'
-          ? USDT_REFUND_COPY.sellerRecordedChecked
-          : USDT_REFUND_COPY.sellerRecorded
+          ? ui('sellerRecordedChecked')
+          : ui('sellerRecorded')
         : phase === 'confirmed'
           ? paymentInReview
-            ? USDT_REFUND_COPY.sellerConfirmedInReview
-            : USDT_REFUND_COPY.sellerConfirmed
-          : USDT_REFUND_COPY.sellerAwaitingBuyer;
+            ? ui('sellerConfirmedInReview')
+            : ui('sellerConfirmed')
+          : ui('sellerAwaitingBuyer');
 
   return (
     <section
@@ -321,7 +320,7 @@ function SellerRefundAddress({
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
           {dueUsdt && phase !== 'recorded' && phase !== 'unverified' && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
-              {ui('refundAmount')} {dueUsdt}
+              {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>
           )}
           <div>

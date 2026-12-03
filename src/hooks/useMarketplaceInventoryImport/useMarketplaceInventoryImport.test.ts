@@ -945,6 +945,20 @@ describe('publish gates (C11)', () => {
     expect(result.current.publishNotice).toBeUndefined();
   });
 
+  it('shows the seller outage explanation when Paykit cannot check the payment settings', async () => {
+    mocks.plan.mockResolvedValue(
+      planned({ publishGate: { reason: 'paykit-unreachable', ships: true, pausing: 1, keptLive: [] } }),
+    );
+    const { result } = renderHook(() => useMarketplaceInventoryImport('seller'));
+    await act(async () => {
+      await result.current.planFile(FILE);
+    });
+    expect(result.current.publishNotice?.title).toContain('Paykit is temporarily unreachable, retrying…');
+    expect(result.current.publishNotice?.body).toBe(
+      'Your payment settings are unchanged. You can keep preparing drafts; publishing unlocks on its own as soon as Paykit is back.',
+    );
+  });
+
   it('says which listings stay live, and what to fix, when some are live and some are new', async () => {
     mocks.plan.mockResolvedValue(
       planned({

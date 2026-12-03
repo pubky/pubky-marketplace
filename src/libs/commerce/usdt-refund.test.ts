@@ -7,6 +7,7 @@ import {
   USDT_REFUND_REFUSAL_REASONS,
 } from '@/test/fixtures/commerce/usdt-refund.wire';
 import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
+import english from '../../../messages/en-US.json';
 import brazilian from '../../../messages/pt-BR.json';
 import portuguese from '../../../messages/pt-PT.json';
 import { formatCommerceMoney } from './format';
@@ -19,8 +20,8 @@ import {
   normalizeArbitrumTxHash,
   refundDestinationSchema,
   sameArbitrumAddress,
-  USDT_REFUND_COPY,
   USDT_REFUND_REFUSAL_COPY,
+  USDT_REFUND_VALIDATION,
   USDT_SELLER_REFUND_REFUSAL_COPY,
   usdtParityMillionths,
   usdtRefundCap,
@@ -278,7 +279,7 @@ describe('a USDT refund of what was received', () => {
       externalRefund: { amountMinor: 2_400, transactionId: REFUND_FIXTURE_TX_HASH },
     });
     expect(usdtRefundRecordLine(englishCommerceFlow, whole)).toBe(
-      `The seller recorded a refund of 24.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${REFUND_FIXTURE_TX_HASH}). ${USDT_REFUND_COPY.notChecked}`,
+      `The seller recorded a refund of 24.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${REFUND_FIXTURE_TX_HASH}). The Shop hasn't checked it on Arbitrum.`,
     );
     const part = received(24_000_000, {
       state: 'refunded_external',
@@ -307,10 +308,10 @@ describe('refusal copy', () => {
       'Enter the Arbitrum transaction hash (0x followed by 64 characters).',
     );
     expect(usdtRefundRefusalMessage({ reason: 'refund_rail_unknown' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.railUnknown,
+      english.CheckoutFailures.refund_refund_rail_unknown,
     );
     expect(usdtRefundRefusalMessage({ reason: 'refund_amount_unrecordable' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.amountUnrecordable,
+      english.CheckoutFailures.refund_refund_amount_unrecordable,
     );
   });
 
@@ -321,20 +322,24 @@ describe('refusal copy', () => {
       expect(usdtRefundRefusalMessage({ message: reason })).toBeNull();
     }
     expect(usdtRefundRefusalMessage({ reason: 'invalid_refund_destination' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.addressInvalid,
+      USDT_REFUND_VALIDATION.addressInvalid,
     );
   });
 
   it('tells the seller what to do about the two rail and amount refusals, never the raw token', () => {
-    expect(USDT_REFUND_COPY.railUnknown).toContain('Resolve the order as paid or abandoned first');
-    expect(USDT_REFUND_COPY.amountUnrecordable).toContain('Contact the marketplace operator');
+    expect(english.CheckoutFailures.refund_refund_rail_unknown).toContain(
+      'Resolve the order as paid or abandoned first',
+    );
+    expect(english.CheckoutFailures.refund_refund_amount_unrecordable).toContain('Contact the marketplace operator');
     for (const reason of ['refund_rail_unknown', 'refund_amount_unrecordable']) {
       expect(usdtRefundRefusalMessage({ reason }, { seller: true })).not.toContain(reason);
     }
   });
 
   it('also reads a message that is exactly the reason token, and never echoes other service text', () => {
-    expect(usdtRefundRefusalMessage({ message: 'invalid_refund_reference' })).toBe(USDT_REFUND_COPY.referenceRequired);
+    expect(usdtRefundRefusalMessage({ message: 'invalid_refund_reference' })).toBe(
+      USDT_REFUND_VALIDATION.referenceRequired,
+    );
     expect(usdtRefundRefusalMessage({ message: `Rejected ${REFUND_FIXTURE_ADDRESS}` })).toBeNull();
     expect(usdtRefundRefusalMessage({ reason: 'something_else', message: 'x' })).toBeNull();
     expect(usdtRefundRefusalMessage({})).toBeNull();
@@ -435,14 +440,13 @@ describe('recorded refund copy', () => {
 
   it('never claims the refund was verified or confirmed on-chain', () => {
     const everyString = [
-      ...Object.values(USDT_REFUND_COPY),
+      ...Object.values(english.MarketplaceUsdtRefundAddress),
       ...USDT_REFUND_REFUSAL_COPY.values(),
       usdtRefundRecordLine(englishCommerceFlow, recorded) ?? '',
     ];
     for (const copy of everyString) {
       expect(copy.toLowerCase()).not.toMatch(/verified|verifies|proven|(?:confirmed|settled) on arbitrum/);
     }
-    expect(USDT_REFUND_COPY.recordedBySeller).toBe('Recorded by the seller');
   });
 });
 

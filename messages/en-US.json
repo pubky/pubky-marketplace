@@ -2386,10 +2386,27 @@
     "0x": "0x…",
     "confirmRefundAddress": "Confirm refund address",
     "cancel": "Cancel",
-    "refundAmount": "Refund amount:",
     "copied": "Copied",
     "copyAddress": "Copy address",
-    "confirmedConfirmed": " · confirmed {confirmed}"
+    "buyerNeededDue": "Confirm your refund address so the seller can refund you. They send it there and record it here.",
+    "buyerNeeded": "If you are ever refunded, the seller sends it to the address you confirm here. You can confirm it now or when a refund is due.",
+    "buyerConfirmed": "Your refund address is confirmed. The seller sends the refund there and records it on this order.",
+    "buyerRecorded": "Your refund address is locked in because the seller has recorded a refund.",
+    "sellerAwaitingBuyer": "Waiting for the buyer's refund address. You can record the refund once they confirm it.",
+    "sellerConfirmed": "Send this refund from Bitkit, then record the Arbitrum transaction hash with Record refund.",
+    "sellerConfirmedInReview": "Send this refund from Bitkit, then record the Arbitrum transaction hash when you resolve this payment as refunded.",
+    "sellerRecorded": "You recorded a refund to this address. The Shop has not checked it on Arbitrum.",
+    "sellerRecordedChecked": "You recorded a refund to this address. The Shop checked it on Arbitrum.",
+    "referenceLabel": "Arbitrum transaction hash",
+    "buyerConfirmedUnverified": "Your refund address is confirmed in case the seller needs to return a payment.",
+    "sellerUnverifiedWithAddress": "If you verify a transfer in your wallet and need to return it, use the address the buyer confirmed.",
+    "sellerUnverifiedWithoutAddress": "If you verify a transfer in your wallet and need to return it, ask the buyer to confirm their refund address.",
+    "addressCopied": "Refund address copied",
+    "networkConfirmedAt": "USDT on Arbitrum One · confirmed {confirmed}",
+    "refundAmountValue": "Refund amount: {amount}",
+    "bitcoinReference": "External Bitcoin transaction reference",
+    "paypalReference": "PayPal refund transaction id",
+    "externalReference": "External payment reference"
   },
   "MarketplaceUsdtSellerSetup": {
     "acceptUsdt": "Accept USDT",
@@ -3085,7 +3102,9 @@
     "nothingWatchedYet": "Nothing watched yet",
     "tapTheHeartOnAListingOrThe": "Tap the heart on a listing, or the bell on an auction, to watch it here.",
     "haveMoreDevices": "Have more devices?",
-    "checked": "Checked",
+    "checkedJustNow": "Checked just now",
+    "checkedSecondsAgo": "Checked {count, number} sec ago",
+    "checkedAgo": "Checked {elapsed} ago",
     "bid": "bid",
     "bids": "bids",
     "auction": "Auction",
@@ -3967,7 +3986,11 @@
     "expectedAPathLikeShopLeadingSlashNoTrailing": "Expected a path like /shop: leading slash, no trailing slash, unreserved characters only",
     "expectedALowercaseHostNameLikePubkyAppNo": "Expected a lowercase host name like pubky.app: no scheme, port or path",
     "expectedALowercaseHttpHeaderNameLikeXClient": "Expected a lowercase HTTP header name like x-client-region",
-    "expectedANumberBetween0And1": "Expected a number between 0 and 1"
+    "expectedANumberBetween0And1": "Expected a number between 0 and 1",
+    "usdtAddressRequired": "Enter an Arbitrum One address.",
+    "usdtAddressInvalid": "That isn't a valid Arbitrum address. Check it and try again.",
+    "usdtNetworkConfirmationRequired": "Confirm that this address accepts USDT on Arbitrum One.",
+    "usdtRefundReference": "Enter the Arbitrum transaction hash (0x followed by 64 characters)."
   },
   "ActivityLabels": {
     "message_received": "New market message",
@@ -5107,5 +5130,24 @@
     "notSent": "<order>Order {id}</order> <detail>was not sent to {domain}.</detail>",
     "inStore": "<order>Order {id}</order> <detail>in {domain} ({provider})</detail>",
     "inStoreWithId": "<order>Order {id}</order> <detail>in {domain} ({provider}, #{externalId})</detail>"
+  },
+  "SellerPaymentReviewErrors": {
+    "confirmation_observation_mismatch": "The payment evidence changed. Review the latest order state.",
+    "confirmation_effects_failed": "The payment could not be confirmed. Review the latest order state.",
+    "invalid_reason": "The reason is not valid for this payment review.",
+    "not_order_seller": "Only the seller can review this payment.",
+    "order_not_awaiting_confirmation": "This payment is no longer awaiting seller confirmation.",
+    "order_not_found": "The order was not found.",
+    "already_resolved": "This payment was already resolved. The latest order state was reloaded.",
+    "conflict": "This payment changed while you were reviewing it. The latest order state was reloaded.",
+    "invalid_idempotency_key": "The payment resolution could not be submitted.",
+    "invalid_outcome": "Choose a valid payment resolution.",
+    "invalid_refund_reference": "The external refund reference is not valid.",
+    "missing_pin": "This payment resolution requires the seller confirmation step first.",
+    "not_in_manual_review": "This payment is no longer awaiting manual resolution.",
+    "resolution_not_applicable": "This payment cannot be resolved from its current state.",
+    "stock_unavailable": "Stock is no longer available. Choose refunded or abandoned.",
+    "failed": "The payment review could not be completed.",
+    "reasonTooLong": "Use a shorter reason: 500 bytes at most, which is fewer characters for non-English text."
   }
 }

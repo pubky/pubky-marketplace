@@ -287,58 +287,34 @@ export function usdtRefundDueMoney(order: UsdtRefundOrder): UsdtRefundOrder['tot
   return { ...order.total, amountMinor: requested ? Math.min(requested.requestedAmountMinor, received) : received };
 }
 
-export const USDT_REFUND_COPY = {
-  buyerTitle: 'Refund address',
-  buyerNeededDue: 'Confirm your refund address so the seller can refund you. They send it there and record it here.',
-  buyerNeeded:
-    'If you are ever refunded, the seller sends it to the address you confirm here. You can confirm it now or when a refund is due.',
-  buyerConfirmed: 'Your refund address is confirmed. The seller sends the refund there and records it on this order.',
-  buyerRecorded: 'Your refund address is locked in because the seller has recorded a refund.',
-  sellerTitle: 'Buyer refund address',
-  sellerWaiting: "Ask the buyer to confirm a refund address first. It's on their order page.",
-  sellerAwaitingBuyer: "Waiting for the buyer's refund address. You can record the refund once they confirm it.",
-  sellerConfirmed: 'Send this refund from Bitkit, then record the Arbitrum transaction hash with Record refund.',
-  sellerConfirmedInReview:
-    'Send this refund from Bitkit, then record the Arbitrum transaction hash when you resolve this payment as refunded.',
-  sellerRecorded: 'You recorded a refund to this address. The Shop has not checked it on Arbitrum.',
-  sellerRecordedChecked: 'You recorded a refund to this address. The Shop checked it on Arbitrum.',
-  networkWarning:
-    'If this is an exchange deposit address, check that the exchange accepts USDT on Arbitrum One. Funds sent on the wrong network can be lost.',
-  networkConfirmation: 'This address accepts USDT on Arbitrum One',
-  networkConfirmationRequired: 'Confirm that this address accepts USDT on Arbitrum One.',
+/** Schema-authored messages, translated for field errors by useLocalizedFormResolver. */
+export const USDT_REFUND_VALIDATION = {
   addressRequired: 'Enter an Arbitrum One address.',
   addressInvalid: "That isn't a valid Arbitrum address. Check it and try again.",
-  anotherAddressChoice: 'Send it to another Arbitrum One USDT address',
-  originalAddressChoice: 'Send it back to the address I paid from',
-  paykitAddressChoice: 'Send it to my Paykit USDT address',
-  recordedBySeller: 'Recorded by the seller',
-  notChecked: "The Shop hasn't checked it on Arbitrum.",
-  checked: 'Checked on Arbitrum.',
-  transactionNotFound: "Arbitrum doesn't show this transaction yet. Check the hash, or try again once it's confirmed.",
-  transactionReverted: 'This transaction failed on Arbitrum. Send the refund again and record the new hash.',
-  transactionAlreadyRecorded:
-    'This transaction is already recorded as the refund of another order. Send this refund in its own transaction.',
-  transactionWrongRecipient:
-    "This transaction sent no USDT to the buyer's refund address. Check that you sent it to the address above.",
-  feeHint:
-    'Bitkit can take the network fee in USDT. Keep the amount plus the fee in your wallet so the buyer receives the full refund.',
-  referenceLabel: 'Arbitrum transaction hash',
+  networkConfirmationRequired: 'Confirm that this address accepts USDT on Arbitrum One.',
   referenceRequired: 'Enter the Arbitrum transaction hash (0x followed by 64 characters).',
-  railUnknown:
-    'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
-  amountUnrecordable:
-    "This USDT amount cannot be recorded as a refund in this order's currency. Contact the marketplace operator.",
-  recordHint: 'Send the refund from Bitkit to this address first, then record its Arbitrum transaction hash here.',
 } as const;
 
 export const USDT_REFUND_REFUSAL_COPY: ReadonlyMap<string, string> = new Map([
-  ['refund_destination_required', USDT_REFUND_COPY.sellerWaiting],
-  ['invalid_refund_destination', USDT_REFUND_COPY.addressInvalid],
-  ['invalid_refund_reference', USDT_REFUND_COPY.referenceRequired],
-  ['refund_transaction_not_found', USDT_REFUND_COPY.transactionNotFound],
-  ['refund_transaction_reverted', USDT_REFUND_COPY.transactionReverted],
-  ['refund_transaction_wrong_recipient', USDT_REFUND_COPY.transactionWrongRecipient],
-  ['refund_transaction_already_recorded', USDT_REFUND_COPY.transactionAlreadyRecorded],
+  ['refund_destination_required', "Ask the buyer to confirm a refund address first. It's on their order page."],
+  ['invalid_refund_destination', USDT_REFUND_VALIDATION.addressInvalid],
+  ['invalid_refund_reference', USDT_REFUND_VALIDATION.referenceRequired],
+  [
+    'refund_transaction_not_found',
+    "Arbitrum doesn't show this transaction yet. Check the hash, or try again once it's confirmed.",
+  ],
+  [
+    'refund_transaction_reverted',
+    'This transaction failed on Arbitrum. Send the refund again and record the new hash.',
+  ],
+  [
+    'refund_transaction_wrong_recipient',
+    "This transaction sent no USDT to the buyer's refund address. Check that you sent it to the address above.",
+  ],
+  [
+    'refund_transaction_already_recorded',
+    'This transaction is already recorded as the refund of another order. Send this refund in its own transaction.',
+  ],
 ]);
 
 /**
@@ -349,8 +325,14 @@ export const USDT_REFUND_REFUSAL_COPY: ReadonlyMap<string, string> = new Map([
  * instructions if it ever raised them elsewhere.
  */
 export const USDT_SELLER_REFUND_REFUSAL_COPY: ReadonlyMap<string, string> = new Map([
-  ['refund_rail_unknown', USDT_REFUND_COPY.railUnknown],
-  ['refund_amount_unrecordable', USDT_REFUND_COPY.amountUnrecordable],
+  [
+    'refund_rail_unknown',
+    'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
+  ],
+  [
+    'refund_amount_unrecordable',
+    "This USDT amount cannot be recorded as a refund in this order's currency. Contact the marketplace operator.",
+  ],
 ]);
 
 /**

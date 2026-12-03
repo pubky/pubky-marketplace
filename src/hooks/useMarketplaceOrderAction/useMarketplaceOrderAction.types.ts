@@ -10,7 +10,7 @@ import {
   reviewsOfReviewer,
   unreviewedListings,
 } from '@/libs/commerce/order-reviews';
-import { isArbitrumTxHash, USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { isArbitrumTxHash, USDT_REFUND_VALIDATION } from '@/libs/commerce/usdt-refund';
 
 const REVIEW_STARS = /^[1-5]$/;
 
@@ -135,7 +135,11 @@ export function marketplaceOrderActionSchemaFor(
     // service checks as `0x` + 64 hex; any other rail takes free evidence.
     if (rail === 'usdt') {
       if (!isArbitrumTxHash(data.transactionId)) {
-        context.addIssue({ code: 'custom', path: ['transactionId'], message: USDT_REFUND_COPY.referenceRequired });
+        context.addIssue({
+          code: 'custom',
+          path: ['transactionId'],
+          message: USDT_REFUND_VALIDATION.referenceRequired,
+        });
       }
     } else if (codePointLength(data.transactionId) < 8) {
       context.addIssue({ code: 'custom', path: ['transactionId'], message: 'Transaction evidence is required.' });

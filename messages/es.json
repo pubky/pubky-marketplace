@@ -2386,10 +2386,27 @@
     "0x": "0x…",
     "confirmRefundAddress": "Confirmar la dirección de reembolso",
     "cancel": "Cancelar",
-    "refundAmount": "Importe del reembolso:",
     "copied": "Copiado",
     "copyAddress": "Copiar la dirección",
-    "confirmedConfirmed": " · confirmado {confirmed}"
+    "buyerNeededDue": "Confirma tu dirección de reembolso para que el vendedor pueda devolverte el importe. El vendedor envía los fondos a esa dirección y registra aquí el reembolso.",
+    "buyerNeeded": "Si hay un reembolso, el vendedor enviará el importe a la dirección que confirmes aquí. Puedes confirmarla ahora o cuando haya un importe pendiente de devolución.",
+    "buyerConfirmed": "Tu dirección de reembolso está confirmada. El vendedor envía el importe a esa dirección y registra el reembolso en este pedido.",
+    "buyerRecorded": "Ya no puedes cambiar la dirección de reembolso porque el vendedor ha registrado un reembolso.",
+    "sellerAwaitingBuyer": "A la espera de la dirección de reembolso del comprador. Podrás registrar el reembolso en cuanto el comprador confirme la dirección.",
+    "sellerConfirmed": "Envía el reembolso desde Bitkit. Después, selecciona «Registrar reembolso» e introduce el hash de la transacción en Arbitrum.",
+    "sellerConfirmedInReview": "Envía el reembolso desde Bitkit. Después, al marcar este pago como reembolsado, registra el hash de la transacción en Arbitrum.",
+    "sellerRecorded": "Has registrado un reembolso a esta dirección. La tienda todavía no ha comprobado la transacción en Arbitrum.",
+    "sellerRecordedChecked": "Has registrado un reembolso a esta dirección. La tienda ha comprobado la transacción en Arbitrum.",
+    "referenceLabel": "Hash de la transacción en Arbitrum",
+    "buyerConfirmedUnverified": "Tu dirección de reembolso está confirmada por si el vendedor necesita devolver un pago.",
+    "sellerUnverifiedWithAddress": "Si verificas una transferencia en tu billetera y necesitas devolver el importe, usa la dirección que confirmó el comprador.",
+    "sellerUnverifiedWithoutAddress": "Si verificas una transferencia en tu billetera y necesitas devolver el importe, pide al comprador que confirme su dirección de reembolso.",
+    "addressCopied": "Dirección de reembolso copiada",
+    "networkConfirmedAt": "USDT en Arbitrum One · dirección confirmada el {confirmed}",
+    "refundAmountValue": "Importe del reembolso: {amount}",
+    "bitcoinReference": "Referencia de la transacción externa en Bitcoin",
+    "paypalReference": "ID de la transacción de reembolso de PayPal",
+    "externalReference": "Referencia del pago externo"
   },
   "MarketplaceUsdtSellerSetup": {
     "acceptUsdt": "Aceptar USDT",
@@ -3085,7 +3102,9 @@
     "nothingWatchedYet": "Aún no sigues ningún artículo",
     "tapTheHeartOnAListingOrThe": "Toca el corazón de un anuncio o la campana de una subasta para seguirlo desde aquí.",
     "haveMoreDevices": "¿Tienes más dispositivos?",
-    "checked": "Comprobado",
+    "checkedJustNow": "Comprobado ahora mismo",
+    "checkedSecondsAgo": "Comprobado hace {count, plural, one {# segundo} other {# segundos}}",
+    "checkedAgo": "Comprobado hace {elapsed}",
     "bid": "puja",
     "bids": "pujas",
     "auction": "Subasta",
@@ -3967,7 +3986,11 @@
     "expectedAPathLikeShopLeadingSlashNoTrailing": "Se esperaba una ruta como /shop, con barra inicial, sin barra final y solo con caracteres no reservados",
     "expectedALowercaseHostNameLikePubkyAppNo": "Se espera un nombre de host minúsculo como pubky.app: sin esquema, puerto o ruta",
     "expectedALowercaseHttpHeaderNameLikeXClient": "Se espera un nombre de encabezado HTTP minúsculo como x-client-region",
-    "expectedANumberBetween0And1": "Se espera un número entre 0 y 1"
+    "expectedANumberBetween0And1": "Se espera un número entre 0 y 1",
+    "usdtAddressRequired": "Introduce una dirección de la red Arbitrum One.",
+    "usdtAddressInvalid": "La dirección de Arbitrum no es válida. Compruébala e inténtalo de nuevo.",
+    "usdtNetworkConfirmationRequired": "Confirma que esta dirección acepta USDT en la red Arbitrum One.",
+    "usdtRefundReference": "Introduce el hash de la transacción en Arbitrum (0x seguido de 64 caracteres)."
   },
   "ActivityLabels": {
     "message_received": "Nuevo mensaje del mercado",
@@ -5107,5 +5130,24 @@
     "notSent": "<order>El pedido {id}</order> <detail>no se ha enviado a {domain}.</detail>",
     "inStore": "<order>Pedido {id}</order> <detail>en {domain} ({provider})</detail>",
     "inStoreWithId": "<order>Pedido {id}</order> <detail>en {domain} ({provider}, n.º {externalId})</detail>"
+  },
+  "SellerPaymentReviewErrors": {
+    "confirmation_observation_mismatch": "Los datos que acreditan el pago han cambiado. Revisa el estado actual del pedido.",
+    "confirmation_effects_failed": "No se pudo confirmar el pago. Revisa el estado actual del pedido.",
+    "invalid_reason": "El motivo indicado no es válido para esta revisión del pago.",
+    "not_order_seller": "Solo el vendedor puede revisar este pago.",
+    "order_not_awaiting_confirmation": "Este pago ya no está pendiente de confirmación por parte del vendedor.",
+    "order_not_found": "No se encontró el pedido.",
+    "already_resolved": "Este pago ya se ha resuelto. Se ha vuelto a cargar el pedido con los datos actuales.",
+    "conflict": "El pago cambió mientras lo revisabas. Se ha vuelto a cargar el pedido con los datos actuales.",
+    "invalid_idempotency_key": "No se pudo enviar la decisión sobre este pago.",
+    "invalid_outcome": "Elige un resultado válido para este pago.",
+    "invalid_refund_reference": "La referencia externa del reembolso no es válida.",
+    "missing_pin": "El vendedor debe completar el paso de confirmación antes de resolver este pago.",
+    "not_in_manual_review": "Este pago ya no está pendiente de resolución manual.",
+    "resolution_not_applicable": "No se puede resolver este pago en su estado actual.",
+    "stock_unavailable": "El artículo se ha agotado. Elige «Reembolsado» o «Abandonado».",
+    "failed": "No se pudo completar la revisión del pago.",
+    "reasonTooLong": "Acorta el motivo. El límite es de 500 bytes y algunos caracteres, como las letras acentuadas, ocupan más de un byte."
   }
 }

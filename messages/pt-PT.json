@@ -2386,10 +2386,27 @@
     "0x": "0x…",
     "confirmRefundAddress": "Confirmar endereço de reembolso",
     "cancel": "Cancelar",
-    "refundAmount": "Valor do reembolso:",
     "copied": "Copiado",
     "copyAddress": "Copiar endereço",
-    "confirmedConfirmed": " · confirmado {confirmed}"
+    "buyerNeededDue": "Confirme o seu endereço de reembolso para que o vendedor possa devolver-lhe o valor. O vendedor envia os fundos para esse endereço e regista o reembolso aqui.",
+    "buyerNeeded": "Se houver um reembolso, o vendedor enviará o valor para o endereço que confirmar aqui. Pode confirmar o endereço agora ou quando houver um valor a devolver.",
+    "buyerConfirmed": "O seu endereço de reembolso está confirmado. O vendedor envia o valor para esse endereço e regista o reembolso nesta encomenda.",
+    "buyerRecorded": "Já não pode alterar o endereço de reembolso porque o vendedor já registou um reembolso.",
+    "sellerAwaitingBuyer": "A aguardar o endereço de reembolso do comprador. Poderá registar o reembolso assim que o comprador confirmar o endereço.",
+    "sellerConfirmed": "Envie o reembolso através do Bitkit. Em seguida, selecione «Registar reembolso» e introduza o hash da transação na Arbitrum.",
+    "sellerConfirmedInReview": "Envie o reembolso através do Bitkit. Em seguida, ao assinalar este pagamento como reembolsado, registe o hash da transação na Arbitrum.",
+    "sellerRecorded": "Registou um reembolso para este endereço. A loja ainda não verificou a transação na Arbitrum.",
+    "sellerRecordedChecked": "Registou um reembolso para este endereço. A loja verificou a transação na Arbitrum.",
+    "referenceLabel": "Hash da transação na Arbitrum",
+    "buyerConfirmedUnverified": "O seu endereço de reembolso está confirmado para o caso de o vendedor precisar de devolver um pagamento.",
+    "sellerUnverifiedWithAddress": "Se verificar uma transferência na sua carteira e precisar de devolver o valor, utilize o endereço que o comprador confirmou.",
+    "sellerUnverifiedWithoutAddress": "Se verificar uma transferência na sua carteira e precisar de devolver o valor, peça ao comprador que confirme o endereço de reembolso.",
+    "addressCopied": "Endereço de reembolso copiado",
+    "networkConfirmedAt": "USDT na Arbitrum One · endereço confirmado em {confirmed}",
+    "refundAmountValue": "Valor do reembolso: {amount}",
+    "bitcoinReference": "Referência da transação externa em Bitcoin",
+    "paypalReference": "ID da transação de reembolso do PayPal",
+    "externalReference": "Referência do pagamento externo"
   },
   "MarketplaceUsdtSellerSetup": {
     "acceptUsdt": "Aceitar USDT",
@@ -3085,7 +3102,9 @@
     "nothingWatchedYet": "Ainda não acompanha nenhum produto",
     "tapTheHeartOnAListingOrThe": "Toque no coração de um anúncio ou no sino de um leilão para o acompanhar aqui.",
     "haveMoreDevices": "Tem mais dispositivos?",
-    "checked": "Verificado",
+    "checkedJustNow": "Verificado agora mesmo",
+    "checkedSecondsAgo": "Verificado há {count, plural, one {# segundo} other {# segundos}}",
+    "checkedAgo": "Verificado há {elapsed}",
     "bid": "licitação",
     "bids": "licitações",
     "auction": "Leilão",
@@ -3967,7 +3986,11 @@
     "expectedAPathLikeShopLeadingSlashNoTrailing": "Indique um caminho como /shop, com barra inicial, sem barra final e apenas com caracteres não reservados",
     "expectedALowercaseHostNameLikePubkyAppNo": "Indique um nome de host em minúsculas, como pubky.app, sem esquema, porta ou caminho",
     "expectedALowercaseHttpHeaderNameLikeXClient": "Indique um nome de cabeçalho HTTP em minúsculas, como x-client-region",
-    "expectedANumberBetween0And1": "É necessário um número entre 0 e 1"
+    "expectedANumberBetween0And1": "É necessário um número entre 0 e 1",
+    "usdtAddressRequired": "Introduza um endereço da rede Arbitrum One.",
+    "usdtAddressInvalid": "Este endereço da rede Arbitrum é inválido. Verifique o endereço e volte a tentar.",
+    "usdtNetworkConfirmationRequired": "Confirme que este endereço aceita USDT na rede Arbitrum One.",
+    "usdtRefundReference": "Introduza o hash da transação na Arbitrum (0x seguido de 64 caracteres)."
   },
   "ActivityLabels": {
     "message_received": "Nova mensagem do mercado",
@@ -5107,5 +5130,24 @@
     "notSent": "<order>A encomenda {id}</order> <detail>não foi enviada para {domain}.</detail>",
     "inStore": "<order>Encomenda {id}</order> <detail>em {domain} ({provider})</detail>",
     "inStoreWithId": "<order>Encomenda {id}</order> <detail>em {domain} ({provider}, n.º {externalId})</detail>"
+  },
+  "SellerPaymentReviewErrors": {
+    "confirmation_observation_mismatch": "Os dados de comprovação do pagamento mudaram. Verifique o estado atual da encomenda.",
+    "confirmation_effects_failed": "Não foi possível confirmar o pagamento. Verifique o estado atual da encomenda.",
+    "invalid_reason": "O motivo indicado não é válido para esta análise do pagamento.",
+    "not_order_seller": "Só o vendedor pode analisar este pagamento.",
+    "order_not_awaiting_confirmation": "Este pagamento já não aguarda a confirmação do vendedor.",
+    "order_not_found": "Encomenda não encontrada.",
+    "already_resolved": "Este pagamento já foi resolvido. A encomenda foi recarregada com os dados atuais.",
+    "conflict": "Este pagamento mudou durante a análise. A encomenda foi recarregada com os dados atuais.",
+    "invalid_idempotency_key": "Não foi possível enviar a decisão sobre este pagamento.",
+    "invalid_outcome": "Escolha um resultado válido para este pagamento.",
+    "invalid_refund_reference": "A referência externa do reembolso não é válida.",
+    "missing_pin": "O vendedor tem de concluir a etapa de confirmação antes de resolver este pagamento.",
+    "not_in_manual_review": "Este pagamento já não aguarda resolução manual.",
+    "resolution_not_applicable": "Não é possível resolver este pagamento no estado atual.",
+    "stock_unavailable": "O artigo está esgotado. Escolha «Reembolsado» ou «Abandonado».",
+    "failed": "Não foi possível concluir a análise do pagamento.",
+    "reasonTooLong": "Abrevie o motivo. O limite é de 500 bytes e alguns caracteres, como as letras acentuadas, ocupam mais de um byte."
   }
 }

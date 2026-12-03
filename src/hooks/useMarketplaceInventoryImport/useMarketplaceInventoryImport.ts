@@ -81,6 +81,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const ui = useTranslations('useMarketplaceInventoryImport');
   const gateText = useTranslations('ImportGate');
   const blockText = useTranslations('ListingPublishBlock');
+  const productText = useTranslations('ProductCopy');
   const importText = useTranslations('MarketplaceInventoryImport');
   const [scene, setScene] = useState<InventoryImportScene>('upload');
   const [step, setStep] = useState(1);
@@ -610,6 +611,8 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     }
   }
 
+  const paykitUnavailable = publishGate?.reason === 'paykit-unreachable';
+
   return {
     scene,
     step,
@@ -645,9 +648,13 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     publishNotice: publishGate?.reason
       ? {
           title: gateText(gateNoticeKey(publishGate.pausing, publishGate.keptLive.length), {
-            requirement: blockText(`${publishGate.reason}Title`),
+            requirement: paykitUnavailable
+              ? productText('paykitIsTemporarilyUnreachableRetrying')
+              : blockText(`${publishGate.reason}Title`),
           }),
-          body: blockText(`${publishGate.reason}Body`),
+          body: paykitUnavailable
+            ? productText('yourPaymentSettingsAreUnchangedYouCanKeepPreparing')
+            : blockText(`${publishGate.reason}Body`),
           ...(publishGate.keptLive.length > 0
             ? {
                 keptLive: {
