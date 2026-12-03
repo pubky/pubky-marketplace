@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 describe('Language selector in Settings', () => {
   afterEach(() => {
+    refresh.mockClear();
     document.cookie = LANGUAGE_COOKIE + '=; Path=/; Max-Age=0';
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     vi.unstubAllGlobals();
@@ -54,4 +55,24 @@ describe('Language selector in Settings', () => {
     expect(document.cookie).toContain(LANGUAGE_COOKIE + '=tr');
     expect(refresh).toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    'remembers the current browser language when explicitly selected on a phone (compact: %s)',
+    (compact) => {
+      vi.stubGlobal('innerWidth', 390);
+      render(
+        <NextIntlClientProvider locale="pt-PT" messages={portuguese} timeZone="UTC">
+          <LanguageSelector compact={compact} />
+        </NextIntlClientProvider>,
+      );
+      expect(document.cookie).not.toContain(LANGUAGE_COOKIE + '=');
+      fireEvent.click(screen.getByRole('button', { name: 'Selecionar idioma' }));
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Português (Portugal)', pressed: true }),
+      );
+      expect(document.cookie).toContain(LANGUAGE_COOKIE + '=pt-PT');
+      expect(refresh).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    },
+  );
 });

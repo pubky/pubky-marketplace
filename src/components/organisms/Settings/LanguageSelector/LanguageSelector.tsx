@@ -47,8 +47,9 @@ export function LanguageSelector({ compact = false }: { compact?: boolean } = {}
   const phone = useSyncExternalStore(subscribeToPhoneViewport, isPhoneViewport, () => false);
 
   function selectLanguage(code: string) {
-    if (!isLanguage(code) || code === locale) return;
+    if (!isLanguage(code)) return;
     document.cookie = `${LANGUAGE_COOKIE}=${code}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    if (code === locale) return;
     notifyLanguageChange(code);
     router.refresh();
   }
