@@ -141,6 +141,389 @@ heavy_sigpipe_ignored() {
   heavy_sigpipe_probe_inherited_ign
 }
 
+heavy_flock_probe_cleanup() {
+  local probe_pid="${HEAVY_FLOCK_PROBE_PID:-}"
+  local probe_isolated="${HEAVY_FLOCK_PROBE_ISOLATED_PGRP:-0}"
+  local probe_file="${HEAVY_FLOCK_PROBE_FILE:-}"
+  HEAVY_FLOCK_PROBE_PID=""
+  HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+  HEAVY_FLOCK_PROBE_FILE=""
+  if [ -n "$probe_pid" ]; then
+    heavy_kill_tree_term_then_kill "$probe_pid" "$probe_isolated"
+  fi
+  if [ -n "$probe_file" ]; then
+    rm -f "$probe_file"
+  fi
+}
+
+heavy_flock_probe_finish_exit() {
+  local status=$? self="${HEAVY_FLOCK_PROBE_SELF_PID:-}"
+  trap '' INT TERM
+  HEAVY_FLOCK_PROBE_DEFER_SIGNAL=0
+  HEAVY_FLOCK_PROBE_PENDING_SIG=""
+  heavy_flock_probe_cleanup
+  HEAVY_FLOCK_PROBE_SELF_PID=""
+  if [ -n "$self" ] && [ "${HEAVY_SELF:-}" = "$self" ]; then
+    heavy_release
+  fi
+  trap - EXIT
+  if [ -n "${HEAVY_FLOCK_PROBE_SAVED_EXIT:-}" ]; then
+    eval "$HEAVY_FLOCK_PROBE_SAVED_EXIT"
+  fi
+  exit "$status"
+}
+
+heavy_flock_probe_finish_signal() {
+  local sig="$1" self="${HEAVY_FLOCK_PROBE_SELF_PID:-}"
+  trap '' INT TERM
+  HEAVY_FLOCK_PROBE_DEFER_SIGNAL=0
+  HEAVY_FLOCK_PROBE_PENDING_SIG=""
+  heavy_flock_probe_cleanup
+  HEAVY_FLOCK_PROBE_SELF_PID=""
+  if ! [[ "$self" =~ ^[0-9]+$ ]] || [ "$((10#$self))" -le 0 ]; then
+    if [ -n "${BASHPID:-}" ]; then
+      self="$BASHPID"
+    else
+      self=""
+    fi
+  fi
+  if [ -n "$self" ] && [ "${HEAVY_SELF:-}" = "$self" ]; then
+    heavy_release
+  fi
+  trap - EXIT INT TERM
+  if [[ "$self" =~ ^[0-9]+$ ]] && [ "$((10#$self))" -gt 0 ]; then
+    kill -s "$sig" "$self"
+  fi
+  case "$sig" in
+    INT) exit 130 ;;
+    TERM) exit 143 ;;
+    *) exit 1 ;;
+  esac
+}
+
+heavy_flock_probe_on_signal() {
+  local sig="$1"
+  if [ "${HEAVY_FLOCK_PROBE_DEFER_SIGNAL:-0}" = "1" ]; then
+    if [ -z "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+      HEAVY_FLOCK_PROBE_PENDING_SIG="$sig"
+    fi
+    return 0
+  fi
+  heavy_flock_probe_finish_signal "$sig"
+}
+
+heavy_flock_probe_flush_signal() {
+  local sig
+  HEAVY_FLOCK_PROBE_DEFER_SIGNAL=0
+  sig="${HEAVY_FLOCK_PROBE_PENDING_SIG:-}"
+  if [ -n "$sig" ]; then
+    HEAVY_FLOCK_PROBE_PENDING_SIG=""
+    heavy_flock_probe_finish_signal "$sig"
+  fi
+}
+
+heavy_flock_probe_arm_traps() {
+  heavy_flush_subshell_traps
+  HEAVY_FLOCK_PROBE_PID=""
+  HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+  HEAVY_FLOCK_PROBE_FILE=""
+  HEAVY_FLOCK_PROBE_DEFER_SIGNAL="${1:-0}"
+  HEAVY_FLOCK_PROBE_PENDING_SIG=""
+  HEAVY_FLOCK_PROBE_SELF_PID=""
+  if [ -n "${BASHPID:-}" ]; then
+    HEAVY_FLOCK_PROBE_SELF_PID="$BASHPID"
+  fi
+  HEAVY_FLOCK_PROBE_SAVED_EXIT=$(trap -p EXIT || true)
+  HEAVY_FLOCK_PROBE_SAVED_INT=$(trap -p INT || true)
+  HEAVY_FLOCK_PROBE_SAVED_TERM=$(trap -p TERM || true)
+  trap 'heavy_flock_probe_finish_exit' EXIT
+  trap 'heavy_flock_probe_on_signal INT' INT
+  trap 'heavy_flock_probe_on_signal TERM' TERM
+}
+
+heavy_flock_probe_disarm_traps() {
+  trap - EXIT INT TERM
+  if [ -n "${HEAVY_FLOCK_PROBE_SAVED_EXIT:-}" ]; then
+    eval "$HEAVY_FLOCK_PROBE_SAVED_EXIT"
+  fi
+  if [ -n "${HEAVY_FLOCK_PROBE_SAVED_INT:-}" ]; then
+    eval "$HEAVY_FLOCK_PROBE_SAVED_INT"
+  fi
+  if [ -n "${HEAVY_FLOCK_PROBE_SAVED_TERM:-}" ]; then
+    eval "$HEAVY_FLOCK_PROBE_SAVED_TERM"
+  fi
+  HEAVY_FLOCK_PROBE_SAVED_EXIT=""
+  HEAVY_FLOCK_PROBE_SAVED_INT=""
+  HEAVY_FLOCK_PROBE_SAVED_TERM=""
+  HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+  HEAVY_FLOCK_PROBE_SELF_PID=""
+  HEAVY_FLOCK_PROBE_DEFER_SIGNAL=0
+  HEAVY_FLOCK_PROBE_PENDING_SIG=""
+}
+
+heavy_flock_supported() {
+  local lockfile="$1" flock_bin probe_dir probe_file="" probe_ok=0
+  local timeout_raw="${HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS:-5}"
+  local timeout_s=5 max_ticks ticks=0 deadline probe_pid="" probe_isolated_pgrp=0 probe_st=0 timed_out=0 had_m=0
+  local old_umask had_noclobber=0 attempt cand probe_self_raw="" probe_script="" probe_done_line="" done_rc=""
+  local has_pgrep=0
+  flock_bin="$(command -v flock 2>/dev/null || true)"
+  if [ -z "$flock_bin" ]; then
+    return 1
+  fi
+  if [ "${HEAVY_FLOCK_PROBE_BIN:-}" = "$flock_bin" ]; then
+    [ "${HEAVY_FLOCK_PROBE_OK:-0}" = "1" ]
+    return $?
+  fi
+  if [[ "$timeout_raw" =~ ^[0-9]+$ ]] && [ "$((10#$timeout_raw))" -gt 0 ]; then
+    timeout_s="$((10#$timeout_raw))"
+  fi
+  max_ticks=$((timeout_s * 20))
+  probe_dir="$(dirname "$lockfile")"
+  heavy_verify_dir "$probe_dir" >/dev/null 2>&1 || return 1
+  # Arm traps with INT/TERM already deferred across in-process O_CREAT|O_EXCL
+  # probe file creation and Bash 3.2 self-PID resolution so cleanup always
+  # observes the published path and targets this exact shell/subshell instead
+  # of an inherited parent PID.
+  heavy_flock_probe_arm_traps 1
+  old_umask="$(umask)"
+  case "$-" in
+    *C*) had_noclobber=1 ;;
+  esac
+  umask 077
+  set -C
+  attempt=0
+  while [ "$attempt" -lt 32 ]; do
+    if [ -n "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+      break
+    fi
+    attempt=$((attempt + 1))
+    cand="${probe_dir}/flock-probe.${BASHPID:-$$}.${RANDOM}.${attempt}"
+    if { true > "$cand"; } 2>/dev/null; then
+      HEAVY_FLOCK_PROBE_FILE="$cand"
+      probe_file="$cand"
+      break
+    fi
+  done
+  if [ "$had_noclobber" -eq 0 ]; then
+    set +C
+  fi
+  umask "$old_umask"
+  if [ -n "$probe_file" ] && [ -z "${HEAVY_FLOCK_PROBE_SELF_PID:-}" ]; then
+    sh -c 'trap "" INT TERM; echo "$PPID"' >| "$probe_file" 2>/dev/null || true
+    if read -r probe_self_raw < "$probe_file" 2>/dev/null; then
+      case "$probe_self_raw" in
+        *[!0-9]*|"") ;;
+        *) HEAVY_FLOCK_PROBE_SELF_PID="$probe_self_raw" ;;
+      esac
+    fi
+    : >| "$probe_file" 2>/dev/null || true
+  fi
+  heavy_flock_probe_flush_signal
+
+  if [ -z "$probe_file" ]; then
+    heavy_flock_probe_disarm_traps
+    return 1
+  fi
+  if heavy_check_lockfile "$probe_file" >/dev/null 2>&1; then
+    if command -v pgrep >/dev/null 2>&1; then
+      has_pgrep=1
+    fi
+    # Isolated probe script (used when setsid, python3, or perl creates a
+    # dedicated PGID and pgrep is available): runs unlocked + contended checks
+    # in a child with default SIGTERM while the PGID leader catches SIGTERM and
+    # stays alive whenever another live process remains in its PGID. Keeping the
+    # PGID leader alive pins PID/PGID probe_pid in the kernel until the parent
+    # completes SIGKILL teardown of -probe_pid, preventing Bash SIGCHLD
+    # auto-reap, reparented-orphan escapes, and PID/PGID reuse races.
+    probe_script='
+      self_p="$$"
+      probe_interrupted=0
+      has_other_pgrp_member() {
+        local m st_m out pg_rc=0 ps_rc=0
+        out="$(pgrep -g "$self_p" 2>/dev/null)" || pg_rc=$?
+        if [ "$pg_rc" -gt 1 ]; then
+          return 0
+        fi
+        for m in $out; do
+          case "$m" in *[!0-9]*|"") continue ;; esac
+          m="$((10#$m))"
+          [ "$m" -eq "$self_p" ] && continue
+          if kill -0 "$m" 2>/dev/null; then
+            ps_rc=0
+            st_m="$(ps -o stat= -p "$m" 2>/dev/null)" || ps_rc=$?
+            if [ "$ps_rc" -gt 1 ]; then
+              return 0
+            fi
+            st_m="$(printf "%s" "$st_m" | tr -d "[:space:]")"
+            case "$st_m" in ""|Z*) ;; *) return 0 ;; esac
+          fi
+        done
+        return 1
+      }
+      trap "probe_interrupted=1" TERM
+      if [ "$probe_interrupted" -eq 1 ]; then
+        exit 143
+      fi
+      (
+        trap - TERM
+        BASH_ENV="" "$1" -n -E 75 --close -- "$2" "$3" -c "exit 0" \
+          && BASH_ENV="" "$1" --close -- "$2" "$3" -c '\''
+            st=0
+            "$1" -n -E 75 --close -- "$2" "$3" -c "exit 0" >/dev/null 2>&1 || st=$?
+            [ "$st" -eq 75 ]
+          '\'' _ "$1" "$2" "$3"
+      ) &
+      work_pid=$!
+      rc=0
+      while [ "$probe_interrupted" -eq 0 ]; do
+        rc=0
+        wait "$work_pid" || rc=$?
+        if [ "$probe_interrupted" -eq 1 ] || ! kill -0 "$work_pid" 2>/dev/null; then
+          break
+        fi
+      done
+      if [ "$probe_interrupted" -eq 0 ]; then
+        if has_other_pgrp_member; then
+          if [ "$probe_interrupted" -eq 0 ]; then
+            printf "DONE:%s:HOLD\n" "$rc" >| "$2" 2>/dev/null || true
+          fi
+          h=0
+          while [ "$probe_interrupted" -eq 0 ] && [ "$h" -lt 1500 ] && has_other_pgrp_member; do
+            sleep 0.02
+            h=$((h + 1))
+          done
+        fi
+      fi
+      if [ "$probe_interrupted" -eq 1 ]; then
+        h=0
+        while [ "$h" -lt 1500 ] && has_other_pgrp_member; do
+          sleep 0.02
+          h=$((h + 1))
+        done
+        exit 143
+      fi
+      exit "$rc"
+    '
+    # Defer INT/TERM across probe fork and PID publication so a signal between
+    # spawning the background tree and storing HEAVY_FLOCK_PROBE_PID cannot
+    # leak the probe process tree. Process-group isolation and reparented-orphan
+    # teardown apply when setsid, python3, or perl (plus pgrep) is available.
+    # Minimal hosts lacking all three fall back to direct execution with fresh
+    # unreaped-root pgrep -P teardown (without reparented-orphan PGID claims).
+    HEAVY_FLOCK_PROBE_DEFER_SIGNAL=1
+    case "$-" in
+      *m*)
+        had_m=1
+        set +m 2>/dev/null || true
+        ;;
+    esac
+    if [ -z "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+      if [ "$has_pgrep" -eq 1 ] && command -v setsid >/dev/null 2>&1; then
+        probe_isolated_pgrp=1
+        BASH_ENV='' setsid "${BASH:-bash}" -c "$probe_script" _ "$flock_bin" "$probe_file" "${BASH:-bash}" </dev/null >/dev/null 2>&1 &
+      elif [ "$has_pgrep" -eq 1 ] && command -v python3 >/dev/null 2>&1; then
+        probe_isolated_pgrp=1
+        BASH_ENV='' python3 -c 'import os, sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])' \
+          "${BASH:-bash}" -c "$probe_script" _ "$flock_bin" "$probe_file" "${BASH:-bash}" </dev/null >/dev/null 2>&1 &
+      elif [ "$has_pgrep" -eq 1 ] && command -v perl >/dev/null 2>&1; then
+        probe_isolated_pgrp=1
+        BASH_ENV='' perl -e 'setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127' -- \
+          "${BASH:-bash}" -c "$probe_script" _ "$flock_bin" "$probe_file" "${BASH:-bash}" </dev/null >/dev/null 2>&1 &
+      else
+        probe_isolated_pgrp=0
+        probe_script='
+          BASH_ENV="" "$1" -n -E 75 --close -- "$2" "$3" -c "exit 0" \
+            && BASH_ENV="" "$1" --close -- "$2" "$3" -c '\''
+              st=0
+              "$1" -n -E 75 --close -- "$2" "$3" -c "exit 0" >/dev/null 2>&1 || st=$?
+              [ "$st" -eq 75 ]
+            '\'' _ "$1" "$2" "$3"
+        '
+        BASH_ENV='' "${BASH:-bash}" -c "$probe_script" _ "$flock_bin" "$probe_file" "${BASH:-bash}" </dev/null >/dev/null 2>&1 &
+      fi
+      probe_pid=$!
+      HEAVY_FLOCK_PROBE_PID="$probe_pid"
+      HEAVY_FLOCK_PROBE_ISOLATED_PGRP="$probe_isolated_pgrp"
+    fi
+    if [ "$had_m" = 1 ]; then
+      set -m 2>/dev/null || true
+    fi
+    heavy_flock_probe_flush_signal
+
+    if [ -n "$probe_pid" ]; then
+      deadline=$(( $(date +%s) + timeout_s ))
+      while ! heavy_pid_gone "$probe_pid"; do
+        if [ "$probe_isolated_pgrp" = "1" ] && [ -s "$probe_file" ]; then
+          probe_done_line=""
+          read -r probe_done_line < "$probe_file" 2>/dev/null || true
+          case "$probe_done_line" in
+            DONE:*:HOLD)
+              done_rc="${probe_done_line#DONE:}"
+              done_rc="${done_rc%:HOLD}"
+              case "$done_rc" in
+                ""|*[!0-9]*) done_rc="1" ;;
+                *) done_rc="$((10#$done_rc))" ;;
+              esac
+              break
+              ;;
+          esac
+        fi
+        if [ "$ticks" -ge "$max_ticks" ] || [ "$(date +%s)" -gt "$deadline" ]; then
+          timed_out=1
+          break
+        fi
+        sleep 0.05
+        ticks=$((ticks + 1))
+      done
+      if [ "$timed_out" -eq 1 ]; then
+        HEAVY_FLOCK_PROBE_DEFER_SIGNAL=1
+        if [ -n "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+          heavy_flock_probe_flush_signal
+        fi
+        heavy_kill_tree_term_then_kill "$probe_pid" "$probe_isolated_pgrp"
+        HEAVY_FLOCK_PROBE_PID=""
+        HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+        heavy_flock_probe_flush_signal
+        probe_ok=0
+      elif [ -n "$done_rc" ]; then
+        # Probe completed with exit code done_rc while residual processes still
+        # existed in its isolated PGID; drain -probe_pid while probe_pid pins
+        # the PGID, then preserve done_rc unless interrupted by a signal.
+        HEAVY_FLOCK_PROBE_DEFER_SIGNAL=1
+        if [ -n "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+          heavy_flock_probe_flush_signal
+        fi
+        heavy_kill_tree_term_then_kill "$probe_pid" "$probe_isolated_pgrp"
+        HEAVY_FLOCK_PROBE_PID=""
+        HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+        heavy_flock_probe_flush_signal
+        if [ "$done_rc" -eq 0 ]; then
+          probe_ok=1
+        fi
+      else
+        HEAVY_FLOCK_PROBE_DEFER_SIGNAL=1
+        if [ -n "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" ]; then
+          heavy_flock_probe_flush_signal
+        fi
+        wait "$probe_pid" || probe_st=$?
+        HEAVY_FLOCK_PROBE_PID=""
+        HEAVY_FLOCK_PROBE_ISOLATED_PGRP=0
+        heavy_flock_probe_flush_signal
+        if [ "$probe_st" -eq 0 ]; then
+          probe_ok=1
+        fi
+      fi
+    fi
+  fi
+  rm -f "$probe_file"
+  HEAVY_FLOCK_PROBE_FILE=""
+  heavy_flock_probe_disarm_traps
+  HEAVY_FLOCK_PROBE_BIN="$flock_bin"
+  HEAVY_FLOCK_PROBE_OK="$probe_ok"
+  [ "$probe_ok" = "1" ]
+}
+
 heavy_with_lock() {
   local do_exec=0 mode lockfile backend="${HEAVY_LOCK_BACKEND:-auto}" sigpipe_ign=0
   if [ "${1:-}" = "--exec" ]; then
@@ -152,12 +535,12 @@ heavy_with_lock() {
   shift 2
   heavy_check_lockfile "$lockfile" || return 1
   if [ "$backend" = auto ]; then
-    if command -v flock >/dev/null 2>&1; then
+    if heavy_flock_supported "$lockfile"; then
       backend=flock
     elif command -v python3 >/dev/null 2>&1; then
       backend=python3
     else
-      echo "heavy-lock: need flock or python3 on PATH" >&2
+      echo "heavy-lock: need a compatible flock or python3 on PATH" >&2
       return 1
     fi
   fi
@@ -352,7 +735,7 @@ heavy_pid_gone() {
 }
 
 heavy_signal_tree() {
-  local sig="$1" root="$2" skip_root="${3:-0}"
+  local sig="$1" root="$2" skip_root="${3:-0}" track_signaled="${4:-0}"
   local pid child seen idx=0 start=0
   local -a pids=()
   if ! [[ "$root" =~ ^[0-9]+$ ]] || [ "$((10#$root))" -le 0 ]; then
@@ -387,9 +770,182 @@ heavy_signal_tree() {
   fi
   idx="$start"
   while [ "$idx" -lt "${#pids[@]}" ]; do
-    kill -s "$sig" "${pids[$idx]}" 2>/dev/null || true
+    pid="${pids[$idx]}"
     idx=$((idx + 1))
+    if [ "$track_signaled" = 1 ]; then
+      case "${HEAVY_SIGNALED_PIDS:- }" in
+        *" ${pid} "*) continue ;;
+      esac
+      HEAVY_SIGNALED_PIDS="${HEAVY_SIGNALED_PIDS:- }${pid} "
+    fi
+    kill -s "$sig" "$pid" 2>/dev/null || true
   done
+}
+
+# Resolve a process's PGID as a positive base-10 integer, or return non-zero.
+heavy_pid_pgid() {
+  local pid="$1" pgid
+  if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$((10#$pid))" -le 0 ]; then
+    return 1
+  fi
+  pgid="$(ps -o pgid= -p "$((10#$pid))" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ "$pgid" =~ ^[0-9]+$ ]] && [ "$((10#$pgid))" -gt 0 ]; then
+    printf '%s\n' "$((10#$pgid))"
+    return 0
+  fi
+  return 1
+}
+
+# Return 0 when at least one non-zombie process currently exists in PGID pgid.
+heavy_pgrp_has_live_member() {
+  local pgid="$1" member
+  for member in $(pgrep -g "$pgid" 2>/dev/null || true); do
+    if ! [[ "$member" =~ ^[0-9]+$ ]] || [ "$((10#$member))" -le 0 ]; then
+      continue
+    fi
+    if ! heavy_pid_gone "$((10#$member))"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Freshly walk and signal live descendants rooted at an alive root PID without
+# caching descendant PIDs across sleeps (bare fallback when no PGID isolator
+# is installed). Passes direction=reverse to signal children before parents.
+heavy_signal_live_tree() {
+  local root="$1" sig="$2" direction="${3:-forward}" pid child seen idx
+  local -a pids=()
+  if heavy_pid_gone "$root"; then
+    return 0
+  fi
+  pids=("$root")
+  seen=" ${root} "
+  idx=0
+  while [ "$idx" -lt "${#pids[@]}" ]; do
+    pid="${pids[$idx]}"
+    idx=$((idx + 1))
+    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+      if ! [[ "$child" =~ ^[0-9]+$ ]] || [ "$((10#$child))" -le 0 ]; then
+        continue
+      fi
+      child="$((10#$child))"
+      case "$seen" in
+        *" ${child} "*) continue ;;
+      esac
+      seen="${seen}${child} "
+      pids+=("$child")
+    done
+  done
+  if [ "$direction" = "reverse" ]; then
+    idx=$(( ${#pids[@]} - 1 ))
+    while [ "$idx" -ge 0 ]; do
+      if ! heavy_pid_gone "${pids[$idx]}"; then
+        kill -s "$sig" "${pids[$idx]}" 2>/dev/null || true
+      fi
+      idx=$((idx - 1))
+    done
+  else
+    idx=0
+    while [ "$idx" -lt "${#pids[@]}" ]; do
+      if ! heavy_pid_gone "${pids[$idx]}"; then
+        kill -s "$sig" "${pids[$idx]}" 2>/dev/null || true
+      fi
+      idx=$((idx + 1))
+    done
+  fi
+}
+
+# Terminate a probe process tree with SIGTERM then SIGKILL.
+# When isolated_pgrp=1 (setsid, python3, or perl plus pgrep available),
+# teardown signals only the kernel-pinned root PID or isolated root PGID -$root
+# while root is alive/unreaped (never caching descendant PIDs across sleeps,
+# never tracking non-root PGIDs, and never signaling self_pgid). On minimal
+# hosts lacking all three isolators (isolated_pgrp=0), falls back to fresh
+# unreaped-root pgrep -P walks without negative-PGID signals or
+# reparented-orphan cleanup claims.
+heavy_kill_tree_term_then_kill() {
+  local root="$1" isolated_pgrp="${2:-0}"
+  local self_pid="" self_pgid="" root_pgid="" pgrp_active=0 i
+  if ! [[ "$root" =~ ^[0-9]+$ ]] || [ "$((10#$root))" -le 0 ]; then
+    return 0
+  fi
+  root="$((10#$root))"
+  if [ -n "${HEAVY_FLOCK_PROBE_SELF_PID:-}" ] \
+    && [[ "${HEAVY_FLOCK_PROBE_SELF_PID}" =~ ^[0-9]+$ ]] \
+    && [ "$((10#${HEAVY_FLOCK_PROBE_SELF_PID}))" -gt 0 ]; then
+    self_pid="$((10#${HEAVY_FLOCK_PROBE_SELF_PID}))"
+  elif [ -n "${BASHPID:-}" ]; then
+    self_pid="$((10#$BASHPID))"
+  else
+    self_pid="$((10#$$))"
+  fi
+  self_pgid="$(heavy_pid_pgid "$self_pid" || true)"
+
+  if [ "$isolated_pgrp" = "1" ] && [ -n "$self_pgid" ] && [ "$root" -ne "$self_pgid" ]; then
+    root_pgid="$(heavy_pid_pgid "$root" || true)"
+    if [ "$root_pgid" = "$root" ]; then
+      pgrp_active=1
+      kill -s TERM -- "-$root" 2>/dev/null || true
+    elif ! heavy_pid_gone "$root"; then
+      kill -s TERM "$root" 2>/dev/null || true
+    fi
+
+    for i in 1 2 3 4 5; do
+      root_pgid="$(heavy_pid_pgid "$root" || true)"
+      if [ "$pgrp_active" -eq 0 ] && [ "$root_pgid" = "$root" ]; then
+        pgrp_active=1
+        kill -s TERM -- "-$root" 2>/dev/null || true
+      fi
+      if heavy_pid_gone "$root"; then
+        if [ "$root_pgid" != "$root" ] || ! heavy_pgrp_has_live_member "$root"; then
+          break
+        fi
+      fi
+      sleep 0.05
+    done
+
+    root_pgid="$(heavy_pid_pgid "$root" || true)"
+    if [ "$root_pgid" = "$root" ]; then
+      pgrp_active=1
+      kill -s KILL -- "-$root" 2>/dev/null || true
+    elif ! heavy_pid_gone "$root"; then
+      kill -s KILL "$root" 2>/dev/null || true
+    fi
+
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      root_pgid="$(heavy_pid_pgid "$root" || true)"
+      if [ "$root_pgid" = "$root" ]; then
+        if heavy_pid_gone "$root" && ! heavy_pgrp_has_live_member "$root"; then
+          break
+        fi
+        kill -s KILL -- "-$root" 2>/dev/null || true
+      elif heavy_pid_gone "$root"; then
+        break
+      else
+        kill -s KILL "$root" 2>/dev/null || true
+      fi
+      sleep 0.02
+    done
+    wait "$root" 2>/dev/null || true
+    return 0
+  fi
+
+  # Bare fallback (no setsid/python3/perl isolator): cannot isolate a PGID or
+  # discover processes already reparented to PID 1 before teardown starts.
+  # Stop parents top-down and immediately SIGKILL bottom-up via fresh pgrep -P
+  # walks (no grace sleep caching descendant PIDs, no negative-PGID signals) so
+  # live children are not reparented mid-teardown.
+  heavy_signal_live_tree "$root" STOP forward
+  heavy_signal_live_tree "$root" KILL reverse
+  for i in 1 2 3 4 5; do
+    if heavy_pid_gone "$root"; then
+      break
+    fi
+    heavy_signal_live_tree "$root" KILL reverse
+    sleep 0.02
+  done
+  wait "$root" 2>/dev/null || true
 }
 
 # Installed only while this shell owns a ticket. Previous handlers are put
@@ -407,6 +963,7 @@ heavy_finish_exit() {
 
 heavy_finish_signal() {
   local sig="$1" child_sig child self holder_pid marker i
+  local HEAVY_SIGNALED_PIDS=" "
   self="${HEAVY_SELF:-$$}"
   holder_pid="${HEAVY_HOLDER_PID:-}"
   marker="${HEAVY_MARKER:-}"
@@ -419,14 +976,14 @@ heavy_finish_signal() {
   fi
   heavy_release
   if [ -n "$holder_pid" ]; then
-    heavy_signal_tree "$child_sig" "$holder_pid" 1
+    heavy_signal_tree "$child_sig" "$holder_pid" 1 1
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
       if heavy_pid_gone "$holder_pid"; then
         break
       fi
       sleep 0.05
       if [ "$i" -eq 4 ] || [ "$i" -eq 10 ]; then
-        heavy_signal_tree "$child_sig" "$holder_pid" 1
+        heavy_signal_tree "$child_sig" "$holder_pid" 1 1
       fi
     done
     if heavy_pid_gone "$holder_pid"; then
@@ -440,7 +997,7 @@ heavy_finish_signal() {
     if [ -n "$holder_pid" ] && [ "$child" = "$holder_pid" ]; then
       continue
     fi
-    heavy_signal_tree "$child_sig" "$child"
+    heavy_signal_tree "$child_sig" "$child" 0 1
   done
   trap - EXIT INT TERM
   if [[ "$self" =~ ^[0-9]+$ ]] && [ "$((10#$self))" -gt 0 ]; then
@@ -698,19 +1255,27 @@ run_heavy() {
   slots=$(heavy_slots "$class") || return 1
   heavy_disk_ok "$class" || return 1
   heavy_verify_dir "$HEAVY_LOCK_DIR" || return 1
+  HEAVY_TICKET=""
   # heavy_issue runs inside a command substitution, and that subshell exits
   # as soon as the ticket number is printed. Record this shell, not that
   # subshell. $$ is the outermost shell even inside a background job, and
   # bash 3.2 has no BASHPID, so a direct child reports this process.
-  pidfile="$(umask 077 && mktemp "${HEAVY_LOCK_DIR}/self.XXXXXX")"
-  sh -c 'echo $PPID' > "$pidfile"
-  self_pid="$(tr -cd '0-9' < "$pidfile")"
-  rm -f "$pidfile"
+  if [ -n "${BASHPID:-}" ]; then
+    self_pid="$BASHPID"
+  else
+    pidfile="$(umask 077 && mktemp "${HEAVY_LOCK_DIR}/self.XXXXXX")"
+    sh -c 'echo $PPID' >| "$pidfile"
+    self_pid="$(tr -cd '0-9' < "$pidfile")"
+    rm -f "$pidfile"
+  fi
   if ! [[ "$self_pid" =~ ^[0-9]+$ ]] || [ "$((10#$self_pid))" -le 0 ]; then
     echo "heavy-lock: could not read own pid" >&2
     return 1
   fi
   HEAVY_SELF=$self_pid
+  if [ "${HEAVY_LOCK_BACKEND:-auto}" = auto ]; then
+    heavy_flock_supported "$HEAVY_LOCK_DIR/${class}.issue.lock" || true
+  fi
   seq=$(heavy_issue "$class" "$self_pid") || return 1
   if ! [[ "$seq" =~ ^[0-9]+$ ]]; then
     echo "heavy-lock: could not take a ${class} ticket" >&2
