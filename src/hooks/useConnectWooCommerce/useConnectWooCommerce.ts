@@ -33,9 +33,6 @@ export type UseConnectWooCommerceResult = {
   isWorking: boolean;
 };
 
-const START_FAILED = 'Could not start the connection. Check the address and try again.';
-const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
-
 function defaultNavigate(url: string) {
   window.location.assign(url);
 }
@@ -50,6 +47,8 @@ export function useConnectWooCommerce({
   navigate = defaultNavigate,
   onKeysSaved,
 }: UseConnectWooCommerceOptions = {}): UseConnectWooCommerceResult {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
   const ui = useTranslations('useConnectWooCommerce');
   const [isWorking, setIsWorking] = useState(false);
   const oneClickForm = useForm<WooOneClickFormData>({
@@ -75,7 +74,7 @@ export function useConnectWooCommerce({
         toast({
           variant: 'error',
           title: ui('couldNotConnect'),
-          description: connectorErrorMessage(error, START_FAILED),
+          description: connectorErrorMessage(error, errorText('start'), refusalText),
         });
       } finally {
         setIsWorking(false);
@@ -103,7 +102,7 @@ export function useConnectWooCommerce({
         toast({
           variant: 'error',
           title: ui('couldNotSaveTheKeys'),
-          description: connectorErrorMessage(error, KEYS_FAILED),
+          description: connectorErrorMessage(error, errorText('keys'), refusalText),
         });
       } finally {
         setIsWorking(false);

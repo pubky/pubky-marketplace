@@ -62,21 +62,11 @@ export type ConnectorChangesState =
     }
   | { status: 'failed'; message: string };
 
-export const CHANGE_FAILURE_COPY: Readonly<Record<ChangeFailure, string>> = {
-  photos: 'Some photos could not be loaded from your store. Try again in a moment.',
-  invalid: 'The listing cannot hold this change. Dismiss it, or change the listing by hand.',
-  unconfirmed: 'Your homeserver has not confirmed the update yet. Check again in a moment.',
-  unreadable: 'The listing could not be read. Try again in a moment.',
-  failed: 'The change was not applied. Try again in a moment.',
-};
-
 /** Reads of the pending queue in one load, so a service that keeps returning new changes cannot hold it forever. */
 const MAX_CHANGE_PAGES = 25;
 
 /** The `workingId` while the whole review is being dismissed. */
 export const DISMISS_ALL_KEY = 'all';
-
-const LOAD_FAILED = 'Your store changes could not be loaded. Try again in a moment.';
 
 type ApplyResult =
   | { ok: true }
@@ -217,6 +207,9 @@ async function mergePhotos(
  * before the change is resolved, and a listing that already equals the proposal is only resolved.
  */
 export function useConnectorChanges(connectionId: string | null) {
+  const changeText = useTranslations('StoreChanges');
+  const refusalText = useTranslations('ConnectorRefusals');
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useConnectorChanges');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -437,7 +430,7 @@ export function useConnectorChanges(connectionId: string | null) {
       setState(
         isConnectorsUnavailableError(error)
           ? { status: 'unavailable' }
-          : { status: 'failed', message: connectorErrorMessage(error, LOAD_FAILED) },
+          : { status: 'failed', message: connectorErrorMessage(error, changeText('loadFailed'), refusalText) },
       );
     }
   };
@@ -481,7 +474,7 @@ export function useConnectorChanges(connectionId: string | null) {
       toast({
         variant: 'error',
         title: ui('couldNotApplyThisChange'),
-        description: CHANGE_FAILURE_COPY[result.failure],
+        description: changeText(`failure_${result.failure}`),
       });
       setState((previous) =>
         previous.status === 'ready'
@@ -507,7 +500,7 @@ export function useConnectorChanges(connectionId: string | null) {
         toast({
           variant: 'error',
           title: ui('couldNotApplyThisChange'),
-          description: connectorErrorMessage(error, CHANGE_FAILURE_COPY.failed),
+          description: connectorErrorMessage(error, changeText('failure_failed'), refusalText),
         });
       }
     });
@@ -521,7 +514,7 @@ export function useConnectorChanges(connectionId: string | null) {
         toast({
           variant: 'error',
           title: ui('couldNotDismissThisChange'),
-          description: connectorErrorMessage(error, 'Try again in a moment.'),
+          description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
         });
         return;
       }
@@ -582,7 +575,7 @@ export function useConnectorChanges(connectionId: string | null) {
         toast({
           variant: 'error',
           title: ui('couldNotDetachThisListing'),
-          description: connectorErrorMessage(error, 'Try again in a moment.'),
+          description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
         });
         return;
       }

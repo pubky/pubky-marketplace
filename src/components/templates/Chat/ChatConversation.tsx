@@ -15,7 +15,6 @@ import { useChatIdentity } from '@/hooks/useChatIdentity/useChatIdentity';
 import { useFillViewport } from '@/hooks/useFillViewport/useFillViewport';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
 import { useKeyboardViewport } from '@/hooks/useKeyboardViewport/useKeyboardViewport';
-import { CHAT_COPY } from '@/libs/chat/copy';
 import { cn } from '@/libs/utils/utils';
 import type { ChatContext } from '@/models/chat/chat.schema';
 import { ChatComposer } from '@/organisms/Chat/ChatComposer';
@@ -64,18 +63,18 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
   const awaitingFirstReply = !thread.messages.some((message) => message.direction === 'received');
   const composerDisabled = !currentUserPubky || identityState === 'needs_reauth' || thread.isSelf || storeRestricted;
   const disabledReason = thread.isSelf
-    ? 'This is you.'
+    ? ui('self')
     : storeRestricted
-      ? CHAT_COPY.storeRestrictedReason
+      ? productText('messagesAboutSellingArenTAvailableHere')
       : identityState === 'needs_reauth'
-        ? 'Sign in again to send messages.'
+        ? ui('reauth')
         : undefined;
   const emptyHint =
     identityState === 'needs_reauth' || storeRestricted
       ? undefined
       : peerNotEnabled
-        ? `${name} hasn't set up messages yet. You can write now; it's delivered once they sign in.`
-        : `Say hello to ${name}.`;
+        ? ui('peerNotReady', { name })
+        : ui('sayHello', { name });
 
   return (
     <MarketplaceContentLayout
@@ -173,7 +172,7 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             )}
             {peerNotEnabled && thread.messages.length > 0 ? (
               <Typography as="p" size="xs" className="px-1 text-muted-foreground" data-testid="chat-peer-not-enabled">
-                {name} {ui('hasnTSetUpMessagesYetNewMessages')}
+                {ui('peerPending', { name })}
               </Typography>
             ) : null}
             <ChatComposer

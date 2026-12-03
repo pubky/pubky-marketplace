@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ChatMessageView } from '@/controllers/chat/chat.types';
@@ -10,14 +10,14 @@ import { sameChatContext } from '@/libs/chat/context';
 import { cn } from '@/libs/utils/utils';
 import { ChatMessageBubble } from './ChatMessageBubble';
 
-function dayLabel(at: number): string {
+function dayLabel(at: number, locale: string, ui: (key: 'today' | 'yesterday') => string): string {
   const date = new Date(at);
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString(undefined, {
+  if (date.toDateString() === today.toDateString()) return ui('today');
+  if (date.toDateString() === yesterday.toDateString()) return ui('yesterday');
+  return date.toLocaleDateString(locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -48,6 +48,7 @@ export function ChatThread({
   emptyHint?: string;
   className?: string;
 }) {
+  const locale = useLocale();
   const ui = useTranslations('ChatThread');
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
@@ -123,7 +124,9 @@ export function ChatThread({
     setUnseen(0);
   };
 
-  const days = messages.map((message) => dayLabel(message.clock_skewed ? message.received_at : message.sent_at));
+  const days = messages.map((message) =>
+    dayLabel(message.clock_skewed ? message.received_at : message.sent_at, locale, ui),
+  );
   return (
     <div className={cn('relative min-h-0 flex-1', className)}>
       <div

@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent } from 'react';
 import { SendHorizontal } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Controller } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Textarea } from '@/atoms/Textarea/Textarea';
@@ -29,6 +29,7 @@ export function ChatComposer({
   placeholder: string;
   onSent?: () => void;
 }) {
+  const locale = useLocale();
   const ui = useTranslations('ChatComposer');
   const { form, submit, bytesUsed, isOverLimit } = useChatComposerForm(peerPubky, context);
   const isSubmitting = form.formState.isSubmitting;
@@ -103,8 +104,8 @@ export function ChatComposer({
         >
           {error ??
             ui('value1Value2Bytes', {
-              value1: String(bytesUsed.toLocaleString()),
-              value2: String(CHAT_BODY_MAX_BYTES.toLocaleString()),
+              value1: String(bytesUsed.toLocaleString(locale)),
+              value2: String(CHAT_BODY_MAX_BYTES.toLocaleString(locale)),
             })}
         </Typography>
       ) : null}

@@ -1,6 +1,8 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import { bareHttpFailure, connectorRefusal } from '@/test-utils/connector-errors';
 import { connectionFixture } from '@/test-utils/connector-fixtures';
+import messages from '../../../messages/en-US.json';
 import {
   classifyShopifyAddress,
   connectionHealth,
@@ -16,7 +18,6 @@ import {
   connectorFailureCopy,
   connectorListingRouteId,
   connectorListSchema,
-  CONNECTORS_UNAVAILABLE_COPY,
   connectorSettingsResultSchema,
   connectorShopSchema,
   isConnectorsUnavailableError,
@@ -43,6 +44,8 @@ function connection(overrides: Record<string, unknown> = {}): ConnectorConnectio
     ...overrides,
   });
 }
+
+const refusals = createTranslator({ locale: 'en-US', messages: messages.ConnectorRefusals as Record<string, string> });
 
 describe('normalizeShopifyDomain', () => {
   it.each([
@@ -290,9 +293,9 @@ describe('copy', () => {
   it('explains known return and refusal codes, with a fallback for the rest', () => {
     expect(shopifyReturnErrorCopy('shop_in_use')).toContain('already connected');
     expect(shopifyReturnErrorCopy('unheard_of')).toContain('install did not finish');
-    expect(connectorFailureCopy('already_connected', 'x')).toBe('That store is already connected.');
-    expect(connectorFailureCopy('nope', 'fallback')).toBe('fallback');
-    expect(connectorFailureCopy(null, 'fallback')).toBe('fallback');
+    expect(connectorFailureCopy('already_connected', 'x', refusals)).toBe('That store is already connected.');
+    expect(connectorFailureCopy('nope', 'fallback', refusals)).toBe('fallback');
+    expect(connectorFailureCopy(null, 'fallback', refusals)).toBe('fallback');
   });
 
   it('explains quarantine reasons, including the provider own codes', () => {
@@ -381,7 +384,7 @@ describe('copy', () => {
       connectorSettingsResultSchema.safeParse({ ...base, unmappedListings: [{ listingId: 'a', mappingsRemoved: -1 }] })
         .success,
     ).toBe(false);
-    expect(connectorFailureCopy('mappings_conflict', 'fallback')).toBe('fallback');
+    expect(connectorFailureCopy('mappings_conflict', 'fallback', refusals)).toBe('fallback');
   });
 
   it('reads "this service has no connectors" from the refusal code or from a route that is not there', () => {
@@ -397,15 +400,15 @@ describe('copy', () => {
   });
 
   it('says "not available on this server yet" for either kind of missing connectors, and keeps other copy', () => {
-    expect(connectorErrorMessage(connectorRefusal('connectors_disabled', 404), 'fallback')).toBe(
-      CONNECTORS_UNAVAILABLE_COPY,
+    expect(connectorErrorMessage(connectorRefusal('connectors_disabled', 404), 'fallback', refusals)).toBe(
+      refusals('connectors_disabled'),
     );
-    expect(connectorErrorMessage(bareHttpFailure(404), 'fallback')).toBe(CONNECTORS_UNAVAILABLE_COPY);
-    expect(CONNECTORS_UNAVAILABLE_COPY).toBe('Store connections are not available on this server yet.');
-    expect(connectorErrorMessage(connectorRefusal('already_connected'), 'fallback')).toBe(
+    expect(connectorErrorMessage(bareHttpFailure(404), 'fallback', refusals)).toBe(refusals('connectors_disabled'));
+    expect(refusals('connectors_disabled')).toBe('Store connections are not available on this server yet.');
+    expect(connectorErrorMessage(connectorRefusal('already_connected'), 'fallback', refusals)).toBe(
       'That store is already connected.',
     );
-    expect(connectorErrorMessage(bareHttpFailure(503), 'fallback')).toBe('fallback');
+    expect(connectorErrorMessage(bareHttpFailure(503), 'fallback', refusals)).toBe('fallback');
   });
 
   it('labels push states and treats info quarantines as nothing to do', () => {

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, LoaderCircle, PackageSearch, RefreshCw } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getStoreConnectionCatalogRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -18,19 +18,12 @@ import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
-  CHANGE_FAILURE_COPY,
   DISMISS_ALL_KEY,
   type ReviewItem,
   type useConnectorChanges,
 } from '@/hooks/useConnectorChanges/useConnectorChanges';
 import { type ConnectorConnection, connectorListingRouteId } from '@/libs/commerce/connectors';
-import {
-  CHANGE_HEADLINES,
-  describeConflict,
-  describeFieldChange,
-  newVariantsCopy,
-  unsupportedCopy,
-} from '@/pipes/commerce/connector-change-copy';
+import { formatStoreChanges, newVariantsCopy } from '@/pipes/commerce/connector-change-copy';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 function connectorChangesAnchorId(connectionId: string): string {
@@ -44,11 +37,11 @@ export interface MarketplaceConnectorChangesProps {
   changes: Changes;
 }
 
-function applyLabel(item: ReviewItem): string {
+function applyLabelKey(item: ReviewItem) {
   const { change } = item;
-  if (change.fieldGroup === 'price') return 'Apply price';
-  if (change.fieldGroup === 'status') return change.proposed.available ? 'Make active' : 'Pause listing';
-  return 'Apply';
+  if (change.fieldGroup === 'price') return 'applyPrice';
+  if (change.fieldGroup === 'status') return change.proposed.available ? 'activate' : 'pause';
+  return 'apply';
 }
 
 function ListingName({
@@ -82,6 +75,9 @@ function ChangeRow({
   sellerPubky: string | null;
 }) {
   const ui = useTranslations('MarketplaceConnectorChanges');
+  const changeText = useTranslations('StoreChanges');
+  const locale = useLocale();
+  const { describeFieldChange, describeConflict } = formatStoreChanges(changeText, locale);
   const working = changes.workingId === item.change.id;
   const busy = changes.workingId !== null;
   const variantName = (listingId: string) => (variantId: string) => item.variantLabels[listingId]?.[variantId] ?? '';
@@ -94,7 +90,7 @@ function ChangeRow({
       data-state={item.state}
     >
       <Typography as="p" className="text-sm font-semibold">
-        {CHANGE_HEADLINES[group]}
+        {changeText(`headline_${group}`)}
       </Typography>
 
       {item.verdicts.map(({ listingId, evaluation }) => {
@@ -107,11 +103,10 @@ function ChangeRow({
                 {name}
               </Typography>
               <ul className="grid list-disc gap-1 pl-5">
-                {evaluation.changes.map((line) => (
-                  <li key={describeFieldChange(line, variantName(listingId))}>
-                    {describeFieldChange(line, variantName(listingId))}
-                  </li>
-                ))}
+                {evaluation.changes.map((line) => {
+                  const description = describeFieldChange(line, variantName(listingId));
+                  return <li key={description}>{description}</li>;
+                })}
               </ul>
             </div>
           );
@@ -120,7 +115,7 @@ function ChangeRow({
           return (
             <div key={listingId} className="grid gap-2 text-sm">
               <Typography as="p" className="text-muted-foreground">
-                {name} {ui('wasChangedHereAndInYourStore')}
+                {ui.rich('conflictingListing', { name: title, listing: () => name })}
               </Typography>
               <ul className="grid list-none gap-2 p-0">
                 {evaluation.conflicts.map((conflict) => {
@@ -156,16 +151,18 @@ function ChangeRow({
         if (evaluation.kind === 'needs_import') {
           return (
             <Typography key={listingId} as="p" className="text-sm text-muted-foreground">
-              {name}
-              {ui('newInYourStore')} {newVariantsCopy(evaluation.variants)}
-              {ui('importItToAddItToTheListing')}
+              {ui.rich('newStoreVariants', {
+                name: title,
+                listing: () => name,
+                variants: newVariantsCopy(evaluation.variants),
+              })}
             </Typography>
           );
         }
         if (evaluation.kind === 'unsupported') {
           return (
             <Typography key={listingId} as="p" className="text-sm text-muted-foreground">
-              {name}: {unsupportedCopy(evaluation.reason)}
+              {name}: {changeText(evaluation.reason === 'record_invalid' ? 'failure_invalid' : evaluation.reason)}
             </Typography>
           );
         }
@@ -174,7 +171,7 @@ function ChangeRow({
 
       {item.failure && (
         <Typography as="p" role="alert" className="text-sm text-destructive" data-testid="store-change-failure">
-          {CHANGE_FAILURE_COPY[item.failure]}
+          {changeText(`failure_${item.failure}`)}
         </Typography>
       )}
 
@@ -188,7 +185,7 @@ function ChangeRow({
             onClick={() => void changes.apply(item)}
           >
             {working && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-            {applyLabel(item)}
+            {changeText(applyLabelKey(item))}
           </Button>
         )}
         {item.state === 'conflict' && (
@@ -294,7 +291,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
             {state.items.length > 0 ? ` (${state.items.length})` : ''}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {ui('changesMadeIn')} {connection.domain} {ui('thatYourListingsHaveNotTakenYetNothing')}
+            {ui('storeChangesIntro', { domain: connection.domain })}
           </Typography>
         </div>
         {state.unsettled > 0 && (
@@ -303,10 +300,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
             className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             data-testid="store-changes-unsettled"
           >
-            <span>
-              {state.unsettled} {state.unsettled === 1 ? ui('change') : ui('changes')}{' '}
-              {ui('couldNotBeCheckedAgainstYourHomeserverYet')}
-            </span>
+            <span>{ui('unsettledCount', { count: state.unsettled })}</span>
             <Button
               type="button"
               variant="secondary"
@@ -327,9 +321,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
           >
             {state.items.length > 0 ? (
               <>
-                <span>
-                  {ui('moreChangesAreWaitingBehindTheseAndThe')} {state.items.length} {ui('toReachTheRest')}
-                </span>
+                <span>{ui('waitingBehind', { count: state.items.length })}</span>
                 <Button
                   type="button"
                   variant="secondary"
@@ -338,7 +330,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
                   disabled={changes.workingId !== null}
                   onClick={() => setConfirmingDismissAll(true)}
                 >
-                  {ui('dismissThese')} {state.items.length}
+                  {ui('dismissCount', { count: state.items.length })}
                 </Button>
               </>
             ) : (
@@ -380,9 +372,7 @@ export function MarketplaceConnectorChanges({ connection, changes }: Marketplace
       <Dialog open={confirmingDismissAll} onOpenChange={setConfirmingDismissAll}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {ui('dismissThese')} {state.items.length} {ui('changes2')}
-            </DialogTitle>
+            <DialogTitle>{ui('confirmDismissCount', { count: state.items.length })}</DialogTitle>
             <DialogDescription>{ui('yourListingsKeepTheValuesTheyHaveNow')}</DialogDescription>
           </DialogHeader>
           <DialogFooter>

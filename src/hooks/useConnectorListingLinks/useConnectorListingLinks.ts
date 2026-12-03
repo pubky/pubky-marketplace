@@ -32,9 +32,6 @@ export type ListingLinksState =
   | { status: 'ready'; unlinked: UnlinkedListingRow[]; products: ConnectorCatalogProduct[] }
   | { status: 'failed'; message: string };
 
-const CHECK_FAILED = 'Your listings could not be checked against the store. Try again in a moment.';
-const LINK_FAILED = 'The listing could not be linked. Try again in a moment.';
-
 function isLive(connection: LinkConnection | null): connection is LinkConnection {
   return connection !== null && (connection.status === 'connected' || connection.status === 'needs_attention');
 }
@@ -48,6 +45,8 @@ function isLive(connection: LinkConnection | null): connection is LinkConnection
  * is shown, and every link made is announced.
  */
 export function useConnectorListingLinks(connection: LinkConnection | null) {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
   const ui = useTranslations('useConnectorListingLinks');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const [state, setState] = useState<ListingLinksState>({ status: 'idle' });
@@ -83,7 +82,7 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
       apply(result, listings);
       return true;
     } catch (error) {
-      setState({ status: 'failed', message: connectorErrorMessage(error, CHECK_FAILED) });
+      setState({ status: 'failed', message: connectorErrorMessage(error, errorText('checkListings'), refusalText) });
       return false;
     }
   };
@@ -123,7 +122,7 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
       });
       return true;
     } catch (error) {
-      toast({ variant: 'error', description: connectorErrorMessage(error, LINK_FAILED) });
+      toast({ variant: 'error', description: connectorErrorMessage(error, errorText('linkListing'), refusalText) });
       return false;
     } finally {
       setLinkingId(null);

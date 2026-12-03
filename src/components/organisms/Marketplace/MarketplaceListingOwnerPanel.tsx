@@ -16,7 +16,7 @@ import { evaluateListingActivationGuards } from '@/hooks/useCreateMarketplaceLis
 import { useDeleteMarketplaceListings } from '@/hooks/useDeleteMarketplaceListings/useDeleteMarketplaceListings';
 import type { AuctionPhase } from '@/libs/commerce/auction-phase';
 import { auctionDeleteBlockedNote, bidsBlockingDelete } from '@/libs/commerce/auction-removal';
-import { LISTING_PUBLISH_BLOCK_COPY, listingPublishBlockToast } from '@/libs/commerce/listing-publish-guards';
+import { listingPublishBlockToast } from '@/libs/commerce/listing-publish-guards';
 import { commerceListingProjectionIsStale, type CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { AuthErrorCode } from '@/libs/error/error.codes';
 import { isAppError } from '@/libs/error/error.utils';
@@ -54,6 +54,8 @@ export function MarketplaceListingOwnerPanel({
   auctionPhase,
 }: MarketplaceListingOwnerPanelProps) {
   const productText = useTranslations('ProductCopy');
+  const statusText = useTranslations('MarketplaceUiLabels');
+  const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('MarketplaceListingOwnerPanel');
   // Self-heal: listings published before durable-mode registration existed
   // (or while it failed) have no aggregate on the transaction service, which
@@ -128,7 +130,7 @@ export function MarketplaceListingOwnerPanel({
           records: [record],
         });
         if (blocked) {
-          toast(listingPublishBlockToast(blocked));
+          toast(listingPublishBlockToast(blocked, block));
           return;
         }
       }
@@ -152,7 +154,7 @@ export function MarketplaceListingOwnerPanel({
       await showPublishedListingState();
       toast(
         isAppError(error) && error.code === AuthErrorCode.SESSION_EXPIRED
-          ? { variant: 'error', description: LISTING_PUBLISH_BLOCK_COPY.session.title }
+          ? { variant: 'error', description: block('sessionTitle') }
           : { variant: 'error', description: ui('couldNotUpdateTheListingState') },
       );
     } finally {
@@ -197,7 +199,7 @@ export function MarketplaceListingOwnerPanel({
               className={displayState === 'active' ? 'bg-brand/24 text-brand' : undefined}
               data-testid="listing-owner-state"
             >
-              {displayState}
+              {statusText(displayState)}
             </Badge>
           </div>
           {needsRegistration && !canRegister && (

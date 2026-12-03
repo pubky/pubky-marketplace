@@ -13,6 +13,7 @@ import { ChatPeerIdentity } from './ChatPeerIdentity';
 
 export function ChatConversationRow({ conversation }: { conversation: ChatConversationView }) {
   const ui = useTranslations('ChatConversationRow');
+  const bubble = useTranslations('ChatMessageBubble');
   const { formatRelativeTime } = useRelativeTime();
   const lastMessageAt = conversation.last_message_at;
   const nowMs = useNowMs(lastMessageAt !== null, CHAT_INBOX_TIME_TICK_MS);
@@ -20,9 +21,11 @@ export function ChatConversationRow({ conversation }: { conversation: ChatConver
   const preview =
     conversation.last_message_preview === null
       ? conversation.peer_state === 'no_key'
-        ? 'Waiting for them to set up messages'
-        : 'No messages yet'
-      : `${conversation.last_message_direction === 'sent' ? 'You: ' : ''}${conversation.last_message_preview}`;
+        ? bubble('waitingForThemToSetUpMessages')
+        : ui('noMessages')
+      : conversation.last_message_direction === 'sent'
+        ? ui('sentPreview', { preview: conversation.last_message_preview })
+        : conversation.last_message_preview;
 
   return (
     <Link

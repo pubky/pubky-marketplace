@@ -401,7 +401,9 @@
   "ChatThread": {
     "loadOlderMessages": "Eski mesajları yükle",
     "1NewMessage": "1 yeni mesaj",
-    "unseenNewMessages": "{unseen} yeni mesaj"
+    "unseenNewMessages": "{unseen} yeni mesaj",
+    "today": "Bugün",
+    "yesterday": "Dün"
   },
   "CopyrightForm": {
     "copyrightRemovalRequest": "Telif hakkı ihlali nedeniyle içerik kaldırma talebi",
@@ -1004,7 +1006,11 @@
     "dropDropid": "Sınırlı satış {dropId}",
     "scheduleStart": "Başlangıç: {start} → {end}",
     "untilSoldOut": "stok tükenene veya satış iptal edilene kadar",
-    "endsAt": "bitiş: {date}"
+    "endsAt": "bitiş: {date}",
+    "unreadable": "Bu süreli satışın durumu okunamadı.",
+    "scheduled": "Planlandı",
+    "live": "Yayında",
+    "ended": "Sona erdi"
   },
   "DropStudioPreviewCard": {
     "previewOfTheAnnouncedDropCard": "Satış duyurusunun kart önizlemesi",
@@ -1231,33 +1237,28 @@
     "noProductsMatchValue1": "“{value1}” ile eşleşen ürün yok."
   },
   "MarketplaceConnectorChanges": {
-    "wasChangedHereAndInYourStore": "hem burada hem de mağazanızda değiştirildi.",
     "yours": "Buradaki değer:",
     "yourStore": "Mağazanızdaki değer:",
     "stopFollowingTheStoreForThisListing": "Bu ilanı mağazanızla eşitlemeyi durdur",
-    "newInYourStore": ": mağazanıza yeni eklendi,",
-    "importItToAddItToTheListing": ". İlana eklemek için içe aktarın.",
     "useTheStoreS": "Mağazadaki değeri kullan",
     "keepMine": "Buradaki değeri koru",
     "importIt": "İçe aktar",
-    "dismiss": "Kapat",
+    "dismiss": "Atla",
     "tryAgain": "Tekrar dene",
     "shopifyChanges": "Shopify değişiklikleri",
-    "changesMadeIn": "Şu mağazadaki değişiklikler:",
-    "thatYourListingsHaveNotTakenYetNothing": ". Bunlar henüz ilanlarınıza yansımadı. Siz uygulayana kadar ilanlar değişmez.",
-    "change": "değişiklik",
-    "changes": "değişiklik",
-    "couldNotBeCheckedAgainstYourHomeserverYet": "ana sunucunuzdaki verilerle henüz karşılaştırılamadı.",
-    "moreChangesAreWaitingBehindTheseAndThe": "Mağaza değişiklikleri sayfa sayfa iletir. Sonraki değişiklikleri görmek için bunların bir kısmını uygulayın, atlayın veya görünen",
-    "toReachTheRest": "değişikliğin tümünü atlayın.",
-    "dismissThese": "Bunları atla",
     "moreChangesAreWaitingBehindTheOnesThat": "Henüz kontrol edilemeyenlerden sonra başka değişiklikler de var. Kontrol tamamlandığında bunlar da görünecek.",
     "thisVisitHasHandledAsManyChangesAs": "Bu oturumda tek seferde işlenebilecek değişiklik sayısına ulaşıldı. Sırada başka değişiklikler var.",
     "continue": "Devam et",
-    "changes2": "değişiklik atlansın mı?",
     "yourListingsKeepTheValuesTheyHaveNow": "İlanlarınız mevcut değerlerini korur. Mağazanızdaki değerler uygulanmaz. Mağazada yeniden değiştirilmedikleri sürece tekrar önerilmezler. Ardından sırada bekleyen değişiklikler okunur ve otomatik uygulanabilenler uygulanır.",
     "keepReviewing": "İncelemeye devam et",
-    "dismissAndContinue": "Atla ve devam et"
+    "dismissAndContinue": "Atla ve devam et",
+    "dismissCount": "{count, plural, other {# değişikliği atla}}",
+    "confirmDismissCount": "{count, plural, other {# değişiklik atlansın mı?}}",
+    "unsettledCount": "{count, plural, other {# değişiklik ana sunucunuzdaki verilerle henüz karşılaştırılamadı.}}",
+    "waitingBehind": "Mağaza değişiklikleri sayfa sayfa gösteriyor. Diğerlerine ulaşmak için görüntülenen değişikliklerden bazılarını uygulayın veya atlayın. İsterseniz {count, number} değişikliğin tamamını da atlayabilirsiniz.",
+    "storeChangesIntro": "{domain} mağazasında yapılan bu değişiklikler henüz ilanlarınıza yansımadı. Siz uygulayana kadar ilanlarınız değişmez.",
+    "conflictingListing": "<listing>{name}</listing> hem burada hem de mağazanızda değiştirildi.",
+    "newStoreVariants": "<listing>{name}</listing> için mağazanıza eklenen yeni varyantlar: {variants}. İlana eklemek için içe aktarın."
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Seçtiğiniz ürünler mağazanızdan alınıyor.",
@@ -2475,8 +2476,12 @@
     "storefront": "Mağaza vitrini",
     "about": "Hakkında",
     "signIn": "Oturum aç",
-    "hasnTSetUpMessagesYetNewMessages": "henüz mesajlaşmayı etkinleştirmedi. Yeni mesajlar giriş yapana kadar bekler.",
-    "messageName": "Mesaj gönder: {name}"
+    "messageName": "Mesaj gönder: {name}",
+    "self": "Bu sizsiniz.",
+    "reauth": "Mesaj göndermek için yeniden oturum açın.",
+    "sayHello": "{name} adlı kullanıcıya merhaba deyin.",
+    "peerNotReady": "{name} mesajlaşmayı henüz ayarlamadı. Şimdi yazabilirsiniz. Kullanıcı oturum açtığında mesajınız iletilir.",
+    "peerPending": "{name} mesajlaşmayı henüz ayarlamadı. Yeni mesajlar kullanıcı oturum açana kadar bekler."
   },
   "Marketplace": {
     "marketPromo": "Pazar yeri tanıtımı",
@@ -2850,7 +2855,11 @@
     "revision": "Sürüm",
     "signedByTheListingOwnerThisDoesNot": "İlan, sahibi tarafından imzalanmıştır. İmza ürünün orijinalliğini doğrulamaz.",
     "package": "Paket",
-    "sellerSKeywords": "Satıcının anahtar kelimeleri"
+    "sellerSKeywords": "Satıcının anahtar kelimeleri",
+    "pausedNotice": "Satıcı bu ilanı yayından kaldırdı. Ürün şu anda satın alınamaz.",
+    "loadFailed": "Bu ilan yüklenemedi.",
+    "unavailableForCheckout": "Şu anda bu ilandan alışveriş yapılamıyor.",
+    "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mağaza vitrinim",
@@ -3417,7 +3426,9 @@
     "ok": "OK"
   },
   "ChatConversationRow": {
-    "unreadcountUnread": "{unreadCount} okunmamış"
+    "unreadcountUnread": "{unreadCount} okunmamış",
+    "noMessages": "Henüz mesaj yok",
+    "sentPreview": "Siz: {preview}"
   },
   "DialogReportPost": {
     "reportSubjectDialog": "Şikâyet penceresi: {subject}"
@@ -4885,5 +4896,139 @@
     "listing_ended": "Bu ilan sona erdi.",
     "listing_removed": "Satıcı bu ilanı kaldırdı.",
     "ordersUnavailable": "Pazar siparişlerine ulaşılamıyor."
+  },
+  "StoreSync": {
+    "content": "Başlık, açıklama ve fotoğraflar",
+    "price": "Fiyat",
+    "variants": "Varyantlar",
+    "scopeListing": "Bu ayar yalnızca bu ilan için geçerlidir.",
+    "scopeConnection": "Bu ayar bağlantının tamamı için geçerlidir.",
+    "onOpen": "Mağaza bağlantıları sayfasını açtığınızda uygulanır.",
+    "approval": "Onayınız beklenir.",
+    "from_store": "Mağazanızdan",
+    "off": "Kapalı",
+    "groupFromStore": "{group}: mağazanızdan alınır",
+    "groupOff": "{group}: eşitleme kapalı",
+    "groupInherits": "{group}: bağlantı ayarı geçerli",
+    "groupOverride": "{group}: bu ilana özel ayar",
+    "loadFailed": "Eşitleme ayarları yüklenemedi. Biraz sonra yeniden deneyin.",
+    "retryLater": "Biraz sonra yeniden deneyin."
+  },
+  "Spinner": {
+    "loading": "Yükleniyor"
+  },
+  "MarketplaceSandboxSeed": {
+    "title": "Test ortamı için örnek veriler",
+    "intro": "Bu ortamda pazar simülasyon modunda çalışır. Örnek verileri yüklediğinizde, kurgusal satıcı ve ilanlardan oluşan bir katalog bu tarayıcıya eklenir ve test ortamının işlem hizmetine kaydedilir. Gerçek satıcılar, ödemeler veya para kullanılmaz.",
+    "seeding": "Örnek veriler yükleniyor…",
+    "ready": "Örnek katalog hazır. Deneme ilanlarını görmek için pazara göz atın.",
+    "skipped": "Bu veritabanında başka ilanlar olduğu için örnek veriler yüklenmedi. Test ortamı için ayrı bir veritabanı kullanın.",
+    "error": "Test ortamının kurulumu tamamlanmadı. Yerel işlem hizmetinin çalıştığını kontrol edip yeniden deneyin."
+  },
+  "StoreChanges": {
+    "headline_content": "Mağazanızda başlık, açıklama veya fotoğraflar değişti",
+    "headline_price": "Mağazanızdaki fiyat değişti",
+    "headline_variants": "Mağazanızdaki varyantlar değişti",
+    "headline_status": "Mağazanız bu ürünü satıştan kaldırdı veya yeniden satışa sundu",
+    "apply": "Uygula",
+    "applyPrice": "Fiyatı uygula",
+    "activate": "Etkinleştir",
+    "pause": "İlanı duraklat",
+    "title": "Başlık",
+    "description": "Açıklama",
+    "titleChange": "Başlık: “{from}” → “{to}”",
+    "descriptionChange": "Açıklama: “{from}” → “{to}”",
+    "photos": "Fotoğraflar: {changes}",
+    "added": "{count, number} fotoğraf eklendi",
+    "removed": "{count, number} fotoğraf kaldırıldı",
+    "notAdded": "İlandaki fotoğraf sınırına ulaşıldığı için {count, number} fotoğraf eklenmedi",
+    "priceLabel": "Fiyat{variant}",
+    "optionsLabel": "Seçenekler{variant}",
+    "skuLabel": "Stok kodu (SKU){variant}",
+    "fieldChange": "{field}: {from} → {to}",
+    "pauseChange": "Satışı durdurmak için bu ilanı duraklat",
+    "activateChange": "Bu ilanı yeniden etkinleştir",
+    "turnOffVariant": "Mağazanızda artık satılmayan {variant} varyantını devre dışı bırak",
+    "turnOffUnnamed": "Mağazanızda artık satılmayan bir varyantı devre dışı bırak",
+    "noOptions": "seçenek yok",
+    "none": "yok",
+    "loadFailed": "Mağazanızdaki değişiklikler yüklenemedi. Biraz sonra yeniden deneyin.",
+    "failure_photos": "Bazı fotoğraflar mağazanızdan yüklenemedi. Biraz sonra yeniden deneyin.",
+    "failure_invalid": "Bu değişiklik ilana uygulanamıyor. Değişikliği atlayın veya ilanı kendiniz düzenleyin.",
+    "failure_unconfirmed": "Ana sunucunuz güncellemeyi henüz onaylamadı. Biraz sonra yeniden kontrol edin.",
+    "failure_unreadable": "İlan okunamadı. Biraz sonra yeniden deneyin.",
+    "failure_failed": "Değişiklik uygulanmadı. Biraz sonra yeniden deneyin.",
+    "title_invalid": "Mağazanızdaki ürün başlığı ilan için çok kısa. Bu değişikliği atlayın.",
+    "no_photos": "Mağazanızda bu ürün için kullanılabilecek bir fotoğraf yok. İlan için en az bir fotoğraf gerekiyor. Bu değişikliği atlayın.",
+    "photos_full": "İlandaki fotoğraf sınırına ulaşıldığı için mağazanızdaki yeni fotoğraflar eklenmedi. İlanı düzenleyip bir fotoğrafı kaldırın veya bu değişikliği atlayın.",
+    "auction_price": "Açık artırma yayımlandıktan sonra fiyatlar değiştirilemez. Bu nedenle mağazanızdaki fiyat uygulanamıyor.",
+    "currency_differs": "Ürünün mağazanızdaki para birimi ile ilandaki para birimi farklı. Pubky para birimi dönüşümü yapmaz. Fiyatı kendiniz düzenleyin veya bu değişikliği atlayın.",
+    "price_scale": "Ürünün mağazanızdaki fiyatı, ilanın para biriminin izin verdiğinden fazla ondalık basamak içeriyor. Fiyatı kendiniz düzenleyin veya bu değişikliği atlayın.",
+    "price_zero": "Ürünün mağazanızdaki fiyatı sıfır. İlan fiyatının sıfırdan büyük olması gerekiyor. Bu değişikliği atlayın.",
+    "link_incomplete": "Bu ilanın mağaza varyantlarıyla bağlantısı eksik. “Ürünleri seç” ekranını açıp ilanı yeniden bağlayın, ardından tekrar deneyin.",
+    "no_stock": "Hiçbir varyantta stok olmadığı için ilan etkinleştirilemiyor. Önce Stok bölümünden stok ekleyin veya bu değişikliği atlayın."
+  },
+  "ConnectorRefusals": {
+    "connectors_disabled": "Mağaza bağlantıları bu sunucuda henüz kullanılamıyor.",
+    "invalid_domain": "Bu mağaza adresi kabul edilmedi. Adresi kontrol edip yeniden deneyin.",
+    "not_a_shopify_store": "Bu adres bir Shopify mağazasına ait görünmüyor. Mağazanızın your-store.myshopify.com biçimindeki adresini kullanın.",
+    "not_primary_domain": "Bu, mağazanızın ana alan adı değil. Mağazanızın ana alan adını veya your-store.myshopify.com biçimindeki adresini kullanın.",
+    "invalid_provider": "Bu mağaza türü desteklenmiyor.",
+    "already_connected": "Bu mağaza zaten bağlı.",
+    "connection_limit": "En fazla {limit, number} mağaza bağlayabilirsiniz. Önce mevcut bağlantılardan birini kesin.",
+    "provider_rejected": "Mağaza isteği reddetti. Adresi ve mağazanın çevrimiçi olup olmadığını kontrol edin.",
+    "provider_rate_limited": "Mağaza şu anda yoğun. Bir dakika bekleyip yeniden deneyin.",
+    "invalid_credentials": "Mağaza bu anahtarları kabul etmedi. Anahtarları kontrol edip yeniden deneyin.",
+    "invalid_keys": "Anahtarlar geçerli görünmüyor. Tüketici anahtarını (ck_...) ve gizli anahtarı (cs_...) yeniden kopyalayın.",
+    "keys_read_only": "Bu anahtarlarla webhook veya sipariş oluşturulamıyor. WooCommerce’de Okuma/Yazma izni olan bir anahtar oluşturup buraya yapıştırın.",
+    "not_pending": "Bu bağlantı şu anda anahtar kabul etmiyor. Mağaza zaten bağlıysa bağlantıyı kesip yeniden bağlayın. Bağlı değilse kuruluma baştan başlayın.",
+    "shop_in_use": "Bu mağaza zaten başka bir Pubky mağazasına bağlı.",
+    "connection_not_available": "Bu bağlantının süresi doldu veya bağlantı kesildi. Kuruluma baştan başlayın.",
+    "invalid_variant_mode": "Bu ayar kabul edilmedi.",
+    "connection_not_found": "Bu bağlantı artık mevcut değil. Kuruluma baştan başlayın.",
+    "connection_not_connected": "Bu bağlantının kurulumu henüz tamamlanmadı.",
+    "invalid_request": "İstek kabul edilmedi. Alanları kontrol edip yeniden deneyin.",
+    "providerUnavailable": "Bu mağaza türü henüz kullanılamıyor. Daha sonra yeniden deneyin."
+  },
+  "StoreConnectionErrors": {
+    "catalog": "Mağaza kataloğu yüklenemedi. Bağlantıyı kontrol edip yeniden deneyin.",
+    "moreProducts": "Kalan ürünler henüz yüklenemedi.",
+    "start": "Bağlantı kurulumu başlatılamadı. Adresi kontrol edip yeniden deneyin.",
+    "keys": "Anahtarlar kaydedilmedi. Anahtarları kontrol edip yeniden deneyin.",
+    "chosenProducts": "Seçtiğiniz ürünler mağazanızdan okunamadı. Bağlantıyı kontrol edip yeniden deneyin.",
+    "connections": "Mağaza bağlantılarınız yüklenemedi. Biraz sonra yeniden deneyin.",
+    "stillActive": "Bağlantı hâlâ etkin. Biraz sonra yeniden deneyin.",
+    "unchanged": "Ayar değişmedi. Biraz sonra yeniden deneyin.",
+    "prepareLinks": "Bağlantılarınız hazırlanamadı. Adresi kontrol edip yeniden deneyin.",
+    "lookup": "Mağaza adresi bulunamadı. Adresi kontrol edin veya your-store.myshopify.com biçimindeki adresinizi kullanın.",
+    "checkListings": "İlanlarınız mağaza verileriyle karşılaştırılamadı. Biraz sonra yeniden deneyin.",
+    "linkListing": "İlan mağazaya bağlanamadı. Biraz sonra yeniden deneyin.",
+    "oldKeys": "Eski anahtarlar hâlâ kullanımda. Yeni anahtarları kontrol edip yeniden deneyin.",
+    "orderNotResent": "Sipariş yeniden gönderilmedi. Biraz sonra yeniden deneyin."
+  },
+  "RelativeTime": {
+    "second": "{count} sn",
+    "minute": "{count} dk",
+    "hour": "{count} sa",
+    "day": "{count} g",
+    "week": "{count} hf",
+    "month": "{count} ay",
+    "year": "{count} yıl"
+  },
+  "ListingPublishBlock": {
+    "unsignedTitle": "İlanı yayımlamadan önce oturum açın",
+    "unsignedBody": "İlanı yayımlamak için ilanın sahibi olacak Pubky kimliğiyle oturum açmanız gerekir.",
+    "sessionTitle": "İlanı yayımlamak için satışı etkinleştirin",
+    "sessionBody": "İlan yayımlamak ve satışlarınızı yönetmek için anahtarlığınızla onay verin.",
+    "no-methodTitle": "İlanı yayımlamadan önce bir ödeme yöntemi ekleyin",
+    "no-methodBody": "En az bir ödeme yöntemi ekleyene kadar alıcılar, ilanınız yayında olsa bile ödeme yapamaz.",
+    "unverifiedTitle": "Ödeme ayarlarınız doğrulanamadı. Oturumunuzu yeniden bağlayıp tekrar deneyin.",
+    "unverifiedBody": "Ödeme ayarlarınız pazar hizmetindeki bilgilerle karşılaştırılamadı.",
+    "no-delivery-keyTitle": "Kargoyla gönderilecek bir ürünün ilanını yayımlamadan önce teslimat anahtarınızı oluşturun",
+    "no-delivery-keyBody": "Alıcılar teslimat adreslerini sizin teslimat anahtarınızla şifreler. Anahtarınız yayımlanmadan kargoyla göndereceğiniz ürünlerin siparişini tamamlayamazlar. Anahtarı Kargo ayarları bölümünde bir kez oluşturun ya da elden teslim veya dijital teslimat seçeneği sunun.",
+    "delivery-key-unverifiedTitle": "Teslimat anahtarınız kontrol edilemedi. Yeniden deneyin.",
+    "delivery-key-unverifiedBody": "Teslimat anahtarınız ana sunucunuzdan okunamadı. Bağlantınızı kontrol edip bu sayfayı yeniden yükleyin.",
+    "enableSelling": "Satışı etkinleştir",
+    "paykitRetry": "Paykit’e şu anda ulaşılamıyor. Biraz sonra yeniden deneyin."
   }
 }

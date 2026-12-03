@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeft, Rocket } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -154,19 +154,20 @@ export function DropStudioHome() {
 }
 
 const DROP_STATE_LABELS: Record<DropState, string> = {
-  announced: 'Scheduled',
-  live: 'Live',
-  ended_sold_out: 'Ended',
-  ended_closed: 'Ended',
-  ended_cancelled: 'Ended',
+  announced: 'scheduled',
+  live: 'live',
+  ended_sold_out: 'ended',
+  ended_closed: 'ended',
+  ended_cancelled: 'ended',
 };
 
 function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => void }) {
   const ui = useTranslations('DropStudioHome');
+  const locale = useLocale();
   const startsAtMs = row.record ? Date.parse(row.record.startsAt) : null;
   const endsAtMs = row.record?.endsAt !== undefined ? Date.parse(row.record.endsAt) : null;
   const projection = row.projection;
-  const statusLine = projection.status === 'unavailable' ? "Could not read this drop's status." : null;
+  const statusLine = projection.status === 'unavailable' ? ui('unreadable') : null;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 rounded-md p-4">
       <Link
@@ -180,9 +181,11 @@ function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => v
         <Typography as="p" className="text-sm text-muted-foreground">
           {startsAtMs !== null
             ? ui('scheduleStart', {
-                start: formatDateTime(new Date(startsAtMs)),
+                start: formatDateTime(new Date(startsAtMs), { locale }),
                 end:
-                  endsAtMs === null ? ui('untilSoldOut') : ui('endsAt', { date: formatDateTime(new Date(endsAtMs)) }),
+                  endsAtMs === null
+                    ? ui('untilSoldOut')
+                    : ui('endsAt', { date: formatDateTime(new Date(endsAtMs), { locale }) }),
               })
             : ui('thisDropCouldNotBeLoaded')}
         </Typography>
@@ -194,7 +197,7 @@ function DropStudioHomeRow({ row, onRetry }: { row: OwnDropRow; onRetry: () => v
       </Link>
       {projection.status === 'loaded' ? (
         <Badge variant={projection.drop.state === 'live' ? 'default' : 'secondary'}>
-          {DROP_STATE_LABELS[projection.drop.state]}
+          {ui(DROP_STATE_LABELS[projection.drop.state])}
         </Badge>
       ) : projection.status === 'unregistered' ? (
         <Badge variant="outline">{ui('draft')}</Badge>

@@ -36,10 +36,6 @@ export type UseConnectShopifyResult = {
   startOver: () => void;
 };
 
-const DRAFT_FAILED = 'Could not prepare your links. Check the address and try again.';
-const RESOLVE_FAILED = 'Could not look up that address. Check it, or use your-store.myshopify.com.';
-const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
-
 /**
  * The state of the guided Shopify connection. The merchant's own Dev Dashboard
  * app needs three things from us in order: a draft connection (its URLs), the
@@ -47,6 +43,8 @@ const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
  * install. Each later step stays locked until the earlier one is done.
  */
 export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = {}): UseConnectShopifyResult {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
   const ui = useTranslations('useConnectShopify');
   const [created, setCreated] = useState<ConnectorConnection | null>(null);
   const [resolvedFrom, setResolvedFrom] = useState<string | null>(null);
@@ -104,7 +102,11 @@ export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = 
         toast({
           variant: 'error',
           title: phase === 'lookup' ? ui('couldNotFindYourStore') : ui('couldNotPrepareTheLinks'),
-          description: connectorErrorMessage(error, phase === 'lookup' ? RESOLVE_FAILED : DRAFT_FAILED),
+          description: connectorErrorMessage(
+            error,
+            phase === 'lookup' ? errorText('lookup') : errorText('prepareLinks'),
+            refusalText,
+          ),
         });
       } finally {
         if (runRef.current === run) setIsWorking(false);
@@ -132,7 +134,7 @@ export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = 
         toast({
           variant: 'error',
           title: ui('couldNotSaveTheKeys'),
-          description: connectorErrorMessage(error, KEYS_FAILED),
+          description: connectorErrorMessage(error, errorText('keys'), refusalText),
         });
       } finally {
         setIsWorking(false);

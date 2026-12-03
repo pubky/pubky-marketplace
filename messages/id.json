@@ -401,7 +401,9 @@
   "ChatThread": {
     "loadOlderMessages": "Muat pesan sebelumnya",
     "1NewMessage": "1 pesan baru",
-    "unseenNewMessages": "{unseen} pesan baru"
+    "unseenNewMessages": "{unseen} pesan baru",
+    "today": "Hari ini",
+    "yesterday": "Kemarin"
   },
   "CopyrightForm": {
     "copyrightRemovalRequest": "Permintaan penghapusan konten karena pelanggaran hak cipta",
@@ -1004,7 +1006,11 @@
     "dropDropid": "Rilis terbatas {dropId}",
     "scheduleStart": "Mulai {start} → {end}",
     "untilSoldOut": "hingga stok habis atau penjualan dibatalkan",
-    "endsAt": "berakhir {date}"
+    "endsAt": "berakhir {date}",
+    "unreadable": "Status rilis terbatas ini tidak dapat dibaca.",
+    "scheduled": "Dijadwalkan",
+    "live": "Sedang berlangsung",
+    "ended": "Berakhir"
   },
   "DropStudioPreviewCard": {
     "previewOfTheAnnouncedDropCard": "Pratinjau kartu pengumuman rilis terbatas",
@@ -1231,33 +1237,28 @@
     "noProductsMatchValue1": "Tidak ada produk yang cocok dengan \"{value1}\"."
   },
   "MarketplaceConnectorChanges": {
-    "wasChangedHereAndInYourStore": "diubah di sini dan di toko Anda.",
     "yours": "Versi Anda:",
     "yourStore": "Toko Anda:",
     "stopFollowingTheStoreForThisListing": "Hentikan sinkronisasi dengan toko untuk iklan ini",
-    "newInYourStore": ": baru di toko Anda,",
-    "importItToAddItToTheListing": ". Impor untuk menambahkannya ke iklan.",
     "useTheStoreS": "Gunakan versi toko untuk",
     "keepMine": "Pertahankan versi saya",
     "importIt": "Impor",
-    "dismiss": "Tutup",
+    "dismiss": "Abaikan",
     "tryAgain": "Coba lagi",
     "shopifyChanges": "Perubahan Shopify",
-    "changesMadeIn": "Perubahan di",
-    "thatYourListingsHaveNotTakenYetNothing": "yang belum diterapkan pada iklan Anda. Iklan baru berubah setelah Anda menerapkannya.",
-    "change": "perubahan",
-    "changes": "perubahan",
-    "couldNotBeCheckedAgainstYourHomeserverYet": "belum dapat dicocokkan dengan data di homeserver Anda.",
-    "moreChangesAreWaitingBehindTheseAndThe": "Masih ada perubahan lain. Toko menampilkannya per halaman. Terapkan atau abaikan beberapa perubahan, atau abaikan semua",
-    "toReachTheRest": "untuk melihat sisanya.",
-    "dismissThese": "Abaikan perubahan ini",
     "moreChangesAreWaitingBehindTheOnesThat": "Masih ada perubahan lain. Perubahan tersebut akan muncul setelah pemeriksaan sebelumnya selesai.",
     "thisVisitHasHandledAsManyChangesAs": "Jumlah perubahan yang dapat diproses sekaligus sudah mencapai batas. Masih ada perubahan yang menunggu.",
     "continue": "Lanjutkan",
-    "changes2": "perubahan?",
     "yourListingsKeepTheValuesTheyHaveNow": "Iklan Anda tetap menggunakan nilai saat ini. Nilai dari toko untuk perubahan ini tidak akan diterapkan atau ditawarkan lagi, kecuali toko mengubahnya kembali. Setelah itu, perubahan berikutnya akan dimuat, dan perubahan yang dapat diterapkan secara otomatis akan langsung diterapkan.",
     "keepReviewing": "Lanjutkan peninjauan",
-    "dismissAndContinue": "Abaikan dan lanjutkan"
+    "dismissAndContinue": "Abaikan dan lanjutkan",
+    "dismissCount": "{count, plural, other {Abaikan # perubahan ini}}",
+    "confirmDismissCount": "{count, plural, other {Abaikan # perubahan ini?}}",
+    "unsettledCount": "{count, plural, other {# perubahan belum dapat dicocokkan dengan data di homeserver Anda.}}",
+    "waitingBehind": "Masih ada perubahan lain yang ditampilkan toko per halaman. Terapkan atau abaikan beberapa perubahan, atau abaikan seluruh {count, number} perubahan di halaman ini untuk melihat sisanya.",
+    "storeChangesIntro": "Perubahan di {domain} berikut belum diterapkan pada iklan Anda. Iklan baru berubah setelah Anda menerapkannya.",
+    "conflictingListing": "<listing>{name}</listing> diubah di sini dan di toko Anda.",
+    "newStoreVariants": "Varian baru untuk <listing>{name}</listing> di toko Anda: {variants}. Impor varian tersebut untuk menambahkannya ke iklan."
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Memuat produk pilihan Anda dari toko.",
@@ -2475,8 +2476,12 @@
     "storefront": "Etalase toko",
     "about": "Tentang",
     "signIn": "Masuk",
-    "hasnTSetUpMessagesYetNewMessages": "belum mengaktifkan fitur pesan. Pesan baru akan dikirim setelah pengguna tersebut masuk.",
-    "messageName": "Kirim pesan kepada {name}"
+    "messageName": "Kirim pesan kepada {name}",
+    "self": "Ini akun Anda sendiri.",
+    "reauth": "Masuk kembali untuk mengirim pesan.",
+    "sayHello": "Sapa {name}.",
+    "peerNotReady": "{name} belum mengaktifkan fitur pesan. Anda dapat menulis sekarang. Pesan Anda akan dikirim begitu penerima masuk.",
+    "peerPending": "{name} belum mengaktifkan fitur pesan. Pesan baru akan dikirim begitu penerima masuk."
   },
   "Marketplace": {
     "marketPromo": "Promo pasar",
@@ -2850,7 +2855,11 @@
     "revision": "Revisi",
     "signedByTheListingOwnerThisDoesNot": "Iklan ditandatangani oleh pemiliknya. Tanda tangan ini tidak membuktikan keaslian barang.",
     "package": "Paket",
-    "sellerSKeywords": "Kata kunci penjual"
+    "sellerSKeywords": "Kata kunci penjual",
+    "pausedNotice": "Penjual telah menarik iklan ini. Barang ini belum bisa dibeli.",
+    "loadFailed": "Iklan ini tidak dapat dimuat.",
+    "unavailableForCheckout": "Barang dalam iklan ini belum bisa dibeli saat ini.",
+    "transactionUnavailable": "Layanan transaksi tidak tersedia."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Etalase toko saya",
@@ -3417,7 +3426,9 @@
     "ok": "OK"
   },
   "ChatConversationRow": {
-    "unreadcountUnread": "{unreadCount} belum dibaca"
+    "unreadcountUnread": "{unreadCount} belum dibaca",
+    "noMessages": "Belum ada pesan",
+    "sentPreview": "Anda: {preview}"
   },
   "DialogReportPost": {
     "reportSubjectDialog": "Dialog untuk melaporkan {subject}"
@@ -4885,5 +4896,139 @@
     "listing_ended": "Iklan ini sudah berakhir.",
     "listing_removed": "Penjual menghapus iklan ini.",
     "ordersUnavailable": "Pesanan di pasar tidak tersedia."
+  },
+  "StoreSync": {
+    "content": "Judul, deskripsi, dan foto",
+    "price": "Harga",
+    "variants": "Varian",
+    "scopeListing": "Pengaturan ini hanya berlaku untuk iklan ini.",
+    "scopeConnection": "Pengaturan ini berlaku untuk seluruh koneksi toko.",
+    "onOpen": "Perubahan diterapkan saat Anda membuka Koneksi toko.",
+    "approval": "Menunggu persetujuan Anda.",
+    "from_store": "Dari toko Anda",
+    "off": "Nonaktif",
+    "groupFromStore": "{group}: dari toko Anda",
+    "groupOff": "{group}: nonaktif",
+    "groupInherits": "{group}: mengikuti pengaturan koneksi toko",
+    "groupOverride": "{group}: diatur khusus untuk iklan ini",
+    "loadFailed": "Pengaturan sinkronisasi gagal dimuat. Coba beberapa saat lagi.",
+    "retryLater": "Coba beberapa saat lagi."
+  },
+  "Spinner": {
+    "loading": "Memuat"
+  },
+  "MarketplaceSandboxSeed": {
+    "title": "Data demo sandbox",
+    "intro": "Marketplace ini berjalan dalam mode simulasi (sandbox). Penyiapan demo akan memuat katalog berisi penjual dan iklan fiktif di peramban ini, lalu mendaftarkan katalog tersebut ke layanan transaksi sandbox. Demo ini tidak melibatkan penjual, pembayaran, atau dana sungguhan.",
+    "seeding": "Memuat data demo…",
+    "ready": "Katalog sandbox sudah siap. Jelajahi marketplace untuk mencoba iklan demo.",
+    "skipped": "Data demo tidak dimuat karena basis data ini sudah berisi iklan lain. Gunakan basis data terpisah untuk sandbox.",
+    "error": "Penyiapan sandbox belum selesai. Pastikan layanan transaksi lokal berjalan, lalu coba lagi."
+  },
+  "StoreChanges": {
+    "headline_content": "Judul, deskripsi, atau foto berubah di toko Anda",
+    "headline_price": "Harga berubah di toko Anda",
+    "headline_variants": "Varian berubah di toko Anda",
+    "headline_status": "Toko Anda berhenti menjual atau kembali menjual produk ini",
+    "apply": "Terapkan",
+    "applyPrice": "Terapkan harga",
+    "activate": "Aktifkan",
+    "pause": "Jeda iklan",
+    "title": "Judul",
+    "description": "Deskripsi",
+    "titleChange": "Judul: dari “{from}” menjadi “{to}”",
+    "descriptionChange": "Deskripsi: dari “{from}” menjadi “{to}”",
+    "photos": "Foto: {changes}",
+    "added": "{count, number} ditambahkan",
+    "removed": "{count, number} dihapus",
+    "notAdded": "{count, number} tidak ditambahkan karena jumlah foto dalam iklan sudah mencapai batas",
+    "priceLabel": "Harga{variant}",
+    "optionsLabel": "Opsi{variant}",
+    "skuLabel": "SKU{variant}",
+    "fieldChange": "{field}: dari {from} menjadi {to}",
+    "pauseChange": "Jeda iklan ini untuk menghentikan penjualan",
+    "activateChange": "Aktifkan kembali iklan ini",
+    "turnOffVariant": "Nonaktifkan {variant} karena toko Anda tidak lagi menjualnya",
+    "turnOffUnnamed": "Nonaktifkan varian yang tidak lagi dijual di toko Anda",
+    "noOptions": "tanpa opsi",
+    "none": "tidak ada",
+    "loadFailed": "Perubahan dari toko Anda gagal dimuat. Coba beberapa saat lagi.",
+    "failure_photos": "Beberapa foto dari toko Anda gagal dimuat. Coba beberapa saat lagi.",
+    "failure_invalid": "Perubahan ini tidak dapat diterapkan pada iklan. Abaikan perubahan ini atau edit iklan secara manual.",
+    "failure_unconfirmed": "Homeserver Anda belum mengonfirmasi pembaruan ini. Periksa kembali sebentar lagi.",
+    "failure_unreadable": "Iklan tidak dapat dibaca. Coba beberapa saat lagi.",
+    "failure_failed": "Perubahan tidak diterapkan. Coba beberapa saat lagi.",
+    "title_invalid": "Judul produk di toko Anda terlalu pendek untuk dijadikan judul iklan. Abaikan perubahan ini.",
+    "no_photos": "Toko Anda tidak memiliki foto yang dapat digunakan untuk produk ini. Iklan memerlukan setidaknya satu foto. Abaikan perubahan ini.",
+    "photos_full": "Jumlah foto dalam iklan sudah mencapai batas sehingga foto baru dari toko Anda tidak ditambahkan. Hapus salah satu foto saat mengedit iklan atau abaikan perubahan ini.",
+    "auction_price": "Harga lelang tidak dapat diubah setelah lelang diterbitkan sehingga harga dari toko tidak dapat diterapkan.",
+    "currency_differs": "Harga produk di toko Anda dan di iklan menggunakan mata uang yang berbeda. Pubky tidak mengonversi harga. Ubah harga secara manual atau abaikan perubahan ini.",
+    "price_scale": "Harga di toko memiliki lebih banyak angka di belakang koma daripada yang diizinkan untuk mata uang iklan. Ubah harga secara manual atau abaikan perubahan ini.",
+    "price_zero": "Harga di toko adalah nol, sedangkan harga di iklan harus lebih besar dari nol. Abaikan perubahan ini.",
+    "link_incomplete": "Iklan ini belum sepenuhnya tertaut ke varian di toko. Buka Pilih produk untuk menautkannya kembali, lalu coba lagi.",
+    "no_stock": "Stok semua varian habis sehingga iklan tidak dapat diaktifkan. Tambahkan stok terlebih dahulu di Inventaris atau abaikan perubahan ini."
+  },
+  "ConnectorRefusals": {
+    "connectors_disabled": "Koneksi toko belum tersedia di server ini.",
+    "invalid_domain": "Alamat toko tidak diterima. Periksa alamatnya, lalu coba lagi.",
+    "not_a_shopify_store": "Alamat tersebut tampaknya bukan alamat toko Shopify. Gunakan alamat toko Anda yang berakhiran .myshopify.com, misalnya your-store.myshopify.com.",
+    "not_primary_domain": "Alamat tersebut bukan domain utama toko Anda. Gunakan domain utama toko atau alamat seperti your-store.myshopify.com.",
+    "invalid_provider": "Jenis toko ini tidak didukung.",
+    "already_connected": "Toko ini sudah terhubung.",
+    "connection_limit": "Anda dapat memiliki hingga {limit, number} koneksi toko. Putuskan salah satu koneksi terlebih dahulu.",
+    "provider_rejected": "Toko menolak permintaan ini. Periksa alamatnya dan pastikan toko dapat diakses.",
+    "provider_rate_limited": "Toko sedang sibuk. Tunggu satu menit, lalu coba lagi.",
+    "invalid_credentials": "Toko tidak menerima kunci tersebut. Periksa kuncinya, lalu coba lagi.",
+    "invalid_keys": "Format kunci tampaknya keliru. Salin kembali Consumer key (ck_...) dan Consumer secret (cs_...).",
+    "keys_read_only": "Kunci ini tidak memiliki izin untuk membuat webhook atau pesanan. Buat kunci dengan izin Read/Write di WooCommerce, lalu tempelkan kunci tersebut di sini.",
+    "not_pending": "Saat ini Anda tidak dapat menambahkan kunci ke koneksi tersebut. Jika toko sudah terhubung, putuskan koneksinya lalu hubungkan kembali. Jika belum, ulangi proses dari awal.",
+    "shop_in_use": "Toko ini sudah terhubung ke toko lain di Pubky.",
+    "connection_not_available": "Koneksi ini sudah kedaluwarsa atau telah diputus. Ulangi proses dari awal.",
+    "invalid_variant_mode": "Pengaturan ini tidak diterima.",
+    "connection_not_found": "Koneksi ini sudah tidak ada. Ulangi proses dari awal.",
+    "connection_not_connected": "Penyiapan koneksi ini belum selesai.",
+    "invalid_request": "Permintaan ini tidak diterima. Periksa isian Anda, lalu coba lagi.",
+    "providerUnavailable": "Jenis toko ini belum tersedia. Coba lagi nanti."
+  },
+  "StoreConnectionErrors": {
+    "catalog": "Katalog toko gagal dimuat. Periksa koneksinya, lalu coba lagi.",
+    "moreProducts": "Produk lainnya belum dapat dimuat.",
+    "start": "Koneksi gagal dibuat. Periksa alamatnya, lalu coba lagi.",
+    "keys": "Kunci tidak tersimpan. Periksa kuncinya, lalu coba lagi.",
+    "chosenProducts": "Produk yang dipilih tidak dapat dibaca dari toko Anda. Periksa koneksinya, lalu coba lagi.",
+    "connections": "Koneksi toko Anda gagal dimuat. Coba beberapa saat lagi.",
+    "stillActive": "Koneksi masih aktif. Coba beberapa saat lagi.",
+    "unchanged": "Pengaturan belum berubah. Coba beberapa saat lagi.",
+    "prepareLinks": "Tautan Anda tidak dapat disiapkan. Periksa alamatnya, lalu coba lagi.",
+    "lookup": "Alamat tersebut tidak ditemukan. Periksa alamatnya atau gunakan alamat seperti your-store.myshopify.com.",
+    "checkListings": "Iklan Anda tidak dapat dicocokkan dengan data toko. Coba beberapa saat lagi.",
+    "linkListing": "Iklan gagal ditautkan. Coba beberapa saat lagi.",
+    "oldKeys": "Kunci lama masih digunakan. Periksa kunci yang baru, lalu coba lagi.",
+    "orderNotResent": "Pesanan tidak terkirim ulang. Coba beberapa saat lagi."
+  },
+  "RelativeTime": {
+    "second": "{count} dtk",
+    "minute": "{count} mnt",
+    "hour": "{count} jam",
+    "day": "{count} hr",
+    "week": "{count} mgg",
+    "month": "{count} bln",
+    "year": "{count} thn"
+  },
+  "ListingPublishBlock": {
+    "unsignedTitle": "Masuk sebelum menerbitkan iklan",
+    "unsignedBody": "Masuk dengan identitas Pubky yang akan digunakan sebagai pemilik iklan ini.",
+    "sessionTitle": "Aktifkan penjualan untuk menerbitkan iklan",
+    "sessionBody": "Beri izin melalui pengelola kunci Anda untuk menerbitkan iklan dan mengelola penjualan.",
+    "no-methodTitle": "Siapkan metode pembayaran sebelum menerbitkan iklan",
+    "no-methodBody": "Pembeli baru dapat membayar barang yang Anda iklankan setelah Anda menambahkan setidaknya satu metode pembayaran.",
+    "unverifiedTitle": "Pengaturan pembayaran Anda belum dapat diverifikasi. Hubungkan kembali sesi Anda, lalu coba lagi.",
+    "unverifiedBody": "Kami belum dapat memeriksa pengaturan pembayaran Anda melalui layanan marketplace.",
+    "no-delivery-keyTitle": "Buat kunci pengiriman sebelum menerbitkan iklan barang yang akan dikirim",
+    "no-delivery-keyBody": "Pembeli menggunakan kunci pengiriman Anda untuk mengenkripsi alamat pengiriman mereka. Jika kunci belum dipublikasikan, pembeli tidak dapat menyelesaikan pembelian barang dari Anda yang perlu dikirim. Anda cukup membuat kunci satu kali di pengaturan pengiriman. Anda juga dapat menawarkan pengambilan langsung atau pengiriman digital.",
+    "delivery-key-unverifiedTitle": "Kunci pengiriman Anda belum dapat diperiksa. Coba lagi.",
+    "delivery-key-unverifiedBody": "Kunci pengiriman Anda tidak dapat dibaca dari homeserver Anda. Periksa koneksi Anda, lalu muat ulang halaman ini.",
+    "enableSelling": "Aktifkan penjualan",
+    "paykitRetry": "Paykit sementara tidak dapat dihubungi. Coba beberapa saat lagi."
   }
 }

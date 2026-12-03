@@ -47,6 +47,9 @@ const RETRY_REFUSALS: Readonly<Record<string, string>> = {
  * and for a viewer who cannot sell in this store, which never asks.
  */
 export function useConnectorPushStatus() {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useConnectorPushStatus');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -124,8 +127,7 @@ export function useConnectorPushStatus() {
         variant: 'error',
         title: ui('couldNotRetry'),
         description:
-          (reason && RETRY_REFUSALS[reason]) ??
-          connectorErrorMessage(error, 'The order was not sent again. Try again in a moment.'),
+          (reason && RETRY_REFUSALS[reason]) ?? connectorErrorMessage(error, errorText('orderNotResent'), refusalText),
       });
       return false;
     } finally {
@@ -144,7 +146,7 @@ export function useConnectorPushStatus() {
       toast({
         variant: 'error',
         title: ui('couldNotDismiss'),
-        description: connectorErrorMessage(error, 'Try again in a moment.'),
+        description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
       });
       return false;
     }

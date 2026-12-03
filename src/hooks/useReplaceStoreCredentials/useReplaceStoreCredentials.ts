@@ -29,6 +29,8 @@ export function useReplaceStoreCredentials(
   connection: Pick<ConnectorConnection, 'id' | 'provider'> | null,
   onReplaced?: () => void | Promise<void>,
 ): UseReplaceStoreCredentialsResult {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
   const ui = useTranslations('useReplaceStoreCredentials');
   const [isWorking, setIsWorking] = useState(false);
   const form = useForm<ReplaceCredentialsFormData>({
@@ -53,10 +55,7 @@ export function useReplaceStoreCredentials(
         toast({
           variant: 'error',
           title: ui('couldNotReplaceTheKeys'),
-          description: connectorErrorMessage(
-            error,
-            'The old keys are still in place. Check the new ones and try again.',
-          ),
+          description: connectorErrorMessage(error, errorText('oldKeys'), refusalText),
         });
       } finally {
         setIsWorking(false);

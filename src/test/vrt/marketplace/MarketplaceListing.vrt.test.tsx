@@ -7,6 +7,13 @@ import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.view
 import { SocialProfileService } from '@/services/homeserver/social-profile';
 import { MarketplaceListing } from '@/templates/Marketplace/MarketplaceListing';
 
+import { NextIntlClientProvider } from 'next-intl';
+import brazilian from '../../../../messages/pt-BR.json';
+import portuguese from '../../../../messages/pt-PT.json';
+import spanish from '../../../../messages/es.json';
+import turkish from '../../../../messages/tr.json';
+import indonesian from '../../../../messages/id.json';
+
 // Deterministic BTC/USD rate for the capture (1 BTC = $100,000): the "≈"
 // estimates render from this fixed value, never from the network.
 vi.mock('@/hooks/useIndicativeBtcRate/useIndicativeBtcRate', () => ({
@@ -802,6 +809,24 @@ describe('Marketplace listing detail — visual regression', () => {
       viewport: VRT_VIEWPORT_DESKTOP,
     });
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('listing-owner-no-shop-desktop');
+  });
+
+  it.each([
+    ['pt-BR', brazilian, VRT_VIEWPORT_DESKTOP],
+    ['pt-PT', portuguese, VRT_VIEWPORT_MOBILE],
+    ['es', spanish, VRT_VIEWPORT_MOBILE],
+    ['tr', turkish, VRT_VIEWPORT_DESKTOP],
+    ['id', indonesian, VRT_VIEWPORT_MOBILE],
+  ] as const)('shows the paused listing notice in %s', async (locale, messages, viewport) => {
+    const { seller, pausedListing, fixedPriceProjection } = await fixtures;
+    await setView({ listing: pausedListing, projection: fixedPriceProjection });
+    const screen = await renderForVRT(
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+        <MarketplaceListing sellerPubky={seller} listingId="boots_01" />
+      </NextIntlClientProvider>,
+      { viewport },
+    );
+    await expect.element(screen.getByText(messages.MarketplaceListing.pausedNotice, { exact: true })).toBeVisible();
   });
 
   it('renders an unlisted (paused) listing for a visitor at desktop viewport', async () => {

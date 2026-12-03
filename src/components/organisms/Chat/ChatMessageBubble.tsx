@@ -1,15 +1,15 @@
 'use client';
 
 import { AlertCircle, Check, Clock } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ChatMessageView } from '@/controllers/chat/chat.types';
 import { cn } from '@/libs/utils/utils';
 import { ChatContextChip } from './ChatContextChip';
 
-function timeLabel(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+function timeLabel(at: number, locale: string): string {
+  return new Date(at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
 export function ChatMessageBubble({
@@ -24,6 +24,7 @@ export function ChatMessageBubble({
   /** The thread shows a chip once per run of messages about the same listing or order. */
   showContext?: boolean;
 }) {
+  const locale = useLocale();
   const ui = useTranslations('ChatMessageBubble');
   const mine = message.direction === 'sent';
   const shownAt = message.clock_skewed ? message.received_at : message.sent_at;
@@ -55,7 +56,7 @@ export function ChatMessageBubble({
       </div>
       <div className="flex items-center gap-1.5 px-1">
         <Typography as="span" size="xs" className="text-muted-foreground">
-          {timeLabel(shownAt)}
+          {timeLabel(shownAt, locale)}
         </Typography>
         {mine && message.status === 'queued' ? (
           message.last_error === 'peer_not_enabled' ? (

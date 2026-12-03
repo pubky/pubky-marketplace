@@ -568,53 +568,29 @@ export function connectorAlertCopy(kind: string): string {
   return ALERT_KIND_COPY[kind] ?? 'Something needs your attention in your store connection.';
 }
 
-export const CONNECTORS_UNAVAILABLE_COPY = 'Store connections are not available on this server yet.';
-
-/** Service refusal codes the connection screens explain; anything else gets generic copy. */
-const CONNECT_REFUSAL_COPY: Readonly<Record<string, string>> = {
-  connectors_disabled: CONNECTORS_UNAVAILABLE_COPY,
-  invalid_domain: 'That store address was not accepted. Check it and try again.',
-  not_a_shopify_store:
-    "That address does not look like a Shopify store. Use your store's your-store.myshopify.com address instead.",
-  not_primary_domain:
-    "That is not your store's main domain. Use your main domain or your-store.myshopify.com address instead.",
-  invalid_provider: 'That store type is not supported.',
-  already_connected: 'That store is already connected.',
-  connection_limit: `You can have up to ${CONNECTOR_MAX_CONNECTIONS} store connections. Disconnect one first.`,
-  provider_rejected: 'The store refused the request. Check the address and that the store is online.',
-  provider_rate_limited: 'The store is busy. Wait a minute, then try again.',
-  invalid_credentials: 'The store did not accept those keys. Check them and try again.',
-  invalid_keys: 'Those keys do not look right. Copy the consumer key (ck_...) and secret (cs_...) again.',
-  keys_read_only:
-    'These keys cannot create webhooks or orders. Create a key with Read/Write permissions in WooCommerce and paste it here.',
-  not_pending:
-    'This connection cannot take keys now. If the store is already connected, disconnect it and connect again; otherwise start again.',
-  shop_in_use: 'That store is already connected to another Pubky shop.',
-  connection_not_available: 'This connection expired or was disconnected. Start again.',
-  invalid_variant_mode: 'That setting was not accepted.',
-  credentials_rejected: 'The store did not accept those keys. Check them and try again.',
-  connection_not_found: 'This connection no longer exists. Start again.',
-  connection_not_connected: 'This connection is not finished yet.',
-  invalid_request: 'That request was not accepted. Check the fields and try again.',
+type TranslateConnectorRefusal = {
+  (key: string, values?: Record<string, number>): string;
+  has(key: string): boolean;
 };
 
-export function connectorFailureCopy(reason: string | null | undefined, fallback: string): string {
-  if (reason && CONNECT_REFUSAL_COPY[reason]) return CONNECT_REFUSAL_COPY[reason];
-  return fallback;
+export function connectorFailureCopy(
+  reason: string | null | undefined,
+  fallback: string,
+  t: TranslateConnectorRefusal,
+): string {
+  if (!reason || !/^[a-z_]+$/.test(reason)) return fallback;
+  const key = reason === 'credentials_rejected' ? 'invalid_credentials' : reason;
+  return t.has(key) ? t(key, { limit: CONNECTOR_MAX_CONNECTIONS }) : fallback;
 }
 
-/**
- * Seller copy for a failed connector call. `provider_unavailable` is a 404 when
- * the store type is not built into the service and a 502 when the store itself
- * cannot be reached, so the status decides which one it means.
- */
-export function connectorErrorMessage(error: unknown, fallback: string): string {
-  if (isConnectorsUnavailableError(error)) return CONNECTORS_UNAVAILABLE_COPY;
+/** A provider 404 means this server lacks the store type. Other provider failures use the action's fallback. */
+export function connectorErrorMessage(error: unknown, fallback: string, t: TranslateConnectorRefusal): string {
+  if (isConnectorsUnavailableError(error)) return t('connectors_disabled');
   const reason = connectorRefusalReason(error);
   if (reason === 'provider_unavailable' && isAppError(error) && error.context?.statusCode === 404) {
-    return 'This store type is not available yet. Try again later.';
+    return t('providerUnavailable');
   }
-  return connectorFailureCopy(reason, fallback);
+  return connectorFailureCopy(reason, fallback, t);
 }
 
 export const SHOPIFY_RETURN_ERROR_COPY: Readonly<Record<string, string>> = {

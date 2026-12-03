@@ -401,7 +401,9 @@
   "ChatThread": {
     "loadOlderMessages": "Load older messages",
     "1NewMessage": "1 new message",
-    "unseenNewMessages": "{unseen} new messages"
+    "unseenNewMessages": "{unseen} new messages",
+    "today": "Today",
+    "yesterday": "Yesterday"
   },
   "CopyrightForm": {
     "copyrightRemovalRequest": "Copyright Removal Request",
@@ -1004,7 +1006,11 @@
     "dropDropid": "Drop {dropId}",
     "scheduleStart": "Launch {start} → {end}",
     "untilSoldOut": "runs until sell-out or cancel",
-    "endsAt": "ends {date}"
+    "endsAt": "ends {date}",
+    "unreadable": "Could not read this drop's status.",
+    "scheduled": "Scheduled",
+    "live": "Live",
+    "ended": "Ended"
   },
   "DropStudioPreviewCard": {
     "previewOfTheAnnouncedDropCard": "Preview of the announced drop card",
@@ -1231,33 +1237,28 @@
     "noProductsMatchValue1": "No products match \"{value1}\"."
   },
   "MarketplaceConnectorChanges": {
-    "wasChangedHereAndInYourStore": "was changed here and in your store.",
     "yours": "Yours:",
     "yourStore": "Your store:",
     "stopFollowingTheStoreForThisListing": "Stop following the store for this listing",
-    "newInYourStore": ": new in your store,",
-    "importItToAddItToTheListing": ". Import it to add it to the listing.",
     "useTheStoreS": "Use the store's",
     "keepMine": "Keep mine",
     "importIt": "Import it",
     "dismiss": "Dismiss",
     "tryAgain": "Try again",
     "shopifyChanges": "Shopify changes",
-    "changesMadeIn": "Changes made in",
-    "thatYourListingsHaveNotTakenYetNothing": "that your listings have not taken yet. Nothing changes until you apply it.",
-    "change": "change",
-    "changes": "changes",
-    "couldNotBeCheckedAgainstYourHomeserverYet": "could not be checked against your homeserver yet.",
-    "moreChangesAreWaitingBehindTheseAndThe": "More changes are waiting behind these, and the store gives them out a page at a time. Apply or dismiss some, or dismiss all",
-    "toReachTheRest": "to reach the rest.",
-    "dismissThese": "Dismiss these",
     "moreChangesAreWaitingBehindTheOnesThat": "More changes are waiting behind the ones that could not be checked yet. They appear once those are checked.",
     "thisVisitHasHandledAsManyChangesAs": "This visit has handled as many changes as it can at once, and more are waiting.",
     "continue": "Continue",
-    "changes2": "changes?",
     "yourListingsKeepTheValuesTheyHaveNow": "Your listings keep the values they have now. The store's values for these changes are not applied and are not offered again unless the store changes them again. Then the changes waiting behind them are read, and the ones that apply on their own are applied.",
     "keepReviewing": "Keep reviewing",
-    "dismissAndContinue": "Dismiss and continue"
+    "dismissAndContinue": "Dismiss and continue",
+    "dismissCount": "{count, plural, one {Dismiss this change} other {Dismiss these #}}",
+    "confirmDismissCount": "{count, plural, one {Dismiss this change?} other {Dismiss these # changes?}}",
+    "unsettledCount": "{count, plural, one {# change could not be checked against your homeserver yet.} other {# changes could not be checked against your homeserver yet.}}",
+    "waitingBehind": "More changes are waiting behind these, and the store gives them out a page at a time. Apply or dismiss some, or dismiss all {count, number} to reach the rest.",
+    "storeChangesIntro": "Changes made in {domain} that your listings have not taken yet. Nothing changes until you apply it.",
+    "conflictingListing": "<listing>{name}</listing> was changed here and in your store.",
+    "newStoreVariants": "<listing>{name}</listing>: new in your store, {variants}. Import it to add it to the listing."
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Reading your chosen products from the store.",
@@ -2475,8 +2476,12 @@
     "storefront": "Storefront",
     "about": "About",
     "signIn": "Sign in",
-    "hasnTSetUpMessagesYetNewMessages": "hasn't set up messages yet. New messages wait until they sign in.",
-    "messageName": "Message {name}"
+    "messageName": "Message {name}",
+    "self": "This is you.",
+    "reauth": "Sign in again to send messages.",
+    "sayHello": "Say hello to {name}.",
+    "peerNotReady": "{name} hasn't set up messages yet. You can write now; it's delivered once they sign in.",
+    "peerPending": "{name} hasn't set up messages yet. New messages wait until they sign in."
   },
   "Marketplace": {
     "marketPromo": "Market promo",
@@ -2850,7 +2855,11 @@
     "revision": "Revision",
     "signedByTheListingOwnerThisDoesNot": "Signed by the listing owner. This does not verify the item's authenticity.",
     "package": "Package",
-    "sellerSKeywords": "Seller's keywords"
+    "sellerSKeywords": "Seller's keywords",
+    "pausedNotice": "The seller has unlisted this item. It cannot be purchased right now.",
+    "loadFailed": "This listing could not be loaded.",
+    "unavailableForCheckout": "This listing isn't available for checkout right now.",
+    "transactionUnavailable": "Transaction service is unavailable."
   },
   "MarketplaceMyShop": {
     "myStorefront": "My storefront",
@@ -3417,7 +3426,9 @@
     "ok": "OK"
   },
   "ChatConversationRow": {
-    "unreadcountUnread": "{unreadCount} unread"
+    "unreadcountUnread": "{unreadCount} unread",
+    "noMessages": "No messages yet",
+    "sentPreview": "You: {preview}"
   },
   "DialogReportPost": {
     "reportSubjectDialog": "Report {subject} dialog"
@@ -4885,5 +4896,139 @@
     "listing_ended": "This listing has ended.",
     "listing_removed": "The seller removed this listing.",
     "ordersUnavailable": "Market orders are unavailable."
+  },
+  "StoreSync": {
+    "content": "Title, description and photos",
+    "price": "Price",
+    "variants": "Variants",
+    "scopeListing": "Set for this listing only.",
+    "scopeConnection": "Set for the whole connection.",
+    "onOpen": "Applied when you open Store connections.",
+    "approval": "Waits for your approval.",
+    "from_store": "From your store",
+    "off": "Off",
+    "groupFromStore": "{group}: from your store",
+    "groupOff": "{group}: off",
+    "groupInherits": "{group}: follows the connection",
+    "groupOverride": "{group}: set for this listing only",
+    "loadFailed": "The sync settings could not be loaded. Try again in a moment.",
+    "retryLater": "Try again in a moment."
+  },
+  "Spinner": {
+    "loading": "Loading"
+  },
+  "MarketplaceSandboxSeed": {
+    "title": "Sandbox demo data",
+    "intro": "This deployment runs the marketplace in simulated sandbox mode. Seeding loads a fictional demo catalog (fake sellers, fake listings) into this browser and registers it with the sandbox transaction service. No real sellers, payments, or funds are involved.",
+    "seeding": "Seeding…",
+    "ready": "Sandbox catalog ready. Browse the marketplace to try the demo listings.",
+    "skipped": "Seeding skipped: this database already contains other listings. Use a separate sandbox database.",
+    "error": "Sandbox setup is incomplete. Check that the local transaction service is running, then try again."
+  },
+  "StoreChanges": {
+    "headline_content": "Changed in your store: title, description or photos",
+    "headline_price": "Price changed in your store",
+    "headline_variants": "Variants changed in your store",
+    "headline_status": "Your store no longer sells this product, or sells it again",
+    "apply": "Apply",
+    "applyPrice": "Apply price",
+    "activate": "Make active",
+    "pause": "Pause listing",
+    "title": "Title",
+    "description": "Description",
+    "titleChange": "Title: \"{from}\" to \"{to}\"",
+    "descriptionChange": "Description: \"{from}\" to \"{to}\"",
+    "photos": "Photos: {changes}",
+    "added": "{count, plural, one {# added} other {# added}}",
+    "removed": "{count, plural, one {# removed} other {# removed}}",
+    "notAdded": "{count, plural, one {# not added, the listing holds as many photos as it can} other {# not added, the listing holds as many photos as it can}}",
+    "priceLabel": "Price{variant}",
+    "optionsLabel": "Options{variant}",
+    "skuLabel": "SKU{variant}",
+    "fieldChange": "{field}: {from} to {to}",
+    "pauseChange": "Pause this listing so it stops selling",
+    "activateChange": "Make this listing active again",
+    "turnOffVariant": "Turn off {variant}, which your store no longer sells",
+    "turnOffUnnamed": "Turn off a variant, which your store no longer sells",
+    "noOptions": "no options",
+    "none": "none",
+    "loadFailed": "Your store changes could not be loaded. Try again in a moment.",
+    "failure_photos": "Some photos could not be loaded from your store. Try again in a moment.",
+    "failure_invalid": "The listing cannot hold this change. Dismiss it, or change the listing by hand.",
+    "failure_unconfirmed": "Your homeserver has not confirmed the update yet. Check again in a moment.",
+    "failure_unreadable": "The listing could not be read. Try again in a moment.",
+    "failure_failed": "The change was not applied. Try again in a moment.",
+    "title_invalid": "The store title is too short for a listing. Dismiss this change.",
+    "no_photos": "The store has no usable photo for this product, and a listing needs at least one. Dismiss this change.",
+    "photos_full": "The listing already holds as many photos as it can, so the new photos from your store were not added. Remove a photo in the editor, or dismiss this change.",
+    "auction_price": "Auction prices are fixed once the auction is published, so the store price cannot be applied.",
+    "currency_differs": "The store prices this product in a different currency than the listing. Pubky does not convert prices, so change it by hand or dismiss this change.",
+    "price_scale": "The store price has more decimal places than the listing currency allows. Change it by hand or dismiss this change.",
+    "price_zero": "The store price is zero, and a listing price must be above zero. Dismiss this change.",
+    "link_incomplete": "This listing is not fully linked to the store variants. Open Choose products to link it again, then try once more.",
+    "no_stock": "No variant has stock, so the listing cannot be made active. Add stock in Inventory first, or dismiss this change."
+  },
+  "ConnectorRefusals": {
+    "connectors_disabled": "Store connections are not available on this server yet.",
+    "invalid_domain": "That store address was not accepted. Check it and try again.",
+    "not_a_shopify_store": "That address does not look like a Shopify store. Use your store's your-store.myshopify.com address instead.",
+    "not_primary_domain": "That is not your store's main domain. Use your main domain or your-store.myshopify.com address instead.",
+    "invalid_provider": "That store type is not supported.",
+    "already_connected": "That store is already connected.",
+    "connection_limit": "You can have up to {limit, number} store connections. Disconnect one first.",
+    "provider_rejected": "The store refused the request. Check the address and that the store is online.",
+    "provider_rate_limited": "The store is busy. Wait a minute, then try again.",
+    "invalid_credentials": "The store did not accept those keys. Check them and try again.",
+    "invalid_keys": "Those keys do not look right. Copy the consumer key (ck_...) and secret (cs_...) again.",
+    "keys_read_only": "These keys cannot create webhooks or orders. Create a key with Read/Write permissions in WooCommerce and paste it here.",
+    "not_pending": "This connection cannot take keys now. If the store is already connected, disconnect it and connect again; otherwise start again.",
+    "shop_in_use": "That store is already connected to another Pubky shop.",
+    "connection_not_available": "This connection expired or was disconnected. Start again.",
+    "invalid_variant_mode": "That setting was not accepted.",
+    "connection_not_found": "This connection no longer exists. Start again.",
+    "connection_not_connected": "This connection is not finished yet.",
+    "invalid_request": "That request was not accepted. Check the fields and try again.",
+    "providerUnavailable": "This store type is not available yet. Try again later."
+  },
+  "StoreConnectionErrors": {
+    "catalog": "The store catalog could not be loaded. Check the connection and try again.",
+    "moreProducts": "The rest of the products could not be loaded yet.",
+    "start": "Could not start the connection. Check the address and try again.",
+    "keys": "The keys were not saved. Check them and try again.",
+    "chosenProducts": "The chosen products could not be read from your store. Check the connection and try again.",
+    "connections": "Your store connections could not be loaded. Try again in a moment.",
+    "stillActive": "The connection is still active. Try again in a moment.",
+    "unchanged": "The setting is unchanged. Try again in a moment.",
+    "prepareLinks": "Could not prepare your links. Check the address and try again.",
+    "lookup": "Could not look up that address. Check it, or use your-store.myshopify.com.",
+    "checkListings": "Your listings could not be checked against the store. Try again in a moment.",
+    "linkListing": "The listing could not be linked. Try again in a moment.",
+    "oldKeys": "The old keys are still in place. Check the new ones and try again.",
+    "orderNotResent": "The order was not sent again. Try again in a moment."
+  },
+  "RelativeTime": {
+    "second": "{count}s",
+    "minute": "{count}m",
+    "hour": "{count}h",
+    "day": "{count}d",
+    "week": "{count}w",
+    "month": "{count}M",
+    "year": "{count}Y"
+  },
+  "ListingPublishBlock": {
+    "unsignedTitle": "Sign in before publishing",
+    "unsignedBody": "Publishing needs the Pubky that will own this listing.",
+    "sessionTitle": "Enable selling to publish",
+    "sessionBody": "Authorize with your keychain to publish listings and manage your sales.",
+    "no-methodTitle": "Configure a payment method before publishing",
+    "no-methodBody": "Buyers cannot pay for a published listing until you add at least one payment method.",
+    "unverifiedTitle": "We could not verify your payment settings. Reconnect your session and try again.",
+    "unverifiedBody": "Your payment settings could not be checked against the marketplace service.",
+    "no-delivery-keyTitle": "Create your delivery key before publishing a listing that ships",
+    "no-delivery-keyBody": "Buyers encrypt their delivery address to your delivery key. Without a published key they cannot check out shipped items from you. Create it once in Shipping settings, or offer pickup or digital delivery instead.",
+    "delivery-key-unverifiedTitle": "We could not check your delivery key. Try again.",
+    "delivery-key-unverifiedBody": "Your delivery key could not be read from your homeserver. Check your connection and reload this page.",
+    "enableSelling": "Enable selling",
+    "paykitRetry": "Paykit is temporarily unreachable. Try again in a moment."
   }
 }

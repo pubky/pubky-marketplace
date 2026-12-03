@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import type { InventoryBoardLoad, InventoryBoardRow } from '@/application/commerce/inventory';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { evaluateListingActivationGuards } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing';
-import { LISTING_PUBLISH_BLOCK_COPY, listingPublishBlockToast } from '@/libs/commerce/listing-publish-guards';
+import { listingPublishBlockToast } from '@/libs/commerce/listing-publish-guards';
 import { AuthErrorCode } from '@/libs/error/error.codes';
 import { isAppError } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 export function useMarketplaceInventory() {
+  const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useMarketplaceInventory');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const identitySession = useCommerceStore((state) => state.marketplaceSession);
@@ -123,7 +124,7 @@ export function useMarketplaceInventory() {
         records: [record],
       });
       if (blocked) {
-        toast(listingPublishBlockToast(blocked));
+        toast(listingPublishBlockToast(blocked, block));
         return false;
       }
       await CommerceController.commitUpsertListing({
@@ -150,7 +151,7 @@ export function useMarketplaceInventory() {
       });
       toast(
         isAppError(error) && error.code === AuthErrorCode.SESSION_EXPIRED
-          ? { variant: 'error', description: LISTING_PUBLISH_BLOCK_COPY.session.title }
+          ? { variant: 'error', description: block('sessionTitle') }
           : { variant: 'error', description: ui('couldNotRelistThisListing') },
       );
       return false;

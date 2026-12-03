@@ -126,7 +126,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const displayLocale = useLocale();
   const shippingText = useTranslations('ShippingQuote');
   const ui = useTranslations('MarketplaceListing');
-  const [error, setError] = useState<string | null>(null);
+  const checkout = useTranslations('CheckoutFailures');
+  const [fetchErrorKey, setFetchErrorKey] = useState<'removed' | 'loadFailed' | null>(null);
   // Local cache answers `null` instantly for a listing this device has never
   // seen, while the network fetch is still in flight — without tracking the
   // fetch, the page flashes "Listing unavailable" before the record lands.
@@ -164,6 +165,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
     let active = true;
+    setFetchErrorKey(null);
     setIsFetchSettled(false);
     CommerceController.getOrFetchListing(sellerPubky, listingId)
       .catch(async (fetchError: unknown) => {
@@ -174,9 +176,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
           confirmedRemoved = false;
         }
         if (active) {
-          setError(
-            confirmedRemoved ? MARKETPLACE_FAILURE_MESSAGES.listingRemoved : 'This listing could not be loaded.',
-          );
+          setFetchErrorKey(confirmedRemoved ? 'removed' : 'loadFailed');
         }
       })
       .finally(() => {
@@ -258,7 +258,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     return () => window.clearInterval(timer);
   }, [auctionEndsAt]);
 
-  if (listing === undefined || shop === undefined || (!listing && !isFetchSettled && !error)) {
+  if (listing === undefined || shop === undefined || (!listing && !isFetchSettled && !fetchErrorKey)) {
     return (
       <MarketplaceContentLayout className="marketplace-surface font-medium">
         <Container overrideDefaults className="w-full">
@@ -268,7 +268,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     );
   }
 
-  if (!listing || error) {
+  if (!listing || fetchErrorKey) {
     return (
       <MarketplaceContentLayout className="marketplace-surface font-medium">
         <Container className="min-h-96 items-center justify-center px-6 text-center">
@@ -277,9 +277,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             {ui('listingUnavailable')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            {negotiation.listingRemoved
+            {negotiation.listingRemoved || fetchErrorKey === 'removed'
               ? productText('thisListingWasRemoved')
-              : (error ?? ui('thisListingIsNoLongerInTheLocal'))}
+              : ui(fetchErrorKey ?? 'thisListingIsNoLongerInTheLocal')}
           </Typography>
           <Button asChild className="mt-6 rounded-full">
             <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
@@ -339,12 +339,21 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
   const stateNotice =
     record.state === 'paused'
-      ? 'The seller has unlisted this item. It cannot be purchased right now.'
+      ? ui('pausedNotice')
       : record.state === 'ended'
-        ? 'This listing has ended.'
+        ? checkout('listing_ended')
         : record.state === 'removed'
-          ? 'This listing was removed.'
+          ? productText('thisListingWasRemoved')
           : null;
+  let projectionNotice = negotiation.error;
+  if (projectionNotice === MARKETPLACE_FAILURE_MESSAGES.claimListingUnavailable) {
+    projectionNotice =
+      auctionPhase === 'ended' ? productText('thisAuctionIsNoLongerOpenForBidding') : ui('unavailableForCheckout');
+  } else if (projectionNotice === MARKETPLACE_FAILURE_MESSAGES.listingRemoved) {
+    projectionNotice = productText('thisListingWasRemoved');
+  } else if (projectionNotice === 'Transaction service is unavailable.') {
+    projectionNotice = ui('transactionUnavailable');
+  }
   const revealSessionRequired = () => setShowSessionRequired(true);
   const beginPurchaseAuth = () => {
     requireAuth(revealSessionRequired);
@@ -721,9 +730,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             )}
             {isTransactionalCommerceMode(adapterMode) && negotiation.error && !negotiation.needsSession && (
               <Typography as="p" role="alert" className="text-center text-sm text-warning-foreground">
-                {auctionPhase === 'ended' && negotiation.error === MARKETPLACE_FAILURE_MESSAGES.claimListingUnavailable
-                  ? productText('thisAuctionIsNoLongerOpenForBidding')
-                  : negotiation.error}
+                {projectionNotice}
               </Typography>
             )}
             {!isOwner && (

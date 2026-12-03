@@ -42,7 +42,6 @@ type ImportConnection = Pick<ConnectorConnection, 'id' | 'provider' | 'domain'> 
 const NO_SELECTION = 'Choose at least one product and save your choice first.';
 const PROFILE_UNUSABLE =
   'The chosen shipping profile could not be read, or no longer prices in this currency. Check Settings > Shipping and try again.';
-const LOAD_FAILED = 'The chosen products could not be read from your store. Check the connection and try again.';
 
 function download(content: string, type: string, fileName: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -63,6 +62,9 @@ function download(content: string, type: string, fileName: string) {
  * reach the store.
  */
 export function useConnectorCatalogImport(connection: ImportConnection | null) {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useConnectorCatalogImport');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky) ?? null;
   const importer = useMarketplaceInventoryImport(sellerPubky);
@@ -135,7 +137,7 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
       setStage('settings');
       return true;
     } catch (error) {
-      setMessage(connectorErrorMessage(error, LOAD_FAILED));
+      setMessage(connectorErrorMessage(error, errorText('chosenProducts'), refusalText));
       setStage('idle');
       return false;
     }
@@ -199,7 +201,7 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
       setLinkState({ status: 'linked', products: linkedProducts.size, skipped: skipped.size });
       return true;
     } catch (error) {
-      const failure = connectorErrorMessage(error, 'Try again in a moment.');
+      const failure = connectorErrorMessage(error, syncText('retryLater'), refusalText);
       setLinkState({ status: 'failed', message: failure });
       toast({ variant: 'error', title: ui('couldNotLinkToYourStore'), description: failure });
       return false;

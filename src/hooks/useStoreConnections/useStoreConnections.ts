@@ -38,8 +38,6 @@ export type StoreConnectionRow = {
  */
 const CONNECTION_LOST_ALERTS: ReadonlySet<string> = new Set(['store_uninstalled']);
 
-const LOAD_FAILED_COPY = 'Your store connections could not be loaded. Try again in a moment.';
-
 /**
  * The seller's store connections with their health, plus Disconnect. A
  * connection disconnected in this visit stays in the list as Disconnected (with
@@ -47,6 +45,9 @@ const LOAD_FAILED_COPY = 'Your store connections could not be loaded. Try again 
  * because the service stops listing it.
  */
 export function useStoreConnections() {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useStoreConnections');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -80,7 +81,7 @@ export function useStoreConnections() {
       if (!isCurrent()) return;
       setNeedsSession(isMarketplaceSessionRequiredError(loadError));
       setUnavailable(isConnectorsUnavailableError(loadError));
-      setError(connectorErrorMessage(loadError, LOAD_FAILED_COPY));
+      setError(connectorErrorMessage(loadError, errorText('connections'), refusalText));
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
@@ -111,7 +112,7 @@ export function useStoreConnections() {
       toast({
         variant: 'error',
         title: ui('couldNotDisconnect'),
-        description: connectorErrorMessage(disconnectError, 'The connection is still active. Try again in a moment.'),
+        description: connectorErrorMessage(disconnectError, errorText('stillActive'), refusalText),
       });
       return false;
     } finally {
@@ -127,7 +128,7 @@ export function useStoreConnections() {
       toast({
         variant: 'error',
         title: ui('couldNotDismiss'),
-        description: connectorErrorMessage(dismissError, 'Try again in a moment.'),
+        description: connectorErrorMessage(dismissError, syncText('retryLater'), refusalText),
       });
     }
   };
@@ -151,7 +152,7 @@ export function useStoreConnections() {
       toast({
         variant: 'error',
         title: ui('couldNotChangeTheSetting'),
-        description: connectorErrorMessage(modeError, 'The setting is unchanged. Try again in a moment.'),
+        description: connectorErrorMessage(modeError, errorText('unchanged'), refusalText),
       });
       return false;
     } finally {

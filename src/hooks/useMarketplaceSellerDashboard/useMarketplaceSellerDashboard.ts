@@ -50,6 +50,7 @@ const PROJECTION_READ_CONCURRENCY = 6;
 type LocalListing = Awaited<ReturnType<typeof CommerceController.getListingsBySeller>>[number];
 
 export function useMarketplaceSellerDashboard() {
+  const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useMarketplaceSellerDashboard');
   const [nowMs, setNowMs] = useState(0);
   const [catalogFetchState, setCatalogFetchState] = useState<'idle' | 'loading' | 'settled' | 'error'>('idle');
@@ -220,7 +221,7 @@ export function useMarketplaceSellerDashboard() {
         records: selected.map(({ record }) => record),
       });
       if (blocked) {
-        toast(listingPublishBlockToast(blocked));
+        toast(listingPublishBlockToast(blocked, block));
         return false;
       }
     }

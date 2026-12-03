@@ -139,6 +139,7 @@ export interface UseCreateMarketplaceListingResult {
 }
 
 export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult {
+  const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useCreateMarketplaceListing');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -361,7 +362,7 @@ export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult
       });
       if (reason) {
         setPublishBlocked(reason);
-        toast(listingPublishBlockToast(reason));
+        toast(listingPublishBlockToast(reason, block));
         return null;
       }
     }

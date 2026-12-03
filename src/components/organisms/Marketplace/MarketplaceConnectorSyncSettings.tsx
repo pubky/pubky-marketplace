@@ -13,12 +13,6 @@ import {
   type ConnectorConnection,
   type ConnectorSyncDirection,
 } from '@/libs/commerce/connectors';
-import { SYNC_GROUP_HELP, SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
-
-const DIRECTION_LABELS: Readonly<Record<ConnectorSyncDirection, string>> = {
-  from_store: 'From your store',
-  off: 'Off',
-};
 
 export interface MarketplaceConnectorSyncSettingsProps {
   connection: Pick<ConnectorConnection, 'id' | 'domain'>;
@@ -32,6 +26,7 @@ export interface MarketplaceConnectorSyncSettingsProps {
  * a server with no store connections.
  */
 export function MarketplaceConnectorSyncSettings({ connection, sync }: MarketplaceConnectorSyncSettingsProps) {
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('MarketplaceConnectorSyncSettings');
   if (sync.state.status === 'failed') {
     return (
@@ -80,10 +75,12 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
             >
               <div className="grid gap-0.5">
                 <Typography as="p" className="text-sm font-semibold">
-                  {SYNC_GROUP_LABELS[group.fieldGroup]}
+                  {syncText(group.fieldGroup)}
                 </Typography>
                 <Typography as="p" className="text-xs text-muted-foreground">
-                  {group.direction === 'from_store' ? SYNC_GROUP_HELP[group.fieldGroup] : ui('notSynced')}
+                  {group.direction === 'from_store'
+                    ? syncText(group.fieldGroup === 'content' ? 'onOpen' : 'approval')
+                    : ui('notSynced')}
                 </Typography>
               </div>
               <Select
@@ -91,13 +88,13 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
                 disabled={sync.savingGroup !== null}
                 onValueChange={(next) => void sync.setDirection(group.fieldGroup, next as ConnectorSyncDirection)}
               >
-                <SelectTrigger theme="secondary" className="w-full" aria-label={SYNC_GROUP_LABELS[group.fieldGroup]}>
+                <SelectTrigger theme="secondary" className="w-full" aria-label={syncText(group.fieldGroup)}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {CONNECTOR_SYNC_DIRECTIONS.map((direction) => (
                     <SelectItem key={direction} value={direction}>
-                      {DIRECTION_LABELS[direction]}
+                      {syncText(direction)}
                     </SelectItem>
                   ))}
                 </SelectContent>

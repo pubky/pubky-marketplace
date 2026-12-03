@@ -114,6 +114,7 @@ export function useEditMarketplaceListing(
   listingId: string,
   options: UseEditMarketplaceListingOptions = {},
 ): UseEditMarketplaceListingResult {
+  const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useEditMarketplaceListing');
   const follows = options.follows ?? NO_FOLLOWED_GROUPS;
   const storeSyncReady = options.storeSyncReady !== false;
@@ -239,7 +240,7 @@ export function useEditMarketplaceListing(
       });
       if (reason) {
         setPublishBlocked(reason);
-        if (!options?.silent) toast(listingPublishBlockToast(reason));
+        if (!options?.silent) toast(listingPublishBlockToast(reason, block));
         return null;
       }
     }

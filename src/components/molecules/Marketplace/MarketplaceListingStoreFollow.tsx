@@ -6,7 +6,6 @@ import { Switch } from '@/atoms/Switch/Switch';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ListingGroupSync } from '@/hooks/useListingStoreSync/useListingStoreSync';
 import type { ConnectorSyncGroup } from '@/libs/commerce/connectors';
-import { SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
 
 export interface MarketplaceListingStoreFollowProps {
   group: ConnectorSyncGroup;
@@ -33,10 +32,11 @@ export function MarketplaceListingStoreFollow({
   saving,
   onToggle,
 }: MarketplaceListingStoreFollowProps) {
+  const syncText = useTranslations('StoreSync');
   const ui = useTranslations('MarketplaceListingStoreFollow');
-  const label = SYNC_GROUP_LABELS[group];
+  const label = syncText(group);
   const switchId = `store-follow-${group}-${domain}`;
-  const own = state.overridden ? 'Set for this listing only.' : 'Set for the whole connection.';
+  const own = state.overridden ? syncText('scopeListing') : syncText('scopeConnection');
 
   return (
     <div

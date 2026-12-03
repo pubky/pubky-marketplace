@@ -401,7 +401,9 @@
   "ChatThread": {
     "loadOlderMessages": "Carregar mensagens mais antigas",
     "1NewMessage": "1 nova mensagem",
-    "unseenNewMessages": "{unseen} novas mensagens"
+    "unseenNewMessages": "{unseen} novas mensagens",
+    "today": "Hoje",
+    "yesterday": "Ontem"
   },
   "CopyrightForm": {
     "copyrightRemovalRequest": "Pedido de remoção por violação de direitos de autor",
@@ -1004,7 +1006,11 @@
     "dropDropid": "Lançamento {dropId}",
     "scheduleStart": "Início: {start} → {end}",
     "untilSoldOut": "até o stock esgotar ou a venda ser cancelada",
-    "endsAt": "termina a {date}"
+    "endsAt": "termina a {date}",
+    "unreadable": "Não foi possível verificar o estado deste lançamento.",
+    "scheduled": "Agendado",
+    "live": "Em curso",
+    "ended": "Terminado"
   },
   "DropStudioPreviewCard": {
     "previewOfTheAnnouncedDropCard": "Pré-visualização do cartão do lançamento anunciado",
@@ -1231,33 +1237,28 @@
     "noProductsMatchValue1": "Nenhum produto corresponde a «{value1}»."
   },
   "MarketplaceConnectorChanges": {
-    "wasChangedHereAndInYourStore": "foi alterado aqui e na sua loja.",
     "yours": "A sua versão:",
     "yourStore": "A sua loja:",
     "stopFollowingTheStoreForThisListing": "Parar de acompanhar as alterações da loja neste anúncio",
-    "newInYourStore": ": novo na sua loja,",
-    "importItToAddItToTheListing": ". Importe para adicionar ao anúncio.",
     "useTheStoreS": "Usar a versão da loja:",
     "keepMine": "Manter a minha versão",
     "importIt": "Importar",
-    "dismiss": "Fechar",
+    "dismiss": "Ignorar",
     "tryAgain": "Tentar novamente",
     "shopifyChanges": "Alterações da Shopify",
-    "changesMadeIn": "Alterações feitas em",
-    "thatYourListingsHaveNotTakenYetNothing": "que ainda não foram aplicadas aos seus anúncios. Só serão feitas alterações quando as aplicar.",
-    "change": "alteração",
-    "changes": "alterações",
-    "couldNotBeCheckedAgainstYourHomeserverYet": "ainda não puderam ser comparadas com os dados do seu homeserver.",
-    "moreChangesAreWaitingBehindTheseAndThe": "A loja envia as alterações por páginas. Para ver as seguintes, aplique ou ignore algumas das alterações apresentadas, ou ignore todas as",
-    "toReachTheRest": "para ver as restantes.",
-    "dismissThese": "Ignorar estas",
     "moreChangesAreWaitingBehindTheOnesThat": "Há mais alterações por verificar. Ficarão visíveis assim que terminar a verificação das alterações anteriores.",
     "thisVisitHasHandledAsManyChangesAs": "Foi atingido o limite de alterações que podem ser processadas de uma só vez. Ainda há alterações pendentes.",
     "continue": "Continuar",
-    "changes2": "alterações?",
     "yourListingsKeepTheValuesTheyHaveNow": "Os anúncios mantêm os valores atuais. Os valores da loja serão ignorados e só voltarão a aparecer se a loja os alterar novamente. Em seguida, o Pubky verifica as alterações pendentes e aplica as que podem ser feitas automaticamente.",
     "keepReviewing": "Continuar a revisão",
-    "dismissAndContinue": "Ignorar e continuar"
+    "dismissAndContinue": "Ignorar e continuar",
+    "dismissCount": "{count, plural, one {Ignorar esta alteração} other {Ignorar estas # alterações}}",
+    "confirmDismissCount": "{count, plural, one {Ignorar esta alteração?} other {Ignorar estas # alterações?}}",
+    "unsettledCount": "{count, plural, one {Ainda não foi possível verificar # alteração com os dados do seu homeserver.} other {Ainda não foi possível verificar # alterações com os dados do seu homeserver.}}",
+    "waitingBehind": "A loja envia as alterações uma página de cada vez. Para ver as seguintes, aplique ou ignore algumas das alterações apresentadas ou ignore {count, plural, one {a única alteração desta página} other {todas as # alterações desta página}}.",
+    "storeChangesIntro": "Estas alterações feitas em {domain} ainda não se refletem nos seus anúncios. Os anúncios só mudam quando aplicar as alterações.",
+    "conflictingListing": "O anúncio <listing>{name}</listing> foi alterado aqui e na sua loja.",
+    "newStoreVariants": "Novas variantes na sua loja para <listing>{name}</listing>: {variants}. Importe as variantes para as adicionar ao anúncio."
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "A ler os seus produtos escolhidos da loja.",
@@ -2475,8 +2476,12 @@
     "storefront": "Página da loja",
     "about": "Sobre",
     "signIn": "Iniciar sessão",
-    "hasnTSetUpMessagesYetNewMessages": "ainda não configurou as mensagens. As novas mensagens ficam pendentes até essa pessoa iniciar sessão.",
-    "messageName": "Enviar mensagem a {name}"
+    "messageName": "Enviar mensagem a {name}",
+    "self": "Esta é a sua própria conta.",
+    "reauth": "Volte a iniciar sessão para enviar mensagens.",
+    "sayHello": "Diga olá a {name}.",
+    "peerNotReady": "{name} ainda não configurou as mensagens. Já pode escrever. A sua mensagem será entregue quando essa pessoa iniciar sessão.",
+    "peerPending": "{name} ainda não configurou as mensagens. As novas mensagens ficam pendentes até essa pessoa iniciar sessão."
   },
   "Marketplace": {
     "marketPromo": "Promoção do marketplace",
@@ -2850,7 +2855,11 @@
     "revision": "Revisão",
     "signedByTheListingOwnerThisDoesNot": "Assinado pelo proprietário do anúncio. A assinatura não comprova a autenticidade do produto.",
     "package": "Pacote",
-    "sellerSKeywords": "Palavras-chave do vendedor"
+    "sellerSKeywords": "Palavras-chave do vendedor",
+    "pausedNotice": "O vendedor retirou este artigo de venda. De momento, não está disponível para compra.",
+    "loadFailed": "Não foi possível carregar este anúncio.",
+    "unavailableForCheckout": "De momento, não é possível comprar este artigo.",
+    "transactionUnavailable": "O serviço de transações está indisponível."
   },
   "MarketplaceMyShop": {
     "myStorefront": "A minha loja",
@@ -3417,7 +3426,9 @@
     "ok": "OK"
   },
   "ChatConversationRow": {
-    "unreadcountUnread": "Não lidas: {unreadCount}"
+    "unreadcountUnread": "Não lidas: {unreadCount}",
+    "noMessages": "Ainda não há mensagens",
+    "sentPreview": "Eu: {preview}"
   },
   "DialogReportPost": {
     "reportSubjectDialog": "Janela de denúncia: {subject}"
@@ -4885,5 +4896,139 @@
     "listing_ended": "Este anúncio terminou.",
     "listing_removed": "O vendedor removeu o anúncio.",
     "ordersUnavailable": "As encomendas do mercado não estão disponíveis."
+  },
+  "StoreSync": {
+    "content": "Título, descrição e fotografias",
+    "price": "Preço",
+    "variants": "Variantes",
+    "scopeListing": "Esta definição aplica-se apenas a este anúncio.",
+    "scopeConnection": "Esta definição aplica-se a toda a ligação.",
+    "onOpen": "As alterações são aplicadas quando abre as Ligações às lojas.",
+    "approval": "As alterações aguardam a sua aprovação.",
+    "from_store": "Da sua loja",
+    "off": "Desativada",
+    "groupFromStore": "{group}: da sua loja",
+    "groupOff": "{group}: sincronização desativada",
+    "groupInherits": "{group}: segue a definição da ligação",
+    "groupOverride": "{group}: definição específica deste anúncio",
+    "loadFailed": "Não foi possível carregar as definições de sincronização. Volte a tentar dentro de momentos.",
+    "retryLater": "Volte a tentar dentro de momentos."
+  },
+  "Spinner": {
+    "loading": "A carregar"
+  },
+  "MarketplaceSandboxSeed": {
+    "title": "Dados de demonstração do ambiente de testes",
+    "intro": "Neste ambiente, o marketplace funciona em modo de simulação. A configuração carrega neste navegador um catálogo de demonstração com vendedores e anúncios fictícios e regista-o no serviço de transações de teste. Não estão envolvidos vendedores, pagamentos nem fundos reais.",
+    "seeding": "A carregar os dados de demonstração…",
+    "ready": "O catálogo de testes está pronto. Explore o marketplace para experimentar os anúncios de demonstração.",
+    "skipped": "Os dados de demonstração não foram carregados porque esta base de dados já contém outros anúncios. Utilize uma base de dados separada para o ambiente de testes.",
+    "error": "A configuração do ambiente de testes está incompleta. Verifique se o serviço local de transações está em execução e volte a tentar."
+  },
+  "StoreChanges": {
+    "headline_content": "A loja alterou o título, a descrição ou as fotografias",
+    "headline_price": "O preço mudou na sua loja",
+    "headline_variants": "As variantes mudaram na sua loja",
+    "headline_status": "A sua loja deixou de vender este produto ou voltou a vendê-lo",
+    "apply": "Aplicar",
+    "applyPrice": "Aplicar preço",
+    "activate": "Ativar anúncio",
+    "pause": "Suspender anúncio",
+    "title": "Título",
+    "description": "Descrição",
+    "titleChange": "Título: de «{from}» para «{to}»",
+    "descriptionChange": "Descrição: de «{from}» para «{to}»",
+    "photos": "Fotografias: {changes}",
+    "added": "{count, plural, one {# adicionada} other {# adicionadas}}",
+    "removed": "{count, plural, one {# removida} other {# removidas}}",
+    "notAdded": "{count, plural, one {# não foi adicionada} other {# não foram adicionadas}} porque o anúncio atingiu o limite de fotografias",
+    "priceLabel": "Preço{variant}",
+    "optionsLabel": "Opções{variant}",
+    "skuLabel": "SKU{variant}",
+    "fieldChange": "{field}: de {from} para {to}",
+    "pauseChange": "Suspender o anúncio para interromper a venda",
+    "activateChange": "Reativar este anúncio",
+    "turnOffVariant": "Desativar {variant}, que a sua loja já não vende",
+    "turnOffUnnamed": "Desativar uma variante que a sua loja já não vende",
+    "noOptions": "sem opções",
+    "none": "nenhum",
+    "loadFailed": "Não foi possível carregar as alterações da sua loja. Volte a tentar dentro de momentos.",
+    "failure_photos": "Não foi possível carregar algumas fotografias da sua loja. Volte a tentar dentro de momentos.",
+    "failure_invalid": "Não é possível aplicar esta alteração ao anúncio. Ignore a alteração ou edite o anúncio manualmente.",
+    "failure_unconfirmed": "O seu homeserver ainda não confirmou a atualização. Volte a verificar dentro de momentos.",
+    "failure_unreadable": "Não foi possível ler o anúncio. Volte a tentar dentro de momentos.",
+    "failure_failed": "A alteração não foi aplicada. Volte a tentar dentro de momentos.",
+    "title_invalid": "O título do produto na loja é demasiado curto para um anúncio. Ignore esta alteração.",
+    "no_photos": "A loja não tem nenhuma fotografia que possa ser utilizada para este produto. O anúncio precisa de pelo menos uma. Ignore esta alteração.",
+    "photos_full": "O anúncio atingiu o limite de fotografias. Por isso, as novas fotografias da sua loja não foram adicionadas. Remova uma fotografia no editor ou ignore esta alteração.",
+    "auction_price": "Depois de o leilão ser publicado, o preço fica fixo. Por isso, não é possível aplicar o preço da loja.",
+    "currency_differs": "A loja vende este produto numa moeda diferente da utilizada no anúncio. O Pubky não converte preços. Altere o preço manualmente ou ignore esta alteração.",
+    "price_scale": "O preço da loja tem mais casas decimais do que a moeda do anúncio permite. Altere o preço manualmente ou ignore esta alteração.",
+    "price_zero": "O preço da loja é zero. O preço do anúncio tem de ser superior a zero. Ignore esta alteração.",
+    "link_incomplete": "A ligação entre este anúncio e as variantes da loja está incompleta. Abra «Escolher produtos» para refazer a ligação e volte a tentar.",
+    "no_stock": "Nenhuma variante tem stock. Para ativar o anúncio, comece por adicionar unidades em «Stock» ou ignore esta alteração."
+  },
+  "ConnectorRefusals": {
+    "connectors_disabled": "As ligações às lojas ainda não estão disponíveis neste servidor.",
+    "invalid_domain": "O endereço da loja não foi aceite. Verifique o endereço e volte a tentar.",
+    "not_a_shopify_store": "Este endereço não parece pertencer a uma loja Shopify. Utilize o endereço da sua loja no formato your-store.myshopify.com.",
+    "not_primary_domain": "Este não é o domínio principal da sua loja. Utilize o domínio principal ou o endereço da loja no formato your-store.myshopify.com.",
+    "invalid_provider": "Este tipo de loja não é compatível.",
+    "already_connected": "Esta loja já está ligada.",
+    "connection_limit": "{limit, plural, one {Pode ligar no máximo # loja.} other {Pode ligar no máximo # lojas.}} Desligue primeiro uma loja.",
+    "provider_rejected": "A loja recusou o pedido. Confirme o endereço e verifique se a loja está online.",
+    "provider_rate_limited": "A loja está ocupada. Aguarde um minuto e volte a tentar.",
+    "invalid_credentials": "A loja não aceitou as chaves. Verifique as chaves e volte a tentar.",
+    "invalid_keys": "As chaves parecem estar incorretas. Volte a copiar a chave do consumidor (ck_...) e o segredo do consumidor (cs_...).",
+    "keys_read_only": "Estas chaves não permitem criar webhooks nem encomendas. No WooCommerce, crie uma chave com a permissão «Leitura/Escrita» e cole-a aqui.",
+    "not_pending": "Esta ligação não pode receber chaves de momento. Se a loja já estiver ligada, desligue-a e volte a ligá-la. Caso contrário, recomece.",
+    "shop_in_use": "Esta loja já está ligada a outra loja do Pubky.",
+    "connection_not_available": "A ligação expirou ou foi desligada. Recomece.",
+    "invalid_variant_mode": "Esta definição não foi aceite.",
+    "connection_not_found": "Esta ligação já não existe. Recomece.",
+    "connection_not_connected": "A configuração desta ligação ainda não foi concluída.",
+    "invalid_request": "O pedido não foi aceite. Verifique os campos e volte a tentar.",
+    "providerUnavailable": "Este tipo de loja ainda não está disponível. Volte a tentar mais tarde."
+  },
+  "StoreConnectionErrors": {
+    "catalog": "Não foi possível carregar o catálogo da loja. Verifique a ligação e volte a tentar.",
+    "moreProducts": "Ainda não foi possível carregar os restantes produtos.",
+    "start": "Não foi possível iniciar a ligação. Verifique o endereço e volte a tentar.",
+    "keys": "As chaves não foram guardadas. Verifique as chaves e volte a tentar.",
+    "chosenProducts": "Não foi possível ler os produtos selecionados na sua loja. Verifique a ligação e volte a tentar.",
+    "connections": "Não foi possível carregar as ligações às suas lojas. Volte a tentar dentro de momentos.",
+    "stillActive": "A ligação continua ativa. Volte a tentar dentro de momentos.",
+    "unchanged": "A definição não foi alterada. Volte a tentar dentro de momentos.",
+    "prepareLinks": "Não foi possível preparar as ligações. Verifique o endereço e volte a tentar.",
+    "lookup": "Não foi possível encontrar este endereço. Verifique o endereço ou utilize o da loja no formato your-store.myshopify.com.",
+    "checkListings": "Não foi possível comparar os seus anúncios com os dados da loja. Volte a tentar dentro de momentos.",
+    "linkListing": "Não foi possível associar o anúncio. Volte a tentar dentro de momentos.",
+    "oldKeys": "As chaves anteriores continuam em uso. Verifique as novas e volte a tentar.",
+    "orderNotResent": "A encomenda não foi reenviada. Volte a tentar dentro de momentos."
+  },
+  "RelativeTime": {
+    "second": "{count} s",
+    "minute": "{count} min",
+    "hour": "{count} h",
+    "day": "{count} d",
+    "week": "{count} sem",
+    "month": "{count} m.",
+    "year": "{count} a"
+  },
+  "ListingPublishBlock": {
+    "unsignedTitle": "Inicie sessão antes de publicar",
+    "unsignedBody": "Para publicar, inicie sessão na conta Pubky à qual este anúncio ficará associado.",
+    "sessionTitle": "Ative as vendas para publicar",
+    "sessionBody": "Autorize o acesso no seu gestor de chaves para publicar anúncios e gerir as suas vendas.",
+    "no-methodTitle": "Configure um método de pagamento antes de publicar",
+    "no-methodBody": "Os compradores só poderão pagar por um artigo anunciado depois de adicionar pelo menos um método de pagamento.",
+    "unverifiedTitle": "Não foi possível verificar as suas definições de pagamento. Restabeleça a sessão e volte a tentar.",
+    "unverifiedBody": "Não foi possível confirmar as suas definições de pagamento junto do serviço do marketplace.",
+    "no-delivery-keyTitle": "Crie a sua chave de entrega antes de publicar um anúncio com envio",
+    "no-delivery-keyBody": "Os compradores utilizam a sua chave de entrega para cifrar a morada de entrega. Sem uma chave publicada, não conseguem concluir a compra de artigos que lhes envia. Basta criar a chave uma vez nas definições de envio. Em alternativa, pode disponibilizar levantamento ou entrega digital.",
+    "delivery-key-unverifiedTitle": "Não foi possível verificar a sua chave de entrega. Volte a tentar.",
+    "delivery-key-unverifiedBody": "Não foi possível ler a sua chave de entrega no seu homeserver. Verifique a ligação e recarregue esta página.",
+    "enableSelling": "Ativar vendas",
+    "paykitRetry": "O Paykit está temporariamente indisponível. Volte a tentar dentro de momentos."
   }
 }
