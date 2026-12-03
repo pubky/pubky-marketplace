@@ -201,7 +201,8 @@
     "createDeliveryKey": "Crear clave de entrega"
   },
   "MarketplaceCarrierSelect": {
-    "carrier": "Transportista"
+    "carrier": "Transportista",
+    "otherCarrier": "Otro"
   },
   "MarketplaceCheckoutStatusLabels": {
     "localPickup": "Recogida en persona",
@@ -1838,18 +1839,11 @@
     "cancelOrder": "Cancelar pedido",
     "pressWhenTheBuyerHasBroughtItBack": "Pulsa cuando el comprador haya devuelto el artículo",
     "refundTheBuyerInPaypalFirstThenRecord": "Primero reembolsa al comprador en PayPal y después regístralo aquí",
-    "paypalRefunded": "Reembolso de PayPal:",
-    "of": "de",
-    "recordTheRestToCloseThisOrder": ". Registra el importe restante para cerrar este pedido.",
-    "recorded": "Registrado",
     "cancellingMovesNoMoneyIfYouAlreadyPaid": "La cancelación no devuelve el dinero. Si ya has pagado, acuerda el reembolso con el vendedor. El reembolso se registra con un justificante externo. Es posible que el vendedor tenga que aprobar la solicitud antes de que se cancele el pedido.",
     "reason": "Motivo",
     "describeWhatHappened": "Describe lo ocurrido",
     "carrierName": "Nombre del transportista",
     "trackingNumberOptional": "Número de seguimiento (opcional)",
-    "paypalAlreadyRefunded": "Importe ya reembolsado por PayPal:",
-    "enterWhatYouRefundedOutsidePaypalOr0": ". Introduce el importe que reembolsaste fuera de PayPal, o 0 para cerrar el pedido con el importe reembolsado por PayPal.",
-    "amountToSend": "Importe que se enviará:",
     "0x": "0x…",
     "review": "Reseña",
     "includeAnApproximatePriceRange": "Incluir un intervalo de precios aproximado",
@@ -1864,7 +1858,23 @@
     "close": "Cerrar",
     "notYet": "Todavía no",
     "amountUnitlabel": "Importe ({unitLabel})",
-    "refundedOutsidePaypalCurrency": "Importe reembolsado fuera de PayPal ({currency})"
+    "refundedOutsidePaypalCurrency": "Importe reembolsado fuera de PayPal ({currency})",
+    "shipDialogTitle": "Marcar como enviado",
+    "returnDialogTitle": "Solicitar la devolución",
+    "reviewDialogTitle": "Escribir una reseña",
+    "editReviewDialogTitle": "Editar mi reseña",
+    "paypalPartialRefund": "PayPal reembolsó {refunded} de un total de {total}. Registra el importe restante para cerrar el pedido.",
+    "recordedPartialRefund": "Ya se han registrado {refunded} de un total de {total}. Registra el importe restante para cerrar el pedido.",
+    "alreadyRefundedOnPaypal": "PayPal ya reembolsó {refunded}. Introduce el importe que reembolsaste fuera de PayPal o escribe 0 para cerrar el pedido con el importe reembolsado por PayPal.",
+    "usdtAmountToSend": "Importe que debes enviar: {amount}",
+    "bitcoinReceived": "Recibiste {amount}. Puedes registrar un reembolso en bitcoin de hasta ese importe.",
+    "sellerRatingsUnchanged": "Se mantienen las puntuaciones que diste al vendedor por el envío y la comunicación.",
+    "buyerReviewWithPriceRanges": "Tu reseña es pública, está vinculada a tu identidad de Pubky y muestra que compraste este artículo. También se hace público el intervalo de precios de cada artículo que reseñes.",
+    "reviewSaved": "Se guardó tu reseña. En breve podrás ver el estado de la publicación.",
+    "reviewPendingPublication": "Se guardó tu reseña y está pendiente de publicación. La aplicación volverá a intentar publicarla automáticamente.",
+    "reviewVerifiedPurchase": "Compra verificada · {label}. Tu reseña publicada incluye una certificación de compra firmada por {attestor}.",
+    "reviewUnrecognizedSigner": "Tu reseña publicada incluye una certificación de compra válida, pero la aplicación no reconoce a su emisor ({attestor}).",
+    "reviewUnverified": "Tu reseña se publicó, pero no se pudo verificar la certificación de compra que incluye."
   },
   "MarketplaceOrderDigitalPanel": {
     "loadingTheDeliveryEmail": "Cargando el correo de entrega",
@@ -2035,7 +2045,12 @@
     "timesAreLocalTo": "Zona horaria de los horarios:",
     "pinnedAsTermsVersion": "Versión de las condiciones fijada:",
     "atPaymentUpdated": "al pagar · actualización:",
-    "shownOnlyToYouAsThePayingBuyer": "Solo tú, como comprador que ha pagado, puedes ver estos datos mientras el pedido esté abierto. No se guardan en este dispositivo: se consultan de nuevo cada vez que abres esta ventana."
+    "shownOnlyToYouAsThePayingBuyer": "Solo tú, como comprador que ha pagado, puedes ver estos datos mientras el pedido esté abierto. No se guardan en este dispositivo: se consultan de nuevo cada vez que abres esta ventana.",
+    "paymentUnconfirmed": "El punto de encuentro aparecerá en cuanto se confirme el pago.",
+    "orderClosed": "Este pedido está cerrado y el punto de encuentro ya no se muestra.",
+    "sandboxPayment": "Este pedido se pagó con dinero de prueba, por lo que nunca se mostrará un punto de encuentro real.",
+    "notPickupOrder": "Este pedido no es para recogida en persona.",
+    "couldNotShowDetails": "No se pudieron mostrar los detalles de la recogida."
   },
   "MarketplaceReauthDialog": {
     "signedInAgainWithFullPermissions": "Se inició sesión de nuevo con permisos completos",
@@ -2355,7 +2370,10 @@
     "carrierName": "Nombre del transportista",
     "trackingNumber": "Número de seguimiento",
     "cancel": "Cancelar",
-    "save": "Guardar"
+    "save": "Guardar",
+    "orderNotShipped": "Solo puedes actualizar el seguimiento mientras el pedido figure como enviado.",
+    "updateLimit": "Este envío alcanzó el límite de cambios de seguimiento.",
+    "sellerOnly": "Solo el vendedor puede actualizar el seguimiento."
   },
   "MarketplaceUnmappedListingsNotice": {
     "theseListingsWereCombinedSoTheyReNo": "Estos anuncios se combinaron y ya no están vinculados. Vuelve a importarlos desde el catálogo o finalízalos.",
@@ -3426,7 +3444,9 @@
     "basis": "{buyers, plural, one {# comprador} other {# compradores}}{separator}{orders, plural, one {# pedido} other {# pedidos}}",
     "ratingNumber": "{rating, number, ::.0}",
     "rating": "{rating, number, ::.0} de 5",
-    "ratingWithBasis": "{rating, number, ::.0} de 5 según {basis}"
+    "ratingWithBasis": "{rating, number, ::.0} de 5 según {basis}",
+    "inputLabel": "Puntuación",
+    "stars": "{count, plural, one {# estrella} other {# estrellas}}"
   },
   "PostTag": {
     "labelTagCountPosts": "Etiqueta {label} ({count} publicaciones)",
@@ -3990,7 +4010,17 @@
     "usdtAddressRequired": "Introduce una dirección de la red Arbitrum One.",
     "usdtAddressInvalid": "La dirección de Arbitrum no es válida. Compruébala e inténtalo de nuevo.",
     "usdtNetworkConfirmationRequired": "Confirma que esta dirección acepta USDT en la red Arbitrum One.",
-    "usdtRefundReference": "Introduce el hash de la transacción en Arbitrum (0x seguido de 64 caracteres)."
+    "usdtRefundReference": "Introduce el hash de la transacción en Arbitrum (0x seguido de 64 caracteres).",
+    "selectCarrier": "Selecciona un transportista.",
+    "cancelReasonTooLong": "Describe el motivo en un máximo de 500 caracteres.",
+    "returnReasonTooLong": "Describe el motivo en un máximo de 1000 caracteres.",
+    "orderTextTooLong": "Usa un máximo de 2000 caracteres.",
+    "reviewTextTooLong": "Usa un máximo de 5000 caracteres.",
+    "refundCapUsdt": "Introduce un reembolso que no supere el importe recibido en USDT.",
+    "refundCapBitcoin": "Introduce un reembolso que no supere el importe recibido en bitcoin.",
+    "refundCapOrder": "Introduce un reembolso que no supere el total del pedido.",
+    "refundCapPaypal": "Introduce un reembolso que no supere el importe que PayPal aún no ha reembolsado.",
+    "refundCapRemaining": "Introduce un reembolso que no supere el importe que falta por registrar."
   },
   "ActivityLabels": {
     "message_received": "Nuevo mensaje del mercado",
@@ -4914,7 +4944,17 @@
     "listing_paused": "El vendedor ha pausado el anuncio. Vuelve más tarde.",
     "listing_ended": "El anuncio ha finalizado.",
     "listing_removed": "El vendedor ha retirado el anuncio.",
-    "ordersUnavailable": "Los pedidos del mercado no están disponibles."
+    "ordersUnavailable": "Los pedidos del mercado no están disponibles.",
+    "shippoKeyInvalid": "Shippo rechazó tu token de API. Actualízalo en la configuración de envío y vuelve a intentarlo.",
+    "shippoRejected": "Shippo rechazó la solicitud. Revisa los datos del paquete y la dirección de origen en la configuración de envío, o añade los datos de seguimiento manualmente.",
+    "shippoUnavailable": "No se pudo establecer conexión con Shippo. Vuelve a intentarlo en unos instantes.",
+    "shippingRatesUnavailable": "Las tarifas de envío no están disponibles.",
+    "shippingLabelFailed": "No se pudo comprar la etiqueta de envío.",
+    "shippoSetupRequired": "Primero configura el token de API de Shippo y la dirección de origen del envío.",
+    "shippoTokenMissing": "No hay ningún token de API de Shippo configurado en este dispositivo.",
+    "shippoOriginMissing": "No hay ninguna dirección de origen del envío configurada en este dispositivo.",
+    "shippoParcelInvalid": "El peso o las dimensiones del paquete están fuera de los límites permitidos.",
+    "shippoRateRequired": "Selecciona una tarifa de una cotización anterior."
   },
   "StoreSync": {
     "content": "Título, descripción y fotos",

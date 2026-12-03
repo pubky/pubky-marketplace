@@ -125,16 +125,16 @@ export function MarketplacePackingSlipDialog({ order }: { order: MarketplaceOrde
               {bitcoinBreakdown ? (
                 <>
                   <p>
-                    {ui('items')} {formatBitcoinAwareMoney(bitcoinBreakdown.items)}
+                    {ui('items')} {formatBitcoinAwareMoney(bitcoinBreakdown.items, displayLocale)}
                   </p>
                   <p>
-                    {ui('shipping')} {formatBitcoinAwareMoney(bitcoinBreakdown.shipping)}
+                    {ui('shipping')} {formatBitcoinAwareMoney(bitcoinBreakdown.shipping, displayLocale)}
                   </p>
                   <p>
-                    {ui('paymentCode')} {formatBitcoinAwareMoney(bitcoinBreakdown.paymentCode)}
+                    {ui('paymentCode')} {formatBitcoinAwareMoney(bitcoinBreakdown.paymentCode, displayLocale)}
                   </p>
                   <p className="font-bold">
-                    {ui('total')} {formatBitcoinAwareMoney(bitcoinBreakdown.payable)}
+                    {ui('total')} {formatBitcoinAwareMoney(bitcoinBreakdown.payable, displayLocale)}
                   </p>
                 </>
               ) : (

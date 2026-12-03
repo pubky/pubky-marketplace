@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BadgeCheck, PenLine, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import {
   AlertDialog,
@@ -20,10 +20,9 @@ import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
-import { REVIEW_PENDING_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRemoveOwnMarketplaceReview } from '@/hooks/useRemoveOwnMarketplaceReview/useRemoveOwnMarketplaceReview';
-import { formatReviewDate } from '@/libs/commerce/order-reviews';
+import { formatReviewDate, pendingReviewMessage } from '@/libs/commerce/order-reviews';
 import { cn } from '@/libs/utils/utils';
 import type { CommerceReviewModelSchema } from '@/models/commerce/commerce.schema';
 import { MarketplaceStarRating } from '@/molecules/MarketplaceStarRating/MarketplaceStarRating';
@@ -48,6 +47,8 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 export function MarketplaceMyReviews({ orders = [], className }: { orders?: MarketplaceOrder[]; className?: string }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceMyReviews');
+  const flow = useTranslations('CommerceFlow');
+  const locale = useLocale();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const [pendingRemoval, setPendingRemoval] = useState<{ orderId: string; withheld: boolean } | null>(null);
   const [removedOrderIds, setRemovedOrderIds] = useState<ReadonlySet<string>>(new Set());
@@ -139,7 +140,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                         {ui('viewListing')}
                       </Link>
                       <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
-                        {formatReviewDate(item.updatedAt)}
+                        {formatReviewDate(item.updatedAt, locale)}
                       </Typography>
                       <Badge variant="outline" className="text-amber-400 [.light_&]:text-amber-800">
                         {productText('pending')}
@@ -160,10 +161,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                   className="text-xs text-muted-foreground"
                   data-cy="marketplace-my-review-pending-note"
                 >
-                  {REVIEW_PENDING_COPY.publishesWhen(
-                    held.reviewerRole,
-                    held.releaseAt === null ? null : formatReviewDate(held.releaseAt),
-                  )}
+                  {pendingReviewMessage(held.reviewerRole, held.releaseAt, { locale, text: flow })}
                 </Typography>
                 <div>
                   <Button
@@ -201,7 +199,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                         {ui('viewListing')}
                       </Link>
                       <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
-                        {formatReviewDate(review.record.updatedAt)}
+                        {formatReviewDate(review.record.updatedAt, locale)}
                       </Typography>
                       {review.attestation_verified ? (
                         <Badge variant="secondary" className="gap-1 text-emerald-400 [.light_&]:text-emerald-800">

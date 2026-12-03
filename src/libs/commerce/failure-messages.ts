@@ -73,8 +73,6 @@ export const MARKETPLACE_FAILURE_MESSAGES = {
   dropNotStarted: "This drop hasn't started yet.",
   dropEnded: 'This drop has ended.',
   dropPerBuyerLimit: "You have reached this drop's per-buyer limit.",
-  shippingRates: 'Shipping rates are unavailable.',
-  shippingLabel: 'The shipping label could not be purchased.',
   paymentSettings: 'Payment settings are unavailable.',
   bitcoinOfferUnavailable: 'Bitcoin is temporarily unavailable. Other payment methods are unaffected.',
   messagingStart: 'Could not start marketplace messaging.',
@@ -548,27 +546,25 @@ export function marketplaceErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-const SHIPPO_REASON_MESSAGES: ReadonlyMap<string, string> = new Map([
-  [SHIPPO_FAILURE_REASONS.keyInvalid, 'Shippo rejected your API token. Update it in Shipping settings and try again.'],
-  [
-    SHIPPO_FAILURE_REASONS.rejected,
-    'Shippo refused this request. Check the parcel and the ship-from address in Shipping settings, or add tracking by hand.',
-  ],
-  [SHIPPO_FAILURE_REASONS.unavailable, 'Shippo could not be reached. Try again in a moment.'],
+const SHIPPING_FAILURE_KEYS: ReadonlyMap<string, string> = new Map([
+  [SHIPPO_FAILURE_REASONS.keyInvalid, 'shippoKeyInvalid'],
+  [SHIPPO_FAILURE_REASONS.rejected, 'shippoRejected'],
+  [SHIPPO_FAILURE_REASONS.unavailable, 'shippoUnavailable'],
+  ['shippo_setup_required', 'shippoSetupRequired'],
+  ['shippo_token_missing', 'shippoTokenMissing'],
+  ['shippo_origin_missing', 'shippoOriginMissing'],
+  ['shippo_parcel_invalid', 'shippoParcelInvalid'],
+  ['shippo_rate_required', 'shippoRateRequired'],
 ]);
 
-/**
- * Seller toast for a Shippo call made from this browser: static copy keyed by
- * the failure reason, never Shippo's own text (it can quote the address) and
- * never the error message.
- */
-export function shippingFailureMessage(error: unknown, fallback: string): string {
+/** Use client-owned wording. A Shippo error can contain the buyer's address. */
+export function shippingFailureMessage(error: unknown, fallback: string, text: (key: string) => string): string {
   if (isAppError(error)) {
     const reason = error.context?.reason;
-    const mapped = typeof reason === 'string' ? SHIPPO_REASON_MESSAGES.get(reason) : undefined;
-    if (mapped) return mapped;
+    const key = typeof reason === 'string' ? SHIPPING_FAILURE_KEYS.get(reason) : undefined;
+    if (key) return text(key);
   }
-  return marketplaceFailureMessage(marketplaceErrorCode(error), fallback, error);
+  return marketplaceFailureMessage(marketplaceErrorCode(error), fallback, undefined, text);
 }
 
 /**

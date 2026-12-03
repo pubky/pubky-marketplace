@@ -27,7 +27,7 @@ import {
 import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { LOCKS_TASK_LIVE_REFUSAL_REASON } from '@/libs/commerce/locks-cancel-paused';
 import { orderShowsCommandResult } from '@/libs/commerce/order-command-result';
-import { formatReviewDate, isReviewWindowClosedRefusal } from '@/libs/commerce/order-reviews';
+import { isReviewWindowClosedRefusal, pendingReviewMessage } from '@/libs/commerce/order-reviews';
 import { plainRefundRefusal } from '@/libs/commerce/partial-refund';
 import { pickupRefusalFailureMessage } from '@/libs/commerce/pickup';
 import { orderChangedMessage } from '@/libs/commerce/refund-copy';
@@ -341,12 +341,7 @@ async function publishReviewRecord(
     if (withheld !== null) {
       // A double-blind window holds the review back: it is saved and publishes at release.
       toast({
-        description:
-          withheld.releaseAt === null
-            ? copy.text(reviewerRole === 'buyer' ? 'reviewBuyerWait' : 'reviewSellerWait')
-            : copy.text(reviewerRole === 'buyer' ? 'reviewBuyerUntil' : 'reviewSellerUntil', {
-                date: formatReviewDate(withheld.releaseAt, copy.locale),
-              }),
+        description: pendingReviewMessage(reviewerRole, withheld.releaseAt, copy),
       });
       return;
     }

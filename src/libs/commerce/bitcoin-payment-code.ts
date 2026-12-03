@@ -120,17 +120,17 @@ export function orderRefundEntry(
 }
 
 /**
- * The line beside a Bitcoin refund form naming the sats received, its cap,
+ * The sats received to show beside a Bitcoin refund form as its cap,
  * when the payment breakdown above it does not already end on that figure.
  */
-export function bitcoinRefundReceivedNote(
+export function bitcoinRefundReceivedSats(
   order: BitcoinPaymentOrder & { refundCap?: RefundCap | null },
-): string | null {
+): number | null {
   const cap = order.refundCap;
   if (cap?.unit !== 'sat') return null;
   const breakdown = bitcoinPaymentBreakdown(order);
   if (breakdown && satoshiCount(breakdown.payable) === cap.amountMinor) return null;
-  return `Received ${formatBitcoinAmount(cap.amountMinor)}. Record the refund in bitcoin, up to that amount.`;
+  return cap.amountMinor;
 }
 
 /**

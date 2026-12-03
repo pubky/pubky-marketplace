@@ -201,7 +201,8 @@
     "createDeliveryKey": "Buat kunci pengiriman"
   },
   "MarketplaceCarrierSelect": {
-    "carrier": "Kurir"
+    "carrier": "Kurir",
+    "otherCarrier": "Lainnya"
   },
   "MarketplaceCheckoutStatusLabels": {
     "localPickup": "Ambil di tempat",
@@ -1838,18 +1839,11 @@
     "cancelOrder": "Batalkan pesanan",
     "pressWhenTheBuyerHasBroughtItBack": "Pilih setelah pembeli mengembalikan barang",
     "refundTheBuyerInPaypalFirstThenRecord": "Kembalikan dana pembeli melalui PayPal terlebih dahulu, lalu catat di sini",
-    "paypalRefunded": "Dana yang dikembalikan melalui PayPal",
-    "of": "dari",
-    "recordTheRestToCloseThisOrder": ". Catat sisanya untuk menutup pesanan ini.",
-    "recorded": "Tercatat",
     "cancellingMovesNoMoneyIfYouAlreadyPaid": "Pembatalan tidak memindahkan dana. Jika Anda sudah membayar, pengembalian dana diatur bersama penjual dan dicatat sebagai bukti dari luar platform. Permintaan pembatalan mungkin memerlukan persetujuan penjual sebelum pesanan dibatalkan.",
     "reason": "Alasan",
     "describeWhatHappened": "Jelaskan apa yang terjadi",
     "carrierName": "Nama kurir",
     "trackingNumberOptional": "Nomor resi (opsional)",
-    "paypalAlreadyRefunded": "PayPal sudah mengembalikan",
-    "enterWhatYouRefundedOutsidePaypalOr0": ". Masukkan jumlah yang Anda kembalikan di luar PayPal, atau masukkan 0 untuk menutup pesanan dengan jumlah yang sudah dikembalikan melalui PayPal.",
-    "amountToSend": "Jumlah yang akan dikirim:",
     "0x": "0x…",
     "review": "Ulasan",
     "includeAnApproximatePriceRange": "Sertakan perkiraan kisaran harga",
@@ -1864,7 +1858,23 @@
     "close": "Tutup",
     "notYet": "Belum",
     "amountUnitlabel": "Jumlah ({unitLabel})",
-    "refundedOutsidePaypalCurrency": "Dana yang dikembalikan di luar PayPal ({currency})"
+    "refundedOutsidePaypalCurrency": "Dana yang dikembalikan di luar PayPal ({currency})",
+    "shipDialogTitle": "Tandai sudah dikirim",
+    "returnDialogTitle": "Ajukan pengembalian barang",
+    "reviewDialogTitle": "Tulis ulasan",
+    "editReviewDialogTitle": "Edit ulasan saya",
+    "paypalPartialRefund": "PayPal telah mengembalikan {refunded} dari total {total}. Catat sisanya untuk menutup pesanan ini.",
+    "recordedPartialRefund": "Sudah tercatat {refunded} dari total {total}. Catat sisanya untuk menutup pesanan ini.",
+    "alreadyRefundedOnPaypal": "PayPal sudah mengembalikan {refunded}. Masukkan jumlah yang Anda kembalikan di luar PayPal, atau masukkan 0 untuk menutup pesanan dengan jumlah yang sudah dikembalikan melalui PayPal.",
+    "usdtAmountToSend": "Jumlah yang harus dikirim: {amount}",
+    "bitcoinReceived": "Anda menerima {amount}. Catat pengembalian dana dalam bitcoin hingga jumlah tersebut.",
+    "sellerRatingsUnchanged": "Nilai yang Anda berikan kepada penjual untuk pengiriman dan komunikasi tetap sama.",
+    "buyerReviewWithPriceRanges": "Ulasan Anda dapat dilihat publik, tertaut ke Pubky Anda, dan menunjukkan bahwa Anda membeli barang ini. Kisaran harga setiap barang yang Anda ulas juga dapat dilihat publik.",
+    "reviewSaved": "Ulasan Anda sudah disimpan. Status publikasinya akan segera tersedia.",
+    "reviewPendingPublication": "Ulasan Anda sudah disimpan dan menunggu untuk diterbitkan. Aplikasi akan otomatis mencoba menerbitkannya lagi.",
+    "reviewVerifiedPurchase": "Pembelian terverifikasi · {label}. Ulasan yang Anda terbitkan menyertakan bukti pembelian yang ditandatangani oleh {attestor}.",
+    "reviewUnrecognizedSigner": "Ulasan yang Anda terbitkan menyertakan bukti pembelian yang sah, tetapi aplikasi ini tidak mengenali pihak yang menandatanganinya ({attestor}).",
+    "reviewUnverified": "Ulasan Anda sudah diterbitkan, tetapi bukti pembelian yang disertakan tidak dapat diverifikasi."
   },
   "MarketplaceOrderDigitalPanel": {
     "loadingTheDeliveryEmail": "Memuat alamat email pengiriman",
@@ -2035,7 +2045,12 @@
     "timesAreLocalTo": "Waktu mengikuti zona",
     "pinnedAsTermsVersion": "Tercatat sebagai ketentuan versi",
     "atPaymentUpdated": "saat pembayaran · diperbarui",
-    "shownOnlyToYouAsThePayingBuyer": "Rincian ini hanya ditampilkan kepada Anda sebagai pembeli yang telah membayar, selama pesanan masih terbuka. Rincian tidak disimpan di perangkat ini dan akan dimuat ulang setiap kali Anda membuka dialog."
+    "shownOnlyToYouAsThePayingBuyer": "Rincian ini hanya ditampilkan kepada Anda sebagai pembeli yang telah membayar, selama pesanan masih terbuka. Rincian tidak disimpan di perangkat ini dan akan dimuat ulang setiap kali Anda membuka dialog.",
+    "paymentUnconfirmed": "Titik pertemuan akan ditampilkan segera setelah pembayaran Anda dikonfirmasi.",
+    "orderClosed": "Pesanan ini sudah ditutup, jadi titik pertemuan tidak lagi ditampilkan.",
+    "sandboxPayment": "Pesanan ini dibayar dengan uang uji coba, jadi titik pertemuan yang sebenarnya tidak akan ditampilkan.",
+    "notPickupOrder": "Pesanan ini tidak menggunakan pengambilan sendiri.",
+    "couldNotShowDetails": "Detail pengambilan tidak dapat ditampilkan."
   },
   "MarketplaceReauthDialog": {
     "signedInAgainWithFullPermissions": "Berhasil masuk kembali dengan izin lengkap",
@@ -2355,7 +2370,10 @@
     "carrierName": "Nama kurir",
     "trackingNumber": "Nomor resi",
     "cancel": "Batal",
-    "save": "Simpan"
+    "save": "Simpan",
+    "orderNotShipped": "Informasi pelacakan hanya dapat diperbarui selama pesanan berstatus dikirim.",
+    "updateLimit": "Informasi pelacakan untuk kiriman ini sudah mencapai batas perubahan.",
+    "sellerOnly": "Hanya penjual yang dapat memperbarui informasi pelacakan."
   },
   "MarketplaceUnmappedListingsNotice": {
     "theseListingsWereCombinedSoTheyReNo": "Iklan ini telah digabung sehingga tidak lagi tertaut. Impor ulang dari katalog atau akhiri iklan.",
@@ -3426,7 +3444,9 @@
     "basis": "{buyers, plural, other {# pembeli}}{separator}{orders, plural, other {# pesanan}}",
     "ratingNumber": "{rating, number, ::.0}",
     "rating": "Nilai {rating, number, ::.0} dari 5",
-    "ratingWithBasis": "Nilai {rating, number, ::.0} dari 5 berdasarkan {basis}"
+    "ratingWithBasis": "Nilai {rating, number, ::.0} dari 5 berdasarkan {basis}",
+    "inputLabel": "Nilai",
+    "stars": "{count, plural, other {# bintang}}"
   },
   "PostTag": {
     "labelTagCountPosts": "Tag {label} ({count} postingan)",
@@ -3990,7 +4010,17 @@
     "usdtAddressRequired": "Masukkan alamat Arbitrum One.",
     "usdtAddressInvalid": "Alamat Arbitrum ini tidak valid. Periksa alamatnya, lalu coba lagi.",
     "usdtNetworkConfirmationRequired": "Konfirmasikan bahwa alamat ini menerima USDT di jaringan Arbitrum One.",
-    "usdtRefundReference": "Masukkan hash transaksi Arbitrum (0x diikuti 64 karakter)."
+    "usdtRefundReference": "Masukkan hash transaksi Arbitrum (0x diikuti 64 karakter).",
+    "selectCarrier": "Pilih kurir.",
+    "cancelReasonTooLong": "Tulis alasan dalam maksimal 500 karakter.",
+    "returnReasonTooLong": "Tulis alasan dalam maksimal 1.000 karakter.",
+    "orderTextTooLong": "Gunakan maksimal 2.000 karakter.",
+    "reviewTextTooLong": "Gunakan maksimal 5.000 karakter.",
+    "refundCapUsdt": "Jumlah pengembalian dana tidak boleh melebihi jumlah USDT yang diterima.",
+    "refundCapBitcoin": "Jumlah pengembalian dana tidak boleh melebihi jumlah bitcoin yang diterima.",
+    "refundCapOrder": "Jumlah pengembalian dana tidak boleh melebihi total pesanan.",
+    "refundCapPaypal": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dikembalikan oleh PayPal.",
+    "refundCapRemaining": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dicatat."
   },
   "ActivityLabels": {
     "message_received": "Pesan pasar baru",
@@ -4914,7 +4944,17 @@
     "listing_paused": "Penjual menjeda iklan ini. Periksa lagi nanti.",
     "listing_ended": "Iklan ini sudah berakhir.",
     "listing_removed": "Penjual menghapus iklan ini.",
-    "ordersUnavailable": "Pesanan di pasar tidak tersedia."
+    "ordersUnavailable": "Pesanan di pasar tidak tersedia.",
+    "shippoKeyInvalid": "Shippo menolak token API Anda. Perbarui token di pengaturan pengiriman, lalu coba lagi.",
+    "shippoRejected": "Shippo menolak permintaan ini. Periksa detail paket dan alamat asal di pengaturan pengiriman, atau tambahkan informasi pelacakan secara manual.",
+    "shippoUnavailable": "Tidak dapat terhubung ke Shippo. Coba lagi sebentar.",
+    "shippingRatesUnavailable": "Tarif pengiriman tidak tersedia.",
+    "shippingLabelFailed": "Label pengiriman tidak dapat dibeli.",
+    "shippoSetupRequired": "Atur token API Shippo dan alamat asal pengiriman terlebih dahulu.",
+    "shippoTokenMissing": "Token API Shippo belum diatur di perangkat ini.",
+    "shippoOriginMissing": "Alamat asal pengiriman belum diatur di perangkat ini.",
+    "shippoParcelInvalid": "Berat atau ukuran paket berada di luar batas yang diizinkan.",
+    "shippoRateRequired": "Pilih tarif dari penawaran harga sebelumnya."
   },
   "StoreSync": {
     "content": "Judul, deskripsi, dan foto",

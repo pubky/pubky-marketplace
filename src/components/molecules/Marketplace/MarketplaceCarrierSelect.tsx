@@ -6,7 +6,7 @@ import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
-import { SHIPPING_CARRIERS } from '@/libs/commerce/carriers';
+import { OTHER_CARRIER_ID, SHIPPING_CARRIERS } from '@/libs/commerce/carriers';
 
 /**
  * The carrier picker shared by the ship form and the tracking dialog. It starts
@@ -46,7 +46,7 @@ export function MarketplaceCarrierSelect<T extends FieldValues>({
             <SelectContent>
               {SHIPPING_CARRIERS.map((carrier) => (
                 <SelectItem key={carrier.id} value={carrier.id}>
-                  {carrier.name}
+                  {carrier.id === OTHER_CARRIER_ID ? ui('otherCarrier') : carrier.name}
                 </SelectItem>
               ))}
             </SelectContent>

@@ -12,8 +12,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
-import { MARKETPLACE_FAILURE_MESSAGES, shippingFailureMessage } from '@/libs/commerce/failure-messages';
+import { shippingFailureMessage } from '@/libs/commerce/failure-messages';
 import type { ShippingLabel, ShippoRate } from '@/libs/commerce/shipping';
 import { isUsdtFulfilmentBlocked } from '@/libs/commerce/usdt-buyer-status';
 import { Logger } from '@/libs/logger/logger';
@@ -39,6 +38,8 @@ export function MarketplaceShippingLabelDialog({
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>;
 }) {
   const productText = useTranslations('ProductCopy');
+  const dimensions = useTranslations('MarketplaceListingForm');
+  const failure = useTranslations('CheckoutFailures');
   const ui = useTranslations('MarketplaceShippingLabelDialog');
   const [open, setOpen] = useState(false);
   const [weightGrams, setWeightGrams] = useState('');
@@ -48,7 +49,7 @@ export function MarketplaceShippingLabelDialog({
   const [rates, setRates] = useState<ShippoRate[] | null>(null);
   const [label, setLabel] = useState<ShippingLabel | null>(null);
   const [pending, setPending] = useState<'quote' | 'buy' | 'load' | 'ship' | null>(null);
-  const [addressProblem, setAddressProblem] = useState<string | null>(null);
+  const [addressProblem, setAddressProblem] = useState<'undecryptable' | 'none' | null>(null);
 
   if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
 
@@ -85,15 +86,12 @@ export function MarketplaceShippingLabelDialog({
     try {
       const result = await CommerceController.quoteShippingRates(order, body);
       if (result.kind === 'rates') setRates(result.rates);
-      else
-        setAddressProblem(
-          result.kind === 'undecryptable' ? DELIVERY_KEY_COPY.undecryptable : DELIVERY_KEY_COPY.addressUnavailable,
-        );
+      else setAddressProblem(result.kind);
     } catch (error) {
       Logger.error('Failed to quote shipping rates', { error });
       toast({
         title: ui('couldNotQuoteRates'),
-        description: shippingFailureMessage(error, MARKETPLACE_FAILURE_MESSAGES.shippingRates),
+        description: shippingFailureMessage(error, failure('shippingRatesUnavailable'), failure),
       });
     } finally {
       setPending(null);
@@ -116,7 +114,7 @@ export function MarketplaceShippingLabelDialog({
       Logger.error('Failed to purchase the shipping label', { error });
       toast({
         title: ui('labelPurchaseFailed'),
-        description: shippingFailureMessage(error, MARKETPLACE_FAILURE_MESSAGES.shippingLabel),
+        description: shippingFailureMessage(error, failure('shippingLabelFailed'), failure),
       });
     } finally {
       setPending(null);
@@ -211,16 +209,18 @@ export function MarketplaceShippingLabelDialog({
                   role="alert"
                   data-testid="shipping-address-problem"
                 >
-                  {addressProblem}
+                  {addressProblem === 'undecryptable'
+                    ? productText('thisDeliveryAddressCannotBeOpenedOnThisDevice')
+                    : productText('theDeliveryAddressIsNotAvailableForThisOrder')}
                 </Typography>
               )}
               <div className="grid grid-cols-2 gap-3">
                 {(
                   [
-                    ['Weight (g)', weightGrams, setWeightGrams, 'label-weight'],
-                    ['Length (mm)', lengthMm, setLengthMm, 'label-length'],
-                    ['Width (mm)', widthMm, setWidthMm, 'label-width'],
-                    ['Height (mm)', heightMm, setHeightMm, 'label-height'],
+                    [dimensions('weightValue1', { value1: 'g' }), weightGrams, setWeightGrams, 'label-weight'],
+                    [dimensions('lengthValue1', { value1: 'mm' }), lengthMm, setLengthMm, 'label-length'],
+                    [dimensions('widthValue1', { value1: 'mm' }), widthMm, setWidthMm, 'label-width'],
+                    [dimensions('heightValue1', { value1: 'mm' }), heightMm, setHeightMm, 'label-height'],
                   ] as const
                 ).map(([fieldLabel, value, setValue, id]) => (
                   <div key={id} className="grid gap-1">

@@ -364,8 +364,8 @@ export function pickupRefusalFailureMessage(
 }
 
 /** Client-owned toast copy for a pickup command envelope: classify, never interpolate the server string. */
-export function pickupRefusalToastDescription(serverMessage: string): string {
-  return pickupRefusalFailureMessage(classifyMarketplacePickupRefusal(serverMessage));
+export function pickupRefusalToastDescription(serverMessage: string, text?: (key: string) => string): string {
+  return pickupRefusalFailureMessage(classifyMarketplacePickupRefusal(serverMessage), text);
 }
 
 export const PICKUP_LISTING_GONE_TOAST = 'This listing is gone. Refresh the page.';

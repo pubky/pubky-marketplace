@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceOrderTrackingController } from '@/controllers/commerce/order-tracking';
 import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
+import { marketplaceFailureMessage } from '@/libs/commerce/failure-messages';
 import { resolveTrackingCarrierName, trackingFormValuesFor } from '@/libs/commerce/order-tracking';
 import { isMarketplaceRevisionConflict } from '@/libs/commerce/transaction-commands';
 import { isPaymentNotFinalRefusal } from '@/libs/commerce/usdt-settlement-contract';
@@ -32,6 +33,9 @@ export function useOrderTracking(
   onChanged: () => Promise<void> | void,
 ): UseOrderTrackingResult {
   const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceTrackingDialog');
+  const failures = useTranslations('CheckoutFailures');
+  const sellerErrors = useTranslations('SellerPaymentReviewErrors');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const form = useForm<OrderTrackingFormData>({
     resolver: useLocalizedFormResolver(orderTrackingFormSchema),
@@ -63,16 +67,31 @@ export function useOrderTracking(
           toast({ variant: 'error', description: productText('thisOrderChangedSinceYouLoadedItTheLatest') });
           return;
         }
-        toast({
-          variant: 'error',
-          description: isPaymentNotFinalRefusal(response)
-            ? productText('waitToShipThisUsdtPaymentIsnTFinal')
-            : response.error.message || productText('couldNotUpdateThisOrder'),
-        });
+        const { code, message, reason } = response.error;
+        let description;
+        if (isPaymentNotFinalRefusal(response)) {
+          description = productText('waitToShipThisUsdtPaymentIsnTFinal');
+        } else if (
+          reason === 'order_not_shipped' ||
+          message === 'Tracking can only change while the order is shipped and not yet delivered.'
+        ) {
+          description = ui('orderNotShipped');
+        } else if (reason === 'tracking_update_limit') {
+          description = ui('updateLimit');
+        } else if (code === 'UNAUTHORIZED' && message === 'Only the seller may update tracking.') {
+          description = ui('sellerOnly');
+        } else if (code === 'NOT_FOUND') {
+          description = sellerErrors('order_not_found');
+        } else {
+          description = marketplaceFailureMessage(code, productText('couldNotUpdateThisOrder'), undefined, failures);
+        }
+        toast({ variant: 'error', description });
       } catch (error) {
         toast({
           variant: 'error',
-          description: isMarketplaceSessionRequiredError(error) ? error.message : productText('couldNotSaveTracking'),
+          description: isMarketplaceSessionRequiredError(error)
+            ? failures('service_session')
+            : productText('couldNotSaveTracking'),
         });
       } finally {
         setIsSubmitting(false);

@@ -1,5 +1,7 @@
+import { createTranslator } from 'use-intl/core';
 import { describe, expect, it } from 'vitest';
 import { COMMERCE_REVIEW_EDIT_WINDOW_SECONDS } from '@/config/commerce';
+import turkish from '../../../messages/tr.json';
 import {
   buyerSellerRatings,
   formatReviewDate,
@@ -7,6 +9,7 @@ import {
   listingIdFromAggregate,
   orderReviewListings,
   type OrderReviewSource,
+  pendingReviewMessage,
   reviewListingAggregateId,
   reviewsOfReviewer,
   reviewWindowClosesAtMs,
@@ -113,5 +116,20 @@ describe('formatReviewDate', () => {
   it('writes the UTC day, whatever the device zone', () => {
     expect(formatReviewDate('2026-11-01T23:30:00.000Z')).toBe('Nov 1, 2026');
     expect(formatReviewDate('2026-03-09T00:00:00.000Z')).toBe('Mar 9, 2026');
+  });
+});
+
+describe('pendingReviewMessage', () => {
+  it('names the other party and formats an optional UTC deadline in the active locale', () => {
+    const copy = {
+      locale: 'tr',
+      text: createTranslator({ locale: 'tr', messages: turkish.CommerceFlow as Record<string, string> }),
+    };
+    expect(pendingReviewMessage('buyer', '2026-11-01T23:30:00.000Z', copy)).toBe(
+      'Değerlendirmeniz kaydedildi. Satıcı değerlendirme yaptığında veya 1 Kas 2026 tarihinde yayımlanacak.',
+    );
+    expect(pendingReviewMessage('seller', null, copy)).toBe(
+      'Değerlendirmeniz kaydedildi. Alıcı değerlendirme yaptığında yayımlanacak.',
+    );
   });
 });

@@ -201,7 +201,8 @@
     "createDeliveryKey": "Teslimat anahtarı oluştur"
   },
   "MarketplaceCarrierSelect": {
-    "carrier": "Kargo firması"
+    "carrier": "Kargo firması",
+    "otherCarrier": "Diğer"
   },
   "MarketplaceCheckoutStatusLabels": {
     "localPickup": "Elden teslim",
@@ -1824,7 +1825,7 @@
     "cancellationRequested": "İptal talep edildi",
     "confirmHandover": "Elden teslimi onayla",
     "markReadyForPickup": "Teslim alınmaya hazır olarak işaretle",
-    "markShipped": "Kargoya verildi olarak işaretle",
+    "markShipped": "“Kargoya verildi” olarak işaretle",
     "confirmDelivery": "Teslimatı onayla",
     "requestReturn": "İade talep et",
     "approveCancellation": "İptali onayla",
@@ -1838,18 +1839,11 @@
     "cancelOrder": "Siparişi iptal et",
     "pressWhenTheBuyerHasBroughtItBack": "Alıcı ürünü geri getirdiğinde seçin",
     "refundTheBuyerInPaypalFirstThenRecord": "Önce PayPal üzerinden alıcıya para iadesi yapın, ardından işlemi buraya kaydedin",
-    "paypalRefunded": "PayPal üzerinden iade edilen tutar:",
-    "of": "/",
-    "recordTheRestToCloseThisOrder": ". Bu siparişi kapatmak için kalan tutarı kaydedin.",
-    "recorded": "Kaydedildi",
     "cancellingMovesNoMoneyIfYouAlreadyPaid": "İptal işlemi para transferi yapmaz. Ödeme yaptıysanız para iadesini satıcıyla ayarlamanız gerekir. İade, platform dışında gerçekleşen bir işlemin kanıtı olarak kaydedilir. Siparişin iptal edilebilmesi için satıcının iptal talebini onaylaması gerekebilir.",
     "reason": "Neden",
     "describeWhatHappened": "Ne olduğunu açıklayın",
     "carrierName": "Kargo firmasının adı",
     "trackingNumberOptional": "Kargo takip numarası (isteğe bağlı)",
-    "paypalAlreadyRefunded": "PayPal üzerinden daha önce iade edilen tutar:",
-    "enterWhatYouRefundedOutsidePaypalOr0": ". PayPal dışında iade ettiğiniz tutarı girin. Siparişi yalnızca PayPal’ın bildirdiği tutarla kapatmak için 0 girin.",
-    "amountToSend": "Gönderilecek tutar:",
     "0x": "0x…",
     "review": "Değerlendirme",
     "includeAnApproximatePriceRange": "Yaklaşık bir fiyat aralığı ekle",
@@ -1864,7 +1858,23 @@
     "close": "Kapat",
     "notYet": "Henüz değil",
     "amountUnitlabel": "Tutar ({unitLabel})",
-    "refundedOutsidePaypalCurrency": "PayPal dışında iade edilen tutar ({currency})"
+    "refundedOutsidePaypalCurrency": "PayPal dışında iade edilen tutar ({currency})",
+    "shipDialogTitle": "“Kargoya verildi” olarak işaretle",
+    "returnDialogTitle": "İade talep et",
+    "reviewDialogTitle": "Değerlendirme yaz",
+    "editReviewDialogTitle": "Değerlendirmemi düzenle",
+    "paypalPartialRefund": "PayPal, toplam {total} tutarının {refunded} kadarını iade etti. Siparişi kapatmak için kalan tutarı kaydedin.",
+    "recordedPartialRefund": "Toplam {total} tutarının {refunded} kadarı kaydedildi. Siparişi kapatmak için kalan tutarı kaydedin.",
+    "alreadyRefundedOnPaypal": "PayPal üzerinden {refunded} iade edildi. PayPal dışında iade ettiğiniz tutarı girin. Siparişi yalnızca PayPal üzerinden iade edilen tutarla kapatmak için 0 girin.",
+    "usdtAmountToSend": "Gönderilecek tutar: {amount}",
+    "bitcoinReceived": "Aldığınız tutar: {amount}. Bitcoin ile yaptığınız iadeyi en fazla bu tutar üzerinden kaydedebilirsiniz.",
+    "sellerRatingsUnchanged": "Satıcıya kargo ve iletişim için verdiğiniz puanlar aynı kalır.",
+    "buyerReviewWithPriceRanges": "Değerlendirmeniz herkese açıktır, Pubky anahtarınızla ilişkilidir ve bu ürünü satın aldığınızı gösterir. Değerlendirdiğiniz her ürünün fiyat aralığı da herkese açık olur.",
+    "reviewSaved": "Değerlendirmeniz kaydedildi. Yayın durumunu kısa süre içinde görebilirsiniz.",
+    "reviewPendingPublication": "Değerlendirmeniz kaydedildi ve yayınlanmayı bekliyor. Uygulama yayınlamayı otomatik olarak yeniden deneyecek.",
+    "reviewVerifiedPurchase": "Doğrulanmış satın alma · {label}. Yayınlanan değerlendirmenizde {attestor} tarafından imzalanmış bir satın alma belgesi bulunuyor.",
+    "reviewUnrecognizedSigner": "Yayınlanan değerlendirmenizde geçerli bir satın alma belgesi bulunuyor ancak uygulama belgeyi imzalayan tarafı ({attestor}) tanımıyor.",
+    "reviewUnverified": "Değerlendirmeniz yayınlandı ancak içerdiği satın alma belgesi doğrulanamadı."
   },
   "MarketplaceOrderDigitalPanel": {
     "loadingTheDeliveryEmail": "Teslimat e-postası yükleniyor",
@@ -2035,7 +2045,12 @@
     "timesAreLocalTo": "Yerel saat dilimi:",
     "pinnedAsTermsVersion": "Ödeme anında sabitlenen koşul sürümü:",
     "atPaymentUpdated": "· Son güncelleme:",
-    "shownOnlyToYouAsThePayingBuyer": "Bu bilgiler yalnızca ödeme yapan alıcı olarak size ve yalnızca sipariş açıkken gösterilir. Cihazınıza kaydedilmez. Bu pencereyi her açtığınızda yeniden alınır."
+    "shownOnlyToYouAsThePayingBuyer": "Bu bilgiler yalnızca ödeme yapan alıcı olarak size ve yalnızca sipariş açıkken gösterilir. Cihazınıza kaydedilmez. Bu pencereyi her açtığınızda yeniden alınır.",
+    "paymentUnconfirmed": "Ödemeniz onaylanır onaylanmaz buluşma noktası gösterilir.",
+    "orderClosed": "Bu sipariş kapatıldığı için buluşma noktası artık gösterilmiyor.",
+    "sandboxPayment": "Bu siparişte test parası kullanıldığı için gerçek bir buluşma noktası gösterilmez.",
+    "notPickupOrder": "Bu sipariş elden teslim alınacak bir sipariş değil.",
+    "couldNotShowDetails": "Elden teslim alma bilgileri gösterilemedi."
   },
   "MarketplaceReauthDialog": {
     "signedInAgainWithFullPermissions": "Tüm izinlerle yeniden giriş yapıldı",
@@ -2355,7 +2370,10 @@
     "carrierName": "Kargo firmasının adı",
     "trackingNumber": "Kargo takip numarası",
     "cancel": "İptal",
-    "save": "Kaydet"
+    "save": "Kaydet",
+    "orderNotShipped": "Takip bilgileri yalnızca siparişin durumu “Kargoya verildi” olduğunda güncellenebilir.",
+    "updateLimit": "Bu gönderi için takip bilgilerinde yapılabilecek değişiklik sayısına ulaşıldı.",
+    "sellerOnly": "Takip bilgilerini yalnızca satıcı güncelleyebilir."
   },
   "MarketplaceUnmappedListingsNotice": {
     "theseListingsWereCombinedSoTheyReNo": "Bu ilanlar birleştirildiği için mağazanıza artık bağlı değil. Katalogdan yeniden içe aktarın veya ilanları sonlandırın.",
@@ -3426,7 +3444,9 @@
     "basis": "{buyers, plural, other {# alıcı}}{separator}{orders, plural, other {# sipariş}}",
     "ratingNumber": "{rating, number, ::.0}",
     "rating": "5 üzerinden {rating, number, ::.0} puan",
-    "ratingWithBasis": "5 üzerinden {rating, number, ::.0} puan ({basis})"
+    "ratingWithBasis": "5 üzerinden {rating, number, ::.0} puan ({basis})",
+    "inputLabel": "Puan",
+    "stars": "{count, plural, other {# yıldız}}"
   },
   "PostTag": {
     "labelTagCountPosts": "{label} etiketi ({count} gönderi)",
@@ -3990,7 +4010,17 @@
     "usdtAddressRequired": "Arbitrum One adresini girin.",
     "usdtAddressInvalid": "Bu Arbitrum adresi geçersiz. Adresi kontrol edip tekrar deneyin.",
     "usdtNetworkConfirmationRequired": "Bu adresin Arbitrum One ağında USDT kabul ettiğini onaylayın.",
-    "usdtRefundReference": "Arbitrum işlem hash’ini girin (0x ile başlayan ve ardından 64 karakter gelen değer)."
+    "usdtRefundReference": "Arbitrum işlem hash’ini girin (0x ile başlayan ve ardından 64 karakter gelen değer).",
+    "selectCarrier": "Bir kargo firması seçin.",
+    "cancelReasonTooLong": "Nedeni en fazla 500 karakterle açıklayın.",
+    "returnReasonTooLong": "Nedeni en fazla 1.000 karakterle açıklayın.",
+    "orderTextTooLong": "En fazla 2.000 karakter kullanın.",
+    "reviewTextTooLong": "En fazla 5.000 karakter kullanın.",
+    "refundCapUsdt": "İade tutarı, alınan USDT tutarını aşamaz.",
+    "refundCapBitcoin": "İade tutarı, alınan bitcoin tutarını aşamaz.",
+    "refundCapOrder": "İade tutarı sipariş toplamını aşamaz.",
+    "refundCapPaypal": "İade tutarı, PayPal üzerinden henüz iade edilmemiş tutarı aşamaz.",
+    "refundCapRemaining": "İade tutarı henüz kaydedilmemiş tutarı aşamaz."
   },
   "ActivityLabels": {
     "message_received": "Yeni pazar mesajı",
@@ -4914,7 +4944,17 @@
     "listing_paused": "Satıcı ilanı duraklattı. Daha sonra tekrar kontrol edin.",
     "listing_ended": "Bu ilan sona erdi.",
     "listing_removed": "Satıcı bu ilanı kaldırdı.",
-    "ordersUnavailable": "Pazar siparişlerine ulaşılamıyor."
+    "ordersUnavailable": "Pazar siparişlerine ulaşılamıyor.",
+    "shippoKeyInvalid": "Shippo, API erişim belirtecinizi reddetti. Kargo ayarlarında belirteci güncelleyip tekrar deneyin.",
+    "shippoRejected": "Shippo bu isteği reddetti. Paket bilgilerini ve kargo ayarlarındaki gönderici adresini kontrol edin veya takip bilgilerini elle ekleyin.",
+    "shippoUnavailable": "Shippo’ya ulaşılamadı. Biraz sonra tekrar deneyin.",
+    "shippingRatesUnavailable": "Kargo ücretlerine şu anda ulaşılamıyor.",
+    "shippingLabelFailed": "Kargo etiketi satın alınamadı.",
+    "shippoSetupRequired": "Önce Shippo API erişim belirtecinizi ve gönderici adresinizi ayarlayın.",
+    "shippoTokenMissing": "Bu cihazda Shippo API erişim belirteci tanımlanmamış.",
+    "shippoOriginMissing": "Bu cihazda gönderici adresi tanımlanmamış.",
+    "shippoParcelInvalid": "Paketin ağırlığı veya boyutları izin verilen sınırların dışında.",
+    "shippoRateRequired": "Daha önce alınan bir fiyat teklifinden kargo ücreti seçin."
   },
   "StoreSync": {
     "content": "Başlık, açıklama ve fotoğraflar",

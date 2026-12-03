@@ -17,7 +17,6 @@ import {
   type MarketplaceOrderActionData,
   marketplaceOrderActionDefaults,
   marketplaceOrderActionSchemaFor,
-  ORDER_COMMAND_UNSENDABLE_COPY,
   paypalRefundedMinor,
   type ReviewItemDraft,
 } from './useMarketplaceOrderAction.types';
@@ -26,6 +25,7 @@ export function useMarketplaceOrderAction(
   order: MarketplaceOrder,
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>,
 ) {
+  const productText = useTranslations('ProductCopy');
   const ui = useTranslations('useMarketplaceOrderAction');
   const refundedMinor = paypalRefundedMinor(order);
   const refundEntry = orderRefundEntry(order);
@@ -69,7 +69,7 @@ export function useMarketplaceOrderAction(
     const issues = orderCommandPayloadIssues(kind, order.id, payload);
     if (!issues) return await actOnOrder(order, kind, payload);
     Logger.error('[useMarketplaceOrderAction] The Shop refused its own order command', { kind, issues });
-    form.setError('root', { message: ORDER_COMMAND_UNSENDABLE_COPY });
+    form.setError('root', { message: productText('thisCouldNotBeSentTheShopRefusedThe') });
     return false;
   };
 

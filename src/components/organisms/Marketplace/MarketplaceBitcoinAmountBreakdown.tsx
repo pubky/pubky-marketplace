@@ -1,4 +1,4 @@
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { bitcoinPaymentBreakdown, formatBitcoinAwareMoney } from '@/libs/commerce/bitcoin-payment-code';
 import { cn } from '@/libs/utils/utils';
@@ -23,6 +23,7 @@ export function MarketplaceBitcoinAmountBreakdown({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceBitcoinAmountBreakdown');
+  const locale = useLocale();
   const breakdown = bitcoinPaymentBreakdown(order);
   if (!breakdown) return null;
 
@@ -39,7 +40,7 @@ export function MarketplaceBitcoinAmountBreakdown({
               <th scope="row" className="py-1.5 pr-4 text-left font-normal text-muted-foreground">
                 {label}
               </th>
-              <td className="py-1.5 text-right tabular-nums">{formatBitcoinAwareMoney(amount)}</td>
+              <td className="py-1.5 text-right tabular-nums">{formatBitcoinAwareMoney(amount, locale)}</td>
             </tr>
           ))}
         </tbody>
@@ -52,7 +53,7 @@ export function MarketplaceBitcoinAmountBreakdown({
               className={cn('pt-4 text-right font-semibold tabular-nums', showExact && 'text-lg text-brand')}
               data-testid={showExact ? 'bitcoin-amount-due' : undefined}
             >
-              {formatBitcoinAwareMoney(breakdown.payable)}
+              {formatBitcoinAwareMoney(breakdown.payable, locale)}
             </td>
           </tr>
         </tfoot>

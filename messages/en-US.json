@@ -201,7 +201,8 @@
     "createDeliveryKey": "Create delivery key"
   },
   "MarketplaceCarrierSelect": {
-    "carrier": "Carrier"
+    "carrier": "Carrier",
+    "otherCarrier": "Other"
   },
   "MarketplaceCheckoutStatusLabels": {
     "localPickup": "Local pickup",
@@ -1838,18 +1839,11 @@
     "cancelOrder": "Cancel order",
     "pressWhenTheBuyerHasBroughtItBack": "Press when the buyer has brought it back",
     "refundTheBuyerInPaypalFirstThenRecord": "Refund the buyer in PayPal first, then record it here",
-    "paypalRefunded": "PayPal refunded",
-    "of": "of",
-    "recordTheRestToCloseThisOrder": ". Record the rest to close this order.",
-    "recorded": "Recorded",
     "cancellingMovesNoMoneyIfYouAlreadyPaid": "Cancelling moves no money. If you already paid, the refund is arranged with the seller and recorded as external evidence. Cancellation requests may need seller approval before the order is cancelled.",
     "reason": "Reason",
     "describeWhatHappened": "Describe what happened",
     "carrierName": "Carrier name",
     "trackingNumberOptional": "Tracking number (optional)",
-    "paypalAlreadyRefunded": "PayPal already refunded",
-    "enterWhatYouRefundedOutsidePaypalOr0": ". Enter what you refunded outside PayPal, or 0 to close the order at the PayPal amount.",
-    "amountToSend": "Amount to send:",
     "0x": "0x…",
     "review": "Review",
     "includeAnApproximatePriceRange": "Include an approximate price range",
@@ -1864,7 +1858,23 @@
     "close": "Close",
     "notYet": "Not yet",
     "amountUnitlabel": "Amount ({unitLabel})",
-    "refundedOutsidePaypalCurrency": "Refunded outside PayPal ({currency})"
+    "refundedOutsidePaypalCurrency": "Refunded outside PayPal ({currency})",
+    "shipDialogTitle": "Mark as shipped",
+    "returnDialogTitle": "Request a return",
+    "reviewDialogTitle": "Leave a review",
+    "editReviewDialogTitle": "Edit your review",
+    "paypalPartialRefund": "PayPal refunded {refunded} of {total}. Record the rest to close this order.",
+    "recordedPartialRefund": "Recorded {refunded} of {total}. Record the rest to close this order.",
+    "alreadyRefundedOnPaypal": "PayPal already refunded {refunded}. Enter what you refunded outside PayPal, or 0 to close the order at the PayPal amount.",
+    "usdtAmountToSend": "Amount to send: {amount}",
+    "bitcoinReceived": "Received {amount}. Record the refund in bitcoin, up to that amount.",
+    "sellerRatingsUnchanged": "Your shipping and communication ratings for the seller stay as you gave them.",
+    "buyerReviewWithPriceRanges": "Your review is public, tied to your Pubky, and shows you bought this item. The price range of each item you review becomes public too.",
+    "reviewSaved": "Your review is saved. Its publication status will appear shortly.",
+    "reviewPendingPublication": "Your review is saved. Publication is pending and will retry automatically.",
+    "reviewVerifiedPurchase": "Verified purchase · {label} — your published review embeds a purchase attestation signed by attestor {attestor}.",
+    "reviewUnrecognizedSigner": "Your published review embeds a valid purchase attestation, but its signer ({attestor}) is not an attestor this app recognizes.",
+    "reviewUnverified": "Your review record is published, but its embedded attestation did not verify."
   },
   "MarketplaceOrderDigitalPanel": {
     "loadingTheDeliveryEmail": "Loading the delivery email",
@@ -2035,7 +2045,12 @@
     "timesAreLocalTo": "Times are local to",
     "pinnedAsTermsVersion": "Pinned as terms version",
     "atPaymentUpdated": "at payment · updated",
-    "shownOnlyToYouAsThePayingBuyer": "Shown only to you as the paying buyer, and only while this order is open. It is never stored on this device — opening this dialog fetches it again."
+    "shownOnlyToYouAsThePayingBuyer": "Shown only to you as the paying buyer, and only while this order is open. It is never stored on this device — opening this dialog fetches it again.",
+    "paymentUnconfirmed": "The meeting point is revealed as soon as your payment confirms.",
+    "orderClosed": "This order is closed, so the meeting point is no longer shown.",
+    "sandboxPayment": "This order was paid with sandbox money, so no real meeting point is ever revealed.",
+    "notPickupOrder": "This is not a pickup order.",
+    "couldNotShowDetails": "The pickup details could not be shown."
   },
   "MarketplaceReauthDialog": {
     "signedInAgainWithFullPermissions": "Signed in again with full permissions",
@@ -2355,7 +2370,10 @@
     "carrierName": "Carrier name",
     "trackingNumber": "Tracking number",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "orderNotShipped": "Tracking can be updated only while the order is shipped.",
+    "updateLimit": "This shipment has reached the limit of recorded tracking changes.",
+    "sellerOnly": "Only the seller may update tracking."
   },
   "MarketplaceUnmappedListingsNotice": {
     "theseListingsWereCombinedSoTheyReNo": "These listings were combined, so they're no longer linked. Re-import them from the catalog or end them.",
@@ -3426,7 +3444,9 @@
     "basis": "{buyers} {buyers, plural, one {buyer} other {buyers}}{separator}{orders} {orders, plural, one {order} other {orders}}",
     "ratingNumber": "{rating, number, ::.0}",
     "rating": "Rated {rating, number, ::.0} out of 5",
-    "ratingWithBasis": "Rated {rating, number, ::.0} out of 5 from {basis}"
+    "ratingWithBasis": "Rated {rating, number, ::.0} out of 5 from {basis}",
+    "inputLabel": "Rating",
+    "stars": "{count, plural, one {# star} other {# stars}}"
   },
   "PostTag": {
     "labelTagCountPosts": "{label} tag ({count} posts)",
@@ -3990,7 +4010,17 @@
     "usdtAddressRequired": "Enter an Arbitrum One address.",
     "usdtAddressInvalid": "That isn't a valid Arbitrum address. Check it and try again.",
     "usdtNetworkConfirmationRequired": "Confirm that this address accepts USDT on Arbitrum One.",
-    "usdtRefundReference": "Enter the Arbitrum transaction hash (0x followed by 64 characters)."
+    "usdtRefundReference": "Enter the Arbitrum transaction hash (0x followed by 64 characters).",
+    "selectCarrier": "Select a carrier.",
+    "cancelReasonTooLong": "Keep the reason to 500 characters.",
+    "returnReasonTooLong": "Keep the reason to 1,000 characters.",
+    "orderTextTooLong": "Use 2,000 characters or fewer.",
+    "reviewTextTooLong": "Use 5,000 characters or fewer.",
+    "refundCapUsdt": "Enter a refund up to the USDT received.",
+    "refundCapBitcoin": "Enter a refund up to the bitcoin received.",
+    "refundCapOrder": "Enter a refund up to the order total.",
+    "refundCapPaypal": "Enter a refund up to the amount PayPal has not refunded.",
+    "refundCapRemaining": "Enter a refund up to the amount not yet recorded."
   },
   "ActivityLabels": {
     "message_received": "New market message",
@@ -4914,7 +4944,17 @@
     "listing_paused": "The seller paused this listing. Check back later.",
     "listing_ended": "This listing has ended.",
     "listing_removed": "The seller removed this listing.",
-    "ordersUnavailable": "Market orders are unavailable."
+    "ordersUnavailable": "Market orders are unavailable.",
+    "shippoKeyInvalid": "Shippo rejected your API token. Update it in Shipping settings and try again.",
+    "shippoRejected": "Shippo refused this request. Check the parcel and the ship-from address in Shipping settings, or add tracking by hand.",
+    "shippoUnavailable": "Shippo could not be reached. Try again in a moment.",
+    "shippingRatesUnavailable": "Shipping rates are unavailable.",
+    "shippingLabelFailed": "The shipping label could not be purchased.",
+    "shippoSetupRequired": "Configure your Shippo API token and ship-from address first.",
+    "shippoTokenMissing": "No Shippo API token is configured on this device.",
+    "shippoOriginMissing": "No ship-from address is configured on this device.",
+    "shippoParcelInvalid": "The parcel weight or dimensions are out of range.",
+    "shippoRateRequired": "A rate from a previous quote is required."
   },
   "StoreSync": {
     "content": "Title, description and photos",

@@ -19,7 +19,7 @@ const reviewItemDraftSchema = z.object({
   listingId: z.string(),
   title: z.string(),
   rating: z.string().trim(),
-  text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS }),
+  text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS, message: 'Use 5,000 characters or fewer.' }),
 });
 
 export type ReviewItemDraft = z.infer<typeof reviewItemDraftSchema>;
@@ -27,16 +27,16 @@ export type ReviewItemDraft = z.infer<typeof reviewItemDraftSchema>;
 export const marketplaceOrderActionSchema = z
   .object({
     action: z.enum(['cancel', 'ship', 'return', 'refund', 'review', 'review_edit']),
-    reason: trimmedText({ max: 2_000 }),
+    reason: trimmedText({ max: 2_000, message: 'Use 2,000 characters or fewer.' }),
     /** Curated carrier id from the registry, or `other` with a free-text name below; required to ship, with no default. */
     carrierChoice: carrierChoiceFieldSchema,
-    carrier: trimmedText({ max: 100 }),
-    trackingNumber: trimmedText({ max: 200 }),
+    carrier: trimmedText({ max: 100, message: 'Use 100 characters or fewer.' }),
+    trackingNumber: trimmedText({ max: 200, message: 'Use 200 characters or fewer.' }),
     amount: z.string().trim(),
-    transactionId: trimmedText({ max: 200 }),
+    transactionId: trimmedText({ max: 200, message: 'Use 200 characters or fewer.' }),
     /** The v1 rating and text a seller gives the buyer (and any review while `reviewItems` is empty). */
     rating: z.string().trim(),
-    text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS }),
+    text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS, message: 'Use 5,000 characters or fewer.' }),
     /** The buyer's per-listing reviews (per-item terms); empty for the v1 review. */
     reviewItems: z.array(reviewItemDraftSchema),
     /** The buyer's optional seller ratings; both or neither, empty meaning unrated. */
@@ -202,10 +202,6 @@ export const marketplaceOrderActionDefaults: MarketplaceOrderActionData = {
   sellerCommunication: '',
   allowAmountBand: false,
 };
-
-/** The dialog's line when the Shop refuses the command it built, so nothing was sent. */
-export const ORDER_COMMAND_UNSENDABLE_COPY =
-  'This could not be sent: the Shop refused the request it built, so nothing was recorded. Reload the page and try again.';
 
 /** Stars a listing starts at in the review dialog. */
 export const REVIEW_DEFAULT_RATING = '5';

@@ -45,6 +45,7 @@ export function usePickupOrderActions(
   onChanged: () => Promise<void> | void,
 ): UsePickupOrderActionsResult {
   const productText = useTranslations('ProductCopy');
+  const failures = useTranslations('CheckoutFailures');
   const ui = useTranslations('usePickupOrderActions');
   const [isActing, setIsActing] = useState(false);
 
@@ -54,7 +55,7 @@ export function usePickupOrderActions(
       return await action();
     } catch (actionError) {
       if (isMarketplaceSessionRequiredError(actionError)) {
-        toast({ variant: 'error', description: actionError.message });
+        toast({ variant: 'error', description: failures('service_session') });
       } else {
         toast({ variant: 'error', description: productText('couldNotUpdateThisOrder') });
       }
@@ -80,7 +81,7 @@ export function usePickupOrderActions(
           variant: 'error',
           description: isPaymentNotFinalRefusal(response)
             ? productText('waitToShipThisUsdtPaymentIsnTFinal')
-            : pickupRefusalToastDescription(response.error.message),
+            : pickupRefusalToastDescription(response.error.message, failures),
         });
         return false;
       }
@@ -110,7 +111,7 @@ export function usePickupOrderActions(
           variant: 'error',
           description: isPaymentNotFinalRefusal(response)
             ? productText('waitToShipThisUsdtPaymentIsnTFinal')
-            : pickupRefusalToastDescription(response.error.message),
+            : pickupRefusalToastDescription(response.error.message, failures),
         });
         return false;
       }
@@ -146,7 +147,7 @@ export function usePickupOrderActions(
           toast({ variant: 'error', description: productText('weVeSeenAPaymentForThisOrderSo') });
           return false;
         }
-        toast({ variant: 'error', description: pickupRefusalToastDescription(response.error.message) });
+        toast({ variant: 'error', description: pickupRefusalToastDescription(response.error.message, failures) });
         return false;
       }
       await onChanged();
