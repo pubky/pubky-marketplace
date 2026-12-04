@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import { Container } from '@/atoms/Container/Container';
 import { Textarea } from '@/atoms/Textarea/Textarea';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FIELD_MESSAGE_CLASSES, FIELD_STATUS_CLASSES } from '@/config/forms';
+import { useFieldSizingFallback } from '@/hooks/useFieldSizingFallback/useFieldSizingFallback';
 import { cn } from '@/libs/utils/utils';
 
 interface TextareaFieldProps {
@@ -15,6 +17,8 @@ interface TextareaFieldProps {
   onClick?: () => void;
   className?: React.HTMLAttributes<HTMLDivElement>['className'];
   textareaClassName?: string;
+  /** Grows with the text between the textarea's min and max height; sized from script where CSS cannot. */
+  autoGrow?: boolean;
   variant?: 'default' | 'dashed';
   status?: 'default' | 'success' | 'error';
   onChange?: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
@@ -37,6 +41,7 @@ export function TextareaField({
   onClick,
   className,
   textareaClassName,
+  autoGrow = false,
   variant = 'default',
   'aria-required': ariaRequired,
   status = 'default',
@@ -48,6 +53,8 @@ export function TextareaField({
   message,
   messageType = status === 'error' ? 'error' : 'default',
 }: TextareaFieldProps) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useFieldSizingFallback(textareaRef, value, autoGrow);
   const textAreaClasses = cn('h-25 px-5 py-4', textareaClassName);
   const containerClasses = cn(
     'w-full flex-1 cursor-pointer flex-row items-center gap-0 rounded-md border border-input bg-background/20 font-medium',
@@ -58,6 +65,7 @@ export function TextareaField({
     <>
       <Container className={cn(containerClasses, FIELD_STATUS_CLASSES[status], className)}>
         <Textarea
+          ref={textareaRef}
           id={id}
           name={name}
           variant="inline"

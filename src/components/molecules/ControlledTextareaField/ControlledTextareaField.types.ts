@@ -23,4 +23,6 @@ export interface ControlledTextareaFieldProps<T extends FieldValues> {
   className?: string;
   /** Custom className for the textarea element */
   textareaClassName?: string;
+  /** Grows with the text between the textarea's min and max height */
+  autoGrow?: boolean;
 }
