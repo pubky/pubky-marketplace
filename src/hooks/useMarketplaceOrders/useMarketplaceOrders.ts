@@ -341,7 +341,7 @@ async function publishReviewRecord(
     if (withheld !== null) {
       // A double-blind window holds the review back: it is saved and publishes at release.
       toast({
-        description: pendingReviewMessage(reviewerRole, withheld.releaseAt, copy),
+        description: pendingReviewMessage(reviewerRole, withheld.releaseAt, copy, 'toast'),
       });
       return;
     }

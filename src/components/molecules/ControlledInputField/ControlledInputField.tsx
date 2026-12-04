@@ -63,7 +63,6 @@ export function ControlledInputField<T extends FieldValues>({
           className={className ?? 'mb-0'}
           inputClassName={inputClassName}
           type={type}
-          inputMode={decimal ? 'decimal' : undefined}
           autoComplete={autoComplete}
           dataCy={dataCy}
           aria-required={markRequired || undefined}

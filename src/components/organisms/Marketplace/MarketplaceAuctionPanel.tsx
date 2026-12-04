@@ -114,7 +114,10 @@ export function MarketplaceAuctionPanel({
                     <span className="font-semibold tabular-nums">
                       {formatDropCountdown(remainingMs, displayLocale)}
                     </span>
-                    <span className="text-muted-foreground"> · {formatDateTime(new Date(endsAt))}</span>
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {formatDateTime(new Date(endsAt), { locale: displayLocale })}
+                    </span>
                   </Typography>
                 ) : (
                   <Typography as="p" className="text-sm leading-5 font-semibold">
@@ -125,7 +128,7 @@ export function MarketplaceAuctionPanel({
             )}
             {auctionPhase === 'ended' && endsAt && (
               <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-                {formatDateTime(new Date(endsAt))}
+                {formatDateTime(new Date(endsAt), { locale: displayLocale })}
               </Typography>
             )}
             {auctionPhase === 'ended' && (
@@ -179,7 +182,7 @@ export function MarketplaceAuctionPanel({
                       : ui('amountNotRecorded')}
                     <span className="text-sm leading-5 font-medium text-muted-foreground">
                       {' '}
-                      · {formatDateTime(new Date(bid.createdAt), { includeSeconds: true })}
+                      · {formatDateTime(new Date(bid.createdAt), { includeSeconds: true, locale: displayLocale })}
                     </span>
                   </span>
                 </li>

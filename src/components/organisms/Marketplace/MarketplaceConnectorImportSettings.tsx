@@ -225,7 +225,6 @@ export function MarketplaceConnectorImportSettings({
                       value={displayDecimal(field.value, separator)}
                       onChange={(event) => field.onChange(readDecimal(event.target.value, separator))}
                       theme="outline"
-                      inputMode="decimal"
                       autoComplete="off"
                       aria-invalid={fieldState.error ? true : undefined}
                     />

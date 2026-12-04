@@ -2784,7 +2784,12 @@
     "watchingSeller": "Memantau penjual",
     "watchThisSeller": "Pantau penjual ini",
     "browseSimilar": "Jelajahi barang serupa",
-    "titleTeaser": "Cuplikan {title}"
+    "titleTeaser": "Cuplikan {title}",
+    "archiveSoldOut": "Semua unit telah dipesan dan dibayar. Arsip di bawah menunjukkan hasil akhirnya.",
+    "archiveClosed": "Periode penjualan berakhir menurut waktu server sebelum stok habis.",
+    "archiveCancelled": "Penjual membatalkan rilis ini. Pesanan baru tidak diterima. Pesanan yang sudah dibayar mengikuti prosedur pembatalan dan pengembalian dana seperti biasa.",
+    "archiveWindowOpenEnd": "{start} → sampai stok habis atau penjual membatalkan rilis",
+    "archiveWindowDates": "{start} → {end}"
   },
   "MarketplaceDrops": {
     "market": "Pasar",
@@ -3596,7 +3601,6 @@
     "payingWithPaykitWillUnlockOnItsOwnAs": "Opsi pembayaran melalui Paykit akan aktif kembali secara otomatis setelah layanan tersedia. Anda tidak perlu memuat ulang halaman.",
     "openstreetmapContributors": "© Kontributor OpenStreetMap",
     "bitcoinCheckoutDoesNotSupportBitkit26Yet": "Checkout Bitcoin belum mendukung Bitkit 2.6",
-    "thisSellerShipsThroughTheirOwnOnlineStoreIf": "Penjual ini mengirim pesanan melalui toko online miliknya. Jika Anda mencentang kotak ini, layanan Pubky Market akan mendekripsi alamat Anda dan mengirimkannya ke toko agar pesanan dapat disiapkan dan dikirim tanpa menunggu penjual. Layanan dapat membaca salinan ini. Salinan yang dienkripsi khusus untuk penjual hanya dapat dibaca oleh penjual. Layanan mengirimkan nama, alamat, dan nomor telepon Anda (jika diberikan). Email dan ID Pubky Anda tidak dikirim. Layanan menghapus salinannya setelah toko menerima pesanan atau saat pesanan berakhir. Layanan tidak dapat menghapus salinan yang disimpan toko. Jika kotak ini dibiarkan kosong, tidak ada data yang dikirim ke toko. Penjual akan menyalin alamat Anda dari Pubky, sehingga prosesnya mungkin lebih lama.",
     "theSellerChangedTheirDeliveryKey": "Penjual mengganti kunci pengirimannya",
     "onlyContinueIfTheSellerToldYouTheySet": "Lanjutkan hanya jika penjual sudah memberi tahu Anda bahwa mereka menyiapkan perangkat baru atau mengganti kunci. Jika perubahan ini tidak Anda duga, batalkan dan konfirmasikan kepada penjual melalui pesan terlebih dahulu.",
     "selectCarrier": "Pilih kurir",
@@ -3799,7 +3803,7 @@
     "messagesAboutSellingArenTAvailableHere2": "Pesan tentang penjualan tidak tersedia di sini",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Penjualan di toko ini ditangani oleh penjualnya sendiri. Hanya penjual tersebut yang dapat mengakses percakapan penjualan, sehingga Anda tidak dapat membaca atau membalas percakapan ini.",
     "noMessageInboxIsSetUpHereSoSomeone": "Kotak masuk belum disiapkan di sini. Orang yang belum pernah Anda ajak berkirim pesan mungkin baru melihat pesan Anda saat membuka percakapan ini.",
-    "shareAddressWithStore": "Kirim alamat pengiriman saya ke {shopDomain} agar pesanan ini dapat dikirim dari toko tersebut",
+    "storeConsentLanguageNote": "Teks persetujuan ini ditampilkan dalam bahasa Inggris. Jika Anda setuju, nomor versinya akan disimpan bersama pesanan Anda.",
     "namedPrivateSellerNotice": "{sellerName} adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini.",
     "privateSellerSaleTerms": "Penjual ini adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini. Anda membeli langsung dari penjual. Synonym menyediakan perangkat lunak, bukan pihak dalam transaksi jual beli, dan tidak terlibat dalam sengketa."
   },
@@ -4048,7 +4052,9 @@
     "refundCapOrder": "Jumlah pengembalian dana tidak boleh melebihi total pesanan.",
     "refundCapPaypal": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dikembalikan oleh PayPal.",
     "refundCapRemaining": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dicatat.",
-    "flatShippingPrice": "{decimals, plural, =0 {Masukkan jumlah dalam {currency} berupa bilangan bulat lebih dari nol tanpa pemisah ribuan.} other {Masukkan jumlah dalam {currency} lebih dari nol dengan maksimal # angka di belakang koma dan tanpa pemisah ribuan.}}"
+    "flatShippingPrice": "{decimals, plural, =0 {Masukkan jumlah dalam {currency} berupa bilangan bulat lebih dari nol tanpa pemisah ribuan.} other {Masukkan jumlah dalam {currency} lebih dari nol dengan maksimal # angka di belakang koma dan tanpa pemisah ribuan.}}",
+    "returnAmountInvalid": "Masukkan jumlah yang valid untuk pengembalian barang.",
+    "returnAmountCap": "Jumlah yang diminta melebihi total pesanan."
   },
   "ActivityLabels": {
     "message_received": "Pesan pasar baru",
@@ -4763,7 +4769,11 @@
     "reviewBuyerUntil": "Ulasan Anda tersimpan dan akan diterbitkan saat penjual memberikan ulasan atau pada {date}.",
     "reviewSellerUntil": "Ulasan Anda tersimpan dan akan diterbitkan saat pembeli memberikan ulasan atau pada {date}.",
     "reviewPublished": "{count, plural, one {Ulasan diterbitkan ke homeserver Anda beserta bukti pembeliannya.} other {# ulasan diterbitkan ke homeserver Anda beserta bukti pembeliannya.}}",
-    "reviewPublishFailed": "Ulasan Anda tersimpan, tetapi catatan publik gagal diterbitkan ke homeserver Anda. Penerbitan akan dicoba lagi saat pesanan Anda dimuat berikutnya."
+    "reviewPublishFailed": "Ulasan Anda tersimpan, tetapi catatan publik gagal diterbitkan ke homeserver Anda. Penerbitan akan dicoba lagi saat pesanan Anda dimuat berikutnya.",
+    "reviewBuyerPendingWait": "Ulasan akan diterbitkan setelah penjual memberikan ulasan.",
+    "reviewSellerPendingWait": "Ulasan akan diterbitkan setelah pembeli memberikan ulasan.",
+    "reviewBuyerPendingUntil": "Ulasan akan diterbitkan saat penjual memberikan ulasan atau pada {date}.",
+    "reviewSellerPendingUntil": "Ulasan akan diterbitkan saat pembeli memberikan ulasan atau pada {date}."
   },
   "ModerationDecision": {
     "heading": "Keputusan moderasi",

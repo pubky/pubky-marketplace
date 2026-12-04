@@ -57,6 +57,15 @@ describe.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])('order action dialogs in %s'
       await user.click(confirm);
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(messages.Validation.selectCarrier);
     }
+    if (button === 'requestReturn') {
+      const amount = within(dialog).getByDisplayValue('137,00');
+      await user.clear(amount);
+      await user.type(amount, '12,345');
+      expect(await within(dialog).findByText(messages.Validation.returnAmountInvalid)).toBeVisible();
+      await user.clear(amount);
+      await user.type(amount, '138,00');
+      expect(await within(dialog).findByText(messages.Validation.returnAmountCap)).toBeVisible();
+    }
     if (button === 'leaveReview') {
       const translate = createTranslator({ locale, messages });
       const itemRating = within(dialog).getByRole('radiogroup', {

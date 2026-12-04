@@ -477,7 +477,7 @@ describe('MarketplaceOrderActions a review the double-blind window withholds', (
     renderActions();
 
     expect(await screen.findByTestId('own-review-pending')).toHaveTextContent(
-      'Publishes when the seller reviews, or on Nov 1, 2026',
+      /^Publishes when the seller reviews, or on Nov 1, 2026$/,
     );
     expect(screen.getByTestId('own-review-status')).not.toHaveTextContent(/publication status will appear/);
   });
@@ -490,7 +490,7 @@ describe('MarketplaceOrderActions a review the double-blind window withholds', (
     render(<MarketplaceOrderActions order={order} isBuyer={false} canEditReview={true} actOnOrder={vi.fn()} />);
 
     expect(await screen.findByTestId('own-review-pending')).toHaveTextContent(
-      'Publishes when the buyer reviews, or on Nov 1, 2026',
+      /^Publishes when the buyer reviews, or on Nov 1, 2026$/,
     );
   });
 

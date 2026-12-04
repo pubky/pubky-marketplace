@@ -139,17 +139,3 @@ export function parseDropAggregateId(aggregateId: string): { sellerPubky: string
  */
 export const DROP_NO_FAKE_PROMISE =
   'This page never shows fake queues, fake stock, or fake demand — every state comes from the transaction service or is labeled an estimate.';
-
-/** Final-state labels for the archive view — honest copy, no euphemisms. */
-export const DROP_ENDED_LABELS: Record<'ended_sold_out' | 'ended_closed' | 'ended_cancelled', string> = {
-  ended_sold_out: 'Sold out',
-  ended_closed: 'Ended',
-  ended_cancelled: 'Cancelled by seller',
-};
-
-export const DROP_ENDED_DESCRIPTIONS: Record<'ended_sold_out' | 'ended_closed' | 'ended_cancelled', string> = {
-  ended_sold_out: 'Every unit was claimed and paid. The archive below is the final state.',
-  ended_closed: 'The window closed on server time before the quantity sold out.',
-  ended_cancelled:
-    'The seller cancelled this drop. New checkouts are refused; any already-paid orders follow the normal cancellation and refund process.',
-};

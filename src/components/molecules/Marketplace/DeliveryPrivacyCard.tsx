@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { SellerDeliveryKeyStatus } from '@/application/commerce/delivery-keys';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -29,6 +29,7 @@ export type DeliveryPrivacyCardProps = {
 /** Get Paid, Delivery privacy: create, publish and rotate the seller's delivery key. */
 export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, onPublish }: DeliveryPrivacyCardProps) {
   const labels = useTranslations('MarketplaceUiLabels');
+  const locale = useLocale();
   const ui = useTranslations('DeliveryPrivacyCard');
   const [confirming, setConfirming] = useState(false);
   const local = status?.local ?? null;
@@ -71,7 +72,7 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
               {formatDeliveryKeyFingerprint(local.keyId)}
             </Typography>
             <Typography as="p" className="text-muted-foreground">
-              {ui('created')} {new Date(local.createdAt).toLocaleDateString()} {ui('onThisDevice')}
+              {ui('created')} {new Date(local.createdAt).toLocaleDateString(locale)} {ui('onThisDevice')}
             </Typography>
             {status?.publication === 'different' && (
               <Typography as="p" className="text-muted-foreground">

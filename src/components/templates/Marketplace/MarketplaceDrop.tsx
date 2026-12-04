@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Archive, ArrowLeft, Bell, CalendarClock, Search, ShieldCheck, Store, Users } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { APP_ROUTES, getMarketplaceDropRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -15,7 +15,6 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { withPublicPath } from '@/config/base-path';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCommerceShopFollow } from '@/hooks/useCommerceShopFollow/useCommerceShopFollow';
-import { DROP_ENDED_DESCRIPTIONS, DROP_ENDED_LABELS } from '@/hooks/useMarketplaceDrop/drop-display';
 import { useMarketplaceDrop } from '@/hooks/useMarketplaceDrop/useMarketplaceDrop';
 import { useMarketplaceDropClaim } from '@/hooks/useMarketplaceDropClaim/useMarketplaceDropClaim';
 import { useMarketplaceFirstMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
@@ -44,6 +43,12 @@ const DISPLAY_STATE_BADGES: Record<string, { label: string; variant: 'default' |
   ended_cancelled: { label: 'cancelledBySeller', variant: 'outline' },
 };
 
+const ARCHIVE_DESCRIPTION = {
+  ended_sold_out: 'archiveSoldOut',
+  ended_closed: 'archiveClosed',
+  ended_cancelled: 'archiveCancelled',
+} as const;
+
 /**
  * The shopper drop page (drops design, "The shopper experience"). Every
  * state renders from ONE derivation (`displayState`), which itself comes
@@ -55,6 +60,7 @@ const DISPLAY_STATE_BADGES: Record<string, { label: string; variant: 'default' |
 export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
   const productText = useTranslations('ProductCopy');
   const labels = useTranslations('MarketplaceUiLabels');
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceDrop');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -257,10 +263,10 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
         <section aria-label={ui('dropArchive')} className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
           <Heading level={2} size="md" className="flex items-center gap-2">
             <Archive className="size-5 text-muted-foreground" />
-            {DROP_ENDED_LABELS[state as keyof typeof DROP_ENDED_LABELS]}
+            {labels(stateBadge.label)}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {DROP_ENDED_DESCRIPTIONS[state as keyof typeof DROP_ENDED_DESCRIPTIONS]}
+            {ui(ARCHIVE_DESCRIPTION[state])}
           </Typography>
           <SettingsSectionContent>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -268,9 +274,14 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
               <ArchiveFact label={ui('perBuyerLimit')} value={String(projection.perBuyerLimit)} />
               <ArchiveFact
                 label={ui('window')}
-                value={`${formatDateTime(new Date(projection.startsAt))}${
-                  projection.endsAt ? ` → ${formatDateTime(new Date(projection.endsAt))}` : ' → sold out / cancelled'
-                }`}
+                value={
+                  projection.endsAt
+                    ? ui('archiveWindowDates', {
+                        start: formatDateTime(new Date(projection.startsAt), { locale }),
+                        end: formatDateTime(new Date(projection.endsAt), { locale }),
+                      })
+                    : ui('archiveWindowOpenEnd', { start: formatDateTime(new Date(projection.startsAt), { locale }) })
+                }
               />
             </div>
             <Typography as="p" className="text-xs text-muted-foreground">

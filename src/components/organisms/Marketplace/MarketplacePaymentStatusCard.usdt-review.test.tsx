@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, type RenderOptions, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as intl from 'next-intl';
+import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceAdapterMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -103,9 +104,30 @@ function reviewFixtures(
   return { order, payment };
 }
 
+function abandonedFixtures(
+  basis: 'seller_unresponsive' | 'seller_attestation' | null,
+  orderOverrides: Partial<ReturnType<typeof createOrderFixture>> = {},
+) {
+  const { order } = createUsdtOrderFixture('final', {
+    state: 'cancelled',
+    receiptId: null,
+    paymentFinality: null,
+    cancellationReason: 'closed after manual review',
+    ...orderOverrides,
+  });
+  const payment = createPaymentFixture('expired', {
+    adapter: 'paykit',
+    reviewReason: 'amount_mismatch',
+    resolutionOutcome: 'abandoned',
+    resolutionBasis: basis,
+  });
+  return { order, payment };
+}
+
 function renderCard(
   { order, payment }: ReturnType<typeof reviewFixtures>,
   { isBuyer = false, onPaymentChanged = vi.fn(), adapterMode = 'transaction-service' as CommerceAdapterMode } = {},
+  wrapper?: RenderOptions['wrapper'],
 ) {
   auth.currentUserPubky = isBuyer ? order.buyerPubky : order.sellerPubky;
   return render(
@@ -117,6 +139,7 @@ function renderCard(
       advancePayment={async () => false}
       onPaymentChanged={onPaymentChanged}
     />,
+    { wrapper },
   );
 }
 
@@ -163,22 +186,39 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
       const actual = await vi.importActual<typeof intl>('next-intl');
       const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
       const language = vi.spyOn(intl, 'useLocale').mockReturnValue(locale);
+      const wrapper = ({ children }: PropsWithChildren) => (
+        <intl.NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+          {children}
+        </intl.NextIntlClientProvider>
+      );
+      const text = actual.createTranslator({ locale, messages, namespace: 'PaymentDetails' });
+      const expectLocalizedClaim = (element: HTMLElement, expected: string) => {
+        expect(element).toHaveTextContent(expected);
+        expect(element).not.toHaveTextContent(falseClaim);
+        expect(element).not.toHaveTextContent(/verified on Arbitrum|confirmed on Arbitrum/i);
+        if (locale !== 'en-US')
+          expect(element).not.toHaveTextContent(/the buyer|the seller|your (?:USDT )?payment|the provider/i);
+      };
       try {
+        const buyer = renderCard(reviewFixtures(), { isBuyer: true }, wrapper);
+        expectLocalizedClaim(screen.getByTestId('payment-manual-review-copy'), messages.PaymentDetails.buyerMismatch);
+        buyer.unmount();
+        for (const basis of ['seller_unresponsive', 'seller_attestation', null] as const) {
+          for (const isBuyer of [true, false]) {
+            const closed = renderCard(abandonedFixtures(basis), { isBuyer }, wrapper);
+            expectLocalizedClaim(
+              screen.getByTestId('payment-review-abandoned'),
+              text(isBuyer ? 'abandonedBuyer' : 'abandonedSeller', { basis: basis ?? 'other' }),
+            );
+            expectLocalizedClaim(
+              screen.getByTestId('usdt-phase-copy'),
+              isBuyer ? messages.PaymentDetails.buyer_abandoned : messages.PaymentDetails.seller_abandoned,
+            );
+            closed.unmount();
+          }
+        }
         for (const destination of [false, true]) {
-          const { order, payment } = reviewFixtures({ destination });
-          auth.currentUserPubky = order.sellerPubky;
-          const view = render(
-            <intl.NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-              <MarketplacePaymentStatusCard
-                order={order}
-                payment={payment}
-                isBuyer={false}
-                adapterMode="transaction-service"
-                advancePayment={async () => false}
-                onPaymentChanged={vi.fn()}
-              />
-            </intl.NextIntlClientProvider>,
-          );
+          const view = renderCard(reviewFixtures({ destination }), { isBuyer: false }, wrapper);
           await userEvent
             .setup()
             .selectOptions(screen.getByLabelText(messages.MarketplaceUsdtPaymentReview.outcome), 'refunded');
@@ -387,26 +427,6 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
 });
 
 describe('MarketplacePaymentStatusCard: a USDT review that ended abandoned', () => {
-  function abandonedFixtures(
-    basis: 'seller_unresponsive' | 'seller_attestation' | null,
-    orderOverrides: Partial<ReturnType<typeof createOrderFixture>> = {},
-  ) {
-    const { order } = createUsdtOrderFixture('final', {
-      state: 'cancelled',
-      receiptId: null,
-      paymentFinality: null,
-      cancellationReason: 'closed after manual review',
-      ...orderOverrides,
-    });
-    const payment = createPaymentFixture('expired', {
-      adapter: 'paykit',
-      reviewReason: 'amount_mismatch',
-      resolutionOutcome: 'abandoned',
-      resolutionBasis: basis,
-    });
-    return { order, payment };
-  }
-
   it.each([true, false])('says the money arrived and is owed back, never that it is awaited (buyer: %s)', (isBuyer) => {
     renderCard(abandonedFixtures('seller_unresponsive'), { isBuyer });
 

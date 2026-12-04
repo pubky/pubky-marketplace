@@ -205,7 +205,6 @@ export function MarketplaceInventoryImportSettings({
                   value={displayDecimal(field.value, separator)}
                   onChange={(event) => field.onChange(readDecimal(event.target.value, separator))}
                   theme="outline"
-                  inputMode="decimal"
                   aria-invalid={fieldState.error ? true : undefined}
                 />
                 <FieldError message={fieldState.error?.message} />

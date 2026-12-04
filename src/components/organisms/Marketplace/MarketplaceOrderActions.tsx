@@ -15,7 +15,6 @@ import { useMarketplaceOrderAction } from '@/hooks/useMarketplaceOrderAction/use
 import type { MarketplaceOrderActionData } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 import {
   buyerReviewFormValues,
-  majorToMinor,
   paypalRefundedMinor,
 } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 import { usePickupOrderActions } from '@/hooks/usePickupOrderActions/usePickupOrderActions';
@@ -59,6 +58,7 @@ import { MarketplaceReviewFields } from '@/organisms/Marketplace/MarketplaceRevi
 import { MarketplaceReviewRemovalCheck } from '@/organisms/Marketplace/MarketplaceReviewRemovalCheck';
 import { MarketplaceShippingLabelDialog } from '@/organisms/Marketplace/MarketplaceShippingLabelDialog';
 import { MarketplaceTrackingDialog } from '@/organisms/Marketplace/MarketplaceTrackingDialog';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 
 // Paykit cannot withdraw a request Bitkit already shows, so it stays payable after the cancel.
@@ -244,12 +244,10 @@ export function MarketplaceOrderActions({
   const usdtRefundAddress = isUsdt ? (order.refundDestination?.address ?? null) : null;
   const awaitingUsdtRefundAddress = isUsdt && canRecordRefund && usdtRefundAddress === null;
   const refundAmountValue = useWatch({ control: action.form.control, name: 'amount' });
+  const refundAmountMinor =
+    isUsdt && actionType === 'refund' ? parseMajorAmountToMinor(refundAmountValue, refundEntry.exponent) : null;
   const usdtRefundAmount =
-    isUsdt &&
-    actionType === 'refund' &&
-    new RegExp(`^\\d+(?:\\.\\d{1,${Math.max(refundEntry.exponent, 1)}})?$`).test(refundAmountValue)
-      ? formatUsdtRefundAmount(order, majorToMinor(refundAmountValue, refundEntry.exponent), { locale: displayLocale })
-      : null;
+    refundAmountMinor === null ? null : formatUsdtRefundAmount(order, refundAmountMinor, { locale: displayLocale });
   const amountLabel = ui('amountUnitlabel', {
     unitLabel: String((actionType === 'refund' ? refundEntry : returnEntry).unitLabel),
   });
@@ -545,10 +543,15 @@ export function MarketplaceOrderActions({
         <div className="mt-2 grid gap-1 text-xs text-muted-foreground" data-testid="own-review-status">
           {awaitingRelease !== null && !allOwnReviewsRemoved && (
             <p data-testid="own-review-pending">
-              {pendingReviewMessage(isBuyer ? 'buyer' : 'seller', awaitingRelease.releaseAt, {
-                locale: displayLocale,
-                text: flow,
-              })}
+              {pendingReviewMessage(
+                isBuyer ? 'buyer' : 'seller',
+                awaitingRelease.releaseAt,
+                {
+                  locale: displayLocale,
+                  text: flow,
+                },
+                'status',
+              )}
             </p>
           )}
           {ownReviews

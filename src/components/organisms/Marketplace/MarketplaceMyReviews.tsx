@@ -161,7 +161,7 @@ export function MarketplaceMyReviews({ orders = [], className }: { orders?: Mark
                   className="text-xs text-muted-foreground"
                   data-cy="marketplace-my-review-pending-note"
                 >
-                  {pendingReviewMessage(held.reviewerRole, held.releaseAt, { locale, text: flow })}
+                  {pendingReviewMessage(held.reviewerRole, held.releaseAt, { locale, text: flow }, 'status')}
                 </Typography>
                 <div>
                   <Button

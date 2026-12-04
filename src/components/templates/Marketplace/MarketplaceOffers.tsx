@@ -159,14 +159,14 @@ export function MarketplaceOffers() {
                       </div>
                       {offerIsOpen(offer.state) && (
                         <Typography as="p" className="mt-4 text-sm text-muted-foreground">
-                          {ui('offerExpires')} {formatDateTime(new Date(offer.expiresAt))}
+                          {ui('offerExpires')} {formatDateTime(new Date(offer.expiresAt), { locale: displayLocale })}
                         </Typography>
                       )}
                       {offer.award && offer.state === 'accepted' && offer.buyerPubky === currentUserPubky && (
                         <Typography as="p" className="mt-2 text-sm text-brand">
                           {ui('acceptedOffer')} {formatCommerceMoney(offer.award.unitPrice, displayLocale)}{' '}
                           {ui('eachQuantity')} {offer.award.quantity} {ui('buyBy')}{' '}
-                          {formatDateTime(new Date(offer.award.convertBy))}
+                          {formatDateTime(new Date(offer.award.convertBy), { locale: displayLocale })}
                         </Typography>
                       )}
                       {offer.state === 'accepted' &&
@@ -183,7 +183,8 @@ export function MarketplaceOffers() {
                         offer.award?.state === 'active' &&
                         offer.award.convertBy && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            {ui('buyerCheckoutWindowCloses')} {formatDateTime(new Date(offer.award.convertBy))}
+                            {ui('buyerCheckoutWindowCloses')}{' '}
+                            {formatDateTime(new Date(offer.award.convertBy), { locale: displayLocale })}
                           </Typography>
                         )}
                       {convertedAward && (

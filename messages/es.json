@@ -2784,7 +2784,12 @@
     "watchingSeller": "Siguiendo al vendedor",
     "watchThisSeller": "Seguir a este vendedor",
     "browseSimilar": "Buscar similares",
-    "titleTeaser": "Avance de {title}"
+    "titleTeaser": "Avance de {title}",
+    "archiveSoldOut": "Se reservaron y pagaron todas las unidades. El archivo que aparece a continuación muestra el resultado final.",
+    "archiveClosed": "El plazo terminó según la hora del servidor antes de que se agotaran las existencias.",
+    "archiveCancelled": "El vendedor canceló este lanzamiento. Ya no se aceptan pedidos nuevos. Los pedidos ya pagados siguen el proceso habitual de cancelación y reembolso.",
+    "archiveWindowOpenEnd": "{start} → hasta que se agoten las existencias o el vendedor cancele el lanzamiento",
+    "archiveWindowDates": "{start} → {end}"
   },
   "MarketplaceDrops": {
     "market": "Mercado",
@@ -3596,7 +3601,6 @@
     "payingWithPaykitWillUnlockOnItsOwnAs": "Podrás pagar con Paykit en cuanto vuelva a estar disponible. No hace falta que recargues la página.",
     "openstreetmapContributors": "© Colaboradores de OpenStreetMap",
     "bitcoinCheckoutDoesNotSupportBitkit26Yet": "El pago en bitcoin aún no es compatible con Bitkit 2.6",
-    "thisSellerShipsThroughTheirOwnOnlineStoreIf": "Este vendedor hace los envíos a través de su propia tienda en línea. Si marcas esta casilla, el servicio Pubky Market descifra tu dirección y la envía a la tienda para que pueda preparar y enviar el pedido sin esperar al vendedor. El servicio puede leer esta copia. Solo el vendedor puede leer la copia cifrada para él. El servicio envía tu nombre, tu dirección y tu número de teléfono (si lo has facilitado). No envía tu correo electrónico ni tu ID de Pubky. El servicio borra su copia en cuanto la tienda recibe el pedido o cuando termina el pedido. No puede borrar la copia que conserva la tienda. Si dejas la casilla sin marcar, no se envía nada a la tienda. El vendedor copia tu dirección desde Pubky, lo que puede tardar más.",
     "theSellerChangedTheirDeliveryKey": "El vendedor cambió su clave de entrega",
     "onlyContinueIfTheSellerToldYouTheySet": "Continúa solo si el vendedor te ha dicho que ha configurado un dispositivo nuevo o que ha cambiado su clave. Si no esperabas este cambio, cancela y escríbele primero para confirmarlo.",
     "selectCarrier": "Selecciona el transportista",
@@ -3799,7 +3803,7 @@
     "messagesAboutSellingArenTAvailableHere2": "Los mensajes sobre la venta no están disponibles aquí",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Las ventas de esta tienda las gestiona su vendedor. Solo él tiene acceso a las conversaciones sobre sus ventas, por lo que no puedes leer ni escribir en este hilo.",
     "noMessageInboxIsSetUpHereSoSomeone": "Aquí no hay un buzón configurado. Si nunca has hablado con la otra persona, puede que no vea el mensaje hasta que abra este chat.",
-    "shareAddressWithStore": "Enviar mi dirección de entrega a {shopDomain} para que la tienda pueda enviar este pedido",
+    "storeConsentLanguageNote": "Este texto de consentimiento está en inglés. Si aceptas, el número de versión se guardará con tu pedido.",
     "namedPrivateSellerNotice": "{sellerName} vende como particular. Los derechos de los consumidores de la UE y del Reino Unido aplicables a las compras a empresas, como el derecho de desistimiento de 14 días, no se aplican a esta venta.",
     "privateSellerSaleTerms": "Este vendedor vende como particular. Los derechos de los consumidores de la UE y del Reino Unido aplicables a las compras a empresas, como el derecho de desistimiento de 14 días, no se aplican a esta venta. Le compras directamente al vendedor. Synonym proporciona el software, no es parte de la compraventa ni interviene en disputas."
   },
@@ -4048,7 +4052,9 @@
     "refundCapOrder": "Introduce un reembolso que no supere el total del pedido.",
     "refundCapPaypal": "Introduce un reembolso que no supere el importe que PayPal aún no ha reembolsado.",
     "refundCapRemaining": "Introduce un reembolso que no supere el importe que falta por registrar.",
-    "flatShippingPrice": "{decimals, plural, =0 {Introduce un importe entero en {currency} mayor que cero, sin separador de miles.} other {Introduce un importe en {currency} mayor que cero, con un máximo de # decimales y sin separador de miles.}}"
+    "flatShippingPrice": "{decimals, plural, =0 {Introduce un importe entero en {currency} mayor que cero, sin separador de miles.} other {Introduce un importe en {currency} mayor que cero, con un máximo de # decimales y sin separador de miles.}}",
+    "returnAmountInvalid": "Introduce un importe válido para la devolución.",
+    "returnAmountCap": "El importe solicitado supera el total del pedido."
   },
   "ActivityLabels": {
     "message_received": "Nuevo mensaje del mercado",
@@ -4763,7 +4769,11 @@
     "reviewBuyerUntil": "Tu reseña se ha guardado. Se publicará cuando el vendedor deje la suya o el {date}.",
     "reviewSellerUntil": "Tu reseña se ha guardado. Se publicará cuando el comprador deje la suya o el {date}.",
     "reviewPublished": "{count, plural, one {Reseña publicada en tu homeserver con su comprobante de compra.} other {# reseñas publicadas en tu homeserver con sus comprobantes de compra.}}",
-    "reviewPublishFailed": "Tu reseña se ha guardado, pero no se pudo publicar el registro público en tu homeserver. Se volverá a intentar cuando se carguen tus pedidos."
+    "reviewPublishFailed": "Tu reseña se ha guardado, pero no se pudo publicar el registro público en tu homeserver. Se volverá a intentar cuando se carguen tus pedidos.",
+    "reviewBuyerPendingWait": "Se publicará cuando el vendedor deje su reseña.",
+    "reviewSellerPendingWait": "Se publicará cuando el comprador deje su reseña.",
+    "reviewBuyerPendingUntil": "Se publicará cuando el vendedor deje su reseña o el {date}.",
+    "reviewSellerPendingUntil": "Se publicará cuando el comprador deje su reseña o el {date}."
   },
   "ModerationDecision": {
     "heading": "Decisión de moderación",

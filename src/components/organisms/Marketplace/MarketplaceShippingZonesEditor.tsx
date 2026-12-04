@@ -150,7 +150,6 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                           <Input
                             theme="dashed"
                             id={`${rateId}-amount`}
-                            inputMode="decimal"
                             value={displayDecimal(rate.amount, separator)}
                             placeholder={displayDecimal(example, separator)}
                             onChange={(event) =>
@@ -168,7 +167,6 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                           <Input
                             theme="dashed"
                             id={`${rateId}-additional`}
-                            inputMode="decimal"
                             value={displayDecimal(rate.additionalAmount, separator)}
                             placeholder={displayDecimal(example, separator)}
                             onChange={(event) =>

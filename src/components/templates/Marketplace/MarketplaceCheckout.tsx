@@ -766,7 +766,9 @@ function MarketplaceCartCheckout() {
               {showPaying
                 ? ui('reviewYourItemsAndPaymentStatus')
                 : isOfferCheckout && offerEligible && award
-                  ? ui('checkoutWindowClosesValue1', { value1: String(formatDateTime(new Date(award.convertBy))) })
+                  ? ui('checkoutWindowClosesValue1', {
+                      value1: formatDateTime(new Date(award.convertBy), { locale: displayLocale }),
+                    })
                   : ui('deliveryAndPayment', { count: checkout.orderCount })}
             </Typography>
           </div>

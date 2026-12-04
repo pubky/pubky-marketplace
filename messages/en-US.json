@@ -2784,7 +2784,12 @@
     "watchingSeller": "Watching seller",
     "watchThisSeller": "Watch this seller",
     "browseSimilar": "Browse similar",
-    "titleTeaser": "{title} teaser"
+    "titleTeaser": "{title} teaser",
+    "archiveSoldOut": "Every unit was claimed and paid. The archive below is the final state.",
+    "archiveClosed": "The window closed on server time before the quantity sold out.",
+    "archiveCancelled": "The seller cancelled this drop. New checkouts are refused; any already-paid orders follow the normal cancellation and refund process.",
+    "archiveWindowOpenEnd": "{start} → sold out / cancelled",
+    "archiveWindowDates": "{start} → {end}"
   },
   "MarketplaceDrops": {
     "market": "Market",
@@ -3596,7 +3601,6 @@
     "payingWithPaykitWillUnlockOnItsOwnAs": "Paying with Paykit will unlock on its own as soon as Paykit is back. You do not need to reload.",
     "openstreetmapContributors": "© OpenStreetMap contributors",
     "bitcoinCheckoutDoesNotSupportBitkit26Yet": "Bitcoin checkout does not support Bitkit 2.6 yet",
-    "thisSellerShipsThroughTheirOwnOnlineStoreIf": "This seller ships through their own online store. If you tick this, the Pubky Market service decrypts your address and sends it to that store, so the order can be made and shipped without waiting for the seller. Unlike the copy sealed to the seller, the service can read this one. It sends your name, address and phone number (if you gave one), not your email or your Pubky ID. The service deletes its copy once the store has the order, or when the order ends. It cannot delete the copy the store keeps. If you leave it off, nothing goes to the store: the seller copies your address from Pubky, which can take longer.",
     "theSellerChangedTheirDeliveryKey": "The seller changed their delivery key",
     "onlyContinueIfTheSellerToldYouTheySet": "Only continue if the seller told you they set up a new device or rotated their key. If you did not expect this, cancel and ask the seller through a message first.",
     "selectCarrier": "Select carrier",
@@ -3799,7 +3803,7 @@
     "messagesAboutSellingArenTAvailableHere2": "Messages about selling aren't available here",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "This store sells through its own seller. Conversations about selling on this store stay with the seller, so you can't read or write this thread.",
     "noMessageInboxIsSetUpHereSoSomeone": "No message inbox is set up here, so someone you have not chatted with may not notice your message until they open this chat.",
-    "shareAddressWithStore": "Send my shipping address to {shopDomain} so this order can ship from there",
+    "storeConsentLanguageNote": "This consent is in English. If you agree, its version number is saved with your order.",
     "namedPrivateSellerNotice": "{sellerName} is a private individual. EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply.",
     "privateSellerSaleTerms": "This seller is a private individual, so EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply. You buy from the seller, not Synonym. Synonym provides the software, isn’t a party to the sale and has no role in disputes."
   },
@@ -4048,7 +4052,9 @@
     "refundCapOrder": "Enter a refund up to the order total.",
     "refundCapPaypal": "Enter a refund up to the amount PayPal has not refunded.",
     "refundCapRemaining": "Enter a refund up to the amount not yet recorded.",
-    "flatShippingPrice": "{decimals, plural, =0 {Enter a whole {currency} amount above zero, without thousands separators.} other {Enter a {currency} amount above zero with at most # decimal places, without thousands separators.}}"
+    "flatShippingPrice": "{decimals, plural, =0 {Enter a whole {currency} amount above zero, without thousands separators.} other {Enter a {currency} amount above zero with at most # decimal places, without thousands separators.}}",
+    "returnAmountInvalid": "Enter a valid amount for the return.",
+    "returnAmountCap": "The requested amount exceeds the order total."
   },
   "ActivityLabels": {
     "message_received": "New market message",
@@ -4763,7 +4769,11 @@
     "reviewBuyerUntil": "Your review is saved. Publishes when the seller reviews, or on {date}.",
     "reviewSellerUntil": "Your review is saved. Publishes when the buyer reviews, or on {date}.",
     "reviewPublished": "{count, plural, one {Review published to your homeserver with its purchase attestation.} other {# reviews published to your homeserver with their purchase attestations.}}",
-    "reviewPublishFailed": "Your review was saved, but publishing the public record to your homeserver failed. It will retry when your orders next load."
+    "reviewPublishFailed": "Your review was saved, but publishing the public record to your homeserver failed. It will retry when your orders next load.",
+    "reviewBuyerPendingWait": "Publishes when the seller reviews",
+    "reviewSellerPendingWait": "Publishes when the buyer reviews",
+    "reviewBuyerPendingUntil": "Publishes when the seller reviews, or on {date}",
+    "reviewSellerPendingUntil": "Publishes when the buyer reviews, or on {date}"
   },
   "ModerationDecision": {
     "heading": "Moderation decision",

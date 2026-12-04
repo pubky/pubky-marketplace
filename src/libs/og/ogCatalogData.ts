@@ -56,21 +56,42 @@ export async function fetchMarketplaceCatalogForSsr(): Promise<MarketplaceCatalo
  * renders with the pubky fallback instead of holding up the catalog HTML.
  * One page caps the fan-out at `NEXUS_LISTINGS_PER_PAGE` sellers.
  *
- * The first read from a cold process (the `next build` prerender, a fresh
- * serverless instance) resolves the seller and its homeserver through PKARR and,
- * since `@synonymdev/pubky` 0.16, reads the homeserver's `/info` before the
- * record itself: four sequential round trips, one more than 0.11. 800 ms no
- * longer covered that path, so every seller timed out and the prerendered
- * catalog shipped without shop names until its first revalidation. Later reads
- * reuse those lookups and finish in a few hundred milliseconds.
+ * A cold read resolves PKARR, reads the homeserver's /info and then shop.json.
+ * Three seconds lets that sequence finish without holding up the page indefinitely.
  */
 export const CATALOG_SHOP_FETCH_TIMEOUT_MS = 3_000;
 
+// Only the first catalog page uses this cache. Keep at most one page of sellers per process.
+const sellerShops = new Map<string, { read: ReturnType<typeof fetchShopForMetadata>; expiresAt: number }>();
+
+async function readCatalogShop(seller: string) {
+  const now = Date.now();
+  const cached = sellerShops.get(seller);
+  if (cached && cached.expiresAt > now) return cached.read;
+
+  sellerShops.delete(seller);
+  if (sellerShops.size >= NEXUS_LISTINGS_PER_PAGE) {
+    const oldest = sellerShops.keys().next().value;
+    if (oldest !== undefined) sellerShops.delete(oldest);
+  }
+  const entry = {
+    read: fetchShopForMetadata(seller, { timeoutMs: CATALOG_SHOP_FETCH_TIMEOUT_MS }),
+    expiresAt: now + OG_COMMERCE_REVALIDATE * 1000,
+  };
+  sellerShops.set(seller, entry);
+  let found = false;
+  try {
+    const result = await entry.read;
+    found = result.kind === 'found';
+    return result;
+  } finally {
+    if (!found && sellerShops.get(seller) === entry) sellerShops.delete(seller);
+  }
+}
+
 async function fetchShopsForCatalogSellers(listings: MarketplaceCatalogItem[]): Promise<CommerceShopRecord[]> {
   const sellers = [...new Set(listings.map((listing) => listing.sellerId))];
-  const settled = await Promise.allSettled(
-    sellers.map((seller) => fetchShopForMetadata(seller, { timeoutMs: CATALOG_SHOP_FETCH_TIMEOUT_MS })),
-  );
+  const settled = await Promise.allSettled(sellers.map(readCatalogShop));
   return settled.flatMap((result) => {
     if (result.status !== 'fulfilled' || result.value.kind !== 'found') return [];
     return [result.value.record];

@@ -125,11 +125,15 @@ describe('pendingReviewMessage', () => {
       locale: 'tr',
       text: createTranslator({ locale: 'tr', messages: turkish.CommerceFlow as Record<string, string> }),
     };
-    expect(pendingReviewMessage('buyer', '2026-11-01T23:30:00.000Z', copy)).toBe(
+    expect(pendingReviewMessage('buyer', '2026-11-01T23:30:00.000Z', copy, 'toast')).toBe(
       'Değerlendirmeniz kaydedildi. Satıcı değerlendirme yaptığında veya 1 Kas 2026 tarihinde yayımlanacak.',
     );
-    expect(pendingReviewMessage('seller', null, copy)).toBe(
+    expect(pendingReviewMessage('seller', null, copy, 'toast')).toBe(
       'Değerlendirmeniz kaydedildi. Alıcı değerlendirme yaptığında yayımlanacak.',
     );
+    expect(pendingReviewMessage('buyer', '2026-11-01T23:30:00.000Z', copy, 'status')).toBe(
+      'Satıcı değerlendirme yaptığında veya 1 Kas 2026 tarihinde yayımlanacak.',
+    );
+    expect(pendingReviewMessage('seller', null, copy, 'status')).toBe('Alıcı değerlendirme yaptığında yayımlanacak.');
   });
 });

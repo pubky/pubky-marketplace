@@ -81,6 +81,7 @@ it.each([false, true])(
       </NextIntlClientProvider>,
     );
     const input = screen.getByDisplayValue('4,25');
+    expect(input).not.toHaveAttribute('inputmode');
     fireEvent.change(input, { target: { value: '7,90' } });
     expect(input).toHaveValue('7,90');
     expect(screen.getByRole('status')).toHaveTextContent('790');

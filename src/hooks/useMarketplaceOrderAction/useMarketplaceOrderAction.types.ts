@@ -11,6 +11,7 @@ import {
   unreviewedListings,
 } from '@/libs/commerce/order-reviews';
 import { isArbitrumTxHash, USDT_REFUND_VALIDATION } from '@/libs/commerce/usdt-refund';
+import { minorToMajorString, parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 
 const REVIEW_STARS = /^[1-5]$/;
 
@@ -109,27 +110,36 @@ export type MarketplaceRefundCap = {
   exponent: number;
 };
 
-export function majorToMinor(amount: string, exponent: number): number {
-  return Math.round(Number(amount) * 10 ** exponent);
-}
-
 export function formatOrderMajor(total: MarketplaceRefundCap): string {
-  return (total.amountMinor / 10 ** total.exponent).toFixed(Math.max(0, total.exponent));
+  return minorToMajorString(total.amountMinor, total.exponent);
 }
 
 /**
- * Same action schema, plus the service rules for `refund.record_external`.
+ * A return request uses the merchandise total in the order's units. The service's refund cap can use a different asset.
  * The entered amount is what has not been recorded yet: the whole refund,
  * or what was refunded outside PayPal after PayPal refunds (`refundedMinor`).
  * The recorded total, `refundedMinor` plus the entry, must be positive and
  * at most the cap.
  */
 export function marketplaceOrderActionSchemaFor(
-  total: MarketplaceRefundCap,
+  refundCap: MarketplaceRefundCap,
+  returnCap: MarketplaceRefundCap,
   refundedMinor = 0,
   rail: 'paypal' | 'usdt' | 'bitcoin' | 'other' = 'other',
 ) {
   return marketplaceOrderActionSchema.superRefine((data, context) => {
+    if (data.action === 'return') {
+      const amountMinor = parseMajorAmountToMinor(data.amount, returnCap.exponent);
+      if (amountMinor === null || amountMinor <= 0) {
+        context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid amount for the return.' });
+      } else if (amountMinor > returnCap.amountMinor) {
+        context.addIssue({
+          code: 'custom',
+          path: ['amount'],
+          message: 'The requested amount exceeds the order total.',
+        });
+      }
+    }
     if (data.action !== 'refund') return;
     // A USDT refund is recorded with the Arbitrum transaction hash, which the
     // service checks as `0x` + 64 hex; any other rail takes free evidence.
@@ -145,20 +155,16 @@ export function marketplaceOrderActionSchemaFor(
       context.addIssue({ code: 'custom', path: ['transactionId'], message: 'Transaction evidence is required.' });
     }
     if (!/^\d+(?:\.\d{1,6})?$/.test(data.amount)) return;
-    if (!new RegExp(`^\\d+(?:\\.\\d{1,${Math.max(total.exponent, 2)}})?$`).test(data.amount)) {
-      context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid refund amount.' });
-      return;
-    }
-    if (total.exponent === 0 && !/^\d+$/.test(data.amount)) {
+    if (refundCap.exponent === 0 && data.amount.includes('.')) {
       context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a whole number.' });
       return;
     }
-    const amountMinor = majorToMinor(data.amount, total.exponent);
-    if (refundedMinor === 0 && amountMinor <= 0) {
+    const amountMinor = parseMajorAmountToMinor(data.amount, refundCap.exponent);
+    if (amountMinor === null || (refundedMinor === 0 && amountMinor === 0)) {
       context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid refund amount.' });
       return;
     }
-    if (!Number.isSafeInteger(amountMinor) || refundedMinor + amountMinor > total.amountMinor) {
+    if (amountMinor > refundCap.amountMinor - refundedMinor) {
       context.addIssue({
         code: 'custom',
         path: ['amount'],

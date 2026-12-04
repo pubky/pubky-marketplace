@@ -229,7 +229,10 @@ export function DropClaimPanel({
                       {claimDeadline && (
                         <Typography as="p" className="text-right text-xs text-muted-foreground">
                           {ui('completePaymentBy')}{' '}
-                          {new Date(claimDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                          {new Date(claimDeadline).toLocaleTimeString(displayLocale, {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
                         </Typography>
                       )}
                     </div>

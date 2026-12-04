@@ -135,9 +135,10 @@ export function pendingReviewMessage(
   reviewerRole: 'buyer' | 'seller',
   releaseAt: string | null,
   copy: CommerceFlowContext,
+  usage: 'status' | 'toast',
 ): string {
-  if (releaseAt === null) return copy.text(reviewerRole === 'buyer' ? 'reviewBuyerWait' : 'reviewSellerWait');
-  return copy.text(reviewerRole === 'buyer' ? 'reviewBuyerUntil' : 'reviewSellerUntil', {
-    date: formatReviewDate(releaseAt, copy.locale),
-  });
+  const role = reviewerRole === 'buyer' ? 'reviewBuyer' : 'reviewSeller';
+  const prefix = usage === 'status' ? `${role}Pending` : role;
+  if (releaseAt === null) return copy.text(`${prefix}Wait`);
+  return copy.text(`${prefix}Until`, { date: formatReviewDate(releaseAt, copy.locale) });
 }

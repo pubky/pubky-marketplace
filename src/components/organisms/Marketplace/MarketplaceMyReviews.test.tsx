@@ -287,9 +287,7 @@ describe('MarketplaceMyReviews', () => {
       expect(within(card).getByText('The belt, too.')).toBeInTheDocument();
       expect(within(card).getAllByText('Pending')).toHaveLength(2);
       expect(within(card).getAllByText('View listing')).toHaveLength(2);
-      expect(
-        within(card).getByText('Your review is saved. Publishes when the seller reviews, or on Nov 1, 2026.'),
-      ).toBeInTheDocument();
+      expect(within(card).getByText('Publishes when the seller reviews, or on Nov 1, 2026')).toBeInTheDocument();
     });
 
     it('mirrors the wording for a seller', async () => {
@@ -297,9 +295,7 @@ describe('MarketplaceMyReviews', () => {
 
       render(<MarketplaceMyReviews orders={[order]} />);
 
-      expect(
-        await screen.findByText('Your review is saved. Publishes when the buyer reviews, or on Nov 1, 2026.'),
-      ).toBeInTheDocument();
+      expect(await screen.findByText('Publishes when the buyer reviews, or on Nov 1, 2026')).toBeInTheDocument();
     });
 
     it('drops the date when the service named none', async () => {
@@ -307,7 +303,7 @@ describe('MarketplaceMyReviews', () => {
 
       render(<MarketplaceMyReviews orders={[order]} />);
 
-      expect(await screen.findByText('Your review is saved. Publishes when the seller reviews.')).toBeInTheDocument();
+      expect(await screen.findByText('Publishes when the seller reviews')).toBeInTheDocument();
     });
 
     it('lists a pending card next to the published ones', async () => {

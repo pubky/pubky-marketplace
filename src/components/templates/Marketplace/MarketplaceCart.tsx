@@ -127,7 +127,7 @@ export function MarketplaceCart() {
                                   {formatCommerceMoney(award.merchandiseTotal, displayLocale)}
                                 </Typography>
                                 <Typography as="p" className="text-sm text-muted-foreground">
-                                  {ui('buyBy')} {formatDateTime(new Date(award.convertBy))}
+                                  {ui('buyBy')} {formatDateTime(new Date(award.convertBy), { locale: displayLocale })}
                                 </Typography>
                               </>
                             )}

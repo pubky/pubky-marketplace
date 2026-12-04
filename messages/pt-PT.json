@@ -2784,7 +2784,12 @@
     "watchingSeller": "A seguir o vendedor",
     "watchThisSeller": "Acompanhar este vendedor",
     "browseSimilar": "Ver produtos semelhantes",
-    "titleTeaser": "Pré-visualização de {title}"
+    "titleTeaser": "Pré-visualização de {title}",
+    "archiveSoldOut": "Todas as unidades foram reservadas e pagas. O arquivo abaixo mostra o resultado final.",
+    "archiveClosed": "O prazo terminou à hora indicada pelo servidor antes de o stock se esgotar.",
+    "archiveCancelled": "O vendedor cancelou este lançamento. Já não é possível fazer encomendas. As encomendas já pagas seguem o processo habitual de cancelamento e reembolso.",
+    "archiveWindowOpenEnd": "{start} → até esgotar o stock ou o vendedor cancelar",
+    "archiveWindowDates": "{start} → {end}"
   },
   "MarketplaceDrops": {
     "market": "Mercado",
@@ -3596,7 +3601,6 @@
     "payingWithPaykitWillUnlockOnItsOwnAs": "Quando o Paykit voltar a estar disponível, poderá voltar a pagar com ele. Não precisa de atualizar a página.",
     "openstreetmapContributors": "© Colaboradores do OpenStreetMap",
     "bitcoinCheckoutDoesNotSupportBitkit26Yet": "Os pagamentos em bitcoin ainda não são compatíveis com o Bitkit 2.6",
-    "thisSellerShipsThroughTheirOwnOnlineStoreIf": "Este vendedor faz os envios através da sua própria loja online. Se assinalar esta opção, o serviço Pubky Market decifra a sua morada e envia-a para a loja, que pode preparar e expedir a encomenda sem esperar pelo vendedor. O serviço consegue ler esta cópia. A cópia cifrada para o vendedor só pode ser lida por ele. O serviço envia o seu nome, a sua morada e o número de telefone, caso o tenha indicado. O seu e-mail e o seu ID Pubky ficam de fora. O serviço apaga a sua cópia assim que a loja recebe a encomenda ou quando a encomenda termina. Não consegue apagar a cópia que a loja conserva. Se deixar a opção desmarcada, a loja não recebe nada. O vendedor copia a sua morada do Pubky, o que pode demorar mais tempo.",
     "theSellerChangedTheirDeliveryKey": "O vendedor alterou a sua chave de entrega",
     "onlyContinueIfTheSellerToldYouTheySet": "Só continue se o vendedor tiver informado que mudou de dispositivo ou substituiu a chave. Se não esperava esta alteração, cancele e fale primeiro com o vendedor por mensagem.",
     "selectCarrier": "Selecionar transportadora",
@@ -3799,7 +3803,7 @@
     "messagesAboutSellingArenTAvailableHere2": "As mensagens sobre a venda não estão disponíveis aqui.",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "As vendas desta loja são tratadas pelo próprio vendedor. Apenas ele tem acesso às conversas sobre as suas vendas. Não pode ler nem responder nesta conversa.",
     "noMessageInboxIsSetUpHereSoSomeone": "Não há uma caixa de entrada configurada. Se nunca conversou com a outra pessoa, ela poderá ver a sua mensagem só quando abrir esta conversa.",
-    "shareAddressWithStore": "Enviar a minha morada de entrega para {shopDomain} para que a loja possa expedir esta encomenda",
+    "storeConsentLanguageNote": "Este texto de consentimento está em inglês. Se concordar, o número da versão fica registado na sua encomenda.",
     "namedPrivateSellerNotice": "{sellerName} vende como particular. Os direitos dos consumidores da UE e do Reino Unido aplicáveis às compras a empresas, como o direito de desistir da compra no prazo de 14 dias, não se aplicam a esta venda.",
     "privateSellerSaleTerms": "Este vendedor vende como particular. Os direitos dos consumidores da UE e do Reino Unido aplicáveis às compras a empresas, como o direito de desistir da compra no prazo de 14 dias, não se aplicam a esta venda. A compra é feita diretamente ao vendedor. A Synonym fornece o software, não é parte na venda e não intervém em litígios."
   },
@@ -4048,7 +4052,9 @@
     "refundCapOrder": "Introduza um montante de reembolso até ao total da encomenda.",
     "refundCapPaypal": "Introduza um montante de reembolso até ao valor que o PayPal ainda não reembolsou.",
     "refundCapRemaining": "Introduza um montante de reembolso até ao valor que ainda não foi registado.",
-    "flatShippingPrice": "{decimals, plural, =0 {Introduza um valor inteiro em {currency} superior a zero, sem separador de milhares.} other {Introduza um valor em {currency} superior a zero, com até # casas decimais e sem separador de milhares.}}"
+    "flatShippingPrice": "{decimals, plural, =0 {Introduza um valor inteiro em {currency} superior a zero, sem separador de milhares.} other {Introduza um valor em {currency} superior a zero, com até # casas decimais e sem separador de milhares.}}",
+    "returnAmountInvalid": "Introduza um montante válido para a devolução.",
+    "returnAmountCap": "O montante pedido é superior ao total da encomenda."
   },
   "ActivityLabels": {
     "message_received": "Nova mensagem do mercado",
@@ -4763,7 +4769,11 @@
     "reviewBuyerUntil": "A sua avaliação foi guardada. Será publicada quando o vendedor enviar a dele ou a {date}.",
     "reviewSellerUntil": "A sua avaliação foi guardada. Será publicada quando o comprador enviar a dele ou a {date}.",
     "reviewPublished": "{count, plural, one {Avaliação publicada no seu homeserver com o comprovativo de compra.} other {# avaliações publicadas no seu homeserver com os comprovativos de compra.}}",
-    "reviewPublishFailed": "A sua avaliação foi guardada, mas não foi possível publicar o registo público no seu homeserver. Será feita uma nova tentativa da próxima vez que as suas encomendas forem carregadas."
+    "reviewPublishFailed": "A sua avaliação foi guardada, mas não foi possível publicar o registo público no seu homeserver. Será feita uma nova tentativa da próxima vez que as suas encomendas forem carregadas.",
+    "reviewBuyerPendingWait": "Será publicada quando o vendedor enviar a avaliação dele.",
+    "reviewSellerPendingWait": "Será publicada quando o comprador enviar a avaliação dele.",
+    "reviewBuyerPendingUntil": "Será publicada quando o vendedor enviar a avaliação dele ou a {date}.",
+    "reviewSellerPendingUntil": "Será publicada quando o comprador enviar a avaliação dele ou a {date}."
   },
   "ModerationDecision": {
     "heading": "Decisão de moderação",

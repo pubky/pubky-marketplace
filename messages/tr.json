@@ -2784,7 +2784,12 @@
     "watchingSeller": "Satıcı takip ediliyor",
     "watchThisSeller": "Satıcıyı takip et",
     "browseSimilar": "Benzerlerini görüntüle",
-    "titleTeaser": "{title} tanıtımı"
+    "titleTeaser": "{title} tanıtımı",
+    "archiveSoldOut": "Tüm ürünler ayrıldı ve ödemeleri yapıldı. Aşağıdaki arşiv nihai durumu gösterir.",
+    "archiveClosed": "Stok tükenmeden önce sunucu saatine göre satış süresi doldu.",
+    "archiveCancelled": "Satıcı bu satışı iptal etti. Yeni sipariş alınmıyor. Ödemesi yapılmış siparişlerde normal iptal ve ücret iadesi süreci geçerlidir.",
+    "archiveWindowOpenEnd": "{start} → stok tükenene veya satıcı satışı iptal edene kadar",
+    "archiveWindowDates": "{start} → {end}"
   },
   "MarketplaceDrops": {
     "market": "Pazar",
@@ -3596,7 +3601,6 @@
     "payingWithPaykitWillUnlockOnItsOwnAs": "Paykit yeniden kullanılabilir olduğunda ödeme seçeneği otomatik olarak açılır. Sayfayı yenilemeniz gerekmez.",
     "openstreetmapContributors": "© OpenStreetMap’e katkıda bulunanlar",
     "bitcoinCheckoutDoesNotSupportBitkit26Yet": "Bitcoin ödemeleri henüz Bitkit 2.6’yı desteklemiyor",
-    "thisSellerShipsThroughTheirOwnOnlineStoreIf": "Satıcı gönderileri kendi çevrimiçi mağazası üzerinden yapıyor. Bu kutuyu işaretlerseniz Pubky Market hizmeti adresinizin şifresini çözer ve adresi mağazaya gönderir. Böylece mağaza satıcıyı beklemeden siparişi hazırlayıp gönderebilir. Hizmet, yalnızca satıcının açabildiği şifreli kopyadan farklı olarak bu kopyayı okuyabilir. Mağazaya adınız, adresiniz ve verdiyseniz telefon numaranız gönderilir. E-posta adresiniz ve Pubky kimliğiniz gönderilmez. Mağaza siparişi aldığında veya sipariş sona erdiğinde hizmet kendi kopyasını siler. Mağazanın sakladığı kopyayı silemez. Kutuyu boş bırakırsanız mağazaya hiçbir şey gönderilmez. Satıcı adresinizi Pubky’den kopyalar ve bu daha uzun sürebilir.",
     "theSellerChangedTheirDeliveryKey": "Satıcı teslimat anahtarını değiştirdi",
     "onlyContinueIfTheSellerToldYouTheySet": "Yalnızca satıcı size yeni bir cihaz kurduğunu veya anahtarını yenilediğini söylediyse devam edin. Bu değişikliği beklemiyorsanız işlemi iptal edin ve önce satıcıya mesaj gönderin.",
     "selectCarrier": "Kargo firmasını seç",
@@ -3799,7 +3803,7 @@
     "messagesAboutSellingArenTAvailableHere2": "Satışla ilgili mesajlar burada mevcut değil.",
     "thisStoreSellsThroughItsOwnSellerConversationsAbout": "Bu mağazada satışları mağazanın kendi satıcısı yürütür. Satışlarla ilgili yazışmalar satıcıya aittir. Bu konuşmayı okuyamaz veya konuşmaya mesaj yazamazsınız.",
     "noMessageInboxIsSetUpHereSoSomeone": "Burada bir gelen kutusu ayarlanmadığı için daha önce yazışmadığınız biri bu sohbeti açana kadar mesajınızı fark etmeyebilir.",
-    "shareAddressWithStore": "Siparişimin bu mağazadan gönderilebilmesi için teslimat adresimi {shopDomain} ile paylaş",
+    "storeConsentLanguageNote": "Bu onay metni İngilizcedir. Onay verirseniz metnin sürüm numarası siparişinizle birlikte kaydedilir.",
     "namedPrivateSellerNotice": "{sellerName} bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir.",
     "privateSellerSaleTerms": "Bu satıcı bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir. Ürünü doğrudan satıcıdan satın alırsınız. Synonym yazılımı sağlar, satışın tarafı değildir ve uyuşmazlıklarda rol almaz."
   },
@@ -4048,7 +4052,9 @@
     "refundCapOrder": "İade tutarı sipariş toplamını aşamaz.",
     "refundCapPaypal": "İade tutarı, PayPal üzerinden henüz iade edilmemiş tutarı aşamaz.",
     "refundCapRemaining": "İade tutarı henüz kaydedilmemiş tutarı aşamaz.",
-    "flatShippingPrice": "{decimals, plural, =0 {{currency} cinsinden sıfırdan büyük bir tam sayı girin. Binlik ayırıcı kullanmayın.} other {{currency} cinsinden sıfırdan büyük bir tutar girin. En fazla # ondalık basamak kullanın ve binlik ayırıcı kullanmayın.}}"
+    "flatShippingPrice": "{decimals, plural, =0 {{currency} cinsinden sıfırdan büyük bir tam sayı girin. Binlik ayırıcı kullanmayın.} other {{currency} cinsinden sıfırdan büyük bir tutar girin. En fazla # ondalık basamak kullanın ve binlik ayırıcı kullanmayın.}}",
+    "returnAmountInvalid": "İade için geçerli bir tutar girin.",
+    "returnAmountCap": "Talep edilen tutar sipariş toplamını aşıyor."
   },
   "ActivityLabels": {
     "message_received": "Yeni pazar mesajı",
@@ -4763,7 +4769,11 @@
     "reviewBuyerUntil": "Değerlendirmeniz kaydedildi. Satıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak.",
     "reviewSellerUntil": "Değerlendirmeniz kaydedildi. Alıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak.",
     "reviewPublished": "{count, plural, one {Değerlendirme, satın alma belgesiyle birlikte homeserver’ınızda yayımlandı.} other {# değerlendirme, satın alma belgeleriyle birlikte homeserver’ınızda yayımlandı.}}",
-    "reviewPublishFailed": "Değerlendirmeniz kaydedildi ancak herkese açık kayıt homeserver’ınızda yayımlanamadı. Siparişleriniz bir sonraki yüklemede yeniden denenecek."
+    "reviewPublishFailed": "Değerlendirmeniz kaydedildi ancak herkese açık kayıt homeserver’ınızda yayımlanamadı. Siparişleriniz bir sonraki yüklemede yeniden denenecek.",
+    "reviewBuyerPendingWait": "Satıcı değerlendirme yaptığında yayımlanacak.",
+    "reviewSellerPendingWait": "Alıcı değerlendirme yaptığında yayımlanacak.",
+    "reviewBuyerPendingUntil": "Satıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak.",
+    "reviewSellerPendingUntil": "Alıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak."
   },
   "ModerationDecision": {
     "heading": "İçerik denetimi kararı",

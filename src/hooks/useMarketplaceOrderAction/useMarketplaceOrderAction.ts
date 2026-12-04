@@ -10,10 +10,10 @@ import { orderCommandPayloadIssues } from '@/libs/commerce/transaction-commands'
 import { isUsdtRefundOrder, normalizeArbitrumTxHash } from '@/libs/commerce/usdt-refund';
 import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import {
   formatOrderMajor,
-  majorToMinor,
   type MarketplaceOrderActionData,
   marketplaceOrderActionDefaults,
   marketplaceOrderActionSchemaFor,
@@ -39,7 +39,7 @@ export function useMarketplaceOrderAction(
         ? 'bitcoin'
         : 'other';
   const form = useForm<MarketplaceOrderActionData>({
-    resolver: useLocalizedFormResolver(marketplaceOrderActionSchemaFor(refundEntry, refundedMinor, rail)),
+    resolver: useLocalizedFormResolver(marketplaceOrderActionSchemaFor(refundEntry, returnEntry, refundedMinor, rail)),
     defaultValues: marketplaceOrderActionDefaults,
     mode: 'onChange',
   });
@@ -93,23 +93,29 @@ export function useMarketplaceOrderAction(
             ...(data.trackingNumber ? { trackingNumber: data.trackingNumber } : {}),
           });
           break;
-        case 'return':
+        case 'return': {
+          const amountMinor = parseMajorAmountToMinor(data.amount, returnEntry.exponent);
+          if (amountMinor === null) break;
           succeeded = await send('return.request', {
             reason: data.reason,
-            requestedAmountMinor: majorToMinor(data.amount, returnEntry.exponent),
+            requestedAmountMinor: amountMinor,
           });
           break;
-        case 'refund':
+        }
+        case 'refund': {
+          const amountMinor = parseMajorAmountToMinor(data.amount, refundEntry.exponent);
+          if (amountMinor === null) break;
           // The record replaces PayPal's running sum, so it carries the
           // recorded total, never below what PayPal already refunded.
           succeeded = await send('refund.record_external', {
-            amountMinor: refundedMinor + majorToMinor(data.amount, refundEntry.exponent),
+            amountMinor: refundedMinor + amountMinor,
             transactionId: isUsdt ? normalizeArbitrumTxHash(data.transactionId) : data.transactionId,
             // Named only from the cap the service projected: one that predates
             // the unit refuses a payload field it does not know.
             ...(order.refundCap ? { amountUnit: order.refundCap.unit } : {}),
           });
           break;
+        }
         case 'review':
           if (data.reviewItems.length > 0) {
             succeeded = await send('review.create', {

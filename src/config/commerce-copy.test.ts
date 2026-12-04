@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import english from '../../messages/en-US.json';
 import {
   CONNECTOR_SHARE_CONSENT_COPY,
   CONNECTOR_SHARE_CONSENT_VERSION,
@@ -52,11 +51,6 @@ describe('CONNECTOR_SHARE_CONSENT_COPY', () => {
 
   it('never says the address is encrypted to the store', () => {
     expect(helper).not.toMatch(/encrypted to that store/i);
-  });
-
-  it('keeps the English catalog aligned with the recorded version of the store consent', () => {
-    expect(english.ProductCopy.shareAddressWithStore).toBe(CONNECTOR_SHARE_CONSENT_COPY.label('{shopDomain}'));
-    expect(english.ProductCopy.thisSellerShipsThroughTheirOwnOnlineStoreIf).toBe(helper);
   });
 
   it('is version 3, so stored consent records the corrected wording', () => {

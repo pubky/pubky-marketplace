@@ -21,6 +21,17 @@ describe('localized price entry', () => {
 });
 
 describe('grouped and incomplete inputs', () => {
+  it.each([
+    ['pt-BR', '12.5', '12,5'],
+    ['en-US', '12,5', '12.5'],
+  ])('requires the selected separator and preserves typed punctuation in %s', (locale, other, local) => {
+    const separator = decimalMark(locale);
+    const invalid = readDecimal(other, separator);
+    expect(displayDecimal(invalid, separator)).toBe(other);
+    expect(parseMajorAmountToMinor(invalid, 2)).toBeNull();
+    expect(parseMajorAmountToMinor(readDecimal(local, separator), 2)).toBe(1250);
+  });
+
   it.each(['1.500', '1.234,56', '1.234.567,89', '4.,25', '1,,2'])(
     'keeps the editable value %s untouched and prevents ambiguous amounts in comma locales',
     (typed) => {

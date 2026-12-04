@@ -24,7 +24,11 @@ vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
 });
 
 describe('fetchMarketplaceCatalogForSsr', () => {
+  // Each test starts after the previous catalog cache window.
+  let now = Date.now();
   beforeEach(() => {
+    now += (OG_COMMERCE_REVALIDATE + 1) * 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     vi.mocked(getCommerceAdapterMode).mockReturnValue('transaction-service');
   });
 
@@ -56,6 +60,34 @@ describe('fetchMarketplaceCatalogForSsr', () => {
     expect(listings[0]?.listingId).toBe('boots_01');
     expect(shops).toHaveLength(1);
     expect(shops[0]?.name).toBe('Satoshi Vintage');
+  });
+
+  it('shares seller reads across concurrent and repeated page requests and refreshes after five minutes', async () => {
+    const listing = createNexusListingDetailsFixture();
+    let shopReads = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/v0/stream/listings')) return Response.json([listing]);
+      shopReads += 1;
+      return Response.json(createCommerceShopFixture({ name: 'Shop ' + shopReads }));
+    });
+    const [first, second] = await Promise.all([fetchMarketplaceCatalogForSsr(), fetchMarketplaceCatalogForSsr()]);
+    expect(first.shops[0]?.name).toBe('Shop 1');
+    expect(second.shops).toEqual(first.shops);
+    expect((await fetchMarketplaceCatalogForSsr()).shops).toEqual(first.shops);
+    expect(shopReads).toBe(1);
+    now += OG_COMMERCE_REVALIDATE * 1000;
+    expect((await fetchMarketplaceCatalogForSsr()).shops[0]?.name).toBe('Shop 2');
+  });
+
+  it('retries a seller whose previous catalog read was unavailable', async () => {
+    const listing = createNexusListingDetailsFixture();
+    let attempts = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/v0/stream/listings')) return Response.json([listing]);
+      return ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json(createCommerceShopFixture());
+    });
+    expect((await fetchMarketplaceCatalogForSsr()).shops).toEqual([]);
+    expect((await fetchMarketplaceCatalogForSsr()).shops[0]?.name).toBe('Satoshi Vintage');
   });
 
   it('skips Nexus in sandbox mode', async () => {
