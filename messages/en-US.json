@@ -3259,6 +3259,7 @@
     "theRecordIsOnYourHomeserverButService": "The record is on your homeserver, but service registration failed.",
     "dropRecordPublished": "Drop record published",
     "theSellerSignedAnnouncementIsOnYourHomeserver": "The seller-signed announcement is on your homeserver.",
+    "prepareFailed": "Could not prepare this drop for publishing.",
     "publishFailed": "Could not publish the drop to your homeserver. Please try again.",
     "onlyStoreSeller": "Sign in with this store's seller account to publish a drop.",
     "checkDropListings": "Check the listings selected for this drop and try again."

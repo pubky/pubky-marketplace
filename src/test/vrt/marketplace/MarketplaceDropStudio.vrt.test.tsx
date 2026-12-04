@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 import { renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
+import type { DropStudioData } from '@/hooks/useDropStudio/useDropStudio.types';
 import { DropStudioHome } from '@/organisms/Marketplace/DropStudioHome';
 
 const view = vi.hoisted(() => ({
@@ -12,7 +13,6 @@ const view = vi.hoisted(() => ({
   catalog: 'loaded' as 'loaded' | 'unavailable',
   projection: 'loaded' as 'loaded' | 'session-unavailable' | 'unavailable',
   publishStatus: { record: 'idle', sync: 'idle' } as { record: string; sync: string },
-  publishErrors: [] as string[],
   publishedDropId: null as string | null,
 }));
 
@@ -127,10 +127,12 @@ vi.mock('@/hooks/useOwnDrops/useOwnDrops', () => ({
 
 vi.mock('@/hooks/useDropStudio/useDropStudio', async () => {
   const { useForm } = await import('react-hook-form');
-  const { dropStudioDefaults: defaults } = await import('@/hooks/useDropStudio/useDropStudio.types');
+  const { dropStudioDefaults: defaults, dropStudioSchema } = await import('@/hooks/useDropStudio/useDropStudio.types');
+  const { useLocalizedFormResolver } = await import('@/i18n/useLocalizedFormResolver');
   return {
-    useDropStudio: () => ({
-      form: useForm({
+    useDropStudio: () => {
+      const form = useForm<DropStudioData>({
+        resolver: useLocalizedFormResolver(dropStudioSchema),
         defaultValues: view.filled
           ? {
               ...defaults,
@@ -144,19 +146,22 @@ vi.mock('@/hooks/useDropStudio/useDropStudio', async () => {
               stockDisplay: 'bands',
             }
           : defaults,
-      }),
-      listings: listingsFixture,
-      catalog: view.catalog,
-      retryCatalog: () => undefined,
-      isDurable: true,
-      registration: { item1: 'registered', item2: 'unregistered' },
-      registerListing: async () => undefined,
-      publishStatus: view.publishStatus,
-      publishErrors: view.publishErrors,
-      publishedDropId: view.publishedDropId,
-      publish: async () => undefined,
-      retrySync: async () => undefined,
-    }),
+      });
+      return {
+        form,
+        listings: listingsFixture,
+        catalog: view.catalog,
+        retryCatalog: () => undefined,
+        isDurable: true,
+        registration: { item1: 'registered', item2: 'unregistered' },
+        registerListing: async () => undefined,
+        publishStatus: view.publishStatus,
+        publishErrors: Object.values(form.formState.errors).flatMap((error) => (error.message ? [error.message] : [])),
+        publishedDropId: view.publishedDropId,
+        publish: form.handleSubmit(() => undefined),
+        retrySync: async () => undefined,
+      };
+    },
   };
 });
 
@@ -229,24 +234,26 @@ describe('Marketplace Drop Studio — visual regression', () => {
   });
 
   it('renders a failed publish with the required-fields summary at desktop viewport', async () => {
-    view.filled = false;
+    view.filled = true;
     view.catalog = 'loaded';
     view.projection = 'loaded';
     view.publishStatus = { record: 'idle', sync: 'idle' };
-    view.publishErrors = ['title:Enter a title.', 'listingIds:Select at least one listing.'];
     view.publishedDropId = null;
 
     installStableDatetimePlaceholderStyle();
-    const screen = await renderForVRT(<DropStudioHome />, { viewport: VRT_VIEWPORT_DESKTOP, disableHover: true });
+    const screen = await renderForVRT(<DropStudioHome />, { viewport: VRT_VIEWPORT_DESKTOP });
+    await screen.getByRole('checkbox', { name: 'Include Signed zine in the drop' }).click();
+    await screen.getByRole('textbox', { name: 'Drop title' }).fill('');
+    await screen.getByRole('textbox', { name: /Total quantity/ }).fill('');
+    await screen.getByRole('button', { name: 'Publish drop' }).click();
     await expect.element(screen.getByText('Required to publish')).toBeVisible();
     await expect.element(screen.getByRole('link', { name: 'Drop title' })).toBeVisible();
-    await expect.element(screen.getByRole('link', { name: 'Listings' })).toBeVisible();
-    screen.container.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
+    await expect.element(screen.getByRole('link', { name: 'Total quantity' })).toBeVisible();
+    screen.getByText('The drop record is not valid yet:').element().scrollIntoView({ block: 'center' });
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('drop-studio-publish-invalid-desktop');
-    view.publishErrors = [];
   });
 
   it('renders the hydrated picker at desktop viewport', async () => {
@@ -282,7 +289,6 @@ describe('Marketplace Drop Studio — visual regression', () => {
     view.catalog = 'loaded';
     view.projection = 'session-unavailable';
     view.publishStatus = { record: 'idle', sync: 'idle' };
-    view.publishErrors = [];
     view.publishedDropId = null;
 
     installStableDatetimePlaceholderStyle();
@@ -298,7 +304,6 @@ describe('Marketplace Drop Studio — visual regression', () => {
     view.catalog = 'loaded';
     view.projection = 'session-unavailable';
     view.publishStatus = { record: 'idle', sync: 'idle' };
-    view.publishErrors = [];
     view.publishedDropId = null;
 
     installStableDatetimePlaceholderStyle();
@@ -328,7 +333,6 @@ describe('Marketplace Drop Studio — visual regression', () => {
     view.catalog = 'loaded';
     view.projection = 'unavailable';
     view.publishStatus = { record: 'idle', sync: 'idle' };
-    view.publishErrors = [];
     view.publishedDropId = null;
 
     installStableDatetimePlaceholderStyle();
@@ -345,7 +349,6 @@ describe('Marketplace Drop Studio — visual regression', () => {
     view.catalog = 'loaded';
     view.projection = 'unavailable';
     view.publishStatus = { record: 'idle', sync: 'idle' };
-    view.publishErrors = [];
     view.publishedDropId = null;
 
     installStableDatetimePlaceholderStyle();

@@ -3259,6 +3259,7 @@
     "theRecordIsOnYourHomeserverButService": "Kayıt ana sunucunuzda ancak işlem hizmetine kaydedilemedi.",
     "dropRecordPublished": "Süreli satış kaydı yayımlandı",
     "theSellerSignedAnnouncementIsOnYourHomeserver": "Satıcının imzaladığı duyuru ana sunucunuzda.",
+    "prepareFailed": "Bu süreli satış yayıma hazırlanamadı.",
     "publishFailed": "Süreli satış homeserver’ınızda yayımlanamadı. Lütfen tekrar deneyin.",
     "onlyStoreSeller": "Süreli satış yayımlamak için bu mağazanın satıcı hesabıyla giriş yapın.",
     "checkDropListings": "Bu süreli satış için seçtiğiniz ilanları kontrol edip tekrar deneyin."

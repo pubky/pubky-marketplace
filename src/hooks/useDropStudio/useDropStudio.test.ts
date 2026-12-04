@@ -11,7 +11,7 @@ import { type DropStudioData, dropStudioSchema } from './useDropStudio.types';
 
 const SELLER = vi.hoisted(() => 'y'.repeat(52));
 
-const config = vi.hoisted(() => ({ mode: 'transaction-service' as string }));
+const config = vi.hoisted(() => ({ mode: 'transaction-service' as string, seller: 'y'.repeat(52) }));
 
 vi.mock('@/config/commerce', async () => {
   const actual = await vi.importActual<typeof import('@/config/commerce')>('@/config/commerce');
@@ -52,7 +52,7 @@ vi.mock('dexie-react-hooks', () => ({
 
 vi.mock('@/stores/auth/auth.store', () => ({
   useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
-    selector({ currentUserPubky: 'y'.repeat(52) }),
+    selector({ currentUserPubky: config.seller }),
 }));
 
 vi.mock('@/controllers/commerce/commerce', () => ({
@@ -222,6 +222,7 @@ describe('useDropStudio — two-truth publish state machine', () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     config.mode = 'transaction-service';
+    config.seller = SELLER;
     vi.mocked(CommerceController.getMarketplaceListingProjection).mockResolvedValue({
       aggregateId: `listing:${SELLER}_item1`,
       serverRevision: 1,
@@ -313,7 +314,7 @@ describe('useDropStudio — two-truth publish state machine', () => {
         .spyOn(intl, 'useTranslations')
         .mockImplementation((namespace) => actual.createTranslator({ locale, messages, namespace }));
       try {
-        const { result } = renderHook(() => useDropStudio());
+        const { result, rerender } = renderHook(() => useDropStudio());
         await fillValidForm(result.current.form);
         const expired = new AppError({
           category: ErrorCategory.Auth,
@@ -346,6 +347,16 @@ describe('useDropStudio — two-truth publish state machine', () => {
           await result.current.publish();
         });
         expect(result.current.publishErrors).toEqual([messages.useDropStudio.checkDropListings]);
+        expect(result.current.publishStatus).toEqual({ record: 'idle', sync: 'idle' });
+        config.seller = 'invalid-owner-key';
+        rerender();
+        act(() => result.current.form.setValue('listingIds', validFormData.listingIds));
+        await act(async () => {
+          await result.current.publish();
+        });
+        expect(messages.useDropStudio.prepareFailed).toBeTypeOf('string');
+        expect(result.current.publishErrors).toEqual([messages.useDropStudio.prepareFailed]);
+        expect(result.current.publishStatus).toEqual({ record: 'idle', sync: 'idle' });
         expect(CommerceController.publishDrop).toHaveBeenCalledTimes(3);
       } finally {
         translations.mockRestore();

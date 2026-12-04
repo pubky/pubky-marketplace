@@ -296,73 +296,57 @@ export const connectorAlertsSchema = z.object({
 
 export type ConnectionState = 'connected' | 'needs_attention' | 'connecting' | 'disconnected';
 
+type ConnectionHealthReason =
+  | { code: 'missingScopes'; values: { scopes: string } }
+  | { code: 'rejectedKeys' | 'webhookFailed' | 'problem'; values: { store: string } }
+  | { code: 'quarantinedOrders'; values: { count: number } };
+
 export type ConnectionHealth = {
   state: ConnectionState;
-  /** Why the connection needs attention, in seller copy; empty unless `needs_attention`. */
-  reasons: string[];
+  /** Diagnostics for the seller, translated when rendered. */
+  reasons: ConnectionHealthReason[];
   missingScopes: string[];
 };
 
-type HealthText = (key: string, values?: Record<string, string | number>) => string;
-
-/** `last_error.message` values the service sets (`webhook_registration_failed` and `credentials_rejected`). */
-export function connectorErrorCopy(
-  message: string | null | undefined,
-  provider: ConnectorProvider,
-  text?: HealthText,
-): string {
-  const store = CONNECTOR_PROVIDER_LABELS[provider];
-  if (message === 'credentials_rejected') {
-    return (
-      text?.('rejectedKeys', { store }) ??
-      `${store} rejected the saved keys. Replace them below, then install again and check the connection.`
-    );
+/** Maps the service's last_error.message to a seller-facing diagnostic. */
+function connectorErrorReason(connection: ConnectorConnection): ConnectionHealthReason {
+  const values = { store: CONNECTOR_PROVIDER_LABELS[connection.provider] };
+  switch (connection.lastError?.message) {
+    case 'credentials_rejected':
+      return { code: 'rejectedKeys', values };
+    case 'webhook_registration_failed':
+      return { code: 'webhookFailed', values };
+    default:
+      return { code: 'problem', values };
   }
-  if (message === 'webhook_registration_failed') {
-    return (
-      text?.('webhookFailed', { store }) ??
-      `Pubky could not register its updates with ${store}, so stock and tracking from the store may not arrive. Install the app again to retry.`
-    );
-  }
-  return (
-    text?.('problem', { store }) ??
-    `${store} reported a problem with this connection. Install again or replace the keys.`
-  );
 }
 
 /**
- * The health a seller sees for a connection, from the service's own status
- * (`draft`, `connected`, `needs_attention`, `error`) and its `missing_scopes`.
- * The service omits disconnected connections, so `disconnected` only arises for
- * one disconnected in this visit (`disconnectedLocally`).
+ * The seller's connection health from the listed status and, when available,
+ * missing permissions reported by the live store check. The service omits
+ * disconnected connections, so only a local disconnect has that state.
  */
 export function connectionHealth(
   connection: ConnectorConnection,
-  options: { disconnectedLocally?: boolean; text?: HealthText } = {},
+  options: { disconnectedLocally?: boolean; checkedMissingScopes?: string[] } = {},
 ): ConnectionHealth {
   if (options.disconnectedLocally) return { state: 'disconnected', reasons: [], missingScopes: [] };
   if (connection.status === 'draft') return { state: 'connecting', reasons: [], missingScopes: [] };
-  const reasons: string[] = [];
-  const missingScopes = connection.missingScopes;
-  if (connection.status === 'error') {
-    reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider, options.text));
-  } else if (connection.status === 'needs_attention') {
-    if (missingScopes.length > 0) {
-      const scopes = missingScopes.join(', ');
-      reasons.push(
-        options.text?.('missingScopes', { scopes }) ??
-          `Missing permissions: ${scopes}. Add them to the app and install it again.`,
-      );
-    } else {
-      reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider, options.text));
-    }
+  const reasons: ConnectionHealthReason[] = [];
+  const checkedScopes = options.checkedMissingScopes;
+  const missingScopes = checkedScopes?.length ? checkedScopes : connection.missingScopes;
+  if (checkedScopes?.length || (connection.status === 'needs_attention' && missingScopes.length > 0)) {
+    reasons.push({ code: 'missingScopes', values: { scopes: missingScopes.join(', ') } });
+  }
+  const listedWithoutScopes = connection.status === 'needs_attention' && connection.missingScopes.length === 0;
+  if (
+    connection.status === 'error' ||
+    (listedWithoutScopes && (connection.lastError?.message || reasons.length === 0))
+  ) {
+    reasons.push(connectorErrorReason(connection));
   }
   if (connection.pushes.quarantined > 0) {
-    const count = connection.pushes.quarantined;
-    reasons.push(
-      options.text?.('quarantinedOrders', { count }) ??
-        `${count} ${count === 1 ? 'order needs' : 'orders need'} your attention in Orders.`,
-    );
+    reasons.push({ code: 'quarantinedOrders', values: { count: connection.pushes.quarantined } });
   }
   return {
     state: reasons.length > 0 ? 'needs_attention' : 'connected',

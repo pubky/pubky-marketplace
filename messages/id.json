@@ -3259,6 +3259,7 @@
     "theRecordIsOnYourHomeserverButService": "Data sudah tersimpan di homeserver Anda, tetapi pendaftaran pada layanan gagal.",
     "dropRecordPublished": "Data rilis terbatas diterbitkan",
     "theSellerSignedAnnouncementIsOnYourHomeserver": "Pengumuman yang ditandatangani penjual sudah tersedia di homeserver Anda.",
+    "prepareFailed": "Rilis terbatas ini tidak dapat disiapkan untuk diterbitkan.",
     "publishFailed": "Rilis terbatas tidak dapat diterbitkan ke homeserver Anda. Silakan coba lagi.",
     "onlyStoreSeller": "Masuk dengan akun penjual toko ini untuk menerbitkan rilis terbatas.",
     "checkDropListings": "Periksa iklan yang dipilih untuk rilis terbatas ini, lalu coba lagi."

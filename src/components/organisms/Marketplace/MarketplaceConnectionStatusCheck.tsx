@@ -28,6 +28,7 @@ export function MarketplaceConnectionStatusCheck({
   storeLabel,
 }: MarketplaceConnectionStatusCheckProps) {
   const ui = useTranslations('MarketplaceConnectionStatusCheck');
+  const healthText = useTranslations('StoreConnectionHealth');
   const connection = result?.connection ?? null;
 
   if (phase === 'checking') {
@@ -78,8 +79,8 @@ export function MarketplaceConnectionStatusCheck({
               {ui('thisConnectionNeedsAttention')}
             </Typography>
             {result?.health?.reasons.map((reason) => (
-              <Typography as="p" key={reason} className="text-muted-foreground">
-                {reason}
+              <Typography as="p" key={reason.code} className="text-muted-foreground">
+                {healthText(reason.code, reason.values)}
               </Typography>
             ))}
             {result && result.health?.reasons.length === 0 && !result.catalogReadable && (

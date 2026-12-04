@@ -1,9 +1,11 @@
-import { render as renderElement, screen } from '@testing-library/react';
+import { fireEvent, render as renderElement, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { describe, expect, it, vi } from 'vitest';
+import { CommerceController } from '@/controllers/commerce/commerce';
+import { useDropStudio } from '@/hooks/useDropStudio/useDropStudio';
 import { type DropStudioData, dropStudioDefaults, dropStudioSchema } from '@/hooks/useDropStudio/useDropStudio.types';
 import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import english from '../../../../messages/en-US.json';
@@ -15,6 +17,40 @@ vi.mock('./DropStudioPreviewCard', () => ({
 }));
 
 vi.unmock('next-intl');
+
+vi.mock('@/config/commerce', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config/commerce')>()),
+  getCommerceAdapterMode: () => 'transaction-service',
+}));
+vi.mock('@/stores/auth/auth.store', () => ({
+  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
+    selector({ currentUserPubky: 'y'.repeat(52) }),
+}));
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: () => [
+    {
+      listing_id: 'item1',
+      state: 'active',
+      record: {
+        title: 'Numbered print',
+        media: [],
+        sale: { format: 'fixed_price', unitPrice: { amountMinor: 100, currency: 'USD', exponent: 2 } },
+      },
+    },
+  ],
+}));
+vi.mock('@/controllers/commerce/commerce', () => ({
+  CommerceController: {
+    refreshListingsBySeller: vi.fn(async () => undefined),
+    getMarketplaceListingProjection: vi.fn(async () => ({ aggregateId: 'listing:item1', serverRevision: 1 })),
+    publishDrop: vi.fn(),
+  },
+}));
+
+function ConnectedComposer() {
+  const studio = useDropStudio();
+  return <DropStudioComposer studio={studio} />;
+}
 
 function render(element: ReactElement, locale: 'en-US' | 'tr' = 'en-US') {
   return renderElement(
@@ -138,6 +174,35 @@ describe('DropStudioComposer publish guidance', () => {
       }
     },
   );
+
+  it('shows the current validation guidance after a failed homeserver request on the same composer', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    vi.mocked(CommerceController.publishDrop).mockRejectedValueOnce(new Error('503 Service Unavailable'));
+    const user = userEvent.setup();
+    render(<ConnectedComposer />);
+
+    const title = screen.getByLabelText('Drop title');
+    await user.type(title, 'Winter capsule');
+    await user.click(screen.getByRole('checkbox', { name: 'Include Numbered print in the drop' }));
+    fireEvent.change(screen.getByLabelText('Launch (your local time)'), { target: { value: '2099-01-01T10:00' } });
+    await user.type(screen.getByRole('textbox', { name: /Total quantity/ }), '5');
+    const publish = screen.getByRole('button', { name: 'Publish drop' });
+    await user.click(publish);
+    expect(await screen.findByText(english.useDropStudio.publishFailed)).toBeInTheDocument();
+    expect(screen.queryByText(english.DropStudioComposer.theDropRecordIsNotValidYet)).not.toBeInTheDocument();
+
+    await user.clear(title);
+    await user.click(publish);
+    expect(await screen.findByText(english.DropStudioComposer.theDropRecordIsNotValidYet)).toBeInTheDocument();
+    expect(screen.queryByText(english.useDropStudio.publishFailed)).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(title).toHaveAccessibleDescription('Give the drop a title.');
+    const link = screen.getByRole('link', { name: 'Drop title' });
+    expect(link).toHaveAttribute('href', '#title');
+    await user.click(link);
+    expect(title).toHaveFocus();
+    expect(CommerceController.publishDrop).toHaveBeenCalledTimes(1);
+  });
 
   it('reports successful registration when the scheduled badge is translated', () => {
     render(<Harness valid scheduled />, 'tr');

@@ -49,7 +49,6 @@ export function useStoreConnections() {
   const errorText = useTranslations('StoreConnectionErrors');
   const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useStoreConnections');
-  const healthText = useTranslations('StoreConnectionHealth');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const enabled = isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(currentUserPubky);
@@ -162,7 +161,7 @@ export function useStoreConnections() {
   };
 
   const rows: StoreConnectionRow[] = [
-    ...connections.map((connection) => ({ connection, health: connectionHealth(connection, { text: healthText }) })),
+    ...connections.map((connection) => ({ connection, health: connectionHealth(connection) })),
     ...disconnected.map((connection) => ({
       connection,
       health: connectionHealth(connection, { disconnectedLocally: true }),

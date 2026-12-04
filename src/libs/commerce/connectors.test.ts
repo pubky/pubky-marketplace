@@ -217,7 +217,7 @@ describe('connectionHealth', () => {
     );
     expect(health.state).toBe('needs_attention');
     expect(health.missingScopes).toEqual(['read_inventory', 'read_locations', 'read_fulfillments', 'write_orders']);
-    expect(health.reasons[0]).toContain('Missing permissions: read_inventory');
+    expect(health.reasons).toEqual([{ code: 'missingScopes', values: { scopes: health.missingScopes.join(', ') } }]);
   });
 
   it('says the webhooks could not be registered when no scope is missing', () => {
@@ -225,7 +225,18 @@ describe('connectionHealth', () => {
       connection({ status: 'needs_attention', lastError: { message: 'webhook_registration_failed', at: null } }),
     );
     expect(health.state).toBe('needs_attention');
-    expect(health.reasons[0]).toContain('could not register its updates with Shopify');
+    expect(health.reasons).toEqual([{ code: 'webhookFailed', values: { store: 'Shopify' } }]);
+  });
+
+  it('keeps a reported webhook failure alongside permissions found by the live check', () => {
+    const health = connectionHealth(
+      connection({ status: 'needs_attention', lastError: { message: 'webhook_registration_failed' } }),
+      { checkedMissingScopes: ['write_orders'] },
+    );
+    expect(health.reasons).toEqual([
+      { code: 'missingScopes', values: { scopes: 'write_orders' } },
+      { code: 'webhookFailed', values: { store: 'Shopify' } },
+    ]);
   });
 
   it('needs attention when the store rejected the keys', () => {
@@ -233,20 +244,18 @@ describe('connectionHealth', () => {
       connection({ status: 'error', lastError: { message: 'credentials_rejected', at: '2026-10-15T10:00:00.000Z' } }),
     );
     expect(health.state).toBe('needs_attention');
-    expect(health.reasons[0]).toBe(
-      'Shopify rejected the saved keys. Replace them below, then install again and check the connection.',
-    );
+    expect(health.reasons).toEqual([{ code: 'rejectedKeys', values: { store: 'Shopify' } }]);
   });
 
   it('counts quarantined orders as a reason', () => {
     const health = connectionHealth(connection({ pushes: { pending: 0, sending: 0, created: 4, quarantined: 2 } }));
     expect(health.state).toBe('needs_attention');
-    expect(health.reasons).toEqual(['2 orders need your attention in Orders.']);
+    expect(health.reasons).toEqual([{ code: 'quarantinedOrders', values: { count: 2 } }]);
   });
 
-  it('says one order, singular', () => {
+  it('reports a single quarantined order', () => {
     const health = connectionHealth(connection({ pushes: { pending: 0, sending: 0, created: 0, quarantined: 1 } }));
-    expect(health.reasons).toEqual(['1 order needs your attention in Orders.']);
+    expect(health.reasons).toEqual([{ code: 'quarantinedOrders', values: { count: 1 } }]);
   });
 
   it('is not finished while a draft', () => {

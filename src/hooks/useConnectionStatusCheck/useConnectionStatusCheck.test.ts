@@ -68,7 +68,9 @@ describe('useConnectionStatusCheck', () => {
     await act(async () => {
       expect(await result.current.run({ connectionId: 'c1', attempts: 1 })).toBe('attention');
     });
-    expect(result.current.result?.health?.reasons[0]).toContain('rejected the saved keys');
+    expect(result.current.result?.health?.reasons).toEqual([
+      { code: 'rejectedKeys', values: { store: 'WooCommerce' } },
+    ]);
   });
 
   it('keeps looking while the connection is pending, then settles when it connects', async () => {

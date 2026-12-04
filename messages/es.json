@@ -3259,6 +3259,7 @@
     "theRecordIsOnYourHomeserverButService": "El registro se ha guardado en tu servidor personal, pero no se ha podido dar de alta en el servicio.",
     "dropRecordPublished": "Registro del lanzamiento publicado",
     "theSellerSignedAnnouncementIsOnYourHomeserver": "El anuncio firmado por el vendedor está en tu servidor personal.",
+    "prepareFailed": "No se ha podido preparar este lanzamiento para su publicación.",
     "publishFailed": "No se ha podido publicar el lanzamiento en tu homeserver. Vuelve a intentarlo.",
     "onlyStoreSeller": "Para publicar un lanzamiento, inicia sesión con la cuenta de vendedor de esta tienda.",
     "checkDropListings": "Revisa los anuncios seleccionados para este lanzamiento y vuelve a intentarlo."
@@ -3315,9 +3316,9 @@
     "listingRemovedBeforeCheckout": "Este anuncio se ha retirado. No se ha reservado ningún artículo."
   },
   "useMarketplaceDropClaim": {
-    "claimed": "Reclamado",
-    "reservedContinueCheckoutToPay": "Reserva realizada. Continúa con la compra para pagar.",
-    "reservedWhileYouPayContinueCheckoutByValue1": "El artículo queda reservado mientras pagas. Continúa con la compra antes de {value1}."
+    "claimed": "Producto reservado",
+    "reservedContinueCheckoutToPay": "Continúa con la compra para pagar.",
+    "reservedWhileYouPayContinueCheckoutByValue1": "Hora límite para pagar: {value1}."
   },
   "useMarketplaceInventory": {
     "listingRelisted": "Anuncio publicado de nuevo",

@@ -3259,6 +3259,7 @@
     "theRecordIsOnYourHomeserverButService": "O registo está no homeserver, mas não foi possível registá-lo no serviço.",
     "dropRecordPublished": "Registo do lançamento publicado",
     "theSellerSignedAnnouncementIsOnYourHomeserver": "O anúncio assinado pelo vendedor está no seu homeserver.",
+    "prepareFailed": "Não foi possível preparar este lançamento para publicação.",
     "publishFailed": "Não foi possível publicar o lançamento no seu homeserver. Tente novamente.",
     "onlyStoreSeller": "Para publicar um lançamento, inicie sessão com a conta de vendedor desta loja.",
     "checkDropListings": "Verifique os anúncios selecionados para este lançamento e tente novamente."
@@ -3315,9 +3316,9 @@
     "listingRemovedBeforeCheckout": "Este anúncio foi removido. Nenhum artigo foi reservado."
   },
   "useMarketplaceDropClaim": {
-    "claimed": "Reservado",
-    "reservedContinueCheckoutToPay": "Reservado. Continue a compra para pagar.",
-    "reservedWhileYouPayContinueCheckoutByValue1": "O produto está reservado enquanto paga. Continue a compra até {value1}."
+    "claimed": "Produto reservado",
+    "reservedContinueCheckoutToPay": "Continue a compra para pagar.",
+    "reservedWhileYouPayContinueCheckoutByValue1": "Prazo para pagamento: {value1}."
   },
   "useMarketplaceInventory": {
     "listingRelisted": "Anúncio novamente à venda",
@@ -4793,7 +4794,7 @@
     "digitalEmailedWithoutDate": "Enviado para {address}. Verifique a pasta de spam ou contacte o vendedor.",
     "digitalReleasedByYou": "Disponibilizou o conteúdo{hasDate, select, yes { a {date}} other {}}",
     "digitalDeliveredAutomatically": "Entrega automática",
-    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {primeiro acesso a {date} · } other {}}{count, plural, =1 {# acesso} other {# acessos}}",
+    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {primeiro acesso a {date} · } other {}}{count, plural, one {# acesso} other {# acessos}}",
     "digitalEvidenceUnopened": "{delivery} · ainda sem acessos",
     "digitalMarkedEmailed": "Marcado como enviado por e-mail{hasDate, select, yes { a {date}} other {}}",
     "digitalMarkedDelivered": "Marcado como entregue{hasDate, select, yes { a {date}} other {}}"
@@ -5264,6 +5265,6 @@
     "rejectedKeys": "A loja ({store}) rejeitou as chaves guardadas. Substitua-as abaixo, volte a instalar a aplicação e verifique a ligação.",
     "webhookFailed": "O Pubky não conseguiu registar a receção de atualizações da loja ({store}). Por isso, as atualizações de stock e de seguimento das encomendas podem não chegar. Volte a instalar a aplicação para tentar de novo.",
     "problem": "A loja ({store}) comunicou um problema com esta ligação. Volte a instalar a aplicação ou substitua as chaves.",
-    "quarantinedOrders": "{count, plural, =1 {# encomenda requer atenção na secção Encomendas.} other {# encomendas requerem atenção na secção Encomendas.}}"
+    "quarantinedOrders": "{count, plural, one {# encomenda requer atenção na secção Encomendas.} other {# encomendas requerem atenção na secção Encomendas.}}"
   }
 }

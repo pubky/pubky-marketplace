@@ -161,16 +161,17 @@ export function useDropStudio(): UseDropStudioResult {
 
   const publish = async (): Promise<void> => {
     if (!currentUserPubky || !isDurable) return;
+    setPublishStatus({ record: 'idle', sync: 'idle' });
+    setPublishErrors([]);
     await form.handleSubmit(
       async (data) => {
-        setPublishErrors([]);
         const built = buildDropRecord(currentUserPubky, data, listings);
         if (!built.ok) {
           Logger.warn('[useDropStudio] Drop record failed contract validation', {
             issues: built.issues.map(({ code, path, message }) => ({ code, path, message })),
           });
           const listingIssue = built.issues.some(({ path }) => path[0] === 'listingIds' || path[0] === 'media');
-          setPublishErrors([ui(listingIssue ? 'checkDropListings' : 'publishFailed')]);
+          setPublishErrors([ui(listingIssue ? 'checkDropListings' : 'prepareFailed')]);
           return;
         }
         setPublishStatus({ record: 'publishing', sync: 'idle' });

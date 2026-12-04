@@ -236,8 +236,8 @@ function ConnectionCard({
         {health.state === 'needs_attention' && (
           <ul className="grid gap-1 text-sm" data-testid="store-connection-reasons">
             {health.reasons.map((reason) => (
-              <li key={reason} className="text-destructive">
-                {reason}
+              <li key={reason.code} className="text-destructive">
+                {healthText(reason.code, reason.values)}
               </li>
             ))}
           </ul>
