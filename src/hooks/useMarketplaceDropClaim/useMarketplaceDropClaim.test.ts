@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
@@ -8,6 +9,7 @@ import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
+import { toast } from '@/molecules/Toaster/toast';
 import { useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
 import { useMarketplaceDropClaim } from './useMarketplaceDropClaim';
 
@@ -122,6 +124,26 @@ describe('useMarketplaceDropClaim', () => {
       eventIds: [],
       result: { kind: 'checkout' },
     } as never);
+  });
+
+  it.each(['pt-BR', 'pt-PT'])('confirms a successful reservation in %s', async (locale) => {
+    const actual = await vi.importActual<typeof intl>('next-intl');
+    const { default: messages } = await import(`../../../messages/${locale}.json`);
+    const translations = vi
+      .spyOn(intl, 'useTranslations')
+      .mockImplementation((namespace) => actual.createTranslator({ locale, messages, namespace }));
+    const language = vi.spyOn(intl, 'useLocale').mockReturnValue(locale);
+    try {
+      const { result } = renderHook(() => useMarketplaceDropClaim());
+      await waitFor(() => expect(result.current.claimAddress).not.toBeNull());
+      await act(async () => {
+        expect(await result.current.claim(SELLER, 'listing1', 1)).toBe(true);
+      });
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reservado' }));
+    } finally {
+      language.mockRestore();
+      translations.mockRestore();
+    }
   });
 
   it('claims exactly one unit of one listing through the existing checkout path', async () => {

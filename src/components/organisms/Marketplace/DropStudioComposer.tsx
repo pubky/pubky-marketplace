@@ -337,9 +337,11 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
       <section className="flex flex-col gap-3">
         {studio.publishErrors.length > 0 && (
           <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-4">
-            <Typography as="p" className="text-sm font-semibold text-destructive [.light_&]:text-error-foreground">
-              {ui('theDropRecordIsNotValidYet')}
-            </Typography>
+            {publishStatus.record !== 'failed' && (
+              <Typography as="p" className="text-sm font-semibold text-destructive [.light_&]:text-error-foreground">
+                {ui('theDropRecordIsNotValidYet')}
+              </Typography>
+            )}
             <ul className="mt-1 list-disc pl-5">
               {studio.publishErrors.map((message) => (
                 <li key={message} className="text-sm text-destructive [.light_&]:text-error-foreground">

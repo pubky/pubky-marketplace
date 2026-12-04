@@ -61,6 +61,8 @@ export async function fetchMarketplaceCatalogForSsr(): Promise<MarketplaceCatalo
  */
 export const CATALOG_SHOP_FETCH_TIMEOUT_MS = 3_000;
 
+const UNAVAILABLE_SHOP_RETRY_SECONDS = 15;
+
 // Only the first catalog page uses this cache. Keep at most one page of sellers per process.
 const sellerShops = new Map<string, { read: ReturnType<typeof fetchShopForMetadata>; expiresAt: number }>();
 
@@ -76,16 +78,16 @@ async function readCatalogShop(seller: string) {
   }
   const entry = {
     read: fetchShopForMetadata(seller, { timeoutMs: CATALOG_SHOP_FETCH_TIMEOUT_MS }),
-    expiresAt: now + OG_COMMERCE_REVALIDATE * 1000,
+    expiresAt: Infinity,
   };
   sellerShops.set(seller, entry);
-  let found = false;
+  let ttlSeconds = UNAVAILABLE_SHOP_RETRY_SECONDS;
   try {
     const result = await entry.read;
-    found = result.kind === 'found';
+    if (result.kind === 'found') ttlSeconds = OG_COMMERCE_REVALIDATE;
     return result;
   } finally {
-    if (!found && sellerShops.get(seller) === entry) sellerShops.delete(seller);
+    entry.expiresAt = Date.now() + ttlSeconds * 1000;
   }
 }
 

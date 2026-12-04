@@ -715,10 +715,14 @@ function instantLinesReleased(
 }
 
 /** "The seller will email this to …", or once marked emailed, when and what to check. */
-export function digitalOrderEmailLine(address: string, emailedAt: string | null): string {
-  if (!emailedAt) return `The seller will email this to ${address}`;
-  const date = new Date(emailedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  return `Emailed to ${address} on ${date}. Check your spam folder, or message the seller.`;
+export function digitalOrderEmailLine(address: string, emailedAt: string | null, copy: CommerceFlowContext): string {
+  if (!emailedAt) return copy.text('digitalEmailPending', { address });
+  const date = new Date(emailedAt);
+  if (Number.isNaN(date.getTime())) return copy.text('digitalEmailedWithoutDate', { address });
+  return copy.text('digitalEmailed', {
+    address,
+    date: date.toLocaleDateString(copy.locale, { year: 'numeric', month: 'short', day: 'numeric' }),
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -881,14 +885,19 @@ export const marketplaceOrderDigitalEvidenceSchema = z
   .strip();
 export type MarketplaceOrderDigitalEvidence = z.infer<typeof marketplaceOrderDigitalEvidenceSchema>;
 
-function formatEvidenceTime(value: string): string {
-  return new Date(value).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
+function evidenceTimeValues(value: string, locale: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { hasDate: 'no', date: '' };
+  return {
+    hasDate: 'yes',
+    date: date.toLocaleString(locale, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+  };
 }
 
 /**
@@ -901,6 +910,7 @@ export function digitalEvidenceLines(
   evidence: MarketplaceOrderDigitalEvidence,
   lines: ReadonlyArray<{ digitalKind?: MarketplaceDigitalDeliveryKind }>,
   release: { digitalRelease?: 'seller' | 'payment' | null; digitalReleasedAt?: string | null },
+  copy: CommerceFlowContext,
 ): string[] {
   const out: string[] = [];
   const hasInstant = lines.some(
@@ -911,15 +921,21 @@ export function digitalEvidenceLines(
   if (hasInstant && instantLinesReleased(evidence, release)) {
     const delivered =
       release.digitalRelease === 'seller' && release.digitalReleasedAt
-        ? `Released by you ${formatEvidenceTime(release.digitalReleasedAt)}`
-        : 'Delivered automatically';
+        ? copy.text('digitalReleasedByYou', evidenceTimeValues(release.digitalReleasedAt, copy.locale))
+        : copy.text('digitalDeliveredAutomatically');
     out.push(
       evidence.firstOpenedAt
-        ? `${delivered} · first opened ${formatEvidenceTime(evidence.firstOpenedAt)} · opened ${evidence.openCount} ${evidence.openCount === 1 ? 'time' : 'times'}`
-        : `${delivered} · not opened yet`,
+        ? copy.text('digitalEvidenceOpened', {
+            delivery: delivered,
+            ...evidenceTimeValues(evidence.firstOpenedAt, copy.locale),
+            count: evidence.openCount,
+          })
+        : copy.text('digitalEvidenceUnopened', { delivery: delivered }),
     );
   }
-  if (evidence.emailedAt) out.push(`Marked emailed ${formatEvidenceTime(evidence.emailedAt)}`);
-  if (evidence.messageDeliveredAt) out.push(`Marked delivered ${formatEvidenceTime(evidence.messageDeliveredAt)}`);
+  if (evidence.emailedAt)
+    out.push(copy.text('digitalMarkedEmailed', evidenceTimeValues(evidence.emailedAt, copy.locale)));
+  if (evidence.messageDeliveredAt)
+    out.push(copy.text('digitalMarkedDelivered', evidenceTimeValues(evidence.messageDeliveredAt, copy.locale)));
   return out;
 }

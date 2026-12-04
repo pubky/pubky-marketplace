@@ -1,7 +1,7 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { getCommercePollIntervalMs } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -30,6 +30,11 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 export function useMarketplaceOffers() {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('useMarketplaceOffers');
+  const locale = useLocale();
+  const offerCopy = useRef({ locale, ui });
+  useLayoutEffect(() => {
+    offerCopy.current = { locale, ui };
+  }, [locale, ui]);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
@@ -94,7 +99,9 @@ export function useMarketplaceOffers() {
       const refreshed = await refresh();
       if (kind === 'offer.accept') {
         const convertBy = refreshed?.find(({ id }) => id === offer.id)?.award?.convertBy;
-        toast({ title: offerAcceptedTitle(convertBy) });
+        const copy = offerCopy.current;
+        const closes = formatOrderInstant(convertBy, copy.locale);
+        toast({ title: closes ? copy.ui('acceptedUntil', { date: closes }) : copy.ui('accepted') });
       } else if (kind === 'offer.reject') {
         toast({ title: ui('offerDeclined') });
       }
@@ -205,10 +212,4 @@ async function loadOffers(
   } finally {
     setIsLoading(false);
   }
-}
-
-/** The checkout window is the service's `convertBy`; with it unread the toast names no length. */
-function offerAcceptedTitle(convertBy: string | undefined): string {
-  const closes = formatOrderInstant(convertBy);
-  return closes ? `Offer accepted. The buyer's checkout window closes ${closes}.` : 'Offer accepted.';
 }

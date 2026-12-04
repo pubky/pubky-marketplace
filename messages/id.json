@@ -3258,7 +3258,10 @@
     "couldNotRegisterThisListingWithTheTransaction": "Iklan ini tidak dapat didaftarkan ke layanan transaksi.",
     "theRecordIsOnYourHomeserverButService": "Data sudah tersimpan di homeserver Anda, tetapi pendaftaran pada layanan gagal.",
     "dropRecordPublished": "Data rilis terbatas diterbitkan",
-    "theSellerSignedAnnouncementIsOnYourHomeserver": "Pengumuman yang ditandatangani penjual sudah tersedia di homeserver Anda."
+    "theSellerSignedAnnouncementIsOnYourHomeserver": "Pengumuman yang ditandatangani penjual sudah tersedia di homeserver Anda.",
+    "publishFailed": "Rilis terbatas tidak dapat diterbitkan ke homeserver Anda. Silakan coba lagi.",
+    "onlyStoreSeller": "Masuk dengan akun penjual toko ini untuk menerbitkan rilis terbatas.",
+    "checkDropListings": "Periksa iklan yang dipilih untuk rilis terbatas ini, lalu coba lagi."
   },
   "useEditMarketplaceListing": {
     "yourStoreConnectionIsStillBeingCheckedTry": "Koneksi toko Anda masih diperiksa. Coba lagi sebentar lagi.",
@@ -3341,7 +3344,9 @@
     "thisOfferIsNoLongerAvailable": "Tawaran ini tidak lagi tersedia."
   },
   "useMarketplaceOffers": {
-    "offerDeclined": "Penawaran ditolak."
+    "offerDeclined": "Penawaran ditolak.",
+    "accepted": "Penawaran diterima.",
+    "acceptedUntil": "Penawaran diterima. Pembeli memiliki waktu hingga {date} untuk menyelesaikan pembayaran."
   },
   "useMarketplaceOrderAction": {
     "nothingChangedInYourReview": "Tidak ada perubahan pada ulasan Anda."
@@ -4054,7 +4059,16 @@
     "refundCapRemaining": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dicatat.",
     "flatShippingPrice": "{decimals, plural, =0 {Masukkan jumlah dalam {currency} berupa bilangan bulat lebih dari nol tanpa pemisah ribuan.} other {Masukkan jumlah dalam {currency} lebih dari nol dengan maksimal # angka di belakang koma dan tanpa pemisah ribuan.}}",
     "returnAmountInvalid": "Masukkan jumlah yang valid untuk pengembalian barang.",
-    "returnAmountCap": "Jumlah yang diminta melebihi total pesanan."
+    "returnAmountCap": "Jumlah yang diminta melebihi total pesanan.",
+    "dropTitleLimit": "Judul hanya boleh berisi maksimal 120 karakter.",
+    "dropDescriptionLimit": "Deskripsi hanya boleh berisi maksimal 2.000 karakter.",
+    "dropListingsLimit": "Satu rilis terbatas dapat memuat maksimal 20 iklan.",
+    "dropLaunchTimeRequired": "Tentukan tanggal dan waktu mulai.",
+    "dropLaunchTimeInvalid": "Masukkan tanggal dan waktu mulai yang valid.",
+    "dropEndTimeInvalid": "Masukkan tanggal dan waktu berakhir yang valid.",
+    "dropQuantityLimit": "Jumlah total tidak boleh melebihi 1.000.000.",
+    "dropBuyerLimitPositive": "Batas per pembeli harus berupa bilangan bulat positif.",
+    "dropBuyerLimitMaximum": "Batas per pembeli tidak boleh melebihi 100."
   },
   "ActivityLabels": {
     "message_received": "Pesan pasar baru",
@@ -4773,7 +4787,16 @@
     "reviewBuyerPendingWait": "Ulasan akan diterbitkan setelah penjual memberikan ulasan.",
     "reviewSellerPendingWait": "Ulasan akan diterbitkan setelah pembeli memberikan ulasan.",
     "reviewBuyerPendingUntil": "Ulasan akan diterbitkan saat penjual memberikan ulasan atau pada {date}.",
-    "reviewSellerPendingUntil": "Ulasan akan diterbitkan saat pembeli memberikan ulasan atau pada {date}."
+    "reviewSellerPendingUntil": "Ulasan akan diterbitkan saat pembeli memberikan ulasan atau pada {date}.",
+    "digitalEmailPending": "Penjual akan mengirim pembelian Anda ke {address} melalui email",
+    "digitalEmailed": "Email telah dikirim ke {address} pada {date}. Periksa folder spam atau hubungi penjual.",
+    "digitalEmailedWithoutDate": "Email telah dikirim ke {address}. Periksa folder spam atau hubungi penjual.",
+    "digitalReleasedByYou": "Anda memberikan akses{hasDate, select, yes { pada {date}} other {}}",
+    "digitalDeliveredAutomatically": "Dikirim otomatis",
+    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {pertama dibuka pada {date} · } other {}}dibuka {count, plural, other {# kali}}",
+    "digitalEvidenceUnopened": "{delivery} · belum dibuka",
+    "digitalMarkedEmailed": "Ditandai sudah dikirim melalui email{hasDate, select, yes { pada {date}} other {}}",
+    "digitalMarkedDelivered": "Ditandai sudah diserahkan{hasDate, select, yes { pada {date}} other {}}"
   },
   "ModerationDecision": {
     "heading": "Keputusan moderasi",
@@ -5231,5 +5254,16 @@
   "ArbiscanLookup": {
     "transaction": "Lihat transaksi di Arbiscan",
     "address": "Lihat alamat di Arbiscan"
+  },
+  "StoreConnectionHealth": {
+    "connected": "Terhubung",
+    "needs_attention": "Perlu ditinjau",
+    "connecting": "Koneksi belum selesai",
+    "disconnected": "Terputus",
+    "missingScopes": "Izin yang belum diberikan: {scopes}. Tambahkan izin tersebut ke aplikasi, lalu pasang ulang aplikasi.",
+    "rejectedKeys": "{store} menolak kunci yang tersimpan. Ganti kunci di bawah, lalu pasang ulang aplikasi dan periksa koneksinya.",
+    "webhookFailed": "Pubky tidak dapat mendaftar untuk menerima pembaruan dari {store}. Pembaruan stok dan informasi pelacakan dari toko mungkin tidak masuk. Pasang ulang aplikasi untuk mencoba lagi.",
+    "problem": "{store} melaporkan masalah pada koneksi ini. Pasang ulang aplikasi atau ganti kuncinya.",
+    "quarantinedOrders": "{count, plural, other {Ada # pesanan yang perlu Anda tinjau di bagian Pesanan.}}"
   }
 }

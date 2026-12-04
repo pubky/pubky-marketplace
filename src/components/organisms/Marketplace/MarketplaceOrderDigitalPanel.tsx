@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Input } from '@/atoms/Input/Input';
@@ -202,6 +202,8 @@ function OrderEmailLine({
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceOrderDigitalPanel');
+  const flow = useTranslations('CommerceFlow');
+  const locale = useLocale();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const { state } = email;
@@ -230,7 +232,7 @@ function OrderEmailLine({
       <Typography as="p" className="text-sm text-muted-foreground" data-sentry-mask>
         {state.status === 'missing'
           ? productText('enterYourEmailSoTheSellerCanDeliver')
-          : digitalOrderEmailLine(state.email.deliveryEmail, emailedAt)}
+          : digitalOrderEmailLine(state.email.deliveryEmail, emailedAt, { locale, text: flow })}
       </Typography>
       {changeable && emailedAt === null && state.status === 'ready' && !editing && (
         <div>

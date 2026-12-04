@@ -3258,7 +3258,10 @@
     "couldNotRegisterThisListingWithTheTransaction": "Bu ilan işlem hizmetine kaydedilemedi.",
     "theRecordIsOnYourHomeserverButService": "Kayıt ana sunucunuzda ancak işlem hizmetine kaydedilemedi.",
     "dropRecordPublished": "Süreli satış kaydı yayımlandı",
-    "theSellerSignedAnnouncementIsOnYourHomeserver": "Satıcının imzaladığı duyuru ana sunucunuzda."
+    "theSellerSignedAnnouncementIsOnYourHomeserver": "Satıcının imzaladığı duyuru ana sunucunuzda.",
+    "publishFailed": "Süreli satış homeserver’ınızda yayımlanamadı. Lütfen tekrar deneyin.",
+    "onlyStoreSeller": "Süreli satış yayımlamak için bu mağazanın satıcı hesabıyla giriş yapın.",
+    "checkDropListings": "Bu süreli satış için seçtiğiniz ilanları kontrol edip tekrar deneyin."
   },
   "useEditMarketplaceListing": {
     "yourStoreConnectionIsStillBeingCheckedTry": "Mağaza bağlantınız hâlâ kontrol ediliyor. Biraz sonra tekrar deneyin.",
@@ -3341,7 +3344,9 @@
     "thisOfferIsNoLongerAvailable": "Bu teklif artık geçerli değil."
   },
   "useMarketplaceOffers": {
-    "offerDeclined": "Teklif reddedildi."
+    "offerDeclined": "Teklif reddedildi.",
+    "accepted": "Teklif kabul edildi.",
+    "acceptedUntil": "Teklif kabul edildi. Alıcının satın alma işlemini tamamlaması için son tarih: {date}."
   },
   "useMarketplaceOrderAction": {
     "nothingChangedInYourReview": "Değerlendirmenizde hiçbir şey değişmedi."
@@ -4054,7 +4059,16 @@
     "refundCapRemaining": "İade tutarı henüz kaydedilmemiş tutarı aşamaz.",
     "flatShippingPrice": "{decimals, plural, =0 {{currency} cinsinden sıfırdan büyük bir tam sayı girin. Binlik ayırıcı kullanmayın.} other {{currency} cinsinden sıfırdan büyük bir tutar girin. En fazla # ondalık basamak kullanın ve binlik ayırıcı kullanmayın.}}",
     "returnAmountInvalid": "İade için geçerli bir tutar girin.",
-    "returnAmountCap": "Talep edilen tutar sipariş toplamını aşıyor."
+    "returnAmountCap": "Talep edilen tutar sipariş toplamını aşıyor.",
+    "dropTitleLimit": "Başlık en fazla 120 karakter olabilir.",
+    "dropDescriptionLimit": "Açıklama en fazla 2.000 karakter olabilir.",
+    "dropListingsLimit": "Bir süreli satışa en fazla 20 ilan eklenebilir.",
+    "dropLaunchTimeRequired": "Satışın başlangıç tarihini ve saatini seçin.",
+    "dropLaunchTimeInvalid": "Geçerli bir başlangıç tarihi ve saati girin.",
+    "dropEndTimeInvalid": "Geçerli bir bitiş tarihi ve saati girin.",
+    "dropQuantityLimit": "Toplam miktar 1.000.000 birimi aşamaz.",
+    "dropBuyerLimitPositive": "Alıcı başına limit sıfırdan büyük bir tam sayı olmalıdır.",
+    "dropBuyerLimitMaximum": "Alıcı başına limit 100 birimi aşamaz."
   },
   "ActivityLabels": {
     "message_received": "Yeni pazar mesajı",
@@ -4773,7 +4787,16 @@
     "reviewBuyerPendingWait": "Satıcı değerlendirme yaptığında yayımlanacak.",
     "reviewSellerPendingWait": "Alıcı değerlendirme yaptığında yayımlanacak.",
     "reviewBuyerPendingUntil": "Satıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak.",
-    "reviewSellerPendingUntil": "Alıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak."
+    "reviewSellerPendingUntil": "Alıcı değerlendirme yaptığında veya {date} tarihinde yayımlanacak.",
+    "digitalEmailPending": "Satıcı satın aldığınız ürünü {address} adresine e-postayla gönderecek",
+    "digitalEmailed": "{date} tarihinde {address} adresine e-posta gönderildi. Spam klasörünü kontrol edin veya satıcıya mesaj gönderin.",
+    "digitalEmailedWithoutDate": "{address} adresine e-posta gönderildi. Spam klasörünü kontrol edin veya satıcıya mesaj gönderin.",
+    "digitalReleasedByYou": "{hasDate, select, yes {{date} tarihinde erişime açtınız} other {Erişime açtınız}}",
+    "digitalDeliveredAutomatically": "Otomatik olarak teslim edildi",
+    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {ilk açılma: {date} · } other {}}{count, plural, other {# kez açıldı}}",
+    "digitalEvidenceUnopened": "{delivery} · henüz açılmadı",
+    "digitalMarkedEmailed": "{hasDate, select, yes {{date} tarihinde e-postayla gönderildi olarak işaretlendi} other {E-postayla gönderildi olarak işaretlendi}}",
+    "digitalMarkedDelivered": "{hasDate, select, yes {{date} tarihinde teslim edildi olarak işaretlendi} other {Teslim edildi olarak işaretlendi}}"
   },
   "ModerationDecision": {
     "heading": "İçerik denetimi kararı",
@@ -5231,5 +5254,16 @@
   "ArbiscanLookup": {
     "transaction": "İşlemi Arbiscan’da görüntüle",
     "address": "Adresi Arbiscan’da görüntüle"
+  },
+  "StoreConnectionHealth": {
+    "connected": "Bağlı",
+    "needs_attention": "İlgilenmeniz gerekiyor",
+    "connecting": "Bağlantı tamamlanmadı",
+    "disconnected": "Bağlantı kesildi",
+    "missingScopes": "Eksik izinler: {scopes}. Bu izinleri uygulamaya ekleyip uygulamayı yeniden yükleyin.",
+    "rejectedKeys": "{store} kayıtlı anahtarları reddetti. Anahtarları aşağıdan değiştirin, ardından uygulamayı yeniden yükleyip bağlantıyı kontrol edin.",
+    "webhookFailed": "Pubky, {store} mağazasından güncelleme almak için gereken kaydı oluşturamadı. Stok ve kargo takibi bilgileri ulaşmayabilir. Tekrar denemek için uygulamayı yeniden yükleyin.",
+    "problem": "{store} bu bağlantıyla ilgili bir sorun bildirdi. Uygulamayı yeniden yükleyin veya anahtarları değiştirin.",
+    "quarantinedOrders": "{count, plural, other {Siparişler bölümünde # siparişle ilgilenmeniz gerekiyor.}}"
   }
 }

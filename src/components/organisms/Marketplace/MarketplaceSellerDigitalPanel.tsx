@@ -1,12 +1,17 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useSellerDigitalDelivery } from '@/hooks/useSellerDigitalDelivery/useSellerDigitalDelivery';
-import { DIGITAL_RELEASE_REFUSAL_COPY, digitalPaymentTakenBack, isDigitalOrderEnded } from '@/libs/commerce/digital';
+import {
+  DIGITAL_RELEASE_REFUSAL_COPY,
+  digitalEvidenceLines,
+  digitalPaymentTakenBack,
+  isDigitalOrderEnded,
+} from '@/libs/commerce/digital';
 import { SETTINGS_SECTION_CONTENT_CLASSNAME } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 
@@ -27,7 +32,12 @@ export function MarketplaceSellerDigitalPanel({
   const ui = useTranslations('MarketplaceSellerDigitalPanel');
   const delivery = useSellerDigitalDelivery(order, onChanged);
   const { email, evidence } = delivery;
-  const evidenceLines = evidence.status === 'ready' ? evidence.lines : [];
+  const locale = useLocale();
+  const flow = useTranslations('CommerceFlow');
+  const evidenceLines =
+    evidence.status === 'ready' && evidence.record.orderId === order.id
+      ? digitalEvidenceLines(evidence.record, order.lines, order, { locale, text: flow })
+      : [];
   if (
     delivery.channels.length === 0 &&
     !delivery.awaitsRelease &&

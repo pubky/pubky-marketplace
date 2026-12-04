@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { KeyRound, LoaderCircle, PackageSearch, Unplug } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getStoreConnectionCatalogRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -22,7 +22,6 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { useReplaceStoreCredentials } from '@/hooks/useReplaceStoreCredentials/useReplaceStoreCredentials';
 import type { StoreConnectionRow } from '@/hooks/useStoreConnections/useStoreConnections';
 import {
-  CONNECTION_STATE_LABELS,
   type ConnectionState,
   CONNECTOR_PROVIDER_LABELS,
   type ConnectorConnection,
@@ -56,12 +55,12 @@ const CREDENTIAL_LABELS: Readonly<Record<ConnectorConnection['provider'], [strin
   woocommerce: ['Consumer key', 'Consumer secret'],
 };
 
-function formatDate(value: string | null | undefined): string | null {
+function formatDate(value: string | null | undefined, locale: string): string | null {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? null
-    : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
 function ReplaceCredentialsDialog({
@@ -200,11 +199,13 @@ function ConnectionCard({
   onVariantMode: MarketplaceStoreConnectionListProps['onVariantMode'];
 }) {
   const ui = useTranslations('MarketplaceStoreConnectionList');
+  const locale = useLocale();
+  const healthText = useTranslations('StoreConnectionHealth');
   const { connection, health } = row;
   const [replacing, setReplacing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const store = CONNECTOR_PROVIDER_LABELS[connection.provider];
-  const connectedOn = formatDate(connection.connectedAt);
+  const connectedOn = formatDate(connection.connectedAt, locale);
   const sent = connection.pushes.created;
   const canBrowse = connection.status === 'connected' && health.state !== 'disconnected';
 
@@ -222,12 +223,12 @@ function ConnectionCard({
                 className={STATE_BADGE_CLASSES[health.state]}
                 data-testid="store-connection-state"
               >
-                {CONNECTION_STATE_LABELS[health.state]}
+                {healthText(health.state)}
               </Badge>
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
               {store}
-              {connectedOn ? ui('connectedConnectedon', { connectedOn: String(connectedOn) }) : ''}
+              {connectedOn ? ui('connectedConnectedon', { connectedOn }) : ''}
             </Typography>
           </div>
         </div>

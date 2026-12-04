@@ -303,16 +303,31 @@ export type ConnectionHealth = {
   missingScopes: string[];
 };
 
+type HealthText = (key: string, values?: Record<string, string | number>) => string;
+
 /** `last_error.message` values the service sets (`webhook_registration_failed` and `credentials_rejected`). */
-export function connectorErrorCopy(message: string | null | undefined, provider: ConnectorProvider): string {
+export function connectorErrorCopy(
+  message: string | null | undefined,
+  provider: ConnectorProvider,
+  text?: HealthText,
+): string {
   const store = CONNECTOR_PROVIDER_LABELS[provider];
   if (message === 'credentials_rejected') {
-    return `${store} rejected the saved keys. Replace them below, then install again and check the connection.`;
+    return (
+      text?.('rejectedKeys', { store }) ??
+      `${store} rejected the saved keys. Replace them below, then install again and check the connection.`
+    );
   }
   if (message === 'webhook_registration_failed') {
-    return `Pubky could not register its updates with ${store}, so stock and tracking from the store may not arrive. Install the app again to retry.`;
+    return (
+      text?.('webhookFailed', { store }) ??
+      `Pubky could not register its updates with ${store}, so stock and tracking from the store may not arrive. Install the app again to retry.`
+    );
   }
-  return `${store} reported a problem with this connection. Install again or replace the keys.`;
+  return (
+    text?.('problem', { store }) ??
+    `${store} reported a problem with this connection. Install again or replace the keys.`
+  );
 }
 
 /**
@@ -323,24 +338,31 @@ export function connectorErrorCopy(message: string | null | undefined, provider:
  */
 export function connectionHealth(
   connection: ConnectorConnection,
-  options: { disconnectedLocally?: boolean } = {},
+  options: { disconnectedLocally?: boolean; text?: HealthText } = {},
 ): ConnectionHealth {
   if (options.disconnectedLocally) return { state: 'disconnected', reasons: [], missingScopes: [] };
   if (connection.status === 'draft') return { state: 'connecting', reasons: [], missingScopes: [] };
   const reasons: string[] = [];
   const missingScopes = connection.missingScopes;
   if (connection.status === 'error') {
-    reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider));
+    reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider, options.text));
   } else if (connection.status === 'needs_attention') {
     if (missingScopes.length > 0) {
-      reasons.push(`Missing permissions: ${missingScopes.join(', ')}. Add them to the app and install it again.`);
+      const scopes = missingScopes.join(', ');
+      reasons.push(
+        options.text?.('missingScopes', { scopes }) ??
+          `Missing permissions: ${scopes}. Add them to the app and install it again.`,
+      );
     } else {
-      reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider));
+      reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider, options.text));
     }
   }
   if (connection.pushes.quarantined > 0) {
     const count = connection.pushes.quarantined;
-    reasons.push(`${count} ${count === 1 ? 'order needs' : 'orders need'} your attention in Orders.`);
+    reasons.push(
+      options.text?.('quarantinedOrders', { count }) ??
+        `${count} ${count === 1 ? 'order needs' : 'orders need'} your attention in Orders.`,
+    );
   }
   return {
     state: reasons.length > 0 ? 'needs_attention' : 'connected',
@@ -348,13 +370,6 @@ export function connectionHealth(
     missingScopes,
   };
 }
-
-export const CONNECTION_STATE_LABELS: Readonly<Record<ConnectionState, string>> = {
-  connected: 'Connected',
-  needs_attention: 'Needs attention',
-  connecting: 'Not finished',
-  disconnected: 'Disconnected',
-};
 
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const ADMIN_STORE_PATH = /^admin\.shopify\.com\/store\/([^/?#]+)/;

@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { AppError } from '@/libs/error/error';
+import { AuthErrorCode } from '@/libs/error/error.codes';
+import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { readOwnDropIndex } from './drop-index';
 import { buildDropRecord, useDropStudio } from './useDropStudio';
 import { type DropStudioData, dropStudioSchema } from './useDropStudio.types';
@@ -201,7 +205,7 @@ describe('buildDropRecord', () => {
     expect('endsAt' in result.record).toBe(false);
   });
 
-  it('maps contract violations to readable per-field messages', () => {
+  it('returns the failing contract fields for diagnostics', () => {
     const result = buildDropRecord(
       SELLER,
       { ...validFormData, totalQuantity: '1', perBuyerLimit: '5' },
@@ -209,7 +213,7 @@ describe('buildDropRecord', () => {
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.some((message) => message.startsWith('perBuyerLimit:'))).toBe(true);
+    expect(result.issues).toContainEqual(expect.objectContaining({ path: ['perBuyerLimit'], code: 'custom' }));
   });
 });
 
@@ -295,10 +299,59 @@ describe('useDropStudio — two-truth publish state machine', () => {
 
     expect(result.current.publishStatus).toEqual({ record: 'failed', sync: 'idle' });
     expect(result.current.publishedDropId).toBeNull();
-    expect(result.current.publishErrors).toEqual(['The homeserver refused the record.']);
+    expect(result.current.publishErrors).toEqual(['Could not publish the drop to your homeserver. Please try again.']);
     expect(CommerceController.syncDropRegistration).not.toHaveBeenCalled();
     expect(readOwnDropIndex(SELLER)).toEqual([]);
   });
+
+  it.each(['en-US', 'pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
+    'shows publish failures in %s and keeps internal diagnostics out of the form',
+    async (locale) => {
+      const { default: messages } = await import(`../../../messages/${locale}.json`);
+      const actual = await vi.importActual<typeof intl>('next-intl');
+      const translations = vi
+        .spyOn(intl, 'useTranslations')
+        .mockImplementation((namespace) => actual.createTranslator({ locale, messages, namespace }));
+      try {
+        const { result } = renderHook(() => useDropStudio());
+        await fillValidForm(result.current.form);
+        const expired = new AppError({
+          category: ErrorCategory.Auth,
+          code: AuthErrorCode.SESSION_EXPIRED,
+          service: ErrorService.Homeserver,
+          operation: 'put',
+          message: 'Internal session detail',
+        });
+        const forbidden = new AppError({
+          category: ErrorCategory.Auth,
+          code: AuthErrorCode.FORBIDDEN,
+          service: ErrorService.Local,
+          operation: 'assertCanSellHere',
+          message: 'Internal seller detail',
+        });
+        for (const [failure, expected] of [
+          [expired, messages.DropStudioHome.signInToComposeAndRunDrops],
+          [forbidden, messages.useDropStudio.onlyStoreSeller],
+          [new Error('Internal upstream detail'), messages.useDropStudio.publishFailed],
+        ] as const) {
+          vi.mocked(CommerceController.publishDrop).mockRejectedValueOnce(failure);
+          await act(async () => {
+            await result.current.publish();
+          });
+          expect(expected).toBeTypeOf('string');
+          expect(result.current.publishErrors).toEqual([expected]);
+        }
+        act(() => result.current.form.setValue('listingIds', ['invalid/id']));
+        await act(async () => {
+          await result.current.publish();
+        });
+        expect(result.current.publishErrors).toEqual([messages.useDropStudio.checkDropListings]);
+        expect(CommerceController.publishDrop).toHaveBeenCalledTimes(3);
+      } finally {
+        translations.mockRestore();
+      }
+    },
+  );
 
   it('an invalid form never reaches the controller', async () => {
     const { result } = renderHook(() => useDropStudio());

@@ -1,11 +1,14 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { DIGITAL_RELEASE_REFUSAL_COPY, DIGITAL_SELLER_COPY } from '@/libs/commerce/digital';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import { createOrderFixture } from '@/test/fixtures/commerce/orders';
 import { asOpaque } from '@/test-utils/type-assertions';
+import english from '../../../../messages/en-US.json';
+import portuguese from '../../../../messages/pt-BR.json';
 import { MarketplaceSellerDigitalPanel } from './MarketplaceSellerDigitalPanel';
 
 vi.mock('@/controllers/commerce/commerce', () => ({
@@ -50,6 +53,42 @@ describe('MarketplaceSellerDigitalPanel (digital delivery design §3 "Seller\u20
       <MarketplaceSellerDigitalPanel order={{ ...sellerOrder('pending_payment', ['file']), receiptId: null }} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('translates previously fetched evidence when the seller switches language', async () => {
+    const actual = await vi.importActual<typeof intl>('next-intl');
+    const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    const selected = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+    const order = sellerOrder('delivered', ['file']);
+    const at = '2026-09-26T13:02:00Z';
+    vi.mocked(CommerceController.fetchOrderDigitalEvidence).mockResolvedValue({
+      orderId: order.id,
+      deliveredAt: at,
+      firstOpenedAt: at,
+      openCount: 3,
+      emailedAt: null,
+      messageDeliveredAt: null,
+    });
+    try {
+      const { rerender } = render(
+        <intl.NextIntlClientProvider locale="en-US" messages={english} timeZone="UTC">
+          <MarketplaceSellerDigitalPanel order={order} />
+        </intl.NextIntlClientProvider>,
+      );
+      expect(await screen.findByTestId('seller-digital-evidence')).toHaveTextContent('opened 3 times');
+      rerender(
+        <intl.NextIntlClientProvider locale="pt-BR" messages={portuguese} timeZone="UTC">
+          <MarketplaceSellerDigitalPanel order={order} />
+        </intl.NextIntlClientProvider>,
+      );
+      const line = screen.getByTestId('seller-digital-evidence');
+      expect(line).toHaveTextContent('3 acessos');
+      expect(line).toHaveTextContent('26 de set.');
+      expect(CommerceController.fetchOrderDigitalEvidence).toHaveBeenCalledTimes(1);
+    } finally {
+      translations.mockRestore();
+      selected.mockRestore();
+    }
   });
 
   it('shows the evidence for a delivered file order: first opened and how often', async () => {

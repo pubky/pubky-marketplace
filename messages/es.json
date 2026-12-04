@@ -3258,7 +3258,10 @@
     "couldNotRegisterThisListingWithTheTransaction": "No se pudo registrar este anuncio con el servicio de transacciones.",
     "theRecordIsOnYourHomeserverButService": "El registro se ha guardado en tu servidor personal, pero no se ha podido dar de alta en el servicio.",
     "dropRecordPublished": "Registro del lanzamiento publicado",
-    "theSellerSignedAnnouncementIsOnYourHomeserver": "El anuncio firmado por el vendedor está en tu servidor personal."
+    "theSellerSignedAnnouncementIsOnYourHomeserver": "El anuncio firmado por el vendedor está en tu servidor personal.",
+    "publishFailed": "No se ha podido publicar el lanzamiento en tu homeserver. Vuelve a intentarlo.",
+    "onlyStoreSeller": "Para publicar un lanzamiento, inicia sesión con la cuenta de vendedor de esta tienda.",
+    "checkDropListings": "Revisa los anuncios seleccionados para este lanzamiento y vuelve a intentarlo."
   },
   "useEditMarketplaceListing": {
     "yourStoreConnectionIsStillBeingCheckedTry": "Aún se está comprobando la conexión con tu tienda. Vuelve a intentarlo en un momento.",
@@ -3341,7 +3344,9 @@
     "thisOfferIsNoLongerAvailable": "Esta oferta ya no está disponible."
   },
   "useMarketplaceOffers": {
-    "offerDeclined": "La oferta fue rechazada."
+    "offerDeclined": "La oferta fue rechazada.",
+    "accepted": "Oferta aceptada.",
+    "acceptedUntil": "Oferta aceptada. El comprador tiene hasta el {date} para completar la compra."
   },
   "useMarketplaceOrderAction": {
     "nothingChangedInYourReview": "No hay cambios en tu reseña."
@@ -4054,7 +4059,16 @@
     "refundCapRemaining": "Introduce un reembolso que no supere el importe que falta por registrar.",
     "flatShippingPrice": "{decimals, plural, =0 {Introduce un importe entero en {currency} mayor que cero, sin separador de miles.} other {Introduce un importe en {currency} mayor que cero, con un máximo de # decimales y sin separador de miles.}}",
     "returnAmountInvalid": "Introduce un importe válido para la devolución.",
-    "returnAmountCap": "El importe solicitado supera el total del pedido."
+    "returnAmountCap": "El importe solicitado supera el total del pedido.",
+    "dropTitleLimit": "El título puede tener hasta 120 caracteres.",
+    "dropDescriptionLimit": "La descripción puede tener hasta 2000 caracteres.",
+    "dropListingsLimit": "Cada lanzamiento puede incluir hasta 20 anuncios.",
+    "dropLaunchTimeRequired": "Indica la fecha y la hora del lanzamiento.",
+    "dropLaunchTimeInvalid": "Introduce una fecha y una hora válidas para el lanzamiento.",
+    "dropEndTimeInvalid": "Introduce una fecha y una hora válidas para el fin del lanzamiento.",
+    "dropQuantityLimit": "La cantidad total no puede superar 1 000 000.",
+    "dropBuyerLimitPositive": "El límite por comprador debe ser un número entero mayor que cero.",
+    "dropBuyerLimitMaximum": "El límite por comprador no puede superar 100."
   },
   "ActivityLabels": {
     "message_received": "Nuevo mensaje del mercado",
@@ -4773,7 +4787,16 @@
     "reviewBuyerPendingWait": "Se publicará cuando el vendedor deje su reseña.",
     "reviewSellerPendingWait": "Se publicará cuando el comprador deje su reseña.",
     "reviewBuyerPendingUntil": "Se publicará cuando el vendedor deje su reseña o el {date}.",
-    "reviewSellerPendingUntil": "Se publicará cuando el comprador deje su reseña o el {date}."
+    "reviewSellerPendingUntil": "Se publicará cuando el comprador deje su reseña o el {date}.",
+    "digitalEmailPending": "El vendedor enviará tu compra a {address} por correo electrónico",
+    "digitalEmailed": "Se envió a {address} el {date}. Revisa la carpeta de spam o escribe al vendedor.",
+    "digitalEmailedWithoutDate": "Se envió a {address}. Revisa la carpeta de spam o escribe al vendedor.",
+    "digitalReleasedByYou": "Diste acceso al contenido{hasDate, select, yes { el {date}} other {}}",
+    "digitalDeliveredAutomatically": "Entrega automática",
+    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {primer acceso el {date} · } other {}}{count, plural, one {# acceso} other {# accesos}}",
+    "digitalEvidenceUnopened": "{delivery} · aún no se ha abierto",
+    "digitalMarkedEmailed": "Marcado como enviado por correo electrónico{hasDate, select, yes { el {date}} other {}}",
+    "digitalMarkedDelivered": "Marcado como entregado{hasDate, select, yes { el {date}} other {}}"
   },
   "ModerationDecision": {
     "heading": "Decisión de moderación",
@@ -5231,5 +5254,16 @@
   "ArbiscanLookup": {
     "transaction": "Consultar transacción en Arbiscan",
     "address": "Consultar dirección en Arbiscan"
+  },
+  "StoreConnectionHealth": {
+    "connected": "Conectada",
+    "needs_attention": "Requiere atención",
+    "connecting": "Conexión incompleta",
+    "disconnected": "Desconectada",
+    "missingScopes": "Faltan estos permisos: {scopes}. Añádelos a la aplicación y vuelve a instalarla.",
+    "rejectedKeys": "{store} rechazó las claves guardadas. Sustitúyelas a continuación, vuelve a instalar la aplicación y comprueba la conexión.",
+    "webhookFailed": "Pubky no pudo registrar las actualizaciones con {store}. Es posible que no lleguen los cambios de existencias ni los datos de seguimiento de la tienda. Vuelve a instalar la aplicación para intentarlo de nuevo.",
+    "problem": "{store} informó de un problema con esta conexión. Vuelve a instalar la aplicación o sustituye las claves.",
+    "quarantinedOrders": "{count, plural, one {# pedido requiere tu atención en Pedidos.} other {# pedidos requieren tu atención en Pedidos.}}"
   }
 }

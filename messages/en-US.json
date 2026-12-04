@@ -3258,7 +3258,10 @@
     "couldNotRegisterThisListingWithTheTransaction": "Could not register this listing with the transaction service.",
     "theRecordIsOnYourHomeserverButService": "The record is on your homeserver, but service registration failed.",
     "dropRecordPublished": "Drop record published",
-    "theSellerSignedAnnouncementIsOnYourHomeserver": "The seller-signed announcement is on your homeserver."
+    "theSellerSignedAnnouncementIsOnYourHomeserver": "The seller-signed announcement is on your homeserver.",
+    "publishFailed": "Could not publish the drop to your homeserver. Please try again.",
+    "onlyStoreSeller": "Sign in with this store's seller account to publish a drop.",
+    "checkDropListings": "Check the listings selected for this drop and try again."
   },
   "useEditMarketplaceListing": {
     "yourStoreConnectionIsStillBeingCheckedTry": "Your store connection is still being checked. Try again in a moment.",
@@ -3341,7 +3344,9 @@
     "thisOfferIsNoLongerAvailable": "This offer is no longer available."
   },
   "useMarketplaceOffers": {
-    "offerDeclined": "Offer declined."
+    "offerDeclined": "Offer declined.",
+    "accepted": "Offer accepted.",
+    "acceptedUntil": "Offer accepted. The buyer's checkout window closes {date}."
   },
   "useMarketplaceOrderAction": {
     "nothingChangedInYourReview": "Nothing changed in your review."
@@ -4054,7 +4059,16 @@
     "refundCapRemaining": "Enter a refund up to the amount not yet recorded.",
     "flatShippingPrice": "{decimals, plural, =0 {Enter a whole {currency} amount above zero, without thousands separators.} other {Enter a {currency} amount above zero with at most # decimal places, without thousands separators.}}",
     "returnAmountInvalid": "Enter a valid amount for the return.",
-    "returnAmountCap": "The requested amount exceeds the order total."
+    "returnAmountCap": "The requested amount exceeds the order total.",
+    "dropTitleLimit": "Keep the title to 120 characters.",
+    "dropDescriptionLimit": "Keep the description to 2,000 characters.",
+    "dropListingsLimit": "A drop bundles at most 20 listings.",
+    "dropLaunchTimeRequired": "Set a launch time.",
+    "dropLaunchTimeInvalid": "Launch time is not a valid date.",
+    "dropEndTimeInvalid": "End time is not a valid date.",
+    "dropQuantityLimit": "Total quantity can be at most 1,000,000.",
+    "dropBuyerLimitPositive": "Per-buyer limit must be a positive whole number.",
+    "dropBuyerLimitMaximum": "Per-buyer limit can be at most 100."
   },
   "ActivityLabels": {
     "message_received": "New market message",
@@ -4773,7 +4787,16 @@
     "reviewBuyerPendingWait": "Publishes when the seller reviews",
     "reviewSellerPendingWait": "Publishes when the buyer reviews",
     "reviewBuyerPendingUntil": "Publishes when the seller reviews, or on {date}",
-    "reviewSellerPendingUntil": "Publishes when the buyer reviews, or on {date}"
+    "reviewSellerPendingUntil": "Publishes when the buyer reviews, or on {date}",
+    "digitalEmailPending": "The seller will email this to {address}",
+    "digitalEmailed": "Emailed to {address} on {date}. Check your spam folder, or message the seller.",
+    "digitalEmailedWithoutDate": "Emailed to {address}. Check your spam folder, or message the seller.",
+    "digitalReleasedByYou": "Released by you{hasDate, select, yes { {date}} other {}}",
+    "digitalDeliveredAutomatically": "Delivered automatically",
+    "digitalEvidenceOpened": "{delivery} · {hasDate, select, yes {first opened {date} · } other {}}opened {count, plural, one {# time} other {# times}}",
+    "digitalEvidenceUnopened": "{delivery} · not opened yet",
+    "digitalMarkedEmailed": "Marked emailed{hasDate, select, yes { {date}} other {}}",
+    "digitalMarkedDelivered": "Marked delivered{hasDate, select, yes { {date}} other {}}"
   },
   "ModerationDecision": {
     "heading": "Moderation decision",
@@ -5231,5 +5254,16 @@
   "ArbiscanLookup": {
     "transaction": "Look up transaction on Arbiscan",
     "address": "Look up address on Arbiscan"
+  },
+  "StoreConnectionHealth": {
+    "connected": "Connected",
+    "needs_attention": "Needs attention",
+    "connecting": "Not finished",
+    "disconnected": "Disconnected",
+    "missingScopes": "Missing permissions: {scopes}. Add them to the app and install it again.",
+    "rejectedKeys": "{store} rejected the saved keys. Replace them below, then install again and check the connection.",
+    "webhookFailed": "Pubky could not register its updates with {store}, so stock and tracking from the store may not arrive. Install the app again to retry.",
+    "problem": "{store} reported a problem with this connection. Install again or replace the keys.",
+    "quarantinedOrders": "{count, plural, one {# order needs your attention in Orders.} other {# orders need your attention in Orders.}}"
   }
 }

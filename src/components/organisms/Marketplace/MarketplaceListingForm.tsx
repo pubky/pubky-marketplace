@@ -856,6 +856,7 @@ export function MarketplaceListingForm({
                   />
                 )}
                 <ControlledInputField
+                  decimal
                   name={`variants.${index}.priceOverride`}
                   control={form.control}
                   label={ui('priceOverridePriceunit', { priceUnit: String(priceUnit) })}

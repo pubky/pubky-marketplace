@@ -79,15 +79,20 @@ describe('fetchMarketplaceCatalogForSsr', () => {
     expect((await fetchMarketplaceCatalogForSsr()).shops[0]?.name).toBe('Shop 2');
   });
 
-  it('retries a seller whose previous catalog read was unavailable', async () => {
+  it.each([404, 503])('briefly caches an unsuccessful seller lookup (%i), then retries', async (status) => {
     const listing = createNexusListingDetailsFixture();
     let attempts = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       if (String(url).includes('/v0/stream/listings')) return Response.json([listing]);
-      return ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json(createCommerceShopFixture());
+      return ++attempts === 1 ? new Response(null, { status }) : Response.json(createCommerceShopFixture());
     });
     expect((await fetchMarketplaceCatalogForSsr()).shops).toEqual([]);
+    now += 14_999;
+    expect((await fetchMarketplaceCatalogForSsr()).shops).toEqual([]);
+    expect(attempts).toBe(1);
+    now += 1;
     expect((await fetchMarketplaceCatalogForSsr()).shops[0]?.name).toBe('Satoshi Vintage');
+    expect(attempts).toBe(2);
   });
 
   it('skips Nexus in sandbox mode', async () => {
@@ -209,6 +214,10 @@ describe('fetchMarketplaceCatalogForSsr', () => {
       expect(catalog).toHaveLength(7);
       expect(shops).toHaveLength(6);
       expect(CATALOG_SHOP_FETCH_TIMEOUT_MS).toBe(3_000);
+
+      const warm = await fetchMarketplaceCatalogForSsr();
+      expect(warm.shops).toEqual(shops);
+      expect(shopRequests).toHaveLength(7);
     });
   });
 });
