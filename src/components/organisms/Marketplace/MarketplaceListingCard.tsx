@@ -187,7 +187,7 @@ export function MarketplaceListingCard({ listing, shopName, layout = 'grid', ind
             </div>
             {listing.auction?.buyNowPrice && (
               <Typography as="p" className="text-xs text-secondary-foreground">
-                {ui('buyNowValue1', { value1: String(formatCommerceMoney(listing.auction.buyNowPrice)) })}
+                {ui('buyNowValue1', { value1: formatCommerceMoney(listing.auction.buyNowPrice, locale) })}
               </Typography>
             )}
           </div>

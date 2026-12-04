@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { HandCoins } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -52,6 +52,7 @@ export function MarketplaceOfferDialog({
   regionHeld?: boolean;
 }) {
   const ui = useTranslations('MarketplaceOfferDialog');
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const commerce = useCommerceAvailability();
   const commerceHeld = regionHeld || commerce.held;
@@ -61,8 +62,10 @@ export function MarketplaceOfferDialog({
   const { requireAuth } = useRequireAuth();
   const amount = offer.form.watch('amount');
   const comparableAsking = askingPriceComparableToAsset(askingPrice, priceAsset);
-  const askingPriceLine = formatAskingPriceLine(comparableAsking);
-  const comparisonLine = formatOfferComparisonLine(amount, comparableAsking, priceAsset);
+  const askingPriceLine = comparableAsking
+    ? ui('askingPrice', { price: formatCommerceMoney(comparableAsking, locale) })
+    : null;
+  const comparisonLine = formatOfferComparisonLine(amount, comparableAsking, priceAsset, ui);
 
   const buyer = useBuyerCountry();
   const showsCountry = getEuFenceEnabled();
@@ -160,14 +163,11 @@ function askingPriceComparableToAsset(
   return askingPrice;
 }
 
-function formatAskingPriceLine(askingPrice: CommerceMoney | null): string | null {
-  return askingPrice ? `Asking price: ${formatCommerceMoney(askingPrice)}` : null;
-}
-
 function formatOfferComparisonLine(
   amount: string,
   askingPrice: CommerceMoney | null,
   priceAsset: CommerceAsset,
+  text: ReturnType<typeof useTranslations>,
 ): string | null {
   if (!askingPrice || askingPrice.amountMinor <= 0 || amount.trim() === '') return null;
 
@@ -175,8 +175,8 @@ function formatOfferComparisonLine(
   if (offerAmount === null || offerAmount.amountMinor <= 0) return null;
 
   const difference = offerAmount.amountMinor - askingPrice.amountMinor;
-  if (difference === 0) return 'Matches asking';
+  if (difference === 0) return text('matchesAsking');
 
   const percent = Math.max(1, Math.round((Math.abs(difference) / askingPrice.amountMinor) * 100));
-  return `${percent}% ${difference < 0 ? 'below' : 'above'} asking`;
+  return text(difference < 0 ? 'belowAsking' : 'aboveAsking', { fraction: percent / 100 });
 }

@@ -10,9 +10,9 @@ import {
   type ImportRateShipping,
   type ImportSettings,
   type ImportShipping,
-  majorToMinor,
 } from '@/pipes/commerce/import-settings';
 import { ImportStoreValidators } from '@/pipes/import-store/import-store.validators';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 
 export const IMPORT_SETTINGS_FIELDS = {
   CURRENCY: 'currency',
@@ -42,7 +42,7 @@ const dayCountError = (label: string, value: string): string | null => {
   return Number(value) <= 365 ? null : `${label} must be 365 days or fewer.`;
 };
 
-export const importSettingsFormSchema = z
+const importSettingsFields = z
   .object({
     [IMPORT_SETTINGS_FIELDS.CURRENCY]: listingShape.currency,
     [IMPORT_SETTINGS_FIELDS.COUNTRY_CODE]: z
@@ -94,20 +94,28 @@ export const importSettingsFormSchema = z
         message: 'Choose a shipping profile.',
       });
     }
+  });
+
+export function importSettingsSchemaWithPriceError(priceError: (currency: string, decimals: number) => string) {
+  return importSettingsFields.superRefine((data, context) => {
     if (data.shippingMode !== 'flat') return;
     const decimals = currencyExponent(data.currency);
-    const minor = majorToMinor(data.shippingPrice, decimals);
+    const minor = parseMajorAmountToMinor(data.shippingPrice, decimals);
     if (minor === null || minor <= 0) {
       context.addIssue({
         code: 'custom',
         path: [IMPORT_SETTINGS_FIELDS.SHIPPING_PRICE],
-        message:
-          decimals > 0
-            ? `Enter a ${data.currency} amount above zero with at most ${decimals} decimal places.`
-            : `Enter a whole ${data.currency} amount above zero.`,
+        message: priceError(data.currency, decimals),
       });
     }
   });
+}
+
+export const importSettingsFormSchema = importSettingsSchemaWithPriceError((currency, decimals) =>
+  decimals > 0
+    ? `Enter a ${currency} amount above zero with at most ${decimals} decimal places, without thousands separators.`
+    : `Enter a whole ${currency} amount above zero, without thousands separators.`,
+);
 
 export type ImportSettingsFormData = z.infer<typeof importSettingsFormSchema>;
 
@@ -153,7 +161,7 @@ export function toImportSettings(
   const dayNumber = (value: string, fallback: number) => (/^\d{1,3}$/.test(value.trim()) ? Number(value) : fallback);
   const minDays = dayNumber(data.shippingMinDays, 3);
   const maxDays = Math.max(minDays, dayNumber(data.shippingMaxDays, 10));
-  const priceMinor = majorToMinor(data.shippingPrice, currencyExponent(data.currency));
+  const priceMinor = parseMajorAmountToMinor(data.shippingPrice, currencyExponent(data.currency));
   let shipping: ImportShipping | null = null;
   if (data.shippingMode === 'free') shipping = { mode: 'free', minDays, maxDays };
   else if (data.shippingMode === 'profile') {

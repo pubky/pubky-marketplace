@@ -1,6 +1,7 @@
 // Intentional import order — browser-mode mock factories rely on stable aliases.
 /* eslint-disable simple-import-sort/imports */
 import { createMarketplaceVrtAuthStore } from '@/test/mocks/marketplace-vrt';
+import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 import { renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
@@ -305,6 +306,21 @@ describe('Marketplace Drop Studio — visual regression', () => {
     await expect.element(screen.getByRole('link', { name: 'New drop' })).toBeVisible();
     await expect.element(screen.getByText('Connect a marketplace session to read drop status.')).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('drop-studio-session-unavailable-mobile');
+  });
+
+  it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])('shows the session action in %s', async (locale) => {
+    view.catalog = 'loaded';
+    view.projection = 'session-unavailable';
+    const { default: messages } = await import(`../../../../messages/${locale}.json`);
+    const screen = await renderForVRT(
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+        <DropStudioHome />
+      </NextIntlClientProvider>,
+      { viewport: VRT_VIEWPORT_MOBILE, disableHover: true },
+    );
+    await expect
+      .element(screen.getByRole('button', { name: messages.MarketplaceSessionConnectDialog.connectMarketSession }))
+      .toBeVisible();
   });
 
   it('renders a single transient-status row with Retry and New drop above the fold', async () => {

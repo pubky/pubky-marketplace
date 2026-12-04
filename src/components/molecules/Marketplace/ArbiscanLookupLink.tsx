@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Link } from '@/atoms/Link/Link';
-import { ARBISCAN_LOOKUP_LABEL, type ArbiscanLookupKind, arbiscanUrl } from '@/libs/commerce/arbiscan';
+import { type ArbiscanLookupKind, arbiscanUrl } from '@/libs/commerce/arbiscan';
 import { cn } from '@/libs/utils/utils';
 
 /**
@@ -18,6 +19,7 @@ export function ArbiscanLookupLink({
   value: string | null | undefined;
   className?: string;
 }) {
+  const t = useTranslations('ArbiscanLookup');
   const href = arbiscanUrl(kind, value);
   if (!href) return null;
   return (
@@ -27,7 +29,7 @@ export function ArbiscanLookupLink({
       className={cn('inline-flex w-fit items-center gap-1 text-xs text-brand hover:underline', className)}
       data-testid={`arbiscan-${kind}-link`}
     >
-      {ARBISCAN_LOOKUP_LABEL[kind]}
+      {t(kind)}
       <ExternalLink className="size-3" aria-hidden="true" />
     </Link>
   );

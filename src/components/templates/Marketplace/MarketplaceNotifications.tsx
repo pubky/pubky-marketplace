@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect } from 'react';
 import { Bell, Eye, Gavel, HandCoins, MessageCircle } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -31,7 +31,7 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionConnectDialog } from '@/organisms/Marketplace/MarketplaceSessionConnectDialog';
 import {
   getWatchAlertDetail,
-  getWatchAlertHeadline,
+  getWatchAlertHeadlineKey,
 } from '@/organisms/MarketplaceWatchAlertItem/MarketplaceWatchAlertItem.utils';
 import type { MarketplaceNotification } from '@/services/marketplace/marketplace';
 import {
@@ -206,8 +206,7 @@ export function MarketplaceNotifications() {
           <div className="flex flex-col gap-3">
             {integrityGapCount > 0 && (
               <div role="status" className="rounded-md border border-amber-500/40 p-4 text-sm">
-                {integrityGapCount} {ui('unrecognizedMarketEvent')}
-                {integrityGapCount === 1 ? '' : 's'} {ui('historyMayBeIncomplete')}
+                {ui('incompleteHistory', { count: integrityGapCount })}
               </div>
             )}
             {notifications.map((notification) =>
@@ -250,6 +249,7 @@ export function MarketplaceNotifications() {
 }
 
 function KnownOrGapActivityRow({ type, createdAt }: { type: string; createdAt: string }) {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceNotifications');
   const labels = useTranslations('ActivityLabels');
   const label = marketplaceActivityLabel(type, labels);
@@ -284,7 +284,7 @@ function KnownOrGapActivityRow({ type, createdAt }: { type: string; createdAt: s
             </Typography>
           </div>
           <time dateTime={createdAt} className="col-start-2 text-xs text-muted-foreground sm:shrink-0">
-            {formatDateTime(new Date(createdAt))}
+            {formatDateTime(new Date(createdAt), { locale })}
           </time>
         </CardContent>
       </Card>
@@ -315,6 +315,7 @@ function NotificationCard({
   title?: string;
   canCheckout: boolean;
 }) {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceNotifications');
   const labels = useTranslations('ActivityLabels');
   const label =
@@ -335,14 +336,14 @@ function NotificationCard({
               {label}
               {/* §8-permitted monetary context (offer amount, auction
                             visible price), formatted per BIP-177 for bitcoin. */}
-              {notification.amount ? ` · ${formatBitcoinAwareMoney(notification.amount)}` : ''}
+              {notification.amount ? ` · ${formatBitcoinAwareMoney(notification.amount, locale)}` : ''}
             </Typography>
             <Typography as="p" className="truncate text-sm text-muted-foreground">
               {ui('from')} {notificationActorLabel(notification.actorPubky)}
             </Typography>
           </div>
           <time dateTime={notification.createdAt} className="col-start-2 text-xs text-muted-foreground sm:shrink-0">
-            {formatDateTime(new Date(notification.createdAt))}
+            {formatDateTime(new Date(notification.createdAt), { locale })}
           </time>
         </CardContent>
       </Card>
@@ -364,9 +365,11 @@ function ActivityRowLink({ href, label, children }: { href: string; label: strin
 }
 
 function WatchAlertRow({ alert }: { alert: ReturnType<typeof useMarketplaceWatchAlertFeed>['items'][number] }) {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceNotifications');
   const { formatRelativeTime } = useRelativeTime();
-  const detail = getWatchAlertDetail(alert);
+  const watchText = useTranslations('MarketplaceWatchAlertItem');
+  const detail = getWatchAlertDetail(alert, { locale, text: watchText });
   return (
     <Link
       href={alert.href}
@@ -375,7 +378,7 @@ function WatchAlertRow({ alert }: { alert: ReturnType<typeof useMarketplaceWatch
     >
       <div className="min-w-0">
         <Typography as="p" className="truncate text-sm font-medium">
-          {getWatchAlertHeadline(alert)}: {alert.title}
+          {watchText(getWatchAlertHeadlineKey(alert))}: {alert.title}
         </Typography>
         <Typography as="p" className="truncate text-xs text-muted-foreground">
           {detail ? `${detail} · ` : ''}

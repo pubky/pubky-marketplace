@@ -213,6 +213,8 @@ describe('import settings form schema', () => {
     expect(importSettingsFormSchema.safeParse(flat).success).toBe(false);
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '7.90' }).success).toBe(true);
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '7.905' }).success).toBe(false);
+    expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '1.500' }).success).toBe(false);
+    expect(toImportSettings({ ...flat, shippingPrice: '1.500' }).shipping).toBeNull();
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '0' }).success).toBe(false);
     expect(toImportSettings({ ...flat, shippingPrice: '7.90', countryCode: 'ch' })).toMatchObject({
       countryCode: 'CH',

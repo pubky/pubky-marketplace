@@ -3,11 +3,17 @@ export function decimalMark(locale: string): string {
   return new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.';
 }
 
+/** Swap the two marks in both directions. An unexpected period stays invalid in
+ * form state, but round-trips exactly as typed, including the caret position. */
+function swapDecimalMarks(value: string, separator: string): string {
+  if (separator === '.') return value;
+  return Array.from(value, (mark) => (mark === separator ? '.' : mark === '.' ? separator : mark)).join('');
+}
+
 export function displayDecimal(value: string | number, separator: string): string {
-  return String(value).replace('.', separator);
+  return swapDecimalMarks(String(value), separator);
 }
 
 export function readDecimal(value: string, separator: string): string {
-  // Never strip a grouping mark or round excess fraction digits.
-  return value.replace(separator, '.');
+  return swapDecimalMarks(value, separator);
 }

@@ -37,7 +37,7 @@ import {
   IMPORT_SETTINGS_FIELDS,
   type ImportSettingsFormData,
   importSettingsFormDefaults,
-  importSettingsFormSchema,
+  importSettingsSchemaWithPriceError,
   type ImportStoreUrlFormData,
   importStoreUrlFormDefaults,
   importStoreUrlFormSchema,
@@ -79,6 +79,7 @@ function downloadText(content: BlobPart, type: string, fileName: string) {
 
 export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const ui = useTranslations('useMarketplaceInventoryImport');
+  const validation = useTranslations('Validation');
   const gateText = useTranslations('ImportGate');
   const blockText = useTranslations('ListingPublishBlock');
   const productText = useTranslations('ProductCopy');
@@ -111,7 +112,11 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const [publishGate, setPublishGate] = useState<ImportPublishGate | undefined>();
 
   const form = useForm<ImportSettingsFormData>({
-    resolver: useLocalizedFormResolver(importSettingsFormSchema),
+    resolver: useLocalizedFormResolver(
+      importSettingsSchemaWithPriceError((currency, decimals) =>
+        validation('flatShippingPrice', { currency, decimals }),
+      ),
+    ),
     defaultValues: importSettingsFormDefaults,
     mode: 'onChange',
   });

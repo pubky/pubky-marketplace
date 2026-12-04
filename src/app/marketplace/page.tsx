@@ -7,13 +7,6 @@ import { fetchMarketplaceCatalogForSsr } from '@/libs/og/ogCatalogData';
 import { Marketplace } from '@/templates/Marketplace/Marketplace';
 
 /**
- * ISR window matching listing/shop OG (`OG_COMMERCE_REVALIDATE`). Segment
- * config must be a statically-analyzable literal — Next won't resolve an
- * imported constant here.
- */
-export const revalidate = 300;
-
-/**
  * Static marketplace-specific metadata for the browse home. The preview image
  * is the branded card from this segment's `opengraph-image` file convention
  * (`omitImages`); auth-gated nested routes reference the same image route

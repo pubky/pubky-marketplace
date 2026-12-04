@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LanguageSync } from './LanguageSync';
 
@@ -33,4 +34,20 @@ it('coalesces language changes received offline and cancels the pending refresh 
   unmount();
   window.dispatchEvent(new Event('online'));
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('updates the existing Plausible script attribute after a language switch', () => {
+  const locale = vi.spyOn(intl, 'useLocale').mockReturnValue('en-US');
+  const script = document.createElement('script');
+  script.setAttribute('event-locale', 'en-US');
+  document.head.appendChild(script);
+  try {
+    const view = render(<LanguageSync />);
+    locale.mockReturnValue('pt-PT');
+    view.rerender(<LanguageSync />);
+    expect(script).toHaveAttribute('event-locale', 'pt-PT');
+    expect(document.querySelectorAll('script[event-locale]')).toHaveLength(1);
+  } finally {
+    script.remove();
+  }
 });

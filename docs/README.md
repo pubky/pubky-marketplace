@@ -51,21 +51,22 @@ Single source of truth for all project standards, conventions, and architectural
 
 ### Quick Reference
 
-| Working on...                                         | Read these docs                                                                   |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Any change                                            | `../AGENTS.md`, `development-workflow.md`                                         |
-| `src/core/`                                           | `architecture.md`, `local-first.md`, `error-handling.md`, `data-patterns.md`      |
-| `src/hooks/`                                          | `local-first.md`, `data-patterns.md`, `components.md`                             |
-| Components or routes                                  | `components.md`, `skeleton-architecture.md`, `z-index.md`, `component-testing.md` |
-| Env, runtime config, base paths or storage namespaces | `environment.md`, `launch/shop-embedding.md`                                      |
-| Auth or embedded sessions                             | `launch/grant-auth-session.md`, `launch/shop-embedding.md`                        |
-| Commerce/backend integration                          | `ecommerce/RUNNING.md`, `ecommerce/status.md`, relevant domain guide and ADRs     |
-| Chat                                                  | `chat/README.md`                                                                  |
-| Observability                                         | `sentry.md`                                                                       |
-| Writing tests or changing visual baselines            | `component-testing.md`, `visual-regression-testing.md`                            |
-| Commits, branches, PRs                                | `commit-message.md`                                                               |
-| Release                                               | `ecommerce/onboarding.md`, `ecommerce/release.md`                                 |
-| Architectural decisions                               | `adr-guidelines.md`, `adr/`                                                       |
+| Working on...                                          | Read these docs                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Any change                                             | `../AGENTS.md`, `development-workflow.md`                                         |
+| `src/core/`                                            | `architecture.md`, `local-first.md`, `error-handling.md`, `data-patterns.md`      |
+| `src/hooks/`                                           | `local-first.md`, `data-patterns.md`, `components.md`                             |
+| Components or routes                                   | `components.md`, `skeleton-architecture.md`, `z-index.md`, `component-testing.md` |
+| Env, runtime config, base paths or storage namespaces  | `environment.md`, `launch/shop-embedding.md`                                      |
+| Auth or embedded sessions                              | `launch/grant-auth-session.md`, `launch/shop-embedding.md`                        |
+| Commerce/backend integration                           | `ecommerce/RUNNING.md`, `ecommerce/status.md`, relevant domain guide and ADRs     |
+| Chat                                                   | `chat/README.md`                                                                  |
+| Observability                                          | `sentry.md`                                                                       |
+| Writing tests or changing visual baselines             | [`localization.md`](localization.md)                                              | Translating features, regional vocabulary and review of buyer and seller flows |
+| `component-testing.md`, `visual-regression-testing.md` |
+| Commits, branches, PRs                                 | `commit-message.md`                                                               |
+| Release                                                | `ecommerce/onboarding.md`, `ecommerce/release.md`                                 |
+| Architectural decisions                                | `adr-guidelines.md`, `adr/`                                                       |
 
 ### Documentation Files
 
@@ -94,11 +95,6 @@ Single source of truth for all project standards, conventions, and architectural
 | `ecommerce/RUNNING.md`    | Running the marketplace locally in every mode, and the live test suites |
 | `ecommerce/release.md`    | Release train, VRT baselines, signed-in production proof, tags          |
 | `ecommerce/status.md`     | What is real and what is simulated                                      |
-
-#### Migrations
-
-| File | Description |
-| ---- | ----------- |
 
 ### Architecture Decision Records
 

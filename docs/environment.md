@@ -3,7 +3,7 @@
 Configuration is split into two surfaces with different lifetimes:
 
 - **Build-time (`src/libs/env/env.ts`)**: build-intrinsic public values and server-only variables, validated with Zod at module load.
-- **Runtime (`src/libs/runtime-config/`)**: everything environment-specific or deployer-facing, read from `PUBKY_RUNTIME_*` env vars on the server and inlined into the HTML. Outside Vercel every route renders per request, so a single Docker image works everywhere; on Vercel, pages are prerendered at build time with the build's env, so a change takes effect only on the next deployment (see [How it works](#how-it-works)).
+- **Runtime (`src/libs/runtime-config/`)**: everything environment-specific or deployer-facing, read from `PUBKY_RUNTIME_*` env vars on the server and inlined into the HTML. App pages render per request on Docker and Vercel so the initial HTML can use the visitor’s language (see [How it works](#how-it-works)).
 
 ## Build-time environment (`Env`)
 
@@ -119,12 +119,12 @@ The contract has three tiers:
 
 ### Why a separate mechanism
 
-Next.js inlines every literal `process.env.NEXT_PUBLIC_*` reference at **build time** (even in server code). A value baked into the image cannot change per environment. To make these values runtime-configurable we read **non-`NEXT_PUBLIC_` env names** (`PUBKY_RUNTIME_*`) on the server when the HTML is rendered and inject them into it. Rendering happens per request outside Vercel and at build time on Vercel (below).
+Next.js inlines every literal `process.env.NEXT_PUBLIC_*` reference at **build time** (even in server code). A value baked into the image cannot change per environment. To make these values runtime-configurable we read **non-`NEXT_PUBLIC_` env names** (`PUBKY_RUNTIME_*`) on the server when the HTML is rendered and inject them into it. The root layout renders per request to select the document language.
 
 ### How it works
 
 - The server reads `PUBKY_RUNTIME_*` at boot (fail-fast in `src/instrumentation.ts`) and when it renders HTML, validates them, and memoizes the result (`src/libs/runtime-config/runtime-config.ts`).
-- When HTML is rendered depends on the platform (`renderPerRequestOutsideVercel` in `src/libs/runtime-config/render-mode.ts`, called from the root layout). **On Vercel** (`VERCEL=1`) pages are prerendered at build time, so the config inlined into them is the build's env: an env change on Vercel takes effect only with a new deployment, and promoting an older deployment brings back that deployment's config. **Everywhere else** (Docker images, the CI artifact `launch-e2e` starts, local builds and `npm run dev`) every route renders per request with the running server's env.
+- The root layout reads the language cookie and the request’s `Accept-Language` header on every platform, including Vercel. Page HTML therefore carries the current request’s language and the running deployment’s configuration. Public catalog data has its own fetch revalidation interval independent of the HTML.
 - The validated config is serialized into a **raw inline `<script>`** (`window.__PUBKY_CONFIG__`) rendered first in `<body>` by `ContainerRoot`, so it executes during HTML parsing — before any app bundle (including `instrumentation-client.ts`) evaluates. It must stay a raw `<script>` element: App Router's `next/script` defers inline `beforeInteractive` content until after the main bundle's module scope runs.
 - App code reads values through lazy getters from `@/libs/runtime-config/runtime-config`, usually re-exported through concrete config modules such as `@/config/nexus`, `@/config/network`, `@/config/sync`, `@/config/moderation`, `@/config/metadata`, and `@/config/externalLinks`.
 - Schema, tiers, and defaults live in `src/libs/runtime-config/runtime-config.schema.ts`.
@@ -223,7 +223,7 @@ A review shows **Verified purchase · _label_** only when its purchase attestati
 
 **Which time is checked.** The attestation's time is its `iat` claim, the issuance instant: the purchase-attestation spec requires it, and the transaction service sets it when it signs. `completed_on` is the order's completion day, not the signing time, so it is not used. Where the Shop holds the attestation (the user's own review) it reads `iat`. The review index does not serve `iat`, so the public review lists use the record's `createdAt`, and they fail closed: the reviewer writes `createdAt`, so whoever holds a retired key could backdate a review into its window. In those lists an entry with a `validUntil` never vouches, and an entry without one vouches from its `validFrom` on. A rotated key's reviews therefore show "Attested (unrecognized attestor)" in public lists while still verified on the reviewer's own order. Once the index serves `iat` (design ticket IX2), the public lists check the window against `iat` and this fallback goes away. Seller and listing totals carry no per-review times, so they count an attestor only while its window is open now; a retired key's reviews then drop out of the totals but keep their badge on each review. `iat` is asserted by the key holder: a window stops a retired key's later use, not a thief who backdates, so remove a compromised key from the list.
 
-On Vercel the config is fixed when the deployment is built (see [How it works](#how-it-works)): set the variable first, then deploy.
+On Vercel, set the variable and create a new deployment so its functions receive the updated environment.
 
 ### Region modes
 

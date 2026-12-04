@@ -39,6 +39,7 @@ interface InputFieldProps {
   autoComplete?: string;
   /** Defaults to `text`; `password` masks a secret (such as a store key) as it is typed. */
   type?: 'text' | 'password';
+  inputMode?: React.InputHTMLAttributes<HTMLInputElement>['inputMode'];
   role?: React.AriaRole;
   'aria-expanded'?: boolean;
   'aria-controls'?: string;
@@ -78,6 +79,7 @@ export function InputField({
   inputClassName,
   autoComplete,
   type = 'text',
+  inputMode,
   role,
   'aria-expanded': ariaExpanded,
   'aria-controls': ariaControls,
@@ -122,6 +124,7 @@ export function InputField({
           id={id}
           name={name}
           type={type}
+          inputMode={inputMode}
           className={cn(
             'w-full border-none !bg-transparent placeholder:text-muted-foreground [.light_&]:shadow-none',
             inputClassName,

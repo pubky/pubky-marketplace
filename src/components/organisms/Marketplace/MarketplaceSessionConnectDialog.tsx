@@ -68,7 +68,7 @@ export const GRANT_APPROVAL_SIGNER_HINT =
  * which is what makes the dependent durable-mode surfaces refetch.
  */
 export function MarketplaceSessionConnectDialog({
-  triggerLabel = 'Connect market session',
+  triggerLabel,
   triggerVariant = 'default',
   triggerIcon: TriggerIcon = KeyRound,
   onConnected,
@@ -202,7 +202,7 @@ export function MarketplaceSessionConnectDialog({
         <DialogTrigger asChild>
           <Button variant={triggerVariant} className="rounded-full">
             <TriggerIcon className="size-4" aria-hidden="true" />
-            {triggerLabel}
+            {triggerLabel ?? ui('connectMarketSession')}
           </Button>
         </DialogTrigger>
       )}

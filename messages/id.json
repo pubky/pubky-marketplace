@@ -1236,7 +1236,12 @@
     "saveChoice": "Simpan pilihan",
     "noProductsFoundInThisStoreYet": "Belum ada produk yang ditemukan di toko ini.",
     "alsoPublishTitleOnPubky": "Publikasikan juga {title} di Pubky",
-    "noProductsMatchValue1": "Tidak ada produk yang cocok dengan \"{value1}\"."
+    "noProductsMatchValue1": "Tidak ada produk yang cocok dengan \"{value1}\".",
+    "priceRange": "{low} hingga {high}",
+    "stockNotTracked": "Stok tidak dipantau di toko Anda",
+    "stockCount": "Stok: {count, number}",
+    "stockPartial": "Stok: {count, number}. Stok beberapa varian tidak dipantau.",
+    "variants": "{count, plural, other {# varian}}"
   },
   "MarketplaceConnectorChanges": {
     "yours": "Versi Anda:",
@@ -1817,7 +1822,11 @@
     "addContextForTheSeller": "Tambahkan keterangan untuk penjual",
     "cancel": "Batal",
     "sendOffer": "Kirim penawaran",
-    "offerAmountValue1": "Nilai penawaran ({value1})"
+    "offerAmountValue1": "Nilai penawaran ({value1})",
+    "askingPrice": "Harga yang diminta: {price}",
+    "matchesAsking": "Sama dengan harga yang diminta",
+    "belowAsking": "{fraction, number, percent} di bawah harga yang diminta",
+    "aboveAsking": "{fraction, number, percent} di atas harga yang diminta"
   },
   "MarketplaceOrderActions": {
     "checkoutCancelled": "Checkout dibatalkan",
@@ -2164,6 +2173,7 @@
     "loadingTheBuyerSEmail": "Memuat alamat email pembeli"
   },
   "MarketplaceSessionConnectDialog": {
+    "connectMarketSession": "Hubungkan sesi marketplace",
     "authorizationLinkCopied": "Tautan otorisasi disalin",
     "couldNotCopyToClipboard": "Tidak dapat menyalin ke papan klip",
     "marketApprovalSigner": "Aplikasi penandatangan untuk izin marketplace",
@@ -2457,7 +2467,25 @@
   },
   "MarketplaceWatchAlertItem": {
     "detectedByDevice": "Terdeteksi oleh perangkat",
-    "value1WatchlistCheckedOnThisDevice": "{value1}Daftar pantauan · diperiksa di perangkat ini"
+    "value1WatchlistCheckedOnThisDevice": "{value1}Daftar pantauan · diperiksa di perangkat ini",
+    "auctionEndingSoon": "Lelang akan segera berakhir",
+    "newBid": "Tawaran baru pada lelang yang Anda pantau",
+    "outbid": "Tawaran Anda sudah terlampaui",
+    "priceDropped": "Harga turun",
+    "priceIncreased": "Harga naik",
+    "priceChanged": "Harga berubah",
+    "soldOut": "Terjual habis",
+    "listingEnded": "Masa tayang iklan berakhir",
+    "listingRemoved": "Iklan dihapus",
+    "unlisted": "Penjual menonaktifkan iklan",
+    "relisted": "Iklan ditayangkan kembali",
+    "stateChanged": "Status iklan berubah",
+    "endsOn": "Berakhir pada {date}",
+    "currentBid": "Tawaran saat ini: {amount}",
+    "currentBidWithCount": "Tawaran saat ini: {amount} · {count, plural, other {# tawaran}}",
+    "priceChange": "Dari {previous} menjadi {current}",
+    "stateChange": "Sebelumnya: {previous} · Sekarang: {current}",
+    "listingState": "{state, select, active {aktif} paused {dijeda} ended {berakhir} removed {dihapus} available {tersedia} reserved {dipesan} sold {terjual} other {{state}}}"
   },
   "SearchInput": {
     "search": "Cari"
@@ -2909,8 +2937,6 @@
     "viewTheFullWatchlist": "Lihat seluruh daftar pantauan",
     "approveTheMarketplaceToSeeYourUpdates": "Beri izin kepada marketplace untuk melihat pembaruan Anda",
     "yourOrderAndPaymentUpdatesShowHereAfter": "Setelah Anda memberi izin sekali, pembaruan pesanan dan pembayaran akan muncul di sini.",
-    "unrecognizedMarketEvent": "aktivitas marketplace tidak dikenali",
-    "historyMayBeIncomplete": "· riwayat mungkin tidak lengkap.",
     "returnUpdated": "Status pengembalian barang diperbarui",
     "noCommerceUpdates": "Belum ada pembaruan transaksi",
     "updatesAboutYourMarketplaceActivityWillAppearHere": "Pembaruan tentang aktivitas Anda di marketplace akan muncul di sini.",
@@ -2919,7 +2945,8 @@
     "from": "Dari",
     "observed": "Terdeteksi",
     "byThisDevice": "oleh perangkat ini",
-    "labelNotifications": "Notifikasi {label}"
+    "labelNotifications": "Notifikasi {label}",
+    "incompleteHistory": "{count, number} aktivitas marketplace tidak dikenali · riwayat mungkin tidak lengkap."
   },
   "MarketplaceOffers": {
     "offers": "Penawaran",
@@ -4020,7 +4047,8 @@
     "refundCapBitcoin": "Jumlah pengembalian dana tidak boleh melebihi jumlah bitcoin yang diterima.",
     "refundCapOrder": "Jumlah pengembalian dana tidak boleh melebihi total pesanan.",
     "refundCapPaypal": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dikembalikan oleh PayPal.",
-    "refundCapRemaining": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dicatat."
+    "refundCapRemaining": "Jumlah pengembalian dana tidak boleh melebihi sisa dana yang belum dicatat.",
+    "flatShippingPrice": "{decimals, plural, =0 {Masukkan jumlah dalam {currency} berupa bilangan bulat lebih dari nol tanpa pemisah ribuan.} other {Masukkan jumlah dalam {currency} lebih dari nol dengan maksimal # angka di belakang koma dan tanpa pemisah ribuan.}}"
   },
   "ActivityLabels": {
     "message_received": "Pesan pasar baru",
@@ -5189,5 +5217,9 @@
     "stock_unavailable": "Stok sudah habis. Pilih “Dana dikembalikan” atau “Ditinggalkan”.",
     "failed": "Pemeriksaan pembayaran tidak dapat diselesaikan.",
     "reasonTooLong": "Persingkat alasan Anda. Batasnya 500 byte. Jika teks menggunakan karakter yang memerlukan lebih dari satu byte, jumlah karakter yang dapat dimasukkan lebih sedikit."
+  },
+  "ArbiscanLookup": {
+    "transaction": "Lihat transaksi di Arbiscan",
+    "address": "Lihat alamat di Arbiscan"
   }
 }

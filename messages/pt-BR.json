@@ -1236,7 +1236,12 @@
     "saveChoice": "Salvar a escolha",
     "noProductsFoundInThisStoreYet": "Nenhum produto encontrado nesta loja ainda.",
     "alsoPublishTitleOnPubky": "Publicar {title} também no Pubky",
-    "noProductsMatchValue1": "Nenhum produto corresponde a «{value1}»."
+    "noProductsMatchValue1": "Nenhum produto corresponde a «{value1}».",
+    "priceRange": "{low} a {high}",
+    "stockNotTracked": "Sua loja não controla o estoque",
+    "stockCount": "{count, number} em estoque",
+    "stockPartial": "{count, number} em estoque. Algumas variantes não têm controle de estoque.",
+    "variants": "{count, plural, one {# variante} other {# variantes}}"
   },
   "MarketplaceConnectorChanges": {
     "yours": "A sua versão:",
@@ -1817,7 +1822,11 @@
     "addContextForTheSeller": "Adicione informações para o vendedor",
     "cancel": "Cancelar",
     "sendOffer": "Enviar oferta",
-    "offerAmountValue1": "Valor da oferta ({value1})"
+    "offerAmountValue1": "Valor da oferta ({value1})",
+    "askingPrice": "Preço pedido: {price}",
+    "matchesAsking": "Igual ao preço pedido",
+    "belowAsking": "{fraction, number, percent} abaixo do preço pedido",
+    "aboveAsking": "{fraction, number, percent} acima do preço pedido"
   },
   "MarketplaceOrderActions": {
     "checkoutCancelled": "Compra cancelada",
@@ -2164,6 +2173,7 @@
     "loadingTheBuyerSEmail": "Carregando o e-mail do comprador"
   },
   "MarketplaceSessionConnectDialog": {
+    "connectMarketSession": "Conectar sessão ao marketplace",
     "authorizationLinkCopied": "Link de autorização copiado",
     "couldNotCopyToClipboard": "Não foi possível copiar para a área de transferência",
     "marketApprovalSigner": "Aplicativo de assinatura para autorizar o acesso ao mercado",
@@ -2457,7 +2467,25 @@
   },
   "MarketplaceWatchAlertItem": {
     "detectedByDevice": "Detectado pelo dispositivo",
-    "value1WatchlistCheckedOnThisDevice": "{value1}Lista de acompanhamento · verificada neste dispositivo"
+    "value1WatchlistCheckedOnThisDevice": "{value1}Lista de acompanhamento · verificada neste dispositivo",
+    "auctionEndingSoon": "O leilão termina em breve",
+    "newBid": "Novo lance em um leilão que você acompanha",
+    "outbid": "Seu lance foi superado",
+    "priceDropped": "O preço caiu",
+    "priceIncreased": "O preço subiu",
+    "priceChanged": "O preço mudou",
+    "soldOut": "Esgotado",
+    "listingEnded": "Anúncio encerrado",
+    "listingRemoved": "Anúncio removido",
+    "unlisted": "O vendedor tirou o anúncio do ar",
+    "relisted": "Anúncio publicado novamente",
+    "stateChanged": "O status do anúncio mudou",
+    "endsOn": "Termina em {date}",
+    "currentBid": "Lance atual: {amount}",
+    "currentBidWithCount": "Lance atual: {amount} · {count, plural, one {# lance} other {# lances}}",
+    "priceChange": "De {previous} para {current}",
+    "stateChange": "Antes: {previous} · Agora: {current}",
+    "listingState": "{state, select, active {ativo} paused {pausado} ended {encerrado} removed {removido} available {disponível} reserved {reservado} sold {vendido} other {{state}}}"
   },
   "SearchInput": {
     "search": "Pesquisar"
@@ -2909,8 +2937,6 @@
     "viewTheFullWatchlist": "Ver lista de acompanhamento completa",
     "approveTheMarketplaceToSeeYourUpdates": "Autorize o acesso do mercado para ver as suas atualizações",
     "yourOrderAndPaymentUpdatesShowHereAfter": "Basta autorizar uma vez para ver aqui as atualizações de pedidos e pagamentos.",
-    "unrecognizedMarketEvent": "evento de mercado não reconhecido",
-    "historyMayBeIncomplete": "— o histórico pode estar incompleto.",
     "returnUpdated": "Devolução atualizada",
     "noCommerceUpdates": "Nenhuma atualização do mercado",
     "updatesAboutYourMarketplaceActivityWillAppearHere": "As atualizações sobre a sua atividade de mercado aparecerão aqui.",
@@ -2919,7 +2945,8 @@
     "from": "De",
     "observed": "Observado",
     "byThisDevice": "por este dispositivo",
-    "labelNotifications": "Notificações: {label}"
+    "labelNotifications": "Notificações: {label}",
+    "incompleteHistory": "{count, plural, one {# evento de mercado não reconhecido} other {# eventos de mercado não reconhecidos}} — o histórico pode estar incompleto."
   },
   "MarketplaceOffers": {
     "offers": "Ofertas",
@@ -4020,7 +4047,8 @@
     "refundCapBitcoin": "Informe um valor de reembolso de até o total recebido em bitcoin.",
     "refundCapOrder": "Informe um valor de reembolso de até o total do pedido.",
     "refundCapPaypal": "Informe um valor de reembolso de até o total que o PayPal ainda não reembolsou.",
-    "refundCapRemaining": "Informe um valor de reembolso de até o total que ainda não foi registrado."
+    "refundCapRemaining": "Informe um valor de reembolso de até o total que ainda não foi registrado.",
+    "flatShippingPrice": "{decimals, plural, =0 {Digite um valor inteiro em {currency} maior que zero, sem separador de milhar.} other {Digite um valor em {currency} maior que zero, com até # casas decimais e sem separador de milhar.}}"
   },
   "ActivityLabels": {
     "message_received": "Nova mensagem do mercado",
@@ -5189,5 +5217,9 @@
     "stock_unavailable": "O produto está esgotado. Escolha “Reembolsado” ou “Abandonado”.",
     "failed": "Não foi possível concluir a análise do pagamento.",
     "reasonTooLong": "Abrevie o motivo. O limite é de 500 bytes, e caracteres como letras acentuadas ocupam mais de um byte."
+  },
+  "ArbiscanLookup": {
+    "transaction": "Consultar transação no Arbiscan",
+    "address": "Consultar endereço no Arbiscan"
   }
 }

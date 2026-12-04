@@ -792,7 +792,7 @@ describe('Marketplace listing detail — visual regression', () => {
     const screen = await renderForVRT(<MarketplaceListing sellerPubky={seller} listingId="ended_rangefinder" />, {
       viewport: VRT_VIEWPORT_DESKTOP,
     });
-    await expect.element(screen.getByTestId('listing-owner-state')).toHaveTextContent('ended');
+    await expect.element(screen.getByTestId('listing-owner-state')).toHaveTextContent('Ended');
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('listing-owner-auction-ended-desktop');
   });
 

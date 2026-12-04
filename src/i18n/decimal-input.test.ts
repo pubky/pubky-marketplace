@@ -19,3 +19,14 @@ describe('localized price entry', () => {
     );
   });
 });
+
+describe('grouped and incomplete inputs', () => {
+  it.each(['1.500', '1.234,56', '1.234.567,89', '4.,25', '1,,2'])(
+    'keeps the editable value %s untouched and prevents ambiguous amounts in comma locales',
+    (typed) => {
+      const value = readDecimal(typed, ',');
+      expect(displayDecimal(value, ',')).toBe(typed);
+      expect(parseMajorAmountToMinor(value, 8)).toBeNull();
+    },
+  );
+});

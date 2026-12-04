@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceAdapterMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -127,6 +128,80 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
   beforeEach(() => {
     vi.mocked(CommerceController.resolveBitcoinPayment).mockReset();
   });
+
+  it.each([
+    ['en-US', /recorded by the seller/i, /does not check it on Arbitrum/i, /verified|confirmed on arbitrum/i],
+    [
+      'pt-BR',
+      /vendedor registra/i,
+      /não verifica o reembolso/i,
+      /(?:verificad[oa]|confirmad[oa]) (?:na rede |n[ao] )?Arbitrum/i,
+    ],
+    [
+      'pt-PT',
+      /vendedor regista/i,
+      /não verifica o reembolso/i,
+      /(?:verificad[oa]|confirmad[oa]) (?:na rede |n[ao] )?Arbitrum/i,
+    ],
+    [
+      'es',
+      /vendedor ha registrado/i,
+      /no lo comprueba en Arbitrum/i,
+      /(?:verificad[oa]|confirmad[oa]) en (?:la red )?Arbitrum/i,
+    ],
+    ['tr', /satıcı.+kaydeder/iu, /Arbitrum üzerinden kontrol etmez/iu, /Arbitrum.{0,35}(?:doğrulandı|onaylandı)/iu],
+    [
+      'id',
+      /penjual mencatat/i,
+      /tidak memverifikasinya di Arbitrum/i,
+      /(?:terverifikasi|dikonfirmasi|diverifikasi) di (?:jaringan )?Arbitrum/i,
+    ],
+  ] as const)(
+    'never presents a manual resolution as an on-chain check in %s',
+    async (locale, recorded, unchecked, falseClaim) => {
+      const { default: messages } = await import(`../../../../messages/${locale}.json`);
+      const actual = await vi.importActual<typeof intl>('next-intl');
+      const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+      const language = vi.spyOn(intl, 'useLocale').mockReturnValue(locale);
+      try {
+        for (const destination of [false, true]) {
+          const { order, payment } = reviewFixtures({ destination });
+          auth.currentUserPubky = order.sellerPubky;
+          const view = render(
+            <intl.NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+              <MarketplacePaymentStatusCard
+                order={order}
+                payment={payment}
+                isBuyer={false}
+                adapterMode="transaction-service"
+                advancePayment={async () => false}
+                onPaymentChanged={vi.fn()}
+              />
+            </intl.NextIntlClientProvider>,
+          );
+          await userEvent
+            .setup()
+            .selectOptions(screen.getByLabelText(messages.MarketplaceUsdtPaymentReview.outcome), 'refunded');
+          const panel = screen.getByTestId('seller-usdt-resolution');
+          expect(panel).toHaveTextContent(messages.ProductCopy.thisPaymentIsHeldForManualReviewChooseAn);
+          expect(panel).not.toHaveTextContent(falseClaim);
+          expect(panel).not.toHaveTextContent(/verified|confirmed on Arbitrum|bitcoin|\bsats\b/i);
+          expect(screen.getByTestId('usdt-resolution-recorded-note')).toHaveTextContent(recorded);
+          expect(screen.getByTestId('usdt-resolution-recorded-note')).toHaveTextContent(unchecked);
+          if (destination) {
+            expect(screen.getByTestId('arbiscan-address-link')).toHaveTextContent(messages.ArbiscanLookup.address);
+            expect(panel).toHaveTextContent(messages.CommerceFlow.refundHint);
+          } else {
+            expect(panel).toHaveTextContent(messages.CommerceFlow.refundAddressMissing);
+          }
+          view.unmount();
+        }
+      } finally {
+        language.mockRestore();
+        translations.mockRestore();
+      }
+    },
+  );
 
   it('offers the seller the resolution panel with the total beside its parity USDT amount', () => {
     renderCard(reviewFixtures());

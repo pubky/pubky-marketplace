@@ -134,7 +134,7 @@
     },
     {
       "id": "forms-pattern",
-      "rule": "Use react-hook-form + zod behind an action/form hook, with schema, types and defaults in a sibling *.types.ts. Components call the hook rather than commit* controllers directly. Use Controller and the existing controlled-field molecules; validation messages are literal US-English strings and Zod v4 URL validation is z.url(). Preserve the documented success result contract, including entity IDs where callers need them. See docs/components.md.",
+      "rule": "Use react-hook-form + zod behind an action/form hook, with schema, types and defaults in a sibling *.types.ts. Components call the hook rather than commit* controllers directly. Use Controller and the existing controlled-field molecules; use useLocalizedFormResolver for user-facing validation and match custom schema messages to English Validation entries translated in every catalog. Use z.url() for Zod v4 URL validation. Preserve the documented success result contract, including entity IDs where callers need them. See docs/components.md.",
       "scope": ["src/hooks/**", "src/components/**"],
       "severity": "medium"
     },

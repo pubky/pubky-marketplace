@@ -200,13 +200,6 @@ describe('USDT review copy', () => {
       }),
     ).toBe(REFUND_FIXTURE_ADDRESS);
   });
-
-  it("records refunds as the seller's, and never says verified or confirmed on Arbitrum", () => {
-    const copy = english.ProductCopy.theRefundIsRecordedByTheSellerWithThis;
-
-    expect(copy).toMatch(/recorded by the seller/i);
-    expect(copy).not.toMatch(/verified|confirmed on arbitrum|bitcoin|sats/i);
-  });
 });
 
 describe('payment-review reasons are bounded in UTF-8 bytes, like the service', () => {

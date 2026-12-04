@@ -1,10 +1,10 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
 import type { ConnectorShareChoice } from '@/application/commerce/commerce';
 import { Checkbox } from '@/atoms/Checkbox/Checkbox';
 import { Label } from '@/atoms/Label/Label';
 import { Typography } from '@/atoms/Typography/Typography';
+import { CONNECTOR_SHARE_CONSENT_COPY } from '@/config/commerce-copy';
 
 type MarketplaceCheckoutStoreShareProps = {
   stores: ReadonlyMap<string, ConnectorShareChoice>;
@@ -19,10 +19,9 @@ type MarketplaceCheckoutStoreShareProps = {
  * address and the seller copies it from Pubky.
  */
 export function MarketplaceCheckoutStoreShare({ stores, chosen, onChange }: MarketplaceCheckoutStoreShareProps) {
-  const productText = useTranslations('ProductCopy');
   if (stores.size === 0) return null;
   return (
-    <div className="grid gap-3" data-testid="checkout-store-share">
+    <div lang="en-US" className="grid gap-3" data-testid="checkout-store-share">
       {[...stores.values()].map((store) => {
         const id = `checkout-store-share-${store.sellerPubky}`;
         return (
@@ -30,13 +29,14 @@ export function MarketplaceCheckoutStoreShare({ stores, chosen, onChange }: Mark
             <Label htmlFor={id} className="items-start gap-3">
               <Checkbox
                 id={id}
+                aria-describedby={id + '-details'}
                 checked={chosen.has(store.sellerPubky)}
                 onCheckedChange={(checked) => onChange(store.sellerPubky, checked === true)}
               />
-              <span>{productText('shareAddressWithStore', { shopDomain: store.shopDomain })}</span>
+              <span>{CONNECTOR_SHARE_CONSENT_COPY.label(store.shopDomain)}</span>
             </Label>
-            <Typography as="p" className="pl-7 text-sm text-muted-foreground">
-              {productText('thisSellerShipsThroughTheirOwnOnlineStoreIf')}
+            <Typography as="p" id={id + '-details'} className="pl-7 text-sm text-muted-foreground">
+              {CONNECTOR_SHARE_CONSENT_COPY.helper}
             </Typography>
           </div>
         );

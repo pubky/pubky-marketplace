@@ -1060,6 +1060,7 @@ export function MarketplaceListingForm({
               )}
               <div className="grid gap-5 sm:grid-cols-2">
                 <ControlledInputField
+                  decimal
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WEIGHT}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WEIGHT)}
                   control={form.control}
@@ -1097,6 +1098,7 @@ export function MarketplaceListingForm({
               </div>
               <div className="grid gap-5 sm:grid-cols-3">
                 <ControlledInputField
+                  decimal
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_LENGTH}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_LENGTH)}
                   control={form.control}
@@ -1105,6 +1107,7 @@ export function MarketplaceListingForm({
                   disabled={isPublishing}
                 />
                 <ControlledInputField
+                  decimal
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WIDTH}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_WIDTH)}
                   control={form.control}
@@ -1113,6 +1116,7 @@ export function MarketplaceListingForm({
                   disabled={isPublishing}
                 />
                 <ControlledInputField
+                  decimal
                   name={CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_HEIGHT}
                   markRequired={PUBLISH_PACKAGE_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.PACKAGE_HEIGHT)}
                   control={form.control}

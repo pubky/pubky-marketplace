@@ -1236,7 +1236,12 @@
     "saveChoice": "Save choice",
     "noProductsFoundInThisStoreYet": "No products found in this store yet.",
     "alsoPublishTitleOnPubky": "Also publish {title} on Pubky",
-    "noProductsMatchValue1": "No products match \"{value1}\"."
+    "noProductsMatchValue1": "No products match \"{value1}\".",
+    "priceRange": "{low} to {high}",
+    "stockNotTracked": "Stock not tracked in your store",
+    "stockCount": "{count, number} in stock",
+    "stockPartial": "{count, number} in stock, some variants not tracked",
+    "variants": "{count, plural, one {# variant} other {# variants}}"
   },
   "MarketplaceConnectorChanges": {
     "yours": "Yours:",
@@ -1817,7 +1822,11 @@
     "addContextForTheSeller": "Add context for the seller",
     "cancel": "Cancel",
     "sendOffer": "Send offer",
-    "offerAmountValue1": "Offer amount ({value1})"
+    "offerAmountValue1": "Offer amount ({value1})",
+    "askingPrice": "Asking price: {price}",
+    "matchesAsking": "Matches asking",
+    "belowAsking": "{fraction, number, percent} below asking",
+    "aboveAsking": "{fraction, number, percent} above asking"
   },
   "MarketplaceOrderActions": {
     "checkoutCancelled": "Checkout cancelled",
@@ -2164,6 +2173,7 @@
     "loadingTheBuyerSEmail": "Loading the buyer's email"
   },
   "MarketplaceSessionConnectDialog": {
+    "connectMarketSession": "Connect market session",
     "authorizationLinkCopied": "Authorization link copied",
     "couldNotCopyToClipboard": "Could not copy to clipboard",
     "marketApprovalSigner": "Market approval signer",
@@ -2457,7 +2467,25 @@
   },
   "MarketplaceWatchAlertItem": {
     "detectedByDevice": "Detected by device",
-    "value1WatchlistCheckedOnThisDevice": "{value1}Watchlist · checked on this device"
+    "value1WatchlistCheckedOnThisDevice": "{value1}Watchlist · checked on this device",
+    "auctionEndingSoon": "Auction ending soon",
+    "newBid": "New bid on a watched auction",
+    "outbid": "You were outbid",
+    "priceDropped": "Price dropped",
+    "priceIncreased": "Price increased",
+    "priceChanged": "Price changed",
+    "soldOut": "Sold out",
+    "listingEnded": "Listing ended",
+    "listingRemoved": "Listing removed",
+    "unlisted": "Unlisted by the seller",
+    "relisted": "Relisted",
+    "stateChanged": "Listing state changed",
+    "endsOn": "Ends {date}",
+    "currentBid": "Current bid {amount}",
+    "currentBidWithCount": "Current bid {amount} · {count, plural, one {# bid} other {# bids}}",
+    "priceChange": "{previous} to {current}",
+    "stateChange": "Was {previous}, now {current}",
+    "listingState": "{state, select, active {active} paused {paused} ended {ended} removed {removed} available {available} reserved {reserved} sold {sold} other {{state}}}"
   },
   "SearchInput": {
     "search": "Search"
@@ -2909,8 +2937,6 @@
     "viewTheFullWatchlist": "View the full watchlist",
     "approveTheMarketplaceToSeeYourUpdates": "Approve the marketplace to see your updates",
     "yourOrderAndPaymentUpdatesShowHereAfter": "Your order and payment updates show here after one approval.",
-    "unrecognizedMarketEvent": "unrecognized market event",
-    "historyMayBeIncomplete": "— history may be incomplete.",
     "returnUpdated": "Return updated",
     "noCommerceUpdates": "No commerce updates",
     "updatesAboutYourMarketplaceActivityWillAppearHere": "Updates about your marketplace activity will appear here.",
@@ -2919,7 +2945,8 @@
     "from": "From",
     "observed": "Observed",
     "byThisDevice": "by this device",
-    "labelNotifications": "{label} notifications"
+    "labelNotifications": "{label} notifications",
+    "incompleteHistory": "{count, plural, one {# unrecognized market event} other {# unrecognized market events}} — history may be incomplete."
   },
   "MarketplaceOffers": {
     "offers": "Offers",
@@ -4020,7 +4047,8 @@
     "refundCapBitcoin": "Enter a refund up to the bitcoin received.",
     "refundCapOrder": "Enter a refund up to the order total.",
     "refundCapPaypal": "Enter a refund up to the amount PayPal has not refunded.",
-    "refundCapRemaining": "Enter a refund up to the amount not yet recorded."
+    "refundCapRemaining": "Enter a refund up to the amount not yet recorded.",
+    "flatShippingPrice": "{decimals, plural, =0 {Enter a whole {currency} amount above zero, without thousands separators.} other {Enter a {currency} amount above zero with at most # decimal places, without thousands separators.}}"
   },
   "ActivityLabels": {
     "message_received": "New market message",
@@ -5189,5 +5217,9 @@
     "stock_unavailable": "Stock is no longer available. Choose refunded or abandoned.",
     "failed": "The payment review could not be completed.",
     "reasonTooLong": "Use a shorter reason: 500 bytes at most, which is fewer characters for non-English text."
+  },
+  "ArbiscanLookup": {
+    "transaction": "Look up transaction on Arbiscan",
+    "address": "Look up address on Arbiscan"
   }
 }

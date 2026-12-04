@@ -101,10 +101,7 @@ export function DropStudioHome() {
                 <Typography as="p" className="text-sm">
                   {ui('connectAMarketplaceSessionToReadDropStatus')}
                 </Typography>
-                <MarketplaceSessionConnectDialog
-                  triggerLabel="Connect market session"
-                  onConnected={() => void drops.refresh()}
-                />
+                <MarketplaceSessionConnectDialog onConnected={() => void drops.refresh()} />
               </div>
             ) : null}
 

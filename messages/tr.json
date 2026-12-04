@@ -1236,7 +1236,12 @@
     "saveChoice": "Seçimi kaydet",
     "noProductsFoundInThisStoreYet": "Bu mağazada henüz hiç ürün bulunmadı.",
     "alsoPublishTitleOnPubky": "Pubky’de de yayımla: {title}",
-    "noProductsMatchValue1": "“{value1}” ile eşleşen ürün yok."
+    "noProductsMatchValue1": "“{value1}” ile eşleşen ürün yok.",
+    "priceRange": "{low} – {high}",
+    "stockNotTracked": "Mağazanızda stok takibi yapılmıyor",
+    "stockCount": "Stokta {count, number} adet",
+    "stockPartial": "Stokta {count, number} adet var. Bazı seçeneklerin stoğu takip edilmiyor.",
+    "variants": "{count, plural, other {# seçenek}}"
   },
   "MarketplaceConnectorChanges": {
     "yours": "Buradaki değer:",
@@ -1817,7 +1822,11 @@
     "addContextForTheSeller": "Satıcıya iletmek istediğiniz ayrıntıları ekleyin",
     "cancel": "İptal",
     "sendOffer": "Teklifi gönder",
-    "offerAmountValue1": "Teklif tutarı ({value1})"
+    "offerAmountValue1": "Teklif tutarı ({value1})",
+    "askingPrice": "İlan fiyatı: {price}",
+    "matchesAsking": "İlan fiyatıyla aynı",
+    "belowAsking": "İlan fiyatının {fraction, number, percent} altında",
+    "aboveAsking": "İlan fiyatının {fraction, number, percent} üzerinde"
   },
   "MarketplaceOrderActions": {
     "checkoutCancelled": "Ödeme işlemi iptal edildi",
@@ -2164,6 +2173,7 @@
     "loadingTheBuyerSEmail": "Alıcının e-postası yükleniyor"
   },
   "MarketplaceSessionConnectDialog": {
+    "connectMarketSession": "Pazar yeri oturumunu bağla",
     "authorizationLinkCopied": "Yetkilendirme bağlantısı kopyalandı",
     "couldNotCopyToClipboard": "Panoya kopyalanamadı",
     "marketApprovalSigner": "Pazar yeri izinlerini onaylayacak imza uygulaması",
@@ -2457,7 +2467,25 @@
   },
   "MarketplaceWatchAlertItem": {
     "detectedByDevice": "Bu cihazda tespit edildi",
-    "value1WatchlistCheckedOnThisDevice": "{value1}Takip listesi · bu cihazda kontrol edildi"
+    "value1WatchlistCheckedOnThisDevice": "{value1}Takip listesi · bu cihazda kontrol edildi",
+    "auctionEndingSoon": "Açık artırma yakında sona erecek",
+    "newBid": "Takip ettiğiniz açık artırmaya yeni teklif geldi",
+    "outbid": "Teklifiniz aşıldı",
+    "priceDropped": "Fiyat düştü",
+    "priceIncreased": "Fiyat arttı",
+    "priceChanged": "Fiyat değişti",
+    "soldOut": "Tükendi",
+    "listingEnded": "İlan sona erdi",
+    "listingRemoved": "İlan kaldırıldı",
+    "unlisted": "Satıcı ilanı yayından kaldırdı",
+    "relisted": "İlan yeniden yayınlandı",
+    "stateChanged": "İlanın durumu değişti",
+    "endsOn": "Bitiş: {date}",
+    "currentBid": "Mevcut teklif: {amount}",
+    "currentBidWithCount": "Mevcut teklif: {amount} · {count, plural, other {# teklif}}",
+    "priceChange": "Önceki fiyat: {previous} · Yeni fiyat: {current}",
+    "stateChange": "Önce: {previous} · Şimdi: {current}",
+    "listingState": "{state, select, active {yayında} paused {duraklatıldı} ended {sona erdi} removed {kaldırıldı} available {mevcut} reserved {ayrıldı} sold {satıldı} other {{state}}}"
   },
   "SearchInput": {
     "search": "Ara"
@@ -2909,8 +2937,6 @@
     "viewTheFullWatchlist": "Takip listesinin tamamını görüntüle",
     "approveTheMarketplaceToSeeYourUpdates": "Güncellemelerinizi görmek için pazar yerine izin verin",
     "yourOrderAndPaymentUpdatesShowHereAfter": "Bir kez izin verdikten sonra sipariş ve ödeme güncellemeleriniz burada görünür.",
-    "unrecognizedMarketEvent": "tanınmayan pazar yeri işlemi",
-    "historyMayBeIncomplete": "— işlem geçmişi eksik olabilir.",
     "returnUpdated": "İade durumu güncellendi",
     "noCommerceUpdates": "Henüz işlem güncellemesi yok",
     "updatesAboutYourMarketplaceActivityWillAppearHere": "Pazar yerindeki işlemlerinize ilişkin güncellemeler burada görünür.",
@@ -2919,7 +2945,8 @@
     "from": "Gönderici",
     "observed": "Gözlemlendi",
     "byThisDevice": "bu cihaz tarafından",
-    "labelNotifications": "{label} bildirimleri"
+    "labelNotifications": "{label} bildirimleri",
+    "incompleteHistory": "{count, number} tanınmayan pazar yeri işlemi — işlem geçmişi eksik olabilir."
   },
   "MarketplaceOffers": {
     "offers": "Teklifler",
@@ -4020,7 +4047,8 @@
     "refundCapBitcoin": "İade tutarı, alınan bitcoin tutarını aşamaz.",
     "refundCapOrder": "İade tutarı sipariş toplamını aşamaz.",
     "refundCapPaypal": "İade tutarı, PayPal üzerinden henüz iade edilmemiş tutarı aşamaz.",
-    "refundCapRemaining": "İade tutarı henüz kaydedilmemiş tutarı aşamaz."
+    "refundCapRemaining": "İade tutarı henüz kaydedilmemiş tutarı aşamaz.",
+    "flatShippingPrice": "{decimals, plural, =0 {{currency} cinsinden sıfırdan büyük bir tam sayı girin. Binlik ayırıcı kullanmayın.} other {{currency} cinsinden sıfırdan büyük bir tutar girin. En fazla # ondalık basamak kullanın ve binlik ayırıcı kullanmayın.}}"
   },
   "ActivityLabels": {
     "message_received": "Yeni pazar mesajı",
@@ -5189,5 +5217,9 @@
     "stock_unavailable": "Stok tükendi. “İade edildi” veya “Vazgeçildi” seçeneğini seçin.",
     "failed": "Ödeme incelemesi tamamlanamadı.",
     "reasonTooLong": "Daha kısa bir neden yazın. Sınır 500 bayttır. Türkçe harfler gibi birden fazla bayt kullanan karakterlerde bu sınıra daha çabuk ulaşılır."
+  },
+  "ArbiscanLookup": {
+    "transaction": "İşlemi Arbiscan’da görüntüle",
+    "address": "Adresi Arbiscan’da görüntüle"
   }
 }

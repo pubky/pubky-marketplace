@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { getLocale as getDeploymentLocale } from '@/libs/runtime-config/runtime-config';
 import english from '../../messages/en-US.json';
 import spanish from '../../messages/es.json';
 import indonesian from '../../messages/id.json';
@@ -24,7 +25,13 @@ function getBrowserLanguage() {
     .split('; ')
     .find((item) => item.startsWith(LANGUAGE_COOKIE + '='))
     ?.split('=')[1];
-  return resolveLanguage(preference, navigator.languages.join(','));
+  let fallback: string | undefined;
+  try {
+    fallback = getDeploymentLocale();
+  } catch {
+    // A root layout failure can leave this document without runtime configuration.
+  }
+  return resolveLanguage(preference, navigator.languages.join(','), fallback);
 }
 
 const subscribe = () => () => {};

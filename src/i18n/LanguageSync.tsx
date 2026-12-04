@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { isLanguage, type Language, LANGUAGE_COOKIE } from './locales';
 
 let channel: BroadcastChannel | undefined;
@@ -13,6 +14,10 @@ export function notifyLanguageChange(value: Language) {
 /** Refresh other same-origin tabs and the mounted Shop when their shared preference changes. */
 export function LanguageSync() {
   const router = useRouter();
+  const locale = useLocale();
+  useEffect(() => {
+    document.querySelector('script[event-locale]')?.setAttribute('event-locale', locale);
+  }, [locale]);
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const listener = new BroadcastChannel(LANGUAGE_COOKIE);

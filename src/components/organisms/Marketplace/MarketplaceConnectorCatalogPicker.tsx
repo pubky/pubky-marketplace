@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckCircle2, LoaderCircle, Package, Save, Search } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -32,6 +32,7 @@ function safeImage(product: ConnectorCatalogProduct): string | null {
 }
 
 function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; catalog: Catalog }) {
+  const locale = useLocale();
   const ui = useTranslations('MarketplaceConnectorCatalogPicker');
   const id = product.providerProductId;
   const locked = catalog.isLocked(id);
@@ -68,7 +69,11 @@ function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; ca
           {product.title}
         </label>
         <Typography as="p" className="text-xs text-muted-foreground">
-          {[productPriceLabel(product), productVariantLabel(product), productStockLabel(product)]
+          {[
+            productPriceLabel(product, { locale, text: ui }),
+            productVariantLabel(product, ui),
+            productStockLabel(product, ui),
+          ]
             .filter(Boolean)
             .join(' · ')}
         </Typography>
