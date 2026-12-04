@@ -149,3 +149,13 @@ export function resolveListingCurrency(asset: { currency: string; exponent: numb
   const definition = LISTING_CURRENCY_REGISTRY[asset.currency];
   return definition.exponent === asset.exponent ? definition : null;
 }
+
+export function listingCurrencyName(code: ListingCurrencyCode, locale: string): string {
+  if (code === BITCOIN_CURRENCY_CODE || locale === 'en-US') return LISTING_CURRENCY_REGISTRY[code].name;
+  return new Intl.DisplayNames(locale, { type: 'currency' }).of(code) ?? code;
+}
+
+export function listingCurrencyPickerLabel(code: ListingCurrencyCode, locale: string): string {
+  if (code === BITCOIN_CURRENCY_CODE) return LISTING_CURRENCY_REGISTRY[code].pickerLabel;
+  return `${listingCurrencyName(code, locale)} (${code})`;
+}

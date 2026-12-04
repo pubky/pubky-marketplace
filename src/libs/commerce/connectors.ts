@@ -296,51 +296,57 @@ export const connectorAlertsSchema = z.object({
 
 export type ConnectionState = 'connected' | 'needs_attention' | 'connecting' | 'disconnected';
 
+type ConnectionHealthReason =
+  | { code: 'missingScopes'; values: { scopes: string } }
+  | { code: 'rejectedKeys' | 'webhookFailed' | 'problem'; values: { store: string } }
+  | { code: 'quarantinedOrders'; values: { count: number } };
+
 export type ConnectionHealth = {
   state: ConnectionState;
-  /** Why the connection needs attention, in seller copy; empty unless `needs_attention`. */
-  reasons: string[];
+  /** Diagnostics for the seller, translated when rendered. */
+  reasons: ConnectionHealthReason[];
   missingScopes: string[];
 };
 
-/** `last_error.message` values the service sets (`webhook_registration_failed` and `credentials_rejected`). */
-export function connectorErrorCopy(message: string | null | undefined, provider: ConnectorProvider): string {
-  const store = CONNECTOR_PROVIDER_LABELS[provider];
-  if (message === 'credentials_rejected') {
-    return `${store} rejected the saved keys. Replace them below, then install again and check the connection.`;
+/** Maps the service's last_error.message to a seller-facing diagnostic. */
+function connectorErrorReason(connection: ConnectorConnection): ConnectionHealthReason {
+  const values = { store: CONNECTOR_PROVIDER_LABELS[connection.provider] };
+  switch (connection.lastError?.message) {
+    case 'credentials_rejected':
+      return { code: 'rejectedKeys', values };
+    case 'webhook_registration_failed':
+      return { code: 'webhookFailed', values };
+    default:
+      return { code: 'problem', values };
   }
-  if (message === 'webhook_registration_failed') {
-    return `Pubky could not register its updates with ${store}, so stock and tracking from the store may not arrive. Install the app again to retry.`;
-  }
-  return `${store} reported a problem with this connection. Install again or replace the keys.`;
 }
 
 /**
- * The health a seller sees for a connection, from the service's own status
- * (`draft`, `connected`, `needs_attention`, `error`) and its `missing_scopes`.
- * The service omits disconnected connections, so `disconnected` only arises for
- * one disconnected in this visit (`disconnectedLocally`).
+ * The seller's connection health from the listed status and, when available,
+ * missing permissions reported by the live store check. The service omits
+ * disconnected connections, so only a local disconnect has that state.
  */
 export function connectionHealth(
   connection: ConnectorConnection,
-  options: { disconnectedLocally?: boolean } = {},
+  options: { disconnectedLocally?: boolean; checkedMissingScopes?: string[] } = {},
 ): ConnectionHealth {
   if (options.disconnectedLocally) return { state: 'disconnected', reasons: [], missingScopes: [] };
   if (connection.status === 'draft') return { state: 'connecting', reasons: [], missingScopes: [] };
-  const reasons: string[] = [];
-  const missingScopes = connection.missingScopes;
-  if (connection.status === 'error') {
-    reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider));
-  } else if (connection.status === 'needs_attention') {
-    if (missingScopes.length > 0) {
-      reasons.push(`Missing permissions: ${missingScopes.join(', ')}. Add them to the app and install it again.`);
-    } else {
-      reasons.push(connectorErrorCopy(connection.lastError?.message, connection.provider));
-    }
+  const reasons: ConnectionHealthReason[] = [];
+  const checkedScopes = options.checkedMissingScopes;
+  const missingScopes = checkedScopes?.length ? checkedScopes : connection.missingScopes;
+  if (checkedScopes?.length || (connection.status === 'needs_attention' && missingScopes.length > 0)) {
+    reasons.push({ code: 'missingScopes', values: { scopes: missingScopes.join(', ') } });
+  }
+  const listedWithoutScopes = connection.status === 'needs_attention' && connection.missingScopes.length === 0;
+  if (
+    connection.status === 'error' ||
+    (listedWithoutScopes && (connection.lastError?.message || reasons.length === 0))
+  ) {
+    reasons.push(connectorErrorReason(connection));
   }
   if (connection.pushes.quarantined > 0) {
-    const count = connection.pushes.quarantined;
-    reasons.push(`${count} ${count === 1 ? 'order needs' : 'orders need'} your attention in Orders.`);
+    reasons.push({ code: 'quarantinedOrders', values: { count: connection.pushes.quarantined } });
   }
   return {
     state: reasons.length > 0 ? 'needs_attention' : 'connected',
@@ -348,13 +354,6 @@ export function connectionHealth(
     missingScopes,
   };
 }
-
-export const CONNECTION_STATE_LABELS: Readonly<Record<ConnectionState, string>> = {
-  connected: 'Connected',
-  needs_attention: 'Needs attention',
-  connecting: 'Not finished',
-  disconnected: 'Disconnected',
-};
 
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const ADMIN_STORE_PATH = /^admin\.shopify\.com\/store\/([^/?#]+)/;
@@ -463,41 +462,27 @@ export function shopifyAdminUrl(domain: string): string {
   return `https://admin.shopify.com/store/${handle}`;
 }
 
-const PUSH_STATE_LABELS: Readonly<Record<ConnectorPushState, string>> = {
-  pending: 'Waiting to send',
-  sending: 'Sending',
-  created: 'In your store',
-  quarantined: 'Needs attention',
+type TranslateConnectorStatus = {
+  (key: string, values?: Record<string, string>): string;
+  has(key: string): boolean;
 };
 
 export function pushStateLabel(
   push: Pick<ConnectorPush, 'state' | 'quarantineSeverity'> & { quarantineReason?: string | null },
+  t: TranslateConnectorStatus,
 ): string {
-  if (push.state === 'quarantined' && push.quarantineReason === 'no_mapped_lines')
-    return 'Not sent: listing not linked';
-  if (push.state === 'quarantined' && push.quarantineSeverity === 'info') return 'Not sent';
-  return PUSH_STATE_LABELS[push.state];
+  if (push.state === 'quarantined' && push.quarantineReason === 'no_mapped_lines') return t('push_unlinked');
+  if (push.state === 'quarantined' && push.quarantineSeverity === 'info') return t('push_notSent');
+  return t('push_' + push.state);
 }
 
-const QUARANTINE_REASON_COPY: Readonly<Record<string, string>> = {
-  order_cancelled_before_push: 'The order was cancelled before it reached your store. Nothing to do.',
-  no_mapped_lines:
-    'Not sent: no listing in this order is linked to a product in your store. Link it in Store connections and the order is sent.',
-  order_not_paid: 'The order is not paid, so it was not sent to your store.',
-  order_not_found: 'The order could not be read to send it. Try again in a moment.',
-  unmapped_variant:
-    'An item in this order is not linked to a product in your store. Publish it from your store catalog, then retry.',
-  connection_unavailable: 'Your store could not be reached. Check the connection, then retry.',
-  credentials_rejected: 'Your store rejected the saved keys. Replace them in Store connections, then retry.',
-  max_attempts_exceeded: 'We tried several times and your store did not take the order. Check it, then retry.',
-  provider_rejected: 'Your store refused the order. Check the product and stock there, then retry.',
-  validation: 'Your store refused the order details. Check the product there, then retry.',
-  out_of_stock: 'Your store reports the item as out of stock. Add stock there, then retry.',
-};
+function hasCodeMessage(t: TranslateConnectorStatus, prefix: string, code: string): boolean {
+  return /^[a-z_]+$/.test(code) && t.has(prefix + code);
+}
 
-export function quarantineReasonCopy(reason: string | null | undefined): string {
-  if (!reason) return 'Your store did not take this order. Check it there, then retry.';
-  return QUARANTINE_REASON_COPY[reason] ?? `Your store refused this order (${reason}). Check it there, then retry.`;
+export function quarantineReasonCopy(reason: string | null | undefined, t: TranslateConnectorStatus): string {
+  if (!reason) return t('missingReason');
+  return hasCodeMessage(t, 'quarantine_', reason) ? t('quarantine_' + reason) : t('unknownReason', { reason });
 }
 
 /** A quarantined push the seller can act on; `info` ones (cancelled before the push) need nothing. */
@@ -505,45 +490,25 @@ export function pushNeedsAction(push: Pick<ConnectorPush, 'state' | 'quarantineS
   return push.state === 'quarantined' && push.quarantineSeverity !== 'info';
 }
 
-const ALERT_KIND_COPY: Readonly<Record<string, string>> = {
-  push_quarantined: 'An order could not be sent to your store.',
-  action_quarantined: 'A cancel or refund could not be mirrored in your store.',
-  merchant_cancelled:
-    'You cancelled this order in your store. Cancel it in Pubky too, and send the refund yourself: nothing is refunded automatically.',
-  merchant_refunded:
-    'You refunded this order in your store. Record the refund in Pubky: nothing is refunded automatically.',
-  store_uninstalled: 'The app was removed from your store, so the connection is closed.',
-  credentials_rejected: 'Your store rejected the saved keys. Replace them in Store connections.',
-  inbound_failed: 'An update from your store could not be applied.',
-  variant_mapping_error:
-    'A size in your store no longer matches a Pubky listing. Re-link the product to keep its stock in sync.',
-  refund_reversed_after_mirror:
-    'A refund recorded in your store was reversed or reduced in Pubky. Correct it in your store: Pubky cannot change it there.',
-  push_total_mismatch:
-    'An order reached your store with a different total than the buyer paid in Pubky, for example because the store added tax. Check the order in your store.',
-  listings_unmapped:
-    'Some listings that combined several variants were unlinked from your store when you switched to one listing per size or variant. Import each variant again, or end the combined listing.',
-  listing_not_linked:
-    'Order not sent to your store: its listing is not linked to a product there. Link the listing and the order is sent. If you sell it only on Pubky, dismiss this.',
-};
-
 /**
  * The one-click entry a store-side cancel or refund alert offers into the
  * existing Pubky flow (C13). Only the two commands the service names are
  * honoured; the seller still takes the step in the order itself, and nothing
  * here cancels or refunds.
  */
-const ALERT_ACTION_LABELS: Readonly<Record<string, { command: string; label: string }>> = {
-  approve_cancellation: { command: 'order.cancel_approve', label: "Approve the buyer's cancellation request" },
-  record_refund: { command: 'refund.record_external', label: 'Record the refund you sent the buyer' },
+const ALERT_ACTIONS: Readonly<Record<string, { command: string; labelKey: string }>> = {
+  approve_cancellation: { command: 'order.cancel_approve', labelKey: 'approveCancellation' },
+  record_refund: { command: 'refund.record_external', labelKey: 'recordRefund' },
 };
 
-export function connectorAlertAction(alert: Pick<ConnectorAlert, 'action'>): { label: string; orderId: string } | null {
+export function connectorAlertAction(
+  alert: Pick<ConnectorAlert, 'action'>,
+): { labelKey: string; orderId: string } | null {
   const action = alert.action;
   if (!action) return null;
-  const known = ALERT_ACTION_LABELS[action.kind];
+  const known = ALERT_ACTIONS[action.kind];
   if (!known || known.command !== action.command || !/^[A-Za-z0-9_-]{1,128}$/.test(action.orderId)) return null;
-  return { label: known.label, orderId: action.orderId };
+  return { labelKey: known.labelKey, orderId: action.orderId };
 }
 
 /** Alerts whose fix is to choose the store's products again, in the catalog picker for that connection. */
@@ -564,75 +529,37 @@ export function connectorListingRouteId(listingId: string): string | null {
   return /^[A-Za-z0-9_-]{1,128}$/.test(listingId) ? listingId : null;
 }
 
-export function connectorAlertCopy(kind: string): string {
-  return ALERT_KIND_COPY[kind] ?? 'Something needs your attention in your store connection.';
+export function connectorAlertCopy(kind: string, t: TranslateConnectorStatus): string {
+  return t(hasCodeMessage(t, 'alert_', kind) ? 'alert_' + kind : 'unknownAlert');
 }
 
-export const CONNECTORS_UNAVAILABLE_COPY = 'Store connections are not available on this server yet.';
-
-/** Service refusal codes the connection screens explain; anything else gets generic copy. */
-const CONNECT_REFUSAL_COPY: Readonly<Record<string, string>> = {
-  connectors_disabled: CONNECTORS_UNAVAILABLE_COPY,
-  invalid_domain: 'That store address was not accepted. Check it and try again.',
-  not_a_shopify_store:
-    "That address does not look like a Shopify store. Use your store's your-store.myshopify.com address instead.",
-  not_primary_domain:
-    "That is not your store's main domain. Use your main domain or your-store.myshopify.com address instead.",
-  invalid_provider: 'That store type is not supported.',
-  already_connected: 'That store is already connected.',
-  connection_limit: `You can have up to ${CONNECTOR_MAX_CONNECTIONS} store connections. Disconnect one first.`,
-  provider_rejected: 'The store refused the request. Check the address and that the store is online.',
-  provider_rate_limited: 'The store is busy. Wait a minute, then try again.',
-  invalid_credentials: 'The store did not accept those keys. Check them and try again.',
-  invalid_keys: 'Those keys do not look right. Copy the consumer key (ck_...) and secret (cs_...) again.',
-  keys_read_only:
-    'These keys cannot create webhooks or orders. Create a key with Read/Write permissions in WooCommerce and paste it here.',
-  not_pending:
-    'This connection cannot take keys now. If the store is already connected, disconnect it and connect again; otherwise start again.',
-  shop_in_use: 'That store is already connected to another Pubky shop.',
-  connection_not_available: 'This connection expired or was disconnected. Start again.',
-  invalid_variant_mode: 'That setting was not accepted.',
-  credentials_rejected: 'The store did not accept those keys. Check them and try again.',
-  connection_not_found: 'This connection no longer exists. Start again.',
-  connection_not_connected: 'This connection is not finished yet.',
-  invalid_request: 'That request was not accepted. Check the fields and try again.',
+type TranslateConnectorRefusal = {
+  (key: string, values?: Record<string, number>): string;
+  has(key: string): boolean;
 };
 
-export function connectorFailureCopy(reason: string | null | undefined, fallback: string): string {
-  if (reason && CONNECT_REFUSAL_COPY[reason]) return CONNECT_REFUSAL_COPY[reason];
-  return fallback;
+export function connectorFailureCopy(
+  reason: string | null | undefined,
+  fallback: string,
+  t: TranslateConnectorRefusal,
+): string {
+  if (!reason || !/^[a-z_]+$/.test(reason)) return fallback;
+  const key = reason === 'credentials_rejected' ? 'invalid_credentials' : reason;
+  return t.has(key) ? t(key, { limit: CONNECTOR_MAX_CONNECTIONS }) : fallback;
 }
 
-/**
- * Seller copy for a failed connector call. `provider_unavailable` is a 404 when
- * the store type is not built into the service and a 502 when the store itself
- * cannot be reached, so the status decides which one it means.
- */
-export function connectorErrorMessage(error: unknown, fallback: string): string {
-  if (isConnectorsUnavailableError(error)) return CONNECTORS_UNAVAILABLE_COPY;
+/** A provider 404 means this server lacks the store type. Other provider failures use the action's fallback. */
+export function connectorErrorMessage(error: unknown, fallback: string, t: TranslateConnectorRefusal): string {
+  if (isConnectorsUnavailableError(error)) return t('connectors_disabled');
   const reason = connectorRefusalReason(error);
   if (reason === 'provider_unavailable' && isAppError(error) && error.context?.statusCode === 404) {
-    return 'This store type is not available yet. Try again later.';
+    return t('providerUnavailable');
   }
-  return connectorFailureCopy(reason, fallback);
+  return connectorFailureCopy(reason, fallback, t);
 }
 
-export const SHOPIFY_RETURN_ERROR_COPY: Readonly<Record<string, string>> = {
-  invalid_state: 'That install link expired or was already used. Install the app again from the Dev Dashboard.',
-  connect_rejected: 'Shopify did not approve the install. Check the Client ID and secret, then install again.',
-  credentials_missing: "Save the app's Client ID and secret here first, then install the app.",
-  credentials_unreadable: 'The saved keys could not be read. Replace them here, then install again.',
-  provider_unavailable: 'Shopify could not be reached. Try again in a moment.',
-  shop_in_use: 'That store is already connected to another Pubky shop.',
-  invalid_launch:
-    "Shopify's install request could not be verified. Check that the Client secret saved here is the app's current one, then install again.",
-  shop_mismatch:
-    'The app was opened for a different store than the one you entered. Use the same store address in both places.',
-  draft_expired: 'This connection expired or was disconnected. Start again from step 1.',
-};
-
-export function shopifyReturnErrorCopy(code: string | null): string {
-  return (code && SHOPIFY_RETURN_ERROR_COPY[code]) || 'The install did not finish. Install the app again.';
+export function shopifyReturnErrorCopy(code: string | null, t: TranslateConnectorStatus): string {
+  return t(code && hasCodeMessage(t, 'shopify_', code) ? 'shopify_' + code : 'unknownReturn');
 }
 
 /** The service's refusal code on an error thrown by the connector calls, when it sent one. */

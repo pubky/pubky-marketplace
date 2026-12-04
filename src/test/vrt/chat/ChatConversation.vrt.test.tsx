@@ -13,6 +13,9 @@ import { EmbeddedLegalFooter } from '@/molecules/EmbeddedLegalFooter/EmbeddedLeg
 import { ChatConversation } from '@/templates/Chat/ChatConversation';
 import { expectTextContrast } from '@/test-utils/color-contrast';
 
+import { NextIntlClientProvider } from 'next-intl';
+import indonesian from '../../../../messages/id.json';
+
 /**
  * `/messages/[pubky]`: one thread — day separators, received and sent bubbles
  * in every delivery state (sent, sending, waiting for the peer, not sent with
@@ -371,6 +374,21 @@ describe('Chat conversation — visual regression', () => {
     await expect.element(screen.getByText(`Order ${ORDER_ID.slice(0, 8)}`).first()).toBeInTheDocument();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('chat-conversation-order-desktop');
   });
+
+  it.each([VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE])(
+    'shows the Indonesian delivery hint in an empty chat at $width px',
+    async (viewport) => {
+      scene.openState = 'peer_not_enabled';
+      const screen = await renderForVRT(
+        <NextIntlClientProvider locale="id" messages={indonesian} timeZone="UTC">
+          <ChatConversation peerPubky={PEER} />
+        </NextIntlClientProvider>,
+        { viewport },
+      );
+      await expect.element(screen.getByText(/belum mengaktifkan fitur pesan/)).toBeVisible();
+      await expect.element(screen.getByText(/Pesan Anda akan dikirim begitu penerima masuk/)).toBeVisible();
+    },
+  );
 
   it('renders an empty thread with a peer who has not set up messages at desktop viewport', async () => {
     scene.openState = 'peer_not_enabled';

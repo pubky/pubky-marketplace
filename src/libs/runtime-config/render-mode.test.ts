@@ -31,7 +31,7 @@ describe('renderPerRequestOutsideVercel', () => {
     expect(connection).toHaveBeenCalledOnce();
   });
 
-  it('lets routes prerender on Vercel, whose build shares the deployment env', async () => {
+  it('leaves request rendering to the localized root layout on Vercel', async () => {
     vi.stubEnv('VERCEL', '1');
 
     await renderPerRequestOutsideVercel();

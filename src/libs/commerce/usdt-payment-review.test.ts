@@ -7,6 +7,8 @@ import {
   USDT_RESOLVE_TX_HASH,
 } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
+import english from '../../../messages/en-US.json';
 import {
   REASON_TOO_LONG_COPY,
   sellerPaymentConfirmationInputSchema,
@@ -19,10 +21,8 @@ import {
   isUsdtPaymentReviewOrder,
   isUsdtResolutionReferenceInput,
   paymentReviewRail,
-  USDT_PAYMENT_REVIEW_COPY,
   USDT_RESOLUTION_REFERENCE_PATTERN,
   usdtPaymentResolutionInputSchema,
-  usdtPaymentReviewReasonMessage,
   usdtReviewRefundAddress,
   usdtReviewTotalLine,
 } from './usdt-payment-review';
@@ -153,7 +153,7 @@ describe('USDT resolve wire contract', () => {
       externalRefund: { amountMinor: 13_700, transactionId: USDT_RESOLVE_TX_HASH },
       refundDestination: { address: REFUND_FIXTURE_ADDRESS },
     });
-    expect(usdtRefundRecordLine(order)).toBe(
+    expect(usdtRefundRecordLine(englishCommerceFlow, order)).toBe(
       `The seller recorded a refund of 137.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${USDT_RESOLVE_TX_HASH}). The Shop hasn't checked it on Arbitrum.`,
     );
   });
@@ -167,22 +167,11 @@ describe('USDT resolve wire contract', () => {
 });
 
 describe('USDT review copy', () => {
-  it('reads the reference refusal as a transaction hash and leaves other reasons to the shared copy', () => {
-    expect(usdtPaymentReviewReasonMessage('invalid_refund_reference')).toBe(
-      'Enter the Arbitrum transaction hash (0x followed by 64 characters).',
-    );
-    expect(sellerPaymentReviewReasonCopy.invalid_refund_reference).toBe('The external refund reference is not valid.');
-    expect(usdtPaymentReviewReasonMessage('already_resolved')).toBeNull();
-    expect(usdtPaymentReviewReasonMessage(undefined)).toBeNull();
-  });
-
   it('asks the seller to wait for the buyer address when none is confirmed', () => {
     expect(sellerPaymentReviewReasonCopy.refund_destination_required).toBe(
       "Ask the buyer to confirm a refund address first. It's on their order page.",
     );
-    expect(USDT_PAYMENT_REVIEW_COPY.refundAddressMissing).toBe(
-      sellerPaymentReviewReasonCopy.refund_destination_required,
-    );
+    expect(english.CommerceFlow.refundAddressMissing).toBe(sellerPaymentReviewReasonCopy.refund_destination_required);
   });
 
   it('shows the order total beside its parity USDT amount', () => {
@@ -210,13 +199,6 @@ describe('USDT review copy', () => {
         },
       }),
     ).toBe(REFUND_FIXTURE_ADDRESS);
-  });
-
-  it("records refunds as the seller's, and never says verified or confirmed on Arbitrum", () => {
-    const copy = Object.values(USDT_PAYMENT_REVIEW_COPY).join(' ');
-
-    expect(copy).toMatch(/recorded by the seller/i);
-    expect(copy).not.toMatch(/verified|confirmed on arbitrum|bitcoin|sats/i);
   });
 });
 

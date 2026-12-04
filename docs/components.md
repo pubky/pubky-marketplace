@@ -218,7 +218,7 @@ Mock `@/molecules/Toaster/toast` in feature unit tests; assert the options and i
 
 ## Forms
 
-Build forms with `react-hook-form` and `zod` through `@hookform/resolvers/zod`. Use
+Build forms with `react-hook-form` and `zod`. Pass the schema to `useLocalizedFormResolver` in the form hook. Use
 `src/hooks/useCopyrightForm/useCopyrightForm.ts` and its sibling `useCopyrightForm.types.ts`
 as a reference for the hook/schema layout.
 
@@ -232,7 +232,7 @@ as a reference for the hook/schema layout.
   Preserve field errors, loading/disabled states and required labels.
 - Compose dedicated hooks for non-text inputs such as cover images and file pickers; their resource lifecycle does not
   belong in a text-field controller.
-- Keep user-facing validation messages as literal US-English strings. Use Zod v4 `z.url()` for URL validation.
+- Give each custom validation message a `Validation` catalog entry. Its English value must match the schema message so the resolver can find the translation. Add the matching key to all five other catalogs. Translate errors set directly by the hook when calling `setError`. Use Zod v4 `z.url()` for URL validation.
 - Choose validation timing for the interaction being built. The copyright form validates on blur. Do not copy a different validation mode incidentally.
 - Follow the existing error-handling and notification contracts; avoid logging an error again when its `Err.*` factory
   already logged it. See `error-handling.md` and the existing Toasts section above.

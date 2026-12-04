@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { trimmedUtf8Text } from './code-point-text';
 import { commercePubkySchema } from './transaction-contracts';
-import { USDT_REFUND_COPY } from './usdt-refund';
 
 export const sellerPaymentReviewReasonSchema = z.enum([
   'confirmation_observation_mismatch',
@@ -128,9 +127,11 @@ export const sellerPaymentReviewReasonCopy: Readonly<Record<SellerPaymentReviewR
   invalid_refund_reference: 'The external refund reference is not valid.',
   missing_pin: 'This payment resolution requires the seller confirmation step first.',
   not_in_manual_review: 'This payment is no longer awaiting manual resolution.',
-  refund_amount_unrecordable: USDT_REFUND_COPY.amountUnrecordable,
-  refund_destination_required: USDT_REFUND_COPY.sellerWaiting,
-  refund_rail_unknown: USDT_REFUND_COPY.railUnknown,
+  refund_amount_unrecordable:
+    "This USDT amount cannot be recorded as a refund in this order's currency. Contact the marketplace operator.",
+  refund_destination_required: "Ask the buyer to confirm a refund address first. It's on their order page.",
+  refund_rail_unknown:
+    'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
   resolution_not_applicable: 'This payment cannot be resolved from its current state.',
   stock_unavailable: 'Stock is no longer available. Choose refunded or abandoned.',
 };

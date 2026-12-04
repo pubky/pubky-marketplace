@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
@@ -21,13 +22,16 @@ export function DialogReportPostReasonStep({
   onCancel,
   onSubmit,
 }: DialogReportPostReasonStepProps) {
+  const ui = useTranslations('DialogReportPostReasonStep');
   const { currentUserPubky } = useCurrentUserProfile();
   const title = REPORT_SUBJECT_TITLES[subject];
   return (
     <>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>Please describe the reason why you&apos;re reporting this {subject}.</DialogDescription>
+        <DialogDescription>
+          {ui('pleaseDescribeTheReasonWhyYouReReporting')} {subject}.
+        </DialogDescription>
       </DialogHeader>
 
       <Container className="gap-4 py-2">
@@ -47,8 +51,8 @@ export function DialogReportPostReasonStep({
 
             <Textarea
               data-cy="report-reason-input"
-              aria-label="Report reason"
-              placeholder="Why are you reporting?"
+              aria-label={ui('reportReason')}
+              placeholder={ui('whyAreYouReporting')}
               variant="inline"
               className="min-h-20 text-base"
               value={reason}
@@ -67,9 +71,9 @@ export function DialogReportPostReasonStep({
           size="lg"
           onClick={onCancel}
           disabled={isSubmitting}
-          aria-label="Cancel report"
+          aria-label={ui('cancelReport')}
         >
-          Cancel
+          {ui('cancel')}
         </Button>
         <Button
           data-cy="report-reason-step-submit"
@@ -77,7 +81,7 @@ export function DialogReportPostReasonStep({
           size="lg"
           onClick={onSubmit}
           disabled={!hasContent || isSubmitting}
-          aria-label={isSubmitting ? 'Submitting report' : 'Submit report'}
+          aria-label={isSubmitting ? ui('submittingReport') : ui('submitReport')}
         >
           {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : title}
         </Button>

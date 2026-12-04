@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, LayoutDashboard, Store, User, UserCheck, UserPlus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, getProfileRoute, MARKETPLACE_ROUTES, PROFILE_ROUTES } from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { Button } from '@/atoms/Button/Button';
@@ -40,6 +41,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceSkeleton } from './Marketplace.skeleton';
 
 export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
+  const ui = useTranslations('MarketplaceShop');
   const follow = useCommerceShopFollow(sellerPubky);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isOwner = currentUserPubky === sellerPubky;
@@ -92,7 +94,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          Market
+          {ui('market')}
         </Link>
 
         {isLoading ? (
@@ -142,7 +144,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                         onClick={follow.toggle}
                       >
                         {follow.isFollowing ? <UserCheck className="size-4" /> : <UserPlus className="size-4" />}
-                        {follow.isFollowing ? 'Following' : 'Follow shop'}
+                        {follow.isFollowing ? ui('following') : ui('followShop')}
                       </Button>
                     )}
                     <Button asChild variant="secondary" className="rounded-full">
@@ -152,7 +154,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                         data-cy="profile-on-pubky-link"
                       >
                         <User className="size-4" />
-                        {isOwner ? 'My profile on Pubky' : 'Profile on Pubky'}
+                        {isOwner ? ui('myProfileOnPubky') : ui('profileOnPubky')}
                       </a>
                     </Button>
                   </div>
@@ -162,15 +164,15 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                         {listings.length}
                       </Typography>
                       <Typography as="p" className="text-muted-foreground">
-                        Listings
+                        {ui('listings')}
                       </Typography>
                     </div>
                     <div>
                       <Typography as="p" className="text-2xl font-bold">
-                        Yes
+                        {ui('yes')}
                       </Typography>
                       <Typography as="p" className="text-muted-foreground">
-                        Owner-signed
+                        {ui('ownerSigned')}
                       </Typography>
                     </div>
                   </div>
@@ -180,7 +182,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
 
             {shipsToCountries && (
               <Typography as="p" className="text-sm text-muted-foreground" data-testid="marketplace-shop-ships-to">
-                Ships to: {formatShipsToCountries(shipsToCountries)}
+                {ui('shipsTo')} {formatShipsToCountries(shipsToCountries)}
               </Typography>
             )}
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="marketplace-shop-delivery-terms">
@@ -206,9 +208,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                     {sellerPubky.slice(0, 10)}…
                   </Heading>
                   <Typography as="p" className="mt-2 max-w-2xl text-muted-foreground">
-                    {isOwner
-                      ? 'Add a shop name, description, and images to personalize your storefront.'
-                      : 'This seller hasn\u2019t set up a shop profile yet. Their owner-signed listings are below.'}
+                    {isOwner ? ui('addAShopNameDescriptionAndImagesTo') : ui('thisSellerHasnTSetUpAShop')}
                   </Typography>
                   <MarketplaceReputationHeader
                     sellerPubky={sellerPubky}
@@ -233,7 +233,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                         data-cy="profile-on-pubky-link"
                       >
                         <User className="size-4" />
-                        Profile on Pubky
+                        {ui('profileOnPubky')}
                       </a>
                     </Button>
                   )}
@@ -260,6 +260,7 @@ function ShopListingsGrid({
   shopName?: string;
   isOwner: boolean;
 }) {
+  const ui = useTranslations('MarketplaceShop');
   const selling = useSellingAvailability();
   // An owner who can't sell from here is not pointed at Sell: it only leads to the block page.
   const canPublish = isOwner && !selling.held;
@@ -268,18 +269,18 @@ function ShopListingsGrid({
       <div className="flex min-h-64 flex-col items-center justify-center rounded-md bg-card/40 p-6 text-center">
         <Store className="mb-4 size-10 text-muted-foreground" />
         <Heading level={2} size="md">
-          {isOwner ? 'No listings yet' : 'No listings from this seller yet'}
+          {isOwner ? ui('noListingsYet') : ui('noListingsFromThisSellerYet')}
         </Heading>
         <Typography as="p" className="mt-2 text-muted-foreground">
           {canPublish
-            ? 'Publish your first item to fill this page.'
+            ? ui('publishYourFirstItemToFillThisPage')
             : isOwner && selling.sellingMessage
               ? selling.sellingMessage
-              : 'Check back later or browse the marketplace.'}
+              : ui('checkBackLaterOrBrowseTheMarketplace')}
         </Typography>
         <Button asChild className="mt-6 rounded-full">
           <Link href={canPublish ? MARKETPLACE_ROUTES.SELL : APP_ROUTES.MARKETPLACE} overrideDefaults>
-            {canPublish ? 'Sell an item' : 'Browse the market'}
+            {canPublish ? ui('sellAnItem') : ui('browseTheMarket')}
           </Link>
         </Button>
       </div>
@@ -296,18 +297,19 @@ function ShopListingsGrid({
 }
 
 function StorefrontOwnerActions() {
+  const ui = useTranslations('MarketplaceShop');
   return (
     <>
       <Button asChild variant="secondary" className="rounded-full">
         <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
           <Store className="size-4" aria-hidden="true" />
-          Edit storefront
+          {ui('editStorefront')}
         </Link>
       </Button>
       <Button asChild variant="secondary" className="rounded-full">
         <Link href={MARKETPLACE_ROUTES.DASHBOARD} overrideDefaults>
           <LayoutDashboard className="size-4" aria-hidden="true" />
-          Manage shop
+          {ui('manageShop')}
         </Link>
       </Button>
     </>

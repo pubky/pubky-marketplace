@@ -1,10 +1,10 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, useWatch } from 'react-hook-form';
 import { CHAT_BODY_MAX_BYTES } from '@/config/chat';
 import { ChatController, isStoreThreadRefusal } from '@/controllers/chat/chat';
-import { CHAT_COPY } from '@/libs/chat/copy';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { utf8Bytes } from '@/libs/chat/encoding';
 import { isAbortError } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
@@ -17,8 +17,10 @@ import { chatComposerDefaults, chatComposerFormSchema, type ChatComposerFormValu
  * thread at once) and resolves `true`; delivery continues in the background.
  */
 export function useChatComposerForm(peerPubky: string, context?: ChatContext) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useChatComposerForm');
   const form = useForm<ChatComposerFormValues>({
-    resolver: zodResolver(chatComposerFormSchema),
+    resolver: useLocalizedFormResolver(chatComposerFormSchema),
     defaultValues: chatComposerDefaults,
     mode: 'onSubmit',
   });
@@ -33,11 +35,11 @@ export function useChatComposerForm(peerPubky: string, context?: ChatContext) {
       } catch (error) {
         if (isAbortError(error)) return;
         if (isStoreThreadRefusal(error)) {
-          toast({ variant: 'error', description: CHAT_COPY.storeRestrictedReason });
+          toast({ variant: 'error', description: productText('messagesAboutSellingArenTAvailableHere') });
           return;
         }
         Logger.warn('Chat message could not be queued', { error });
-        toast({ variant: 'error', title: 'Could not send', description: 'Try again in a moment.' });
+        toast({ variant: 'error', title: ui('couldNotSend'), description: ui('tryAgainInAMoment') });
       }
     })();
     return sent;

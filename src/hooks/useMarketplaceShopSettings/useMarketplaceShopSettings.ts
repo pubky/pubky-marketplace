@@ -1,23 +1,20 @@
 'use client';
 
 import { type ChangeEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, useWatch } from 'react-hook-form';
 import { COMMERCE_CONTRACT_VERSION } from '@/config/commerce';
 import { IMAGE_MAX_RAW_SIZE } from '@/config/images';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useClientRegion } from '@/hooks/useClientRegion/useClientRegion';
 import { useMarketplaceMediaUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { evaluateShopCountryChange } from '@/libs/commerce/commerce-availability';
-import {
-  MARKETPLACE_FAILURE_MESSAGES,
-  marketplaceErrorCode,
-  marketplaceFailureMessage,
-} from '@/libs/commerce/failure-messages';
+import { marketplaceErrorCode, marketplaceFailureMessage } from '@/libs/commerce/failure-messages';
 import type { CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import { SELLING_BLOCKED_COUNTRY_MESSAGE } from '@/libs/commerce/region-modes';
 import { isAssignedCountryCode, publishedCountryCode } from '@/libs/commerce/ships-to';
-import { hasHttpStatus, HOMESERVER_WRITE_SCOPE_REMEDY, isHomeserverWriteScopeError } from '@/libs/error/error.utils';
+import { hasHttpStatus, isHomeserverWriteScopeError } from '@/libs/error/error.utils';
 import { stripImageMetadata } from '@/libs/image/stripImageMetadata';
 import { getRegionPolicy } from '@/libs/runtime-config/runtime-config';
 import { toast } from '@/molecules/Toaster/toast';
@@ -193,6 +190,8 @@ function useShopImageSlot(maxSize: number): ShopImageSlotInternal {
 }
 
 export function useMarketplaceShopSettings() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceShopSettings');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const [revision, setRevision] = useState(0);
   const [createdAt, setCreatedAt] = useState<string | null>(null);
@@ -207,7 +206,7 @@ export function useMarketplaceShopSettings() {
   const avatar = useShopImageSlot(IMAGE_MAX_RAW_SIZE);
   const banner = useShopImageSlot(IMAGE_MAX_RAW_SIZE);
   const form = useForm<MarketplaceShopSettingsData>({
-    resolver: zodResolver(marketplaceShopSettingsSchema),
+    resolver: useLocalizedFormResolver(marketplaceShopSettingsSchema),
     defaultValues: marketplaceShopSettingsDefaults,
     mode: 'onChange',
   });
@@ -300,7 +299,7 @@ export function useMarketplaceShopSettings() {
         toast({
           variant: 'error',
           description: isHomeserverWriteScopeError(uploadError)
-            ? HOMESERVER_WRITE_SCOPE_REMEDY
+            ? productText('yourSessionNoLongerHasWriteAccessAnOlder')
             : marketplaceFailureMessage(
                 marketplaceErrorCode(uploadError),
                 'Could not upload the shop avatar image. Nothing was saved.',
@@ -314,7 +313,7 @@ export function useMarketplaceShopSettings() {
         toast({
           variant: 'error',
           description: isHomeserverWriteScopeError(uploadError)
-            ? HOMESERVER_WRITE_SCOPE_REMEDY
+            ? productText('yourSessionNoLongerHasWriteAccessAnOlder')
             : marketplaceFailureMessage(
                 marketplaceErrorCode(uploadError),
                 'Could not upload the shop banner image. Nothing was saved.',
@@ -365,11 +364,11 @@ export function useMarketplaceShopSettings() {
         succeeded = true;
         toast(
           isFirstSave
-            ? { title: 'Shop created', description: 'Your shop page is now live for buyers.' }
-            : { title: 'Shop settings saved' },
+            ? { title: ui('shopCreated'), description: ui('yourShopPageIsNowLiveForBuyers') }
+            : { title: ui('shopSettingsSaved') },
         );
       } catch {
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.shopSettings });
+        toast({ variant: 'error', description: productText('couldNotSaveShopSettings') });
       }
     })();
     setIsSaving(false);

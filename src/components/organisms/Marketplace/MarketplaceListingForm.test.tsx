@@ -1,6 +1,7 @@
 import { createRef, useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMMERCE_LISTING_MAX_QUANTITY, getAuctionDurationsMinutes } from '@/config/commerce';
@@ -19,6 +20,7 @@ import type {
 } from '@/hooks/useListingMediaManager/useListingMediaManager';
 import { DIGITAL_DELIVERY_COPY } from '@/libs/commerce/digital';
 import { PICKUP_NOTHING_PUBLISHED_TOAST } from '@/libs/commerce/pickup';
+import { tryAmountInputToMoney } from '@/libs/commerce/pricing';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
@@ -1185,6 +1187,48 @@ describe('MarketplaceListingForm free shipping', () => {
 
     expect(screen.getByLabelText(`Price (${unit})`)).toHaveAttribute('placeholder', price);
     expect(screen.getByLabelText(`Flat shipping (${unit})`)).toHaveAttribute('placeholder', shipping);
+  });
+
+  it.each([
+    ['en-US', '12.50', '7.90', '7,90', '1,500', '7.901'],
+    ['pt-BR', '12,50', '7,90', '7.90', '1.500', '7,901'],
+  ])('displays, edits and validates the variant price in %s', (locale, prefill, entered, other, grouped, excessive) => {
+    const language = vi.spyOn(intl, 'useLocale').mockReturnValue(locale);
+    try {
+      const formRef: { current: UseFormReturn<CreateMarketplaceListingData> | null } = { current: null };
+      render(
+        <FormHarness
+          formRef={formRef}
+          defaultValues={{
+            currency: 'USD',
+            variants: [{ ...createMarketplaceListingDefaults.variants[0], priceOverride: '12.50' }],
+          }}
+        />,
+      );
+      const input = screen.getByRole('textbox', { name: /^Price override/ });
+      expect(input).toHaveValue(prefill);
+      expect(input).not.toHaveAttribute('inputmode');
+      for (const [value, minor] of [
+        [entered, 790],
+        [other, null],
+        [grouped, null],
+        [excessive, null],
+      ] as const) {
+        fireEvent.change(input, { target: { value } });
+        expect(input).toHaveValue(value);
+        const data = formRef.current!.getValues();
+        expect(
+          tryAmountInputToMoney(data.variants[0].priceOverride, { currency: data.currency, exponent: 2 })
+            ?.amountMinor ?? null,
+        ).toBe(minor);
+        const result = createMarketplaceListingSchema.safeParse(data);
+        const invalidOverride =
+          !result.success && result.error.issues.some((issue) => issue.path.join('.') === 'variants.0.priceOverride');
+        expect(invalidOverride).toBe(minor === null);
+      }
+    } finally {
+      language.mockRestore();
+    }
   });
 
   it('switches the price input unit when the seller picks another currency', async () => {

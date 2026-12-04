@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { toast } from '@/molecules/Toaster/toast';
@@ -17,18 +18,19 @@ type CopyFieldProps = {
 
 /** A read-only value the seller pastes somewhere else, with a Copy button. */
 export function CopyField({ label, value, copyLabel = 'Copy', copiedMessage }: CopyFieldProps) {
+  const ui = useTranslations('CopyField');
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      toast({ description: copiedMessage ?? `${label} copied.` });
+      toast({ description: copiedMessage ?? ui('labelCopied', { label: String(label) }) });
       setTimeout(() => setCopied(false), 2_000);
     } catch {
       toast({
         variant: 'error',
-        description: `Could not copy. Select the ${label.toLowerCase()} and copy it by hand.`,
+        description: ui('couldNotCopySelectTheValue1AndCopy', { value1: String(label.toLowerCase()) }),
       });
     }
   };
@@ -51,7 +53,7 @@ export function CopyField({ label, value, copyLabel = 'Copy', copiedMessage }: C
           aria-label={`${copyLabel} ${label}`}
         >
           {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-          {copied ? 'Copied' : copyLabel}
+          {copied ? ui('copied') : copyLabel}
         </Button>
       </div>
     </div>

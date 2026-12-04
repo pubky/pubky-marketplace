@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, CheckCircle2, Clock, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getStoreConnectionCatalogRoute } from '@/app/routes';
 import type { ConnectionCheck } from '@/application/connectors/connectors';
 import { Button } from '@/atoms/Button/Button';
@@ -26,13 +27,15 @@ export function MarketplaceConnectionStatusCheck({
   onCheck,
   storeLabel,
 }: MarketplaceConnectionStatusCheckProps) {
+  const ui = useTranslations('MarketplaceConnectionStatusCheck');
+  const healthText = useTranslations('StoreConnectionHealth');
   const connection = result?.connection ?? null;
 
   if (phase === 'checking') {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status" data-testid="status-check">
         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Checking your {storeLabel} connection.
+        {ui('checkingConnection', { store: storeLabel })}
       </div>
     );
   }
@@ -45,25 +48,21 @@ export function MarketplaceConnectionStatusCheck({
         <div className="flex items-center gap-2">
           <CheckCircle2 className="size-5 shrink-0 text-brand" aria-hidden="true" />
           <Typography as="p" className="font-semibold">
-            Connected to {store?.shopName ?? connection.domain}
+            {ui('connectedStore', { store: store?.shopName ?? connection.domain })}
           </Typography>
         </div>
         <ul className="grid list-disc gap-1 pl-7 text-sm text-muted-foreground">
-          {permissions.length > 0 && <li>Permissions granted: {permissions.join(', ')}</li>}
-          {typeof store?.locationCount === 'number' && (
-            <li>
-              {store.locationCount} {store.locationCount === 1 ? 'location' : 'locations'}
-            </li>
-          )}
+          {permissions.length > 0 && <li>{ui('grantedPermissions', { permissions: permissions.join(', ') })}</li>}
+          {typeof store?.locationCount === 'number' && <li>{ui('locationCount', { count: store.locationCount })}</li>}
           <li>
             {result?.productCount && result.productCount > 0
-              ? `${result.productCount} ${result.productCount === 1 ? 'product is' : 'products are'} ready to import.`
-              : 'No products found in your store yet.'}
+              ? ui('readyProducts', { count: result.productCount })
+              : ui('noProductsFoundInYourStoreYet')}
           </li>
         </ul>
         <Button asChild className="w-fit rounded-full">
           <Link href={getStoreConnectionCatalogRoute(connection.id)} overrideDefaults>
-            Choose products
+            {ui('chooseProducts')}
           </Link>
         </Button>
       </div>
@@ -77,23 +76,23 @@ export function MarketplaceConnectionStatusCheck({
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden="true" />
           <div className="grid gap-1 text-sm">
             <Typography as="p" className="font-semibold">
-              This connection needs attention
+              {ui('thisConnectionNeedsAttention')}
             </Typography>
             {result?.health?.reasons.map((reason) => (
-              <Typography as="p" key={reason} className="text-muted-foreground">
-                {reason}
+              <Typography as="p" key={reason.code} className="text-muted-foreground">
+                {healthText(reason.code, reason.values)}
               </Typography>
             ))}
             {result && result.health?.reasons.length === 0 && !result.catalogReadable && (
               <Typography as="p" className="text-muted-foreground">
-                Connected, but your product list could not be read. Check again in a moment.
+                {ui('connectedButYourProductListCouldNotBe')}
               </Typography>
             )}
           </div>
         </div>
         <Button type="button" variant="secondary" className="w-fit rounded-full" onClick={onCheck}>
           <RefreshCw className="size-4" aria-hidden="true" />
-          Check again
+          {ui('checkAgain')}
         </Button>
       </div>
     );
@@ -105,12 +104,12 @@ export function MarketplaceConnectionStatusCheck({
         <div className="flex items-center gap-2 text-sm">
           <Clock className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Typography as="p" className="text-muted-foreground">
-            {storeLabel} has not confirmed the connection yet. This can take a minute after you approve it.
+            {ui('waitingForStore', { store: storeLabel })}
           </Typography>
         </div>
         <Button type="button" variant="secondary" className="w-fit rounded-full" onClick={onCheck}>
           <RefreshCw className="size-4" aria-hidden="true" />
-          Check again
+          {ui('checkAgain')}
         </Button>
       </div>
     );
@@ -125,7 +124,7 @@ export function MarketplaceConnectionStatusCheck({
       data-testid="status-check"
     >
       <RefreshCw className="size-4" aria-hidden="true" />
-      Check connection
+      {ui('checkConnection')}
     </Button>
   );
 }

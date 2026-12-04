@@ -16,8 +16,8 @@ import { usdtRefundCap, usdtRefundCapMinor } from './usdt-refund';
  */
 export const BITCOIN_PAYMENT_CODE_MIN_SATS = 1;
 
-export function bitcoinPaymentCodeCheckoutNote(api: PaykitServerApi): string | null {
-  return api === 'fork' ? 'Bitcoin payments include an extra ₿1–₿999 to help the seller match your payment.' : null;
+export function hasBitcoinPaymentCode(api: PaykitServerApi): boolean {
+  return api === 'fork';
 }
 
 export const BITCOIN_PAYMENT_CODE_EXPLANATION = 'The payment code helps the seller match your payment.';
@@ -54,9 +54,9 @@ export function satoshiCount(money: CommerceMoney | null | undefined): number | 
   return null;
 }
 
-export function formatBitcoinAwareMoney(money: CommerceMoney): string {
+export function formatBitcoinAwareMoney(money: CommerceMoney, locale?: string): string {
   const sats = satoshiCount(money);
-  return sats === null ? formatCommerceMoney(money) : formatBitcoinAmount(sats);
+  return sats === null ? formatCommerceMoney(money, locale) : formatBitcoinAmount(sats, locale);
 }
 
 export type OrderAmountEntry = {
@@ -120,17 +120,17 @@ export function orderRefundEntry(
 }
 
 /**
- * The line beside a Bitcoin refund form naming the sats received, its cap,
+ * The sats received to show beside a Bitcoin refund form as its cap,
  * when the payment breakdown above it does not already end on that figure.
  */
-export function bitcoinRefundReceivedNote(
+export function bitcoinRefundReceivedSats(
   order: BitcoinPaymentOrder & { refundCap?: RefundCap | null },
-): string | null {
+): number | null {
   const cap = order.refundCap;
   if (cap?.unit !== 'sat') return null;
   const breakdown = bitcoinPaymentBreakdown(order);
   if (breakdown && satoshiCount(breakdown.payable) === cap.amountMinor) return null;
-  return `Received ${formatBitcoinAmount(cap.amountMinor)}. Record the refund in bitcoin, up to that amount.`;
+  return cap.amountMinor;
 }
 
 /**

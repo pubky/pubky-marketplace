@@ -1,6 +1,7 @@
 'use client';
 
 import { LogOut } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -10,6 +11,7 @@ import { useSignOutCopy } from '@/hooks/useSignOutCopy/useSignOutCopy';
 
 /** Local sign-out stays available in Market settings in every deployment. */
 export function MarketplaceSignOutCard() {
+  const ui = useTranslations('MarketplaceSignOutCard');
   const { handleSignOut, isLoading } = useSignOut();
   const { title, description } = useSignOutCopy();
 
@@ -33,7 +35,7 @@ export function MarketplaceSignOutCard() {
           onClick={handleSignOut}
         >
           <LogOut className="size-4" />
-          {isLoading ? 'Signing out...' : 'Sign out'}
+          {isLoading ? ui('signingOut') : ui('signOut')}
         </Button>
       </CardContent>
     </Card>

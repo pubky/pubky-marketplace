@@ -1,6 +1,7 @@
 'use client';
 
 import { ShieldAlert } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -19,6 +20,7 @@ function httpsAddress(): string | null {
  * how to open it instead of offering a sign-in that cannot finish.
  */
 export function StoreSecureContextScreen() {
+  const ui = useTranslations('StoreSecureContextScreen');
   const href = httpsAddress();
 
   return (
@@ -33,23 +35,19 @@ export function StoreSecureContextScreen() {
 
       <Container overrideDefaults className="flex w-full max-w-md flex-col items-center justify-center gap-3">
         <Typography as="h1" size="lg" className="text-center leading-8">
-          {'Open this store over HTTPS'}
+          {ui('openThisStoreOverHttps')}
         </Typography>
         <Typography as="p" className="text-center text-base leading-6 font-medium text-secondary-foreground">
-          {
-            'This store was opened over an insecure connection, so signing in and paying cannot work here. Open it at its https:// address.'
-          }
+          {ui('thisStoreWasOpenedOverAnInsecureConnection')}
         </Typography>
         <Typography as="p" className="text-center text-sm leading-5 text-muted-foreground">
-          {
-            'Running this store? Serve it over HTTPS with a domain and certificate or a tunnel. On the same machine, http://localhost also works.'
-          }
+          {ui('runningThisStoreServeItOverHttpsWith')}
         </Typography>
       </Container>
 
       {href && (
         <Button asChild>
-          <a href={href}>{'Open over HTTPS'}</a>
+          <a href={href}>{ui('openOverHttps')}</a>
         </Button>
       )}
     </Container>

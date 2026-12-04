@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -21,6 +22,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
  * marketplace service.
  */
 export function useMarketplaceShippingIntegration() {
+  const ui = useTranslations('useMarketplaceShippingIntegration');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isDurable = isDurableCommerceMode(getCommerceAdapterMode());
   const enabled = isDurable && Boolean(currentUserPubky);
@@ -55,12 +57,12 @@ export function useMarketplaceShippingIntegration() {
     try {
       const saved = await CommerceController.putMyShippingConfig(input);
       setConfig(saved);
-      toast({ description: 'Shipping integration settings saved.' });
+      toast({ description: ui('shippingIntegrationSettingsSaved') });
       return true;
     } catch (error) {
       Logger.error('Failed to save the shipping integration configuration', { error });
       toast({
-        title: 'Could not save shipping settings',
+        title: ui('couldNotSaveShippingSettings'),
         description: marketplaceFailureMessage(
           marketplaceErrorCode(error),
           MARKETPLACE_FAILURE_MESSAGES.shippingSettings,

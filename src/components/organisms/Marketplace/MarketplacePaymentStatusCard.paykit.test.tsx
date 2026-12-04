@@ -15,7 +15,7 @@ import { createPaykitOrderFixture, type PaykitOrderPhase } from '@/test/fixtures
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
-setupFixedDateLocale();
+setupFixedDateLocale('en-US');
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 'b'.repeat(52) }));
 
@@ -105,7 +105,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(screen.queryByText(PAYMENT_RAIL_BADGE.usdt)).not.toBeInTheDocument();
     expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
     expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('choose Bitcoin or USDT');
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by 20 Aug 2026, 21:00.');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
     expect(container).not.toHaveTextContent(/Pay exactly/);
     expect(screen.queryByTestId('usdt-payment-awaiting')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bitcoin-payment-seen')).not.toBeInTheDocument();
@@ -114,9 +114,11 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
   it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
     renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', holdExpiresAt: '2026-08-20T21:45:00.000Z' });
 
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by 20 Aug 2026, 21:15.');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
     expect(screen.getByTestId('paykit-accept-by')).not.toHaveTextContent(/minutes/);
-    expect(screen.getByText('Pay by 20 Aug 2026, 21:45. If the window ends, the item restocks.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Pay by Aug 20, 2026, 9:45 PM. If the window ends, the item restocks.'),
+    ).toBeInTheDocument();
   });
 
   it('names no window once the order carries no deadline', () => {

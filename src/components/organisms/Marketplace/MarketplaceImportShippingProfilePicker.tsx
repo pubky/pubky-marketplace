@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { type Control, Controller } from 'react-hook-form';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Label } from '@/atoms/Label/Label';
@@ -22,6 +23,7 @@ type Props = {
 
 /** Picks the one shipping profile every imported listing uses; only profiles in the import's currency are offered. */
 export function MarketplaceImportShippingProfilePicker({ control, currency, idPrefix }: Props) {
+  const ui = useTranslations('MarketplaceImportShippingProfilePicker');
   const { state } = useMarketplaceShippingProfiles();
   const asset = { currency, exponent: currencyExponent(currency) };
   const usable =
@@ -33,7 +35,7 @@ export function MarketplaceImportShippingProfilePicker({ control, currency, idPr
       control={control}
       render={({ field, fieldState }) => (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${idPrefix}-shipping-profile`}>Shipping profile</Label>
+          <Label htmlFor={`${idPrefix}-shipping-profile`}>{ui('shippingProfile')}</Label>
           <Select
             value={field.value === '' ? undefined : field.value}
             onValueChange={field.onChange}
@@ -43,9 +45,9 @@ export function MarketplaceImportShippingProfilePicker({ control, currency, idPr
               theme="secondary"
               id={`${idPrefix}-shipping-profile`}
               className="w-full"
-              aria-label="Shipping profile"
+              aria-label={ui('shippingProfile')}
             >
-              <SelectValue placeholder={state.status === 'loading' ? 'Loading profiles' : 'Choose a profile'} />
+              <SelectValue placeholder={state.status === 'loading' ? ui('loadingProfiles') : ui('chooseAProfile')} />
             </SelectTrigger>
             <SelectContent>
               {usable.map(({ record }) => (
@@ -56,13 +58,13 @@ export function MarketplaceImportShippingProfilePicker({ control, currency, idPr
             </SelectContent>
           </Select>
           <Typography as="p" className="text-xs text-muted-foreground">
-            Every imported listing uses this profile, and buyers pick a rate for their country at checkout.
+            {ui('everyImportedListingUsesThisProfileAndBuyers')}
             {state.status === 'ready' && usable.length === 0 && (
               <>
                 {' '}
-                You have no profile in {currency}.{' '}
+                {ui('youHaveNoProfileIn')} {currency}.{' '}
                 <Link href={MARKETPLACE_ROUTES.SETTINGS_SHIPPING} className="underline">
-                  Create one in your shipping settings
+                  {ui('createOneInYourShippingSettings')}
                 </Link>
                 .
               </>

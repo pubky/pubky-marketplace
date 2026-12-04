@@ -1,6 +1,7 @@
 'use client';
 
 import { Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { APP_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
@@ -9,7 +10,6 @@ import { Container } from '@/atoms/Container/Container';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
 import { useSellingAvailability } from '@/hooks/useSellingAvailability/useSellingAvailability';
-import { BACK_TO_MARKET_LABEL, COMMERCE_BLOCKED_INFO_LABEL } from '@/libs/commerce/region-modes';
 import { InfoHint } from '@/molecules/InfoHint/InfoHint';
 import { SellingUnavailableHint } from '@/molecules/Marketplace/SellingUnavailableNotice';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
@@ -22,6 +22,7 @@ import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceCon
  * shows nothing rather than flashing the studio.
  */
 export function SellingUnavailableGate({ children, whileHeld }: { children: ReactNode; whileHeld?: ReactNode }) {
+  const productText = useTranslations('ProductCopy');
   const selling = useSellingAvailability();
 
   if (!selling.held) return <>{children}</>;
@@ -37,12 +38,12 @@ export function SellingUnavailableGate({ children, whileHeld }: { children: Reac
                 <Heading level={1} size="md">
                   {selling.sellingMessage}
                 </Heading>
-                <InfoHint label={COMMERCE_BLOCKED_INFO_LABEL}>{selling.info}</InfoHint>
+                <InfoHint label={productText('aboutThisLimit')}>{selling.info}</InfoHint>
               </div>
               <SellingUnavailableHint selling={selling} />
               <Button asChild variant="secondary" className="rounded-full">
                 <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                  {BACK_TO_MARKET_LABEL}
+                  {productText('backToTheMarket')}
                 </Link>
               </Button>
             </CardContent>

@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import type { CommerceIndexedReviewsResult, CommerceSellerReputationOverview } from '@/application/commerce/commerce';
 import { MARKETPLACE_REVIEWS_PAGE_SIZE } from '@/config/commerce';
-import { REVIEW_FILTER_COPY, REVIEW_SORT_COPY } from '@/config/commerce-copy';
+import { REVIEW_SORT_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAttestorKeyWindowsVersion } from '@/hooks/useAttestorKeyWindows/useAttestorKeyWindows';
 import { subscribeAttestorKeyWindows } from '@/libs/commerce/attestor-key-windows';
@@ -185,6 +186,7 @@ async function fetchReviewsPage(
  * instead of a silent fallback.
  */
 export function useMarketplaceReviews(target: MarketplaceReviewsTarget): MarketplaceReviewsState {
+  const productText = useTranslations('ProductCopy');
   const { sellerPubky, listingId } = target;
   const targetKey = `${sellerPubky}:${listingId ?? ''}`;
   const viewerPubky = useAuthStore((state) => state.currentUserPubky);
@@ -243,7 +245,7 @@ export function useMarketplaceReviews(target: MarketplaceReviewsTarget): Marketp
         }
         if (result.status === 'unavailable') {
           if (request !== undefined) {
-            toast({ variant: 'error', description: REVIEW_FILTER_COPY.failed });
+            toast({ variant: 'error', description: productText('couldNotFilterTheReviewsShowingAllOfThem') });
             setChosen({ targetKey, sort, filter: MARKETPLACE_REVIEW_FILTER_DEFAULT });
             return;
           }
@@ -273,7 +275,7 @@ export function useMarketplaceReviews(target: MarketplaceReviewsTarget): Marketp
         setIsFetching(false);
         setIsReordering(false);
       });
-  }, [sellerPubky, listingId, targetKey, sort, chosenFilter, viewerPubky, filteredWindowsReload]);
+  }, [sellerPubky, listingId, targetKey, sort, chosenFilter, viewerPubky, filteredWindowsReload, productText]);
 
   // A filtered page and its `matched` are counted against the attestor windows sent with the request, so a
   // filtered list reloads when they change. An unfiltered list sends none and keeps its pages, and so does a
