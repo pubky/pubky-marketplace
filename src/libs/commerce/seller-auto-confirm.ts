@@ -15,6 +15,13 @@ export const SELLER_AUTO_CONFIRM_REASON = 'Confirmed automatically by the seller
 /** How often the seller's open Shop looks for payments waiting for them. */
 export const SELLER_AUTO_CONFIRM_INTERVAL_MS = 30_000;
 
+/**
+ * How often a visible seller tab rechecks `/health` while idle in drained
+ * automatic mode, so switching the service back to `seller` resumes automatic
+ * confirmation without a reload or session change.
+ */
+export const SELLER_MODE_RECHECK_INTERVAL_MS = 60_000;
+
 /** A pass is abandoned after this long, inside the interval, so a request that never answers cannot hold the next one. */
 export const SELLER_AUTO_CONFIRM_PASS_TIMEOUT_MS = 25_000;
 
@@ -62,13 +69,27 @@ export function autoConfirmableRail(order: AutoConfirmOrder, sellerPubky: string
 }
 
 /**
+ * Whether `order` is an open order of `sellerPubky` frozen in seller-confirmed
+ * payment mode. Even after a deployment switches its default to `automatic`,
+ * earlier orders keep their frozen `paymentConfirmation === 'seller'` until
+ * paid or closed.
+ */
+export function isOpenSellerConfirmedOrder(order: AutoConfirmOrder, sellerPubky: string): boolean {
+  return (
+    order.sellerPubky === sellerPubky &&
+    order.state === 'pending_payment' &&
+    !order.receiptId &&
+    order.paymentConfirmation === 'seller'
+  );
+}
+
+/**
  * Whether a list row may be waiting for the seller. List rows can omit the
  * seller-only observation, so a candidate is re-read in full before any
  * confirmation.
  */
 export function mayAwaitSellerConfirmation(order: AutoConfirmOrder, sellerPubky: string): boolean {
-  if (order.sellerPubky !== sellerPubky || order.state !== 'pending_payment') return false;
-  if (order.paymentConfirmation !== 'seller') return false;
+  if (!isOpenSellerConfirmedOrder(order, sellerPubky)) return false;
   return (
     order.paykitRequestState === 'awaiting_seller_confirmation' ||
     (order.paymentMethod === 'paypal' && Boolean(order.gatewayPaymentSeenAt))

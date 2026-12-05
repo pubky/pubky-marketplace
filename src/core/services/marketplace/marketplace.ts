@@ -31,6 +31,7 @@ import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { safeFetch } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
+import { linkAbortSignals, withIoDeadline } from '@/libs/http/io-deadline';
 import { PARSE_JSON_WITH_BODY_EXCERPT, parseResponseOrThrow } from '@/libs/http/response.utils';
 import { rasterImageMimeType, readBodyWithin } from '@/libs/media/image-bytes';
 import { marketplaceSessionRequired } from './marketplace-approval-failure';
@@ -150,13 +151,38 @@ export type {
  * notification preferences (`notification.*` commands unported).
  *
  */
+/** Bounded deadline for sandbox projection reads (headers + body) so hung responses cannot freeze pollers. */
+export const SANDBOX_PROJECTION_READ_TIMEOUT_MS = 15_000;
+
 export class MarketplaceGatewayService {
   private constructor() {}
+
+  private static async withSandboxReadDeadline<T>(
+    operation: string,
+    work: (signal: AbortSignal) => Promise<T>,
+    callerSignal?: AbortSignal,
+  ): Promise<T> {
+    return await withIoDeadline(
+      async (deadlineSignal) => {
+        const linked = linkAbortSignals(deadlineSignal, callerSignal);
+        try {
+          return await work(linked.signal);
+        } finally {
+          linked.cleanup();
+        }
+      },
+      {
+        service: ErrorService.Marketplace,
+        operation,
+        timeoutMs: SANDBOX_PROJECTION_READ_TIMEOUT_MS,
+      },
+    );
+  }
 
   static async execute(
     actor: string,
     command: MarketplaceCommand,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<MarketplaceCommandResponse> {
     if (isDurableCommerceMode(getCommerceAdapterMode())) {
       return await MarketplaceTransactionService.execute(actor, command, options);
@@ -213,24 +239,30 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/listings?aggregateId=${encodeURIComponent(aggregateId)}`;
-    const response = await safeFetch(url, { method: 'GET' }, ErrorService.Marketplace, 'getListing');
-    if (response.status === 404) return null;
-    const raw = await parseResponseOrThrow<unknown>(
-      response,
-      ErrorService.Marketplace,
+    return await this.withSandboxReadDeadline(
       'getListing',
-      url,
-      PARSE_JSON_WITH_BODY_EXCERPT,
+      async (signal) => {
+        const response = await safeFetch(url, { method: 'GET', signal }, ErrorService.Marketplace, 'getListing');
+        if (response.status === 404) return null;
+        const raw = await parseResponseOrThrow<unknown>(
+          response,
+          ErrorService.Marketplace,
+          'getListing',
+          url,
+          PARSE_JSON_WITH_BODY_EXCERPT,
+        );
+        const parsed = marketplaceListingProjectionSchema.safeParse(raw);
+        if (!parsed.success) {
+          throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid listing projection.', {
+            service: ErrorService.Marketplace,
+            operation: 'getListing',
+            context: { statusCode: response.status },
+          });
+        }
+        return parsed.data;
+      },
+      options.signal,
     );
-    const parsed = marketplaceListingProjectionSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid listing projection.', {
-        service: ErrorService.Marketplace,
-        operation: 'getListing',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data;
   }
 
   static async getSellerListing(
@@ -374,22 +406,24 @@ export class MarketplaceGatewayService {
   static async getConversations(actor: string): Promise<MarketplaceConversation[]> {
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/conversations`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getConversations',
-    );
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getConversations', url);
-    const parsed = z.object({ conversations: z.array(conversationSchema) }).safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid conversations.', {
-        service: ErrorService.Marketplace,
-        operation: 'getConversations',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data.conversations;
+    return await this.withSandboxReadDeadline('getConversations', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getConversations',
+      );
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getConversations', url);
+      const parsed = z.object({ conversations: z.array(conversationSchema) }).safeParse(raw);
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid conversations.', {
+          service: ErrorService.Marketplace,
+          operation: 'getConversations',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data.conversations;
+    });
   }
 
   static async getOffers(actor: string): Promise<MarketplaceOffer[]> {
@@ -398,22 +432,24 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/offers`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getOffers',
-    );
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getOffers', url);
-    const parsed = z.object({ offers: z.array(marketplaceOfferSchema) }).safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid offers.', {
-        service: ErrorService.Marketplace,
-        operation: 'getOffers',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data.offers;
+    return await this.withSandboxReadDeadline('getOffers', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getOffers',
+      );
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getOffers', url);
+      const parsed = z.object({ offers: z.array(marketplaceOfferSchema) }).safeParse(raw);
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid offers.', {
+          service: ErrorService.Marketplace,
+          operation: 'getOffers',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data.offers;
+    });
   }
 
   static async getNotifications(actor: string): Promise<MarketplaceNotificationEntry[]> {
@@ -422,40 +458,44 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/notifications`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getNotifications',
-    );
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getNotifications', url);
-    return parseMarketplaceNotificationEntries(raw, reportMarketplaceNotificationInvalidTypes);
+    return await this.withSandboxReadDeadline('getNotifications', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getNotifications',
+      );
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getNotifications', url);
+      return parseMarketplaceNotificationEntries(raw, reportMarketplaceNotificationInvalidTypes);
+    });
   }
 
   static async getNotificationPreferences(actor: string): Promise<MarketplaceNotificationPreferences> {
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/notification-preferences`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getNotificationPreferences',
-    );
-    const raw = await parseResponseOrThrow<unknown>(
-      response,
-      ErrorService.Marketplace,
-      'getNotificationPreferences',
-      url,
-    );
-    const parsed = notificationPreferencesSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid notification preferences.', {
-        service: ErrorService.Marketplace,
-        operation: 'getNotificationPreferences',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data;
+    return await this.withSandboxReadDeadline('getNotificationPreferences', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getNotificationPreferences',
+      );
+      const raw = await parseResponseOrThrow<unknown>(
+        response,
+        ErrorService.Marketplace,
+        'getNotificationPreferences',
+        url,
+      );
+      const parsed = notificationPreferencesSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned invalid notification preferences.', {
+          service: ErrorService.Marketplace,
+          operation: 'getNotificationPreferences',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data;
+    });
   }
 
   static async getOrderList(
@@ -467,14 +507,20 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/orders`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor }, ...(options.signal ? { signal: options.signal } : {}) },
-      ErrorService.Marketplace,
+    return await this.withSandboxReadDeadline(
       'getOrders',
+      async (signal) => {
+        const response = await safeFetch(
+          url,
+          { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+          ErrorService.Marketplace,
+          'getOrders',
+        );
+        const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getOrders', url);
+        return parseMarketplaceOrderList(raw, reportMarketplaceOrderParseErrors);
+      },
+      options.signal,
     );
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getOrders', url);
-    return parseMarketplaceOrderList(raw, reportMarketplaceOrderParseErrors);
   }
 
   /**
@@ -495,26 +541,28 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/payments/${encodeURIComponent(paymentId)}`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getPayment',
-    );
-    if (response.status === 404) return null;
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getPayment', url);
-    const parsed = marketplacePaymentSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid payment.', {
-        service: ErrorService.Marketplace,
-        operation: 'getPayment',
-        context: {
-          statusCode: response.status,
-          parseIssues: marketplaceOrderDiagnosticIssues(parsed.error.issues, 'payment'),
-        },
-      });
-    }
-    return parsed.data;
+    return await this.withSandboxReadDeadline('getPayment', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getPayment',
+      );
+      if (response.status === 404) return null;
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getPayment', url);
+      const parsed = marketplacePaymentSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid payment.', {
+          service: ErrorService.Marketplace,
+          operation: 'getPayment',
+          context: {
+            statusCode: response.status,
+            parseIssues: marketplaceOrderDiagnosticIssues(parsed.error.issues, 'payment'),
+          },
+        });
+      }
+      return parsed.data;
+    });
   }
 
   static async getReceipt(actor: string, receiptId: string): Promise<MarketplaceReceipt | null> {
@@ -523,23 +571,25 @@ export class MarketplaceGatewayService {
     }
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/receipts/${encodeURIComponent(receiptId)}`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
-      'getReceipt',
-    );
-    if (response.status === 404) return null;
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getReceipt', url);
-    const parsed = marketplaceReceiptSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid receipt.', {
-        service: ErrorService.Marketplace,
-        operation: 'getReceipt',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data;
+    return await this.withSandboxReadDeadline('getReceipt', async (signal) => {
+      const response = await safeFetch(
+        url,
+        { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+        ErrorService.Marketplace,
+        'getReceipt',
+      );
+      if (response.status === 404) return null;
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getReceipt', url);
+      const parsed = marketplaceReceiptSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid receipt.', {
+          service: ErrorService.Marketplace,
+          operation: 'getReceipt',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data;
+    });
   }
 
   /** One order projection by id — durable service only (used to source a fresh `expected_revision`). */
@@ -781,40 +831,54 @@ export class MarketplaceGatewayService {
     return parsed.data;
   }
 
-  static async fetchAttachment(actor: string, attachmentId: string): Promise<Blob> {
+  static async fetchAttachment(
+    actor: string,
+    attachmentId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<Blob> {
     this.assertSandbox();
     const url = `${getMarketplaceUrl()}/v1/attachments/${encodeURIComponent(attachmentId)}`;
-    const response = await safeFetch(
-      url,
-      { method: 'GET', headers: { 'x-pubky-actor': actor } },
-      ErrorService.Marketplace,
+    return await this.withSandboxReadDeadline(
       'fetchAttachment',
+      async (signal) => {
+        const response = await safeFetch(
+          url,
+          { method: 'GET', headers: { 'x-pubky-actor': actor }, signal },
+          ErrorService.Marketplace,
+          'fetchAttachment',
+        );
+        const bytes = await readBodyWithin(response, IMAGE_MAX_UPLOAD_SIZE);
+        if (!bytes) {
+          throw Err.server(
+            ServerErrorCode.INVALID_RESPONSE,
+            'Marketplace attachment is larger than the upload limit.',
+            {
+              service: ErrorService.Marketplace,
+              operation: 'fetchAttachment',
+              context: { statusCode: response.status, maxBytes: IMAGE_MAX_UPLOAD_SIZE },
+            },
+          );
+        }
+        const expectedHash = response.headers.get('x-content-hash');
+        if (!expectedHash || bytesToHex(blake3(bytes)) !== expectedHash) {
+          throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace attachment integrity check failed.', {
+            service: ErrorService.Marketplace,
+            operation: 'fetchAttachment',
+            context: { statusCode: response.status },
+          });
+        }
+        const type = rasterImageMimeType(bytes);
+        if (!type) {
+          throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace attachment is not a supported image.', {
+            service: ErrorService.Marketplace,
+            operation: 'fetchAttachment',
+            context: { statusCode: response.status },
+          });
+        }
+        return new Blob([bytes], { type });
+      },
+      options.signal,
     );
-    const bytes = await readBodyWithin(response, IMAGE_MAX_UPLOAD_SIZE);
-    if (!bytes) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace attachment is larger than the upload limit.', {
-        service: ErrorService.Marketplace,
-        operation: 'fetchAttachment',
-        context: { statusCode: response.status, maxBytes: IMAGE_MAX_UPLOAD_SIZE },
-      });
-    }
-    const expectedHash = response.headers.get('x-content-hash');
-    if (!expectedHash || bytesToHex(blake3(bytes)) !== expectedHash) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace attachment integrity check failed.', {
-        service: ErrorService.Marketplace,
-        operation: 'fetchAttachment',
-        context: { statusCode: response.status },
-      });
-    }
-    const type = rasterImageMimeType(bytes);
-    if (!type) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace attachment is not a supported image.', {
-        service: ErrorService.Marketplace,
-        operation: 'fetchAttachment',
-        context: { statusCode: response.status },
-      });
-    }
-    return new Blob([bytes], { type });
   }
 
   /**

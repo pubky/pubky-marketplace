@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_ROUTES } from '@/app/routes';
 import { MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
+import { resetOgCatalogCacheForTests } from '@/libs/og/ogCatalogData';
 import { createCommerceShopFixture, createNexusListingDetailsFixture } from '@/test/fixtures/commerce/commerce';
 import MarketplacePage, { generateMetadata } from './page';
 
@@ -42,7 +43,12 @@ vi.mock('@/templates/Marketplace/Marketplace', () => ({
 }));
 
 describe('marketplace catalog page', () => {
+  beforeEach(() => {
+    resetOgCatalogCacheForTests();
+  });
+
   afterEach(() => {
+    resetOgCatalogCacheForTests();
     vi.restoreAllMocks();
   });
 

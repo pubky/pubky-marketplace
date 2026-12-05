@@ -23,7 +23,14 @@ import type {
   TShopTagsParams,
 } from '@/services/nexus/marketplace/marketplace.types';
 import type { NexusTag } from '@/services/nexus/nexus.types';
-import { buildUrlWithQuery, fetchNexus, fetchNexusIfFound, queryNexus } from '@/services/nexus/nexus.utils';
+import {
+  buildUrlWithQuery,
+  fetchNexus,
+  fetchNexusIfFound,
+  type NexusIfFoundResult,
+  queryNexus,
+  queryNexusIfFound,
+} from '@/services/nexus/nexus.utils';
 import { socialNexusServesV1 } from '@/services/nexus/social-v1';
 
 /** A complete first page is authoritative only after historical Market tags were backfilled. */
@@ -185,15 +192,21 @@ export class NexusMarketplaceService {
   }
 
   /**
-   * Fetches the full reputation aggregate of a subject. Answers 404 when no
-   * review is indexed for the subject in that role — the explicit
-   * "New seller" state, which callers must render as absence, never 0.0.
+   * Cached, retrying read of a subject's reputation aggregate. A 404 means no
+   * review is indexed for the subject in that role — the explicit "New seller"
+   * state, which callers must render as absence, never 0.0 — so a 404 resolves
+   * to `{ found: false }` inside the query without retrying or reporting an
+   * error, while an HTTP 200 payload resolves to `{ found: true, data }` (so
+   * malformed 200 `null` bodies stay distinguishable from 404) and transient
+   * 5xx/network failures still retry through TanStack Query.
    *
    * @param params - Subject path param plus role filter
-   * @returns The reputation summary as currently indexed
+   * @returns Discriminated `{ found: true; data }` on HTTP 200 or `{ found: false }` on HTTP 404
    */
-  static async fetchShopReputation(params: TShopReputationParams): Promise<NexusReputationSummary> {
-    return await queryNexus<NexusReputationSummary>({ url: marketplaceApi.shopReputation(params) });
+  static async fetchShopReputation(params: TShopReputationParams): Promise<NexusIfFoundResult<NexusReputationSummary>> {
+    return await queryNexusIfFound<NexusReputationSummary>({
+      url: marketplaceApi.shopReputation(params),
+    });
   }
 
   /**

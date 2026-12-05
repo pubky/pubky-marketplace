@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUTH_EPOCH_KEY, bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { endAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { CommerceRecordNormalizer } from '@/core/pipes/commerce/commerce.normalizer';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
@@ -22,6 +25,7 @@ const PAYMENT_ID = '00000000-0000-4000-8000-000000001110';
 const config = vi.hoisted(() => ({
   mode: 'sandbox' as string,
   owner: 'b'.repeat(52) as string | null,
+  isLoggingOut: false,
 }));
 
 vi.mock('@/config/commerce', async () => {
@@ -29,10 +33,16 @@ vi.mock('@/config/commerce', async () => {
   return { ...actual, getCommercePollIntervalMs: () => 60_000, getCommerceAdapterMode: () => config.mode };
 });
 
-vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string | null }) => unknown) =>
-    selector({ currentUserPubky: config.owner }),
-}));
+vi.mock('@/stores/auth/auth.store', () => {
+  const getState = () => ({ currentUserPubky: config.owner, isLoggingOut: config.isLoggingOut });
+  return {
+    useAuthStore: Object.assign(
+      (selector: (state: { currentUserPubky: string | null; isLoggingOut: boolean }) => unknown) =>
+        selector(getState()),
+      { getState },
+    ),
+  };
+});
 
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
@@ -76,6 +86,7 @@ describe('useMarketplaceOrders', () => {
     vi.clearAllMocks();
     config.mode = 'sandbox';
     config.owner = BUYER;
+    config.isLoggingOut = false;
     useCommerceStore.getState().reset();
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000001111');
     vi.mocked(CommerceController.fetchMarketplaceOrderList).mockImplementation(async () => ({
@@ -1000,5 +1011,203 @@ describe('useMarketplaceOrders', () => {
     expect(result.current.error).toContain(MARKETPLACE_FAILURE_MESSAGES.invalidResponse);
     expect(result.current.error).toContain('orders: invalid_type');
     expect(result.current.error).not.toBe(MARKETPLACE_FAILURE_MESSAGES.unavailable);
+  });
+
+  it('caches immutable receipts per order ID and delegates reserve-sweep retry to the controller', async () => {
+    config.mode = 'locks-paykit';
+    const [baseOrder] = await CommerceController.getMarketplaceOrders();
+    const paidOrder: MarketplaceOrder = {
+      ...baseOrder,
+      state: 'paid',
+      receiptId: '00000000-0000-4000-8000-000000009999',
+      payment: {
+        id: PAYMENT_ID,
+        orderId: baseOrder.id,
+        buyerPubky: BUYER,
+        sellerPubky: SELLER,
+        revision: 2,
+        adapter: 'locks',
+        state: 'confirmed',
+        confirmations: 1,
+        amount: { amountMinor: 11_200, currency: 'USD', exponent: 2 },
+        createdAt: '2026-08-19T23:00:00.000Z',
+        updatedAt: '2026-08-19T23:00:00.000Z',
+      },
+    };
+    const receipt = {
+      id: paidOrder.receiptId!,
+      orderId: paidOrder.id,
+      paymentId: PAYMENT_ID,
+      issuerPubky: SELLER,
+      recipientPubky: BUYER,
+      total: paidOrder.total,
+      contentHash: 'f'.repeat(64),
+      issuedAt: '2026-08-19T23:05:00.000Z',
+    };
+    vi.mocked(CommerceController.getMarketplaceOrders).mockResolvedValue([paidOrder]);
+    vi.mocked(CommerceController.getMarketplaceReceipt).mockResolvedValue(receipt);
+    vi.mocked(CommerceController.sweepOwnAuctionReserves)
+      .mockRejectedValueOnce(new Error('transient homeserver error'))
+      .mockResolvedValue(0);
+
+    const { result } = renderHook(() => useMarketplaceOrders());
+    await waitFor(() => expect(result.current.orders[0]?.receipt).toEqual(receipt));
+    expect(CommerceController.getMarketplaceReceipt).toHaveBeenCalledTimes(1);
+    expect(CommerceController.sweepOwnAuctionReserves).toHaveBeenCalledTimes(1);
+
+    await act(() => result.current.refresh());
+    await act(() => result.current.refresh());
+
+    expect(CommerceController.fetchMarketplaceOrderList).toHaveBeenCalledTimes(3);
+    expect(CommerceController.getMarketplaceReceipt).toHaveBeenCalledTimes(1);
+    expect(CommerceController.sweepOwnAuctionReserves).toHaveBeenCalledTimes(3);
+    expect(result.current.orders[0]?.receipt).toEqual(receipt);
+  });
+
+  it('pauses order polling while hidden and avoids overlapping in-flight ticks', async () => {
+    vi.useFakeTimers();
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      let resolveFirst: ((value: { orders: MarketplaceOrder[]; parseErrors: [] }) => void) | undefined;
+      vi.mocked(CommerceController.fetchMarketplaceOrderList)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockResolvedValue({ orders: [], parseErrors: [] });
+
+      renderHook(() => useMarketplaceOrders());
+      expect(CommerceController.fetchMarketplaceOrderList).toHaveBeenCalledTimes(1);
+
+      // Slow initial request: advancing far past the poll interval must not overlap.
+      await act(async () => vi.advanceTimersByTimeAsync(180_000));
+      expect(CommerceController.fetchMarketplaceOrderList).toHaveBeenCalledTimes(1);
+
+      resolveFirst?.({ orders: [], parseErrors: [] });
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+
+      // Tab hidden: advancing past multiple intervals fires zero ticks.
+      setVisibility('hidden');
+      await act(async () => vi.advanceTimersByTimeAsync(240_000));
+      expect(CommerceController.fetchMarketplaceOrderList).toHaveBeenCalledTimes(1);
+
+      // Returning to visible triggers an immediate refresh.
+      setVisibility('visible');
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(CommerceController.fetchMarketplaceOrderList).toHaveBeenCalledTimes(2);
+    } finally {
+      setVisibility('visible');
+      vi.useRealTimers();
+    }
+  });
+
+  it('fences late order reads and receipt publication on cross-tab AUTH_EPOCH_KEY bump before BroadcastChannel cleanup and synchronously masks on storage event', async () => {
+    type OrderList = Awaited<ReturnType<typeof CommerceController.fetchMarketplaceOrderList>>;
+    const loadedOrders = await CommerceController.getMarketplaceOrders();
+    const lateRead = Promise.withResolvers<OrderList>();
+    const postEpochRead = Promise.withResolvers<OrderList>();
+    vi.mocked(CommerceController.fetchMarketplaceOrderList)
+      .mockResolvedValueOnce({ orders: loadedOrders, parseErrors: [] })
+      .mockReturnValueOnce(lateRead.promise)
+      .mockReturnValueOnce(postEpochRead.promise);
+
+    const observed: Array<{ beforeEffects: boolean; orderCount: number; isLoading: boolean }> = [];
+    let effectsFlushed = false;
+    const { result } = renderHook(() => {
+      const value = useMarketplaceOrders();
+      observed.push({
+        beforeEffects: !effectsFlushed,
+        orderCount: value.orders.length,
+        isLoading: value.isLoading,
+      });
+      useEffect(() => {
+        effectsFlushed = true;
+      });
+      return value;
+    });
+
+    await waitFor(() => expect(result.current.orders).toHaveLength(1));
+    vi.mocked(CommerceController.publishOrderReceipts).mockClear();
+
+    // Start an in-flight refresh, then another tab signs out and bumps AUTH_EPOCH_KEY
+    // BEFORE BroadcastChannel cleanup or endAuthScope() runs.
+    const inFlightRefresh = result.current.refresh();
+    bumpAuthEpoch();
+
+    // Late read resolves after the cross-tab epoch bump: must neither update list state nor publish receipts.
+    await act(async () => {
+      lateRead.resolve({
+        orders: [{ ...loadedOrders[0], state: 'paid' }],
+        parseErrors: [],
+      });
+      await inFlightRefresh;
+    });
+    expect(CommerceController.publishOrderReceipts).not.toHaveBeenCalled();
+
+    // Storage event on AUTH_EPOCH_KEY synchronously hides prior orders before effects flush and restarts with new epoch.
+    observed.length = 0;
+    effectsFlushed = false;
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_EPOCH_KEY }));
+    });
+    expect(observed.length).toBeGreaterThanOrEqual(1);
+    expect(observed[0]).toMatchObject({ beforeEffects: true, orderCount: 0, isLoading: true });
+    expect(result.current.orders).toEqual([]);
+
+    await act(async () => {
+      postEpochRead.resolve({ orders: [], parseErrors: [] });
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.orders).toEqual([]);
+  });
+
+  it('synchronously masks orders on isLoggingOut and same-tab endAuthScope(), fencing late reads and receipt publication', async () => {
+    type OrderList = Awaited<ReturnType<typeof CommerceController.fetchMarketplaceOrderList>>;
+    const loadedOrders = await CommerceController.getMarketplaceOrders();
+    const staleRefresh = Promise.withResolvers<OrderList>();
+    const afterAbort = Promise.withResolvers<OrderList>();
+    vi.mocked(CommerceController.fetchMarketplaceOrderList)
+      .mockResolvedValueOnce({ orders: loadedOrders, parseErrors: [] })
+      .mockReturnValueOnce(staleRefresh.promise)
+      .mockReturnValueOnce(afterAbort.promise);
+
+    const { result, rerender } = renderHook(() => useMarketplaceOrders());
+    await waitFor(() => expect(result.current.orders).toHaveLength(1));
+    vi.mocked(CommerceController.publishOrderReceipts).mockClear();
+
+    // Trigger refresh, then same-tab endAuthScope() aborts the active scope.
+    const pendingRefresh = result.current.refresh();
+    await act(async () => {
+      endAuthScope();
+    });
+    expect(result.current.orders).toEqual([]);
+    expect(result.current.isLoading).toBe(true);
+
+    // Late read from pre-abort scope settles: must be ignored with zero receipt publication.
+    await act(async () => {
+      staleRefresh.resolve({ orders: loadedOrders, parseErrors: [] });
+      await pendingRefresh;
+    });
+    expect(result.current.orders).toEqual([]);
+    expect(CommerceController.publishOrderReceipts).not.toHaveBeenCalled();
+
+    // Fresh post-abort scope recovers cleanly.
+    await act(async () => {
+      afterAbort.resolve({ orders: loadedOrders, parseErrors: [] });
+    });
+    await waitFor(() => expect(result.current.orders).toHaveLength(1));
+
+    // Flipping isLoggingOut synchronously masks orders and stops polling.
+    vi.mocked(CommerceController.fetchMarketplaceOrderList).mockClear();
+    config.isLoggingOut = true;
+    rerender();
+    expect(result.current.orders).toEqual([]);
+    expect(result.current.isLoading).toBe(false);
+    expect(CommerceController.fetchMarketplaceOrderList).not.toHaveBeenCalled();
   });
 });
