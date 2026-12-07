@@ -7,7 +7,9 @@ import {
   normalizeValidStoreClaimCode,
   saveStoreClaimCode,
   STORE_CLAIM_CODE_SESSION_KEY,
+  type StoreClaimCodeValidationError,
   subscribeStoreClaimCodeChange,
+  validateStoreClaimCode,
 } from './store-claim-code';
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -32,23 +34,34 @@ describe('store claim code', () => {
     const grouped = OPERATOR_CODE_WITH_U.toLowerCase().match(/.{4}/g)?.join('-') ?? '';
     expect(normalizeValidStoreClaimCode(grouped)).toBe(OPERATOR_CODE_WITH_U);
     expect(isValidStoreClaimCode(OPERATOR_CODE_WITH_U)).toBe(true);
+    expect(validateStoreClaimCode(OPERATOR_CODE_WITH_U)).toBeNull();
   });
 
   it('accepts 64 hexadecimal characters with at least ten distinct characters after normalizing case', () => {
     expect(normalizeValidStoreClaimCode(VALID_HEX.toLowerCase())).toBe(VALID_HEX);
+    expect(validateStoreClaimCode(VALID_HEX)).toBeNull();
   });
 
-  it.each([
-    'A'.repeat(26),
-    'A'.repeat(40),
-    'A'.repeat(32),
-    'A'.repeat(64),
-    `${'012345678'.repeat(3)}01234`,
-    `${'012345678'.repeat(7)}0`,
-    `${VALID_HEX.slice(0, 63)}G`,
-    `${CROCKFORD.slice(0, 30)}ß`,
-  ])('rejects malformed or low-entropy code %s', (code) => {
-    expect(isValidStoreClaimCode(normalizeStoreClaimCode(code))).toBe(false);
+  it.each<[string, StoreClaimCodeValidationError]>([
+    ['', 'length'],
+    ['A'.repeat(26), 'length'],
+    ['A'.repeat(40), 'length'],
+    [`${CROCKFORD.slice(0, 30)}\u00df`, 'length'],
+    [`${CROCKFORD.slice(0, 31)}!`, 'alphabet-32'],
+    [`${CROCKFORD.slice(0, 31)}\u00df`, 'alphabet-32'],
+    [`${VALID_HEX.slice(0, 63)}G`, 'alphabet-64'],
+    [`${VALID_HEX.slice(0, 63)}U`, 'alphabet-64'],
+    ['A'.repeat(32), 'distinct'],
+    ['A'.repeat(64), 'distinct'],
+    [`${'012345678'.repeat(3)}01234`, 'distinct'],
+    [`${'012345678'.repeat(7)}0`, 'distinct'],
+    [`${'012345678O'.repeat(3)}01`, 'distinct'],
+    [`${'012345678I'.repeat(3)}01`, 'distinct'],
+    [`${'012345678L'.repeat(3)}01`, 'distinct'],
+  ])('rejects malformed or low-entropy code %s with reason %s', (code, expectedReason) => {
+    const normalized = normalizeStoreClaimCode(code);
+    expect(validateStoreClaimCode(normalized)).toBe(expectedReason);
+    expect(isValidStoreClaimCode(normalized)).toBe(false);
   });
 });
 

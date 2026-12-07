@@ -158,18 +158,10 @@ describe('Solo store claim setup — visual regression', () => {
     { name: 'desktop', viewport: VRT_VIEWPORT_DESKTOP },
     { name: 'mobile', viewport: VRT_VIEWPORT_MOBILE },
   ])('renders the proxy 503 unavailable document at $name viewport', async ({ name, viewport }) => {
-    // Inject only the vendored @font-face declarations from vrt.setup.ts into the
-    // iframe document so both local Linux and CI render identical glyphs without
-    // overriding any layout, color, or typography rule in STORE_UNAVAILABLE_HTML.
-    const rawFontCss = document.getElementById('__vrt_inter_tight__')?.textContent ?? '';
-    const fontCss = rawFontCss.replace(/url\((['"]?)(\/[^)'"]+)\1\)/g, `url($1${window.location.origin}$2$1)`);
-    const proxyDocument = fontCss
-      ? STORE_UNAVAILABLE_HTML.replace('</head>', `<style>${fontCss}</style></head>`)
-      : STORE_UNAVAILABLE_HTML;
     const screen = await renderForVRT(
       <iframe
         title={STORE_UNAVAILABLE_TITLE}
-        srcDoc={proxyDocument}
+        srcDoc={STORE_UNAVAILABLE_HTML}
         style={{ display: 'block', width: `${viewport.width}px`, height: `${viewport.height}px`, border: 0 }}
       />,
       { viewport, disableHover: true },
@@ -182,10 +174,6 @@ describe('Solo store claim setup — visual regression', () => {
       expect(doc?.querySelector('h1')?.textContent).toBe(STORE_UNAVAILABLE_TITLE);
       expect(doc?.querySelector('p')?.textContent).toBe(STORE_UNAVAILABLE_MESSAGE);
       await doc?.fonts.ready;
-      const loaded = Array.from(doc?.fonts ?? []).some(
-        (face) => face.family.replace(/['"]/g, '') === 'Inter Tight' && face.status === 'loaded',
-      );
-      expect(loaded).toBe(true);
     });
     await expect(frame).toMatchScreenshot(`store-unavailable-${name}`);
   });

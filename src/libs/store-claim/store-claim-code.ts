@@ -7,6 +7,8 @@ const CLAIM_CODE_MIN_DISTINCT_CHARS = 10;
 const BASE32_CODE = /^[0-9A-Z]{32}$/;
 const HEX_CODE = /^[0-9A-F]{64}$/;
 
+export type StoreClaimCodeValidationError = 'length' | 'alphabet-32' | 'alphabet-64' | 'distinct';
+
 export function normalizeStoreClaimCode(value: string): string {
   return value
     .replace(/[\s-]/g, '')
@@ -15,8 +17,20 @@ export function normalizeStoreClaimCode(value: string): string {
     .replace(/[IL]/g, '1');
 }
 
+export function validateStoreClaimCode(value: string): StoreClaimCodeValidationError | null {
+  if (value.length === 32) {
+    if (!BASE32_CODE.test(value)) return 'alphabet-32';
+    return new Set(value).size >= CLAIM_CODE_MIN_DISTINCT_CHARS ? null : 'distinct';
+  }
+  if (value.length === 64) {
+    if (!HEX_CODE.test(value)) return 'alphabet-64';
+    return new Set(value).size >= CLAIM_CODE_MIN_DISTINCT_CHARS ? null : 'distinct';
+  }
+  return 'length';
+}
+
 export function isValidStoreClaimCode(value: string): boolean {
-  return (BASE32_CODE.test(value) || HEX_CODE.test(value)) && new Set(value).size >= CLAIM_CODE_MIN_DISTINCT_CHARS;
+  return validateStoreClaimCode(value) === null;
 }
 
 export function normalizeValidStoreClaimCode(value: string): string | null {
