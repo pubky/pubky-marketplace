@@ -1,6 +1,7 @@
 'use client';
 
 import { ImagePlus, Store, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -25,12 +26,6 @@ import { usePaymentConfirmationMode } from '@/hooks/usePaymentConfirmationMode/u
 import { useSellerAnnualLimit } from '@/hooks/useSellerAnnualLimit/useSellerAnnualLimit';
 import { useSellerPaymentAutoConfirm } from '@/hooks/useSellerPaymentAutoConfirm/useSellerPaymentAutoConfirm';
 import { SELLER_STATUS_COPY } from '@/libs/commerce/eu-region';
-import { SELLING_BLOCKED_COUNTRY_MESSAGE } from '@/libs/commerce/region-modes';
-import {
-  SELLER_AUTO_CONFIRM_COPY,
-  SELLER_AUTO_CONFIRM_HINT_COPY,
-  SELLER_CONFIRMS_PAYMENTS_COPY,
-} from '@/libs/commerce/seller-auto-confirm';
 import { formatShipsToCountries, parseShipsToField, shipsToFieldError } from '@/libs/commerce/ships-to';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
 import { ControlledTextareaField } from '@/molecules/ControlledTextareaField/ControlledTextareaField';
@@ -50,6 +45,7 @@ export interface MarketplaceShopSettingsFormViewProps extends MarketplaceShopSet
 }
 
 export function MarketplaceShopSettingsFormView({ settings, onSaved }: MarketplaceShopSettingsFormViewProps) {
+  const ui = useTranslations('MarketplaceShopSettingsForm');
   if (settings.isLoading) {
     return <Skeleton className="h-96 w-full" />;
   }
@@ -59,10 +55,10 @@ export function MarketplaceShopSettingsFormView({ settings, onSaved }: Marketpla
       <Card className="border">
         <CardContent className="grid gap-4 px-6">
           <Typography as="p" role="alert">
-            Couldn&apos;t load your current shop settings. Try again before saving to avoid overwriting changes.
+            {ui('couldnTLoadYourCurrentShopSettingsTry')}
           </Typography>
           <Button variant="secondary" className="w-fit rounded-full" onClick={settings.reload}>
-            Try again
+            {ui('tryAgain')}
           </Button>
         </CardContent>
       </Card>
@@ -73,6 +69,8 @@ export function MarketplaceShopSettingsFormView({ settings, onSaved }: Marketpla
 }
 
 function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSettingsFormViewProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceShopSettingsForm');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const annualLimit = useSellerAnnualLimit(currentUserPubky, settings.revision);
   const sellerStatus = useWatch({ control: settings.form.control, name: 'sellerStatus' });
@@ -89,26 +87,26 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
       <CardContent className="grid gap-6 p-6">
         <div>
           <Typography as="h2" className="text-xl font-semibold">
-            {settings.hasShop ? 'Shop details and policies' : 'Create your storefront'}
+            {settings.hasShop ? ui('shopDetailsAndPolicies') : ui('createYourStorefront')}
           </Typography>
           <Typography as="p" className="text-sm text-muted-foreground">
             {settings.hasShop
-              ? `Public owner-signed storefront settings · revision ${settings.revision}`
-              : 'Buyers see this on your public storefront and next to every listing you publish.'}
+              ? ui('publicOwnerSignedStorefrontSettingsRevisionRevision', { revision: String(settings.revision) })
+              : ui('buyersSeeThisOnYourPublicStorefrontAnd')}
           </Typography>
         </div>
         <SettingsSectionContent>
           <ShopImageField
             slot={settings.avatar}
-            label="Avatar"
-            description="Square image shown on your storefront and next to your listings."
+            label={ui('avatar')}
+            description={ui('squareImageShownOnYourStorefrontAndNext')}
             shape="avatar"
             disabled={settings.isSaving}
           />
           <ShopImageField
             slot={settings.banner}
-            label="Banner"
-            description="Wide image across the top of your storefront."
+            label={ui('banner')}
+            description={ui('wideImageAcrossTheTopOfYourStorefront')}
             shape="banner"
             disabled={settings.isSaving}
           />
@@ -116,19 +114,19 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
           <ControlledInputField
             name="name"
             control={settings.form.control}
-            label="Shop name"
-            placeholder="e.g. Satoshi Vintage"
+            label={ui('shopName')}
+            placeholder={ui('eGSatoshiVintage')}
           />
-          <ControlledTextareaField name="bio" control={settings.form.control} label="About your shop" />
+          <ControlledTextareaField name="bio" control={settings.form.control} label={ui('aboutYourShop')} />
           <div className="grid gap-4 sm:grid-cols-2">
             <ControlledInputField
               name="countryCode"
               control={settings.form.control}
-              label="Country"
-              placeholder="Two-letter code"
+              label={ui('country')}
+              placeholder={ui('twoLetterCode')}
               disabled={settings.countryLocked}
             />
-            <ControlledInputField name="region" control={settings.form.control} label="Region" />
+            <ControlledInputField name="region" control={settings.form.control} label={ui('region')} />
           </div>
           {settings.countryLockedMessage && (
             <Typography
@@ -147,22 +145,22 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
               className="-mt-2 text-sm text-destructive"
               data-testid="shop-settings-country-blocked"
             >
-              {SELLING_BLOCKED_COUNTRY_MESSAGE}
+              {productText('sellingIsnTAvailableFromThisCountryYet')}
             </Typography>
           )}
 
           <ControlledTextareaField
             name="shippingPolicy"
             control={settings.form.control}
-            label="Shipping policy"
-            placeholder="e.g. Ships within three business days."
+            label={ui('shippingPolicy')}
+            placeholder={ui('eGShipsWithinThreeBusinessDays')}
           />
           <div className="grid gap-2" data-testid="shop-settings-ships-to">
             <ControlledInputField
               name="shipsToCountries"
               control={settings.form.control}
-              label="Ships to (country codes)"
-              placeholder="Anywhere"
+              label={ui('shipsToCountryCodes')}
+              placeholder={ui('anywhere')}
               disabled={settings.isSaving}
             />
             <ShipsToHint control={settings.form.control} />
@@ -170,8 +168,8 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
           <ControlledTextareaField
             name="returnPolicy"
             control={settings.form.control}
-            label="Return policy"
-            placeholder="e.g. Returns accepted within 30 days unless marked final sale."
+            label={ui('returnPolicy')}
+            placeholder={ui('eGReturnsAcceptedWithin30DaysUnless')}
           />
 
           <Controller
@@ -181,10 +179,10 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
               <div className="grid gap-3" data-testid="shop-settings-seller-status">
                 <div>
                   <Typography as="p" className="text-sm font-medium">
-                    How do you sell?
+                    {ui('howDoYouSell')}
                   </Typography>
                   <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                    Buyers see this next to your listings. It is your own declaration, published in your shop record.
+                    {ui('buyersSeeThisNextToYourListingsIt')}
                   </Typography>
                 </div>
                 <RadioGroup
@@ -192,7 +190,7 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
                   value={field.value}
                   onValueChange={field.onChange}
                   disabled={settings.isSaving}
-                  aria-label="How do you sell?"
+                  aria-label={ui('howDoYouSell')}
                 >
                   {(['private', 'trader'] as const).map((status) => (
                     <RadioGroupItem
@@ -221,8 +219,8 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
                 <Checkbox
                   checked={field.value}
                   onCheckedChange={(checked) => field.onChange(checked === true)}
-                  label="I confirm I still sell as a private individual"
-                  description="Saving with this ticked lets buyers in the EU order from you again."
+                  label={ui('iConfirmIStillSellAsAPrivate')}
+                  description={ui('savingWithThisTickedLetsBuyersInThe')}
                 />
               )}
             />
@@ -231,37 +229,37 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
           <div className="grid gap-4">
             <div>
               <Typography as="p" className="text-sm font-medium">
-                After purchase
+                {ui('afterPurchase')}
               </Typography>
               <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                You decide how long an order waits before it moves on by itself. Buyers see both periods on your shop
-                page and at checkout, and each order keeps the periods in force when its payment started. Use a whole
-                number from {COMMERCE_SHOP_TERM_DAYS_MIN} to {COMMERCE_SHOP_TERM_DAYS_MAX} days, or leave a field empty
-                for the default.
+                {ui('youDecideHowLongAnOrderWaitsBefore')} {COMMERCE_SHOP_TERM_DAYS_MIN} {ui('to')}{' '}
+                {COMMERCE_SHOP_TERM_DAYS_MAX} {ui('daysOrLeaveAFieldEmptyForThe')}
               </Typography>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <ControlledInputField
                 name="deliveryAssumeDays"
                 control={settings.form.control}
-                label="Delivery assumed after (days)"
-                placeholder={`Default: ${COMMERCE_DEFAULT_DELIVERY_ASSUME_DAYS}`}
+                label={ui('deliveryAssumedAfterDays')}
+                placeholder={ui('defaultCommerceDefaultDeliveryAssumeDays', {
+                  COMMERCE_DEFAULT_DELIVERY_ASSUME_DAYS: String(COMMERCE_DEFAULT_DELIVERY_ASSUME_DAYS),
+                })}
                 maxLength={2}
                 disabled={settings.isSaving}
               />
               <ControlledInputField
                 name="autoCompleteDays"
                 control={settings.form.control}
-                label="Order completes after delivery (days)"
-                placeholder={`Default: ${COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS}`}
+                label={ui('orderCompletesAfterDeliveryDays')}
+                placeholder={ui('defaultCommerceDefaultAutoCompleteDays', {
+                  COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS: String(COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS),
+                })}
                 maxLength={2}
                 disabled={settings.isSaving}
               />
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
-              Delivery is assumed this many days after you mark an order shipped, or after payment for items you email
-              or send in messages and never mark delivered. The order then completes this many days after delivery
-              unless the buyer opens a return.
+              {ui('deliveryIsAssumedThisManyDaysAfterYou')}
             </Typography>
           </div>
 
@@ -271,19 +269,18 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
             render={({ field }) => (
               <div>
                 <Label className="justify-between">
-                  Vacation mode
-                  <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Vacation mode" />
+                  {ui('vacationMode')}
+                  <Switch checked={field.value} onCheckedChange={field.onChange} aria-label={ui('vacationMode')} />
                 </Label>
                 <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                  Shows a vacation notice on your shop and listings. Listings stay visible; pause them from the seller
-                  dashboard if you want them unavailable.
+                  {ui('showsAVacationNoticeOnYourShopAnd')}
                 </Typography>
               </div>
             )}
           />
           <SellerPaymentConfirmationSettings control={settings.form.control} isSaving={settings.isSaving} />
           <Button size="lg" className="w-full rounded-full" disabled={settings.isSaving} onClick={() => void submit()}>
-            {settings.isSaving ? 'Saving…' : 'Save storefront'}
+            {settings.isSaving ? ui('saving') : ui('saveStorefront')}
           </Button>
         </SettingsSectionContent>
       </CardContent>
@@ -292,6 +289,7 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
 }
 
 function ShipsToHint({ control }: { control: Control<MarketplaceShopSettingsData> }) {
+  const ui = useTranslations('MarketplaceShopSettingsForm');
   const value = useWatch({ control, name: 'shipsToCountries' });
   const codes = parseShipsToField(value ?? '');
   const valid = codes.length > 0 && shipsToFieldError(value) === null;
@@ -299,8 +297,8 @@ function ShipsToHint({ control }: { control: Control<MarketplaceShopSettingsData
   return (
     <Typography as="p" className="text-sm text-muted-foreground" data-testid="shop-settings-ships-to-hint">
       {valid
-        ? `Buyers see “Ships to: ${formatShipsToCountries(codes)}”, and checkout only accepts delivery addresses there. Pickup is not affected.`
-        : 'Two-letter codes separated by commas, for example CH or CH, LI. Leave empty to ship anywhere.'}
+        ? ui('buyersSeeShipsToValue1AndCheckoutOnly', { value1: String(formatShipsToCountries(codes)) })
+        : ui('twoLetterCodesSeparatedByCommasForExample')}
     </Typography>
   );
 }
@@ -318,12 +316,13 @@ function ShopImageField({
   shape: 'avatar' | 'banner';
   disabled: boolean;
 }) {
+  const ui = useTranslations('MarketplaceShopSettingsForm');
   const { previewUrl, hasImage, error, inputRef, choose, onInputChange, remove } = slot;
   const errorMessage =
     error === 'invalid-type'
-      ? 'Choose an image file (JPEG, PNG, or WebP).'
+      ? ui('chooseAnImageFileJpegPngOrWebp')
       : error === 'too-large'
-        ? 'This image is too large.'
+        ? ui('thisImageIsTooLarge')
         : null;
 
   return (
@@ -350,7 +349,11 @@ function ShopImageField({
         >
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- homeserver media and object URLs bypass Next image optimization
-            <img src={previewUrl} alt={`${label} preview`} className="size-full object-cover object-center" />
+            <img
+              src={previewUrl}
+              alt={ui('labelPreview', { label: String(label) })}
+              className="size-full object-cover object-center"
+            />
           ) : (
             <Store className="size-8" aria-hidden />
           )}
@@ -365,7 +368,7 @@ function ShopImageField({
             onClick={choose}
           >
             <ImagePlus className="size-4" />
-            {hasImage ? `Replace ${shape}` : `Add ${shape}`}
+            {hasImage ? ui('replaceShape', { shape: String(shape) }) : ui('addShape', { shape: String(shape) })}
           </Button>
           {hasImage && (
             <Button
@@ -377,7 +380,7 @@ function ShopImageField({
               onClick={remove}
             >
               <Trash2 className="size-4" />
-              Remove
+              {ui('remove')}
             </Button>
           )}
         </div>
@@ -387,7 +390,7 @@ function ShopImageField({
         type="file"
         accept="image/jpeg,image/png,image/webp"
         hidden
-        aria-label={`Choose ${label.toLowerCase()} image`}
+        aria-label={ui('chooseValue1Image', { value1: String(label.toLowerCase()) })}
         onChange={onInputChange}
       />
       {errorMessage && (
@@ -415,6 +418,8 @@ function SellerPaymentConfirmationSettings({
   control: Control<MarketplaceShopSettingsData>;
   isSaving: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceShopSettingsForm');
   const mode = usePaymentConfirmationMode();
   const autoConfirm = useSellerPaymentAutoConfirm();
   return (
@@ -422,10 +427,10 @@ function SellerPaymentConfirmationSettings({
       {mode === 'seller' ? (
         <div data-testid="shop-settings-seller-confirms">
           <Typography as="p" className="text-sm font-medium">
-            You confirm your payments
+            {ui('youConfirmYourPayments')}
           </Typography>
           <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-            {SELLER_CONFIRMS_PAYMENTS_COPY}
+            {productText('anOrderIsMarkedPaidOnlyWhenYouConfirm')}
           </Typography>
         </div>
       ) : (
@@ -436,22 +441,20 @@ function SellerPaymentConfirmationSettings({
             <div data-testid="shop-settings-confirm-bitcoin">
               <Label className="justify-between">
                 <span className="flex items-center gap-1.5">
-                  I confirm my own Bitcoin payments
-                  <InfoHint label="About confirming Bitcoin payments">
-                    You confirm each Paykit Bitcoin payment from the order once it reaches your wallet, and digital
-                    items are released only after you do. If you don’t confirm within 24 hours, the payment goes to
-                    review. This applies to new orders only, and orders paid through Locks aren’t held.
+                  {ui('iConfirmMyOwnBitcoinPayments')}
+                  <InfoHint label={ui('aboutConfirmingBitcoinPayments')}>
+                    {ui('youConfirmEachPaykitBitcoinPaymentFromThe')}
                   </InfoHint>
                 </span>
                 <Switch
                   checked={field.value}
                   onCheckedChange={field.onChange}
                   disabled={isSaving || mode === 'checking'}
-                  aria-label="I confirm my own Bitcoin payments"
+                  aria-label={ui('iConfirmMyOwnBitcoinPayments')}
                 />
               </Label>
               <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                A Bitcoin payment isn’t marked paid until you confirm it. Off by default.
+                {ui('aBitcoinPaymentIsnTMarkedPaidUntil')}
               </Typography>
             </div>
           )}
@@ -461,17 +464,19 @@ function SellerPaymentConfirmationSettings({
         <div data-testid="shop-settings-auto-confirm">
           <Label className="justify-between">
             <span className="flex items-center gap-1.5">
-              Confirm matching payments automatically
-              <InfoHint label="About confirming payments automatically">{SELLER_AUTO_CONFIRM_HINT_COPY}</InfoHint>
+              {ui('confirmMatchingPaymentsAutomatically')}
+              <InfoHint label={ui('aboutConfirmingPaymentsAutomatically')}>
+                {productText('thisBrowserChecksYourOrdersEvery30SecondsWhile')}
+              </InfoHint>
             </span>
             <Switch
               checked={autoConfirm.enabled}
               onCheckedChange={autoConfirm.setEnabled}
-              aria-label="Confirm matching payments automatically"
+              aria-label={ui('confirmMatchingPaymentsAutomatically')}
             />
           </Label>
           <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-            {SELLER_AUTO_CONFIRM_COPY}
+            {productText('whileYouReSignedInOnThisBrowserIt')}
           </Typography>
         </div>
       )}

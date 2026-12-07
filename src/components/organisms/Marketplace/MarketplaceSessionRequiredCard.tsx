@@ -1,6 +1,7 @@
 'use client';
 
 import { KeyRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Typography } from '@/atoms/Typography/Typography';
 import { MarketplaceSessionConnectDialog } from './MarketplaceSessionConnectDialog';
@@ -20,6 +21,7 @@ export function MarketplaceSessionRequiredCard({
   note?: string;
   intent?: 'buy' | 'sell';
 }) {
+  const ui = useTranslations('MarketplaceSessionRequiredCard');
   return (
     <div
       role="alert"
@@ -28,12 +30,12 @@ export function MarketplaceSessionRequiredCard({
       <KeyRound className="size-10 text-muted-foreground" />
       <div>
         <Heading level={2} size="md">
-          {intent === 'sell' ? 'Enable selling' : 'Enable purchases'}
+          {intent === 'sell' ? ui('enableSelling') : ui('enablePurchases')}
         </Heading>
         <Typography as="p" className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
           {intent === 'sell'
-            ? 'Manage your listings, orders, and offers with one approval.'
-            : 'Buy, bid, and make offers with one approval.'}
+            ? ui('manageYourListingsOrdersAndOffersWithOne')
+            : ui('buyBidAndMakeOffersWithOneApproval')}
         </Typography>
         {note ? (
           <Typography as="p" className="mx-auto max-w-lg text-sm text-muted-foreground">

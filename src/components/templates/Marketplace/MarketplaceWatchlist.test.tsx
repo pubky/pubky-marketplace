@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/atoms/Tooltip/Tooltip';
 import { catalogItemFromCatalogEntry } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
@@ -7,9 +8,9 @@ import type { MarketplaceFeedNotification } from '@/pipes/marketplaceNotificatio
 import type { MarketplaceWatchAlertFeedItem } from '@/pipes/marketplaceWatch/marketplaceWatchAlert.types';
 import { createCommerceCatalogEntryFixture } from '@/test/fixtures/commerce/commerce';
 import { createWatchAlertFeedItemFixture } from '@/test/fixtures/commerce/watch-alerts';
+import turkish from '../../../../messages/tr.json';
 import { MarketplaceWatchlist } from './MarketplaceWatchlist';
 
-const relativeTime = vi.hoisted(() => ({ value: '11s' }));
 const sellerSummary = vi.hoisted(() => ({ displayName: 'Proof of Film' }));
 const view = vi.hoisted(() => ({
   entries: [] as MarketplaceWatchlistEntry[],
@@ -75,15 +76,11 @@ vi.mock('@/hooks/useMarketplaceSellerSummary/useMarketplaceSellerSummary', () =>
   },
 }));
 
-vi.mock('@/hooks/useRelativeTime/useRelativeTime', () => ({
-  useRelativeTime: () => ({ formatRelativeTime: () => relativeTime.value }),
-}));
-
 vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
   MarketplaceContentLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
 
-function watchlistEntry(): MarketplaceWatchlistEntry {
+function watchlistEntry(checkedAt = Date.now() - 11_000): MarketplaceWatchlistEntry {
   const seller = 'n'.repeat(52);
   const item = catalogItemFromCatalogEntry(
     createCommerceCatalogEntryFixture({
@@ -118,14 +115,13 @@ function watchlistEntry(): MarketplaceWatchlistEntry {
       bid_amount_minor: null,
       leader_pubky: null,
       ending_soon_alerted_ends_at: null,
-      checked_at: Date.now() - 11_000,
+      checked_at: checkedAt,
     },
   };
 }
 
 describe('MarketplaceWatchlist', () => {
   beforeEach(() => {
-    relativeTime.value = '11s';
     sellerSummary.displayName = 'Proof of Film';
     view.entries = [watchlistEntry()];
     view.watchAlerts = [];
@@ -144,17 +140,43 @@ describe('MarketplaceWatchlist', () => {
   });
 
   it('renders just now for a zero-second checked label', () => {
-    relativeTime.value = '0s';
+    view.entries = [watchlistEntry(Date.now())];
 
     render(<MarketplaceWatchlist />);
 
     expect(screen.getByText('Checked just now')).toBeInTheDocument();
   });
 
+  it('updates the complete Turkish checked label as seconds and minutes pass', async () => {
+    const actual = await vi.importActual<typeof import('next-intl')>('next-intl');
+    const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    const locale = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+    vi.useFakeTimers();
+    try {
+      view.entries = [watchlistEntry(Date.now())];
+      render(
+        <intl.NextIntlClientProvider locale="tr" timeZone="UTC" messages={turkish}>
+          <MarketplaceWatchlist />
+        </intl.NextIntlClientProvider>,
+      );
+
+      expect(screen.getByText('Az önce kontrol edildi')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(11_000));
+      expect(screen.getByText('11 saniye önce kontrol edildi')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(49_000));
+      expect(screen.getByText('1 dk önce kontrol edildi')).toBeInTheDocument();
+    } finally {
+      translations.mockRestore();
+      locale.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps device alert links and unseen state in labeled notification rows', () => {
+    const timestamp = Date.now() - 11_000;
     view.watchAlerts = [
-      createWatchAlertFeedItemFixture('outbid', { isUnseen: true }),
-      createWatchAlertFeedItemFixture('ending_soon'),
+      createWatchAlertFeedItemFixture('outbid', { isUnseen: true, timestamp }),
+      createWatchAlertFeedItemFixture('ending_soon', { timestamp }),
     ];
 
     const { container } = render(
@@ -171,7 +193,7 @@ describe('MarketplaceWatchlist', () => {
         'href',
         view.watchAlerts[index].href,
       );
-      expect(within(row).getByText(relativeTime.value)).toBeInTheDocument();
+      expect(within(row).getByText('11s')).toBeInTheDocument();
     });
     expect(rows[0].querySelector('[data-cy="notification-unread-dot"]')).toBeInTheDocument();
     expect(rows[1].querySelector('[data-cy="notification-unread-dot"]')).not.toBeInTheDocument();

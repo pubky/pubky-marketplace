@@ -1,13 +1,16 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { DIGITAL_REGION_MESSAGE, REGION_UNAVAILABLE_MESSAGE, SELLER_LIMIT_MESSAGE } from '@/libs/commerce/eu-region';
+import type { MarketplaceCommandResponse } from '@/libs/commerce/transaction-commands';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
+import { toast } from '@/molecules/Toaster/toast';
 import { useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
 import { useMarketplaceDropClaim } from './useMarketplaceDropClaim';
 
@@ -56,6 +59,16 @@ vi.mock('@/stores/auth/auth.store', () => ({
 
 const SELLER_KEY = { keyId: 'a'.repeat(32), publicKey: new Uint8Array(32).fill(7) };
 const SEALED = { sellerPubky: SELLER, keyId: SELLER_KEY.keyId, envelope: 'E'.repeat(2795) };
+
+const checkoutResponse = {
+  ok: true,
+  version: 1,
+  commandId: '00000000-0000-4000-8000-000000002200',
+  aggregateId: 'checkout:00000000-0000-4000-8000-000000002200',
+  revision: 1,
+  eventIds: [],
+  result: { kind: 'checkout' },
+} satisfies MarketplaceCommandResponse;
 
 const savedAddress = {
   id: `${BUYER}:addr1`,
@@ -113,15 +126,44 @@ describe('useMarketplaceDropClaim', () => {
       saleFormat: 'fixed_price',
       auction: null,
     } as never);
-    vi.mocked(CommerceController.executeMarketplaceCommand).mockResolvedValue({
-      ok: true,
-      version: 1,
-      commandId: '00000000-0000-4000-8000-000000002200',
-      aggregateId: 'checkout:00000000-0000-4000-8000-000000002200',
-      revision: 1,
-      eventIds: [],
-      result: { kind: 'checkout' },
-    } as never);
+    vi.mocked(CommerceController.executeMarketplaceCommand).mockResolvedValue(checkoutResponse);
+  });
+
+  describe.each([
+    ['pt-BR', 'Produto reservado', 'Continue a compra para pagar.', 'Prazo para pagamento:'],
+    ['pt-PT', 'Produto reservado', 'Continue a compra para pagar.', 'Prazo para pagamento:'],
+    ['es', 'Producto reservado', 'Continúa con la compra para pagar.', 'Hora límite para pagar:'],
+  ])('reservation confirmation in %s', (locale, title, nextStep, deadlineLabel) => {
+    it.each([false, true])('tells the buyer how to proceed (has deadline: %s)', async (hasDeadline) => {
+      const actual = await vi.importActual<typeof intl>('next-intl');
+      const { default: messages } = await import(`../../../messages/${locale}.json`);
+      const translations = vi
+        .spyOn(intl, 'useTranslations')
+        .mockImplementation((namespace) => actual.createTranslator({ locale, messages, namespace }));
+      const language = vi.spyOn(intl, 'useLocale').mockReturnValue(locale);
+      const deadline = new Date('2026-09-15T13:05:00Z');
+      if (hasDeadline) {
+        vi.mocked(CommerceController.executeMarketplaceCommand).mockResolvedValueOnce({
+          ...checkoutResponse,
+          result: { kind: 'checkout', hold_expires_at: deadline.toISOString() },
+        });
+      }
+      try {
+        const { result } = renderHook(() => useMarketplaceDropClaim());
+        await waitFor(() => expect(result.current.claimAddress).not.toBeNull());
+        await act(async () => {
+          expect(await result.current.claim(SELLER, 'listing1', 1)).toBe(true);
+        });
+        const time = deadline.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+        expect(toast).toHaveBeenCalledWith({
+          title,
+          description: hasDeadline ? `${deadlineLabel} ${time}.` : nextStep,
+        });
+      } finally {
+        language.mockRestore();
+        translations.mockRestore();
+      }
+    });
   });
 
   it('claims exactly one unit of one listing through the existing checkout path', async () => {

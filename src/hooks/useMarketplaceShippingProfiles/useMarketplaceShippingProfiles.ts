@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
   buildShippingProfileRecord,
@@ -43,6 +44,7 @@ export async function readShippingProfilesNow(ownerPubky: string): Promise<Shipp
 
 /** The signed-in seller's shipping profiles, read from their homeserver, with save and delete. */
 export function useMarketplaceShippingProfiles() {
+  const ui = useTranslations('useMarketplaceShippingProfiles');
   const ownerPubky = useAuthStore((state) => state.currentUserPubky);
   const [state, setState] = useState<MarketplaceShippingProfilesState>({ status: 'loading' });
 
@@ -72,17 +74,25 @@ export function useMarketplaceShippingProfiles() {
         state.truncated ||
         state.profiles.length + state.unreadable.length >= SHIPPING_PROFILE_MAX_COUNT)
     ) {
-      toast({ variant: 'error', description: `You can keep up to ${SHIPPING_PROFILE_MAX_COUNT} shipping profiles.` });
+      toast({
+        variant: 'error',
+        description: ui('youCanKeepUpToShippingProfileMax', {
+          SHIPPING_PROFILE_MAX_COUNT: String(SHIPPING_PROFILE_MAX_COUNT),
+        }),
+      });
       return false;
     }
     try {
       const record = buildShippingProfileRecord(ownerPubky, profileId ?? newShippingId(), input, existing, new Date());
       await CommerceController.putShippingProfile(record);
-      toast({ title: 'Shipping profile saved', description: `"${record.name}" is ready to use on your listings.` });
+      toast({
+        title: ui('shippingProfileSaved'),
+        description: ui('nameIsReadyToUseOnYourListings', { name: String(record.name) }),
+      });
       await reload();
       return true;
     } catch {
-      toast({ variant: 'error', description: 'The shipping profile could not be saved. Try again.' });
+      toast({ variant: 'error', description: ui('theShippingProfileCouldNotBeSavedTry') });
       return false;
     }
   };
@@ -94,7 +104,7 @@ export function useMarketplaceShippingProfiles() {
       if (inUse > 0) {
         toast({
           variant: 'error',
-          description: `${inUse === 1 ? 'A listing uses' : `${inUse} listings use`} this profile. Move ${inUse === 1 ? 'it' : 'them'} to another profile first.`,
+          description: ui('profileInUse', { count: inUse }),
         });
         return false;
       }
@@ -102,7 +112,7 @@ export function useMarketplaceShippingProfiles() {
       await reload();
       return true;
     } catch {
-      toast({ variant: 'error', description: 'The shipping profile could not be deleted. Try again.' });
+      toast({ variant: 'error', description: ui('theShippingProfileCouldNotBeDeletedTry') });
       return false;
     }
   };

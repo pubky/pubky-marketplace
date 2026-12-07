@@ -1,6 +1,7 @@
 'use client';
 
 import { MapPin, Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -86,6 +87,7 @@ export function ShopProfileCard({
   aside,
   testId,
 }: ShopProfileCardProps) {
+  const ui = useTranslations('ShopProfileCard');
   const tokens = VARIANT[variant];
   const region = location?.region?.trim() ?? '';
   const countryCode = location?.countryCode?.trim() ?? '';
@@ -105,7 +107,7 @@ export function ShopProfileCard({
       className="relative overflow-hidden rounded-md p-0"
       data-testid={testId}
       role={isPreview ? 'group' : undefined}
-      aria-label={isPreview ? 'Storefront preview' : undefined}
+      aria-label={isPreview ? ui('storefrontPreview') : undefined}
     >
       {isPreview && (
         <Badge
@@ -113,7 +115,7 @@ export function ShopProfileCard({
           className="absolute top-3 left-3 z-10 bg-background/80 tracking-wide uppercase backdrop-blur"
           data-testid="shop-profile-card-preview-badge"
         >
-          Preview
+          {ui('preview')}
         </Badge>
       )}
       {bannerUrl ? (
@@ -145,7 +147,7 @@ export function ShopProfileCard({
             >
               {name}
             </Heading>
-            {vacation && <Badge variant="secondary">Vacation mode</Badge>}
+            {vacation && <Badge variant="secondary">{ui('vacationMode')}</Badge>}
             <SellerStatusBadge declaration={sellerStatus} />
           </div>
           <Typography as="p" className={tokens.bio}>

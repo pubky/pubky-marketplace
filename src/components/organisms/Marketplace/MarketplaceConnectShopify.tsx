@@ -1,6 +1,7 @@
 'use client';
 
 import { ExternalLink, KeyRound, LoaderCircle, Lock, Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -58,8 +59,6 @@ function GuideStep({ number, title, locked = false, screen, children }: GuideSte
   );
 }
 
-const LOCKED_NOTE = 'Finish step 1 first.';
-
 /**
  * The guided Shopify connection (plan section 10): the seller creates a
  * private app in their own Shopify account and connects it here. The step
@@ -67,6 +66,8 @@ const LOCKED_NOTE = 'Finish step 1 first.';
  * of the Dev Dashboard replace them (`config/shopify-guide.ts`).
  */
 export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: MarketplaceConnectShopifyProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceConnectShopify');
   const { draft, domainForm, keysForm, credentialsSaved, isWorking } = shopify;
   const domain = draft?.domain ?? null;
   const ready = draft !== null;
@@ -79,13 +80,11 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
           <div className="flex items-center gap-3">
             <Store className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Connect your Shopify store
+              {ui('connectYourShopifyStore')}
             </Heading>
           </div>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Until our Shopify app is approved, you connect through a private app that you create in your own Shopify
-            account. It takes about 10 minutes, and you only do it once. Pubky never sees your Shopify password, and you
-            can disconnect at any time.
+            {ui('untilOurShopifyAppIsApprovedYouConnect')}
           </Typography>
         </div>
 
@@ -94,8 +93,9 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             number={1}
             title={
               <>
-                <strong>Enter your store address.</strong> For example <code>your-store.myshopify.com</code>, or the
-                domain your store uses. We&apos;ll prepare the links you need below.
+                <strong>{ui('enterYourStoreAddress')}</strong> {ui('forExample')}{' '}
+                <code>{ui('yourStoreMyshopifyCom')}</code>
+                {ui('orTheDomainYourStoreUsesWeLl')}
               </>
             }
           >
@@ -111,7 +111,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
                   className="rounded-full"
                   onClick={shopify.startOver}
                 >
-                  Use a different store
+                  {ui('useADifferentStore')}
                 </Button>
               </div>
             ) : (
@@ -125,13 +125,13 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
                 <ControlledInputField
                   name="domain"
                   control={domainForm.control}
-                  label="Store address"
-                  placeholder="your-store.myshopify.com or your-domain.com"
+                  label={ui('storeAddress')}
+                  placeholder={ui('yourStoreMyshopifyComOrYourDomainCom')}
                   autoComplete="off"
                 />
                 <Button type="submit" className="w-fit rounded-full" disabled={isWorking}>
                   {isWorking && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-                  Prepare my links
+                  {ui('prepareMyLinks')}
                 </Button>
               </form>
             )}
@@ -142,8 +142,9 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             screen="admin"
             title={
               <>
-                <strong>Open the Dev Dashboard.</strong> In Shopify admin, go to{' '}
-                <strong>Settings → Apps → Develop apps</strong>, then <strong>Build apps in Dev Dashboard</strong>.
+                <strong>{ui('openTheDevDashboard')}</strong> {ui('inShopifyAdminGoTo')}{' '}
+                <strong>{ui('settingsAppsDevelopApps')}</strong>
+                {ui('then')} <strong>{ui('buildAppsInDevDashboard')}</strong>.
               </>
             }
           >
@@ -151,11 +152,11 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
               <Button asChild variant="secondary" size="sm" className="w-fit rounded-full">
                 <a href={shopifyAdminUrl(domain)} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" aria-hidden="true" />
-                  Open Shopify admin
+                  {ui('openShopifyAdmin')}
                 </a>
               </Button>
             ) : (
-              <Typography as="p">{LOCKED_NOTE}</Typography>
+              <Typography as="p">{productText('finishStep1First')}</Typography>
             )}
           </GuideStep>
 
@@ -164,8 +165,9 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             screen="create"
             title={
               <>
-                <strong>Create the app.</strong> Click <strong>Create app</strong>, choose{' '}
-                <strong>Start from Dev Dashboard</strong>, and name it <strong>Pubky Market</strong>.
+                <strong>{ui('createTheApp')}</strong> {ui('click')} <strong>{ui('createApp')}</strong>
+                {ui('choose')} <strong>{ui('startFromDevDashboard')}</strong>
+                {ui('andNameIt')} <strong>{ui('pubkyMarket')}</strong>.
               </>
             }
           >
@@ -178,44 +180,43 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             locked={!ready}
             title={
               <>
-                <strong>Configure it.</strong> In the app&apos;s new version, set:
+                <strong>{ui('configureIt')}</strong> {ui('inTheAppSNewVersionSet')}
               </>
             }
           >
             {draft ? (
               <div className="grid gap-3">
                 {draft.urls.launch && (
-                  <CopyField label="App URL" value={draft.urls.launch} copiedMessage="App URL copied." />
+                  <CopyField label={ui('appUrl')} value={draft.urls.launch} copiedMessage="App URL copied." />
                 )}
                 <Typography as="p">
-                  <strong className="text-foreground">Embed app in Shopify admin:</strong> off
+                  <strong className="text-foreground">{ui('embedAppInShopifyAdmin')}</strong> {ui('off')}
                 </Typography>
                 <CopyField
-                  label="Allowed redirection URL"
+                  label={ui('allowedRedirectionUrl')}
                   value={draft.urls.oauthCallback}
                   copiedMessage="Redirection URL copied."
                 />
                 <Typography as="p">
-                  <strong className="text-foreground">Use legacy install flow:</strong> leave the default
+                  <strong className="text-foreground">{ui('useLegacyInstallFlow')}</strong> {ui('leaveTheDefault')}
                 </Typography>
-                <CopyField label="Scopes" value={scopes} copyLabel="Copy all" copiedMessage="Scopes copied." />
+                <CopyField label={ui('scopes')} value={scopes} copyLabel="Copy all" copiedMessage="Scopes copied." />
                 <Typography as="p">
-                  <strong className="text-foreground">Webhooks API version:</strong> <code>{SHOPIFY_API_VERSION}</code>
+                  <strong className="text-foreground">{ui('webhooksApiVersion')}</strong>{' '}
+                  <code>{SHOPIFY_API_VERSION}</code>
                 </Typography>
                 <Typography as="p" data-testid="shopify-compliance-note">
-                  Pubky sets up its store updates itself after the install. Shopify&apos;s three privacy webhooks (
-                  <code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are
-                  required only for apps listed in the Shopify App Store, so skip them. This form has no field for them:
-                  Shopify takes them only from an app configuration file deployed with Shopify CLI. Without them, Pubky
-                  is not told when Shopify asks apps to erase a customer&apos;s or a store&apos;s data; connecting,
-                  catalog sync, orders and uninstall updates are not affected.
+                  {ui('pubkySetsUpItsStoreUpdatesItselfAfter')}
+                  <code>{ui('customersDataRequest')}</code>, <code>{ui('customersRedact')}</code>,{' '}
+                  <code>{ui('shopRedact')}</code>
+                  {ui('areRequiredOnlyForAppsListedInThe')}
                 </Typography>
                 <Typography as="p">
-                  Then click <strong className="text-foreground">Release</strong>.
+                  {ui('thenClick')} <strong className="text-foreground">{ui('release')}</strong>.
                 </Typography>
               </div>
             ) : (
-              <Typography as="p">{LOCKED_NOTE}</Typography>
+              <Typography as="p">{productText('finishStep1First')}</Typography>
             )}
           </GuideStep>
 
@@ -225,10 +226,9 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             locked={!ready}
             title={
               <>
-                <strong>Copy your keys here.</strong> Open the app&apos;s <strong>Settings</strong> and copy the{' '}
-                <strong>Client ID</strong> and <strong>Client secret</strong> into these fields. They&apos;re sent
-                securely to Pubky and stored encrypted. Pubky never shows them again, and they are never stored with
-                your public shop data.
+                <strong>{ui('copyYourKeysHere')}</strong> {ui('openTheAppS')} <strong>{ui('settings')}</strong>{' '}
+                {ui('andCopyThe')} <strong>{ui('clientId')}</strong> {ui('and')} <strong>{ui('clientSecret')}</strong>{' '}
+                {ui('intoTheseFieldsTheyReSentSecurelyTo')}
               </>
             }
           >
@@ -243,7 +243,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
               <ControlledInputField
                 name="clientId"
                 control={keysForm.control}
-                label="Client ID"
+                label={ui('clientId')}
                 type="password"
                 autoComplete="off"
                 disabled={!ready || credentialsSaved}
@@ -251,7 +251,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
               <ControlledInputField
                 name="clientSecret"
                 control={keysForm.control}
-                label="Client secret"
+                label={ui('clientSecret')}
                 type="password"
                 autoComplete="off"
                 disabled={!ready || credentialsSaved}
@@ -259,7 +259,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
               {credentialsSaved ? (
                 <Typography as="p" className="flex items-center gap-2 text-foreground" role="status">
                   <Lock className="size-4 text-brand" aria-hidden="true" />
-                  Keys saved and stored encrypted.
+                  {ui('keysSavedAndStoredEncrypted')}
                 </Typography>
               ) : (
                 <Button type="submit" className="w-fit rounded-full" disabled={!ready || isWorking}>
@@ -268,7 +268,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
                   ) : (
                     <KeyRound className="size-4" aria-hidden="true" />
                   )}
-                  Save
+                  {ui('save')}
                 </Button>
               )}
             </form>
@@ -280,10 +280,11 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             locked={!credentialsSaved}
             title={
               <>
-                <strong>Install on your store.</strong> Click <strong>Install in Shopify</strong> to open the Dev
-                Dashboard, click <strong>Pubky Market</strong> under <strong>Apps</strong>, then click{' '}
-                <strong>Test app</strong> in the <strong>Installs</strong> card. Choose your store and approve the
-                permissions in the window that opens.
+                <strong>{ui('installOnYourStore')}</strong> {ui('click')} <strong>{ui('installInShopify')}</strong>{' '}
+                {ui('toOpenTheDevDashboardClick')} <strong>{ui('pubkyMarket')}</strong> {ui('under')}{' '}
+                <strong>{ui('apps')}</strong>
+                {ui('thenClick2')} <strong>{ui('testApp')}</strong> {ui('inThe')} <strong>{ui('installs')}</strong>{' '}
+                {ui('cardChooseYourStoreAndApproveThePermissions')}
               </>
             }
           >
@@ -291,24 +292,23 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
               <Button asChild className="w-fit rounded-full">
                 <a href={SHOPIFY_DEV_DASHBOARD_URL} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" aria-hidden="true" />
-                  Install in Shopify
+                  {ui('installInShopify')}
                 </a>
               </Button>
             ) : (
               <Button type="button" className="w-fit rounded-full" disabled>
                 <ExternalLink className="size-4" aria-hidden="true" />
-                Install in Shopify
+                {ui('installInShopify')}
               </Button>
             )}
             {credentialsSaved && (
               <Typography as="p" data-testid="shopify-install-path">
-                Shopify gives no link straight to the app&apos;s page, so this opens the Dev Dashboard. Click{' '}
-                <strong className="text-foreground">Pubky Market</strong> under{' '}
-                <strong className="text-foreground">Apps</strong> in the left menu (not the dashboard&apos;s Home). On
-                the app&apos;s page, click <strong className="text-foreground">Test app</strong> in the{' '}
-                <strong className="text-foreground">Installs</strong> card and choose your store. Shopify opens its
-                install screen in a new window: approve the permissions there. You come back here with the store shown
-                as Connected.
+                {ui('shopifyGivesNoLinkStraightToTheApp')}{' '}
+                <strong className="text-foreground">{ui('pubkyMarket')}</strong> {ui('under')}{' '}
+                <strong className="text-foreground">{ui('apps')}</strong> {ui('inTheLeftMenuNotTheDashboardS')}{' '}
+                <strong className="text-foreground">{ui('testApp')}</strong> {ui('inThe')}{' '}
+                <strong className="text-foreground">{ui('installs')}</strong>{' '}
+                {ui('cardAndChooseYourStoreShopifyOpensIts')}
               </Typography>
             )}
           </GuideStep>
@@ -319,8 +319,7 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
             locked={!credentialsSaved}
             title={
               <>
-                <strong>Done.</strong> We check the connection and show your store name, the permissions granted and
-                your products ready to import.
+                <strong>{ui('done')}</strong> {ui('weCheckTheConnectionAndShowYourStore')}
               </>
             }
           >
@@ -332,15 +331,13 @@ export function MarketplaceConnectShopify({ shopify, statusCheck, onCheck }: Mar
                 storeLabel="Shopify"
               />
             ) : (
-              <Typography as="p">Save your keys and install the app first.</Typography>
+              <Typography as="p">{ui('saveYourKeysAndInstallTheAppFirst')}</Typography>
             )}
           </GuideStep>
         </ol>
 
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="shopify-why-extra-steps">
-          <strong className="text-foreground">Why the extra steps?</strong> Our one-click Shopify app is in
-          Shopify&apos;s review. When it&apos;s approved, this button becomes a single click, and your current
-          connection keeps working.
+          <strong className="text-foreground">{ui('whyTheExtraSteps')}</strong> {ui('ourOneClickShopifyAppIsInShopify')}
         </Typography>
       </CardContent>
     </Card>

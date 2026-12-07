@@ -6,6 +6,7 @@ import {
   digitalDeliveryCurrentSummary,
   formatDigitalFileSize,
 } from '@/libs/commerce/digital';
+import { englishCommerceFlow } from '../../src/test-utils/english-commerce-flow';
 import {
   BITCOIN_WINDOW_MINUTES,
   commitMatches,
@@ -68,7 +69,7 @@ describe('digital proof copy stays in step with the Shop', () => {
 
   it('expects the checkout line the Shop renders per kind', () => {
     for (const kind of DIGITAL_KINDS) {
-      expect(digitalCheckoutLineLabel(kind as never)).toMatch(
+      expect(digitalCheckoutLineLabel(englishCommerceFlow, kind as never)).toMatch(
         new RegExp(`^Digital delivery · ${expectedCheckoutLine(kind).source.replace(/^\^/, '')}`),
       );
     }

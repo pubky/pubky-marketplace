@@ -13,6 +13,7 @@ import {
   ShoppingCart,
   Store,
 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Link } from '@/atoms/Link/Link';
@@ -37,7 +38,7 @@ type MarketplaceSectionItem = {
 
 const getItems = (socialLinkOut: boolean, canSellHere: boolean): readonly MarketplaceSectionItem[] => [
   {
-    label: 'Market',
+    label: 'market',
     href: APP_ROUTES.MARKETPLACE,
     icon: Store,
     activePrefixes: [
@@ -47,23 +48,23 @@ const getItems = (socialLinkOut: boolean, canSellHere: boolean): readonly Market
       MARKETPLACE_ROUTES.DROPS,
     ],
   },
-  { label: 'Messages', href: APP_ROUTES.MESSAGES, icon: MessageCircle, badge: 'messages' },
-  { label: 'Watchlist', href: MARKETPLACE_ROUTES.WATCHLIST, icon: Heart },
+  { label: 'messages', href: APP_ROUTES.MESSAGES, icon: MessageCircle, badge: 'messages' },
+  { label: 'watchlist', href: MARKETPLACE_ROUTES.WATCHLIST, icon: Heart },
   {
-    label: 'Cart',
+    label: 'cart',
     href: MARKETPLACE_ROUTES.CART,
     icon: ShoppingCart,
     badge: 'cart',
     activePrefixes: [MARKETPLACE_ROUTES.CART, MARKETPLACE_ROUTES.CHECKOUT, MARKETPLACE_ROUTES.AWARD_CHECKOUT],
   },
-  { label: 'Offers', href: MARKETPLACE_ROUTES.OFFERS, icon: HandCoins },
-  { label: 'Orders', href: MARKETPLACE_ROUTES.ORDERS, icon: ReceiptText, badge: 'orders' },
-  { label: 'Activity', href: MARKETPLACE_ROUTES.NOTIFICATIONS, icon: Bell, badge: 'activity' },
+  { label: 'offers', href: MARKETPLACE_ROUTES.OFFERS, icon: HandCoins },
+  { label: 'orders', href: MARKETPLACE_ROUTES.ORDERS, icon: ReceiptText, badge: 'orders' },
+  { label: 'activity', href: MARKETPLACE_ROUTES.NOTIFICATIONS, icon: Bell, badge: 'activity' },
   // A store's selling tools exist only for its seller; the route guard answers not-found to anyone else.
   ...(canSellHere
     ? [
         {
-          label: 'My shop',
+          label: 'myShop',
           href: MARKETPLACE_ROUTES.DASHBOARD,
           icon: Package,
           activePrefixes: [
@@ -73,7 +74,7 @@ const getItems = (socialLinkOut: boolean, canSellHere: boolean): readonly Market
             ...(!socialLinkOut ? [MARKETPLACE_ROUTES.SETTINGS] : []),
           ],
         },
-        ...(socialLinkOut ? [{ label: 'Shop settings', href: MARKETPLACE_ROUTES.SETTINGS, icon: Settings }] : []),
+        ...(socialLinkOut ? [{ label: 'shopSettings', href: MARKETPLACE_ROUTES.SETTINGS, icon: Settings }] : []),
       ]
     : []),
 ];
@@ -85,6 +86,8 @@ export function MarketplaceSectionNav({
   onNavigate?: (href: string) => void;
   className?: string;
 }) {
+  const ui = useTranslations('MarketplaceSectionNav');
+  const navigation = useTranslations('Navigation');
   const pathname = usePathname();
   const socialLinkOut = usesSocialHostNavigation();
   const canSellHere = useCanSellHere();
@@ -112,7 +115,7 @@ export function MarketplaceSectionNav({
         onPointerDown={onInteract}
         onWheel={onInteract}
         onKeyDown={onInteract}
-        aria-label="Market sections"
+        aria-label={ui('marketSections')}
         data-testid="marketplace-section-nav"
         className="w-full min-w-0 overflow-x-auto sm:overflow-visible"
       >
@@ -135,14 +138,6 @@ export function MarketplaceSectionNav({
                     : badge === 'messages'
                       ? messagesCount
                       : 0;
-            const badgeNoun =
-              badge === 'cart'
-                ? 'cart items'
-                : badge === 'orders'
-                  ? 'orders needing you'
-                  : badge === 'messages'
-                    ? 'unread messages'
-                    : 'activity needing you';
             return (
               <Link
                 key={label}
@@ -162,11 +157,11 @@ export function MarketplaceSectionNav({
                 )}
               >
                 <Icon className="size-5 shrink-0" aria-hidden="true" />
-                <span className={cn(!active && 'sr-only sm:not-sr-only')}>{label}</span>
-                {count > 0 && (
+                <span className={cn(!active && 'sr-only sm:not-sr-only')}>{navigation(label)}</span>
+                {badge && count > 0 && (
                   <Badge
                     data-testid={`marketplace-section-nav-${badge}-badge`}
-                    aria-label={`${count} ${badgeNoun}`}
+                    aria-label={ui(`${badge}Count`, { count })}
                     className="h-5 min-w-5 rounded-full bg-brand px-1.5 shadow-sm"
                     variant="secondary"
                   >

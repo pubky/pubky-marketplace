@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ArrowLeft, Upload } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -23,6 +24,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 
 /** Settings, Store connections, one store: choose the products to also publish on Pubky. */
 export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: string }) {
+  const ui = useTranslations('MarketplaceConnectorCatalog');
   const connections = useStoreConnections();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const connection = connections.connections.find((entry) => entry.id === connectionId) ?? null;
@@ -49,16 +51,19 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
-          Store connections
+          {ui('storeConnections')}
         </Link>
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Store products
+            {ui('storeProducts')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
             {connection
-              ? `Choose which products of ${connection.domain} (${CONNECTOR_PROVIDER_LABELS[connection.provider]}) to also publish on Pubky.`
-              : 'Choose which products of your store to also publish on Pubky.'}
+              ? ui('chooseWhichProductsOfDomainValue2ToAlso', {
+                  domain: String(connection.domain),
+                  value2: String(CONNECTOR_PROVIDER_LABELS[connection.provider]),
+                })
+              : ui('chooseWhichProductsOfYourStoreToAlso')}
           </Typography>
         </div>
         {connections.isLoading ? (
@@ -73,7 +78,7 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
           />
         ) : !connection ? (
           <div role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
-            {connections.error ?? 'This store connection was not found. Go back to Store connections.'}
+            {connections.error ?? ui('thisStoreConnectionWasNotFoundGoBack')}
           </div>
         ) : catalog.error ? (
           <div
@@ -88,7 +93,7 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
               className="rounded-full"
               onClick={() => void catalog.reload()}
             >
-              Try again
+              {ui('tryAgain')}
             </Button>
           </div>
         ) : view === 'import' ? (
@@ -136,16 +141,16 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
                     onClick={() => void openImport()}
                   >
                     <Upload className="size-4" aria-hidden="true" />
-                    Publish chosen products
+                    {ui('publishChosenProducts')}
                   </Button>
                   {catalog.isLoadingMore && (
                     <span className="text-xs text-muted-foreground" data-testid="connector-import-loading-first">
-                      Publishing opens when all your products are shown.
+                      {ui('publishingOpensWhenAllYourProductsAreShown')}
                     </span>
                   )}
                   {catalog.dirty && (
                     <span className="text-xs text-muted-foreground" data-testid="connector-import-save-first">
-                      Save your choice to publish it.
+                      {ui('saveYourChoiceToPublishIt')}
                     </span>
                   )}
                 </>

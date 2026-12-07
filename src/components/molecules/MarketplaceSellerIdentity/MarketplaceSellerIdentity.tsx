@@ -1,6 +1,7 @@
 'use client';
 
 import { Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { CommerceSellerReputationOverview } from '@/application/commerce/commerce';
 import { Typography } from '@/atoms/Typography/Typography';
 import { countedSummaryReputation } from '@/libs/commerce/review-counting';
@@ -25,6 +26,7 @@ export function MarketplaceSellerIdentity({
   onAvatarError,
   variant = 'default',
 }: MarketplaceSellerIdentityProps) {
+  const ui = useTranslations('MarketplaceSellerIdentity');
   const counted = reputation?.status === 'rated' ? countedSummaryReputation(reputation.summary) : null;
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -32,7 +34,7 @@ export function MarketplaceSellerIdentity({
         // eslint-disable-next-line @next/next/no-img-element -- homeserver media bypasses Next image optimization
         <img
           src={avatarUrl}
-          alt={avatarAlt ?? `${displayName} avatar`}
+          alt={avatarAlt ?? ui('displaynameAvatar', { displayName: String(displayName) })}
           className="size-12 shrink-0 rounded-md object-cover"
           onError={onAvatarError}
         />
@@ -59,7 +61,7 @@ export function MarketplaceSellerIdentity({
                 : 'mt-1 text-xs text-muted-foreground'
             }
           >
-            No rating yet
+            {ui('noRatingYet')}
           </Typography>
         )}
       </div>

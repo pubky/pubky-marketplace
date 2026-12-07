@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import { partialRefundLabel, plainRefundRefusal, satsRefundIsFull } from './partial-refund';
 
 const usd = (amountMinor: number) => ({ amountMinor, currency: 'USD', exponent: 2 });
@@ -6,7 +7,7 @@ const usd = (amountMinor: number) => ({ amountMinor, currency: 'USD', exponent: 
 describe('partialRefundLabel', () => {
   it('names a recorded amount below the order total', () => {
     expect(
-      partialRefundLabel({
+      partialRefundLabel(englishCommerceFlow, {
         state: 'refunded_external',
         total: usd(250),
         externalRefund: { amountMinor: 189 },
@@ -16,7 +17,7 @@ describe('partialRefundLabel', () => {
 
   it('names a partial-refund state even when the amounts match', () => {
     expect(
-      partialRefundLabel({
+      partialRefundLabel(englishCommerceFlow, {
         state: 'refunded_partial',
         total: usd(250),
         externalRefund: { amountMinor: 250 },
@@ -26,7 +27,7 @@ describe('partialRefundLabel', () => {
 
   it('leaves a full external refund on the existing copy', () => {
     expect(
-      partialRefundLabel({
+      partialRefundLabel(englishCommerceFlow, {
         state: 'refunded_external',
         total: usd(250),
         externalRefund: { amountMinor: 250 },
@@ -43,30 +44,42 @@ describe('partialRefundLabel on a refund recorded in sats', () => {
 
   it("reads the seller's sats against the sats received, not the cents", () => {
     expect(
-      partialRefundLabel({ ...refunded, externalRefund: sats(20_000), externalRefundFull: false, refundCap: received }),
+      partialRefundLabel(englishCommerceFlow, {
+        ...refunded,
+        externalRefund: sats(20_000),
+        externalRefundFull: false,
+        refundCap: received,
+      }),
     ).toBe('Refunded ₿20,000 of ₿51,637');
     expect(
-      partialRefundLabel({ ...refunded, externalRefund: sats(51_637), externalRefundFull: true, refundCap: received }),
+      partialRefundLabel(englishCommerceFlow, {
+        ...refunded,
+        externalRefund: sats(51_637),
+        externalRefundFull: true,
+        refundCap: received,
+      }),
     ).toBeNull();
     // A service without the flag: the seller's cap still decides.
-    expect(partialRefundLabel({ ...refunded, externalRefund: sats(20_000), refundCap: received })).toBe(
-      'Refunded ₿20,000 of ₿51,637',
-    );
+    expect(
+      partialRefundLabel(englishCommerceFlow, { ...refunded, externalRefund: sats(20_000), refundCap: received }),
+    ).toBe('Refunded ₿20,000 of ₿51,637');
   });
 
   it("names the buyer's partial refund from the service's flag, without the seller's figure", () => {
-    expect(partialRefundLabel({ ...refunded, externalRefund: sats(25_819), externalRefundFull: false })).toBe(
-      'Partly refunded ₿25,819',
-    );
+    expect(
+      partialRefundLabel(englishCommerceFlow, { ...refunded, externalRefund: sats(25_819), externalRefundFull: false }),
+    ).toBe('Partly refunded ₿25,819');
     // More sats than the order's cents, and all of them.
-    expect(partialRefundLabel({ ...refunded, externalRefund: sats(53_000), externalRefundFull: true })).toBeNull();
+    expect(
+      partialRefundLabel(englishCommerceFlow, { ...refunded, externalRefund: sats(53_000), externalRefundFull: true }),
+    ).toBeNull();
     // Without the flag the buyer cannot tell: no partial claim.
-    expect(partialRefundLabel({ ...refunded, externalRefund: sats(25_819) })).toBeNull();
+    expect(partialRefundLabel(englishCommerceFlow, { ...refunded, externalRefund: sats(25_819) })).toBeNull();
   });
 
   it("reads a record that names no unit in the order's own units", () => {
     expect(
-      partialRefundLabel({
+      partialRefundLabel(englishCommerceFlow, {
         ...refunded,
         externalRefund: { amountMinor: 5_000 },
         externalRefundFull: null,

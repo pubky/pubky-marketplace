@@ -1,9 +1,15 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_ROUTES, getMarketplaceShopRoute } from '@/app/routes';
+import { LANGUAGES } from '@/i18n/locales';
+import english from '../../../../messages/en-US.json';
 import { MarketplaceDrop } from './MarketplaceDrop';
 
+vi.unmock('next-intl');
+
+const archive = vi.hoisted(() => ({ endsAt: '2026-08-29T20:00:00.000Z' as string | null }));
 const SELLER = 's'.repeat(52);
 const toggleShopFollow = vi.hoisted(() => vi.fn());
 
@@ -22,7 +28,7 @@ vi.mock('@/hooks/useMarketplaceDrop/useMarketplaceDrop', () => ({
       description: 'One hundred numbered copies, first come first served.',
       media: [],
       startsAt: '2026-08-19T20:00:00.000Z',
-      endsAt: '2026-08-29T20:00:00.000Z',
+      endsAt: archive.endsAt,
       perBuyerLimit: 2,
       revision: 1,
     },
@@ -31,7 +37,7 @@ vi.mock('@/hooks/useMarketplaceDrop/useMarketplaceDrop', () => ({
       totalQuantity: 100,
       perBuyerLimit: 2,
       startsAt: '2026-08-19T20:00:00.000Z',
-      endsAt: '2026-08-29T20:00:00.000Z',
+      endsAt: archive.endsAt,
     },
     displayState: 'ended_sold_out',
     isLoading: false,
@@ -75,10 +81,37 @@ vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
 }));
 
 describe('MarketplaceDrop', () => {
+  it.each(Object.keys(LANGUAGES))('shows the archive outcome and open-ended window in %s', async (locale) => {
+    const { default: messages } = await import(`../../../../messages/${locale}.json`);
+    archive.endsAt = null;
+    try {
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+          <MarketplaceDrop sellerPubky={SELLER} dropId="vol1" />
+        </NextIntlClientProvider>,
+      );
+      expect(await screen.findByRole('heading', { name: messages.MarketplaceUiLabels.soldOut })).toBeInTheDocument();
+      expect(screen.getByText(messages.MarketplaceDrop.archiveSoldOut)).toBeInTheDocument();
+      const start = new Date('2026-08-19T20:00:00.000Z').toLocaleString(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      expect(
+        screen.getByText(messages.MarketplaceDrop.archiveWindowOpenEnd.replace('{start}', start)),
+      ).toBeInTheDocument();
+    } finally {
+      archive.endsAt = '2026-08-29T20:00:00.000Z';
+    }
+  });
+
   it('offers seller watch and catalog follow-ups on a sold-out archive', async () => {
     const user = userEvent.setup();
 
-    render(<MarketplaceDrop sellerPubky={SELLER} dropId="vol1" />);
+    render(
+      <NextIntlClientProvider locale="en-US" messages={english} timeZone="UTC">
+        <MarketplaceDrop sellerPubky={SELLER} dropId="vol1" />
+      </NextIntlClientProvider>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Watch this seller' }));
 

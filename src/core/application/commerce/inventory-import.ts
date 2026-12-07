@@ -180,6 +180,10 @@ export type InventoryImportPlanResult =
 /** Listings saved so far out of the listings this publish saves (not rows: a listing's variants are its rows). */
 export type InventoryImportListingProgress = (progress: { done: number; total: number }) => void;
 
+export type ImportCompletionNotice =
+  | { kind: 'conflict' | 'mixed' }
+  | { kind: 'photoRequired' | 'invalid'; count: number };
+
 export type InventoryImportPublishResult =
   | {
       status: 'complete';
@@ -188,6 +192,8 @@ export type InventoryImportPublishResult =
       failed: number;
       mixed: boolean;
       message?: string;
+      completionNotice?: ImportCompletionNotice;
+      skippedChanges?: number;
       /** Listings saved as paused because a publish gate blocked them (new ones, and ones that were paused). */
       paused?: number;
       pausedReason?: ListingPublishBlockReason;
@@ -518,13 +524,24 @@ export class CommerceInventoryImportApplication {
     if (conflictListingId && published === 0 && synced === 0 && invalid.length === 0) {
       return { status: 'conflict', listingId: conflictListingId, message: IMPORT_CONFLICT_COPY };
     }
-    const mainMessage = conflictListingId
-      ? IMPORT_CONFLICT_COPY
+    const completionNotice: ImportCompletionNotice | undefined = conflictListingId
+      ? { kind: 'conflict' }
       : invalid.length > 0
-        ? invalidListingsCopy(invalid)
+        ? {
+            kind: invalid.every((failure) => failure.code === 'photo_required') ? 'photoRequired' : 'invalid',
+            count: invalid.length,
+          }
         : mixed
-          ? IMPORT_MIXED_COPY
+          ? { kind: 'mixed' }
           : undefined;
+    const mainMessage =
+      completionNotice?.kind === 'conflict'
+        ? IMPORT_CONFLICT_COPY
+        : completionNotice?.kind === 'mixed'
+          ? IMPORT_MIXED_COPY
+          : completionNotice
+            ? invalidListingsCopy(invalid)
+            : undefined;
     const gated = this.gatedListings(rows);
     const message = [
       mainMessage,
@@ -540,6 +557,8 @@ export class CommerceInventoryImportApplication {
       failed,
       mixed: mixed || conflictListingId !== null,
       ...(message ? { message } : {}),
+      ...(completionNotice ? { completionNotice } : {}),
+      ...(gated.skippedChanges > 0 ? { skippedChanges: gated.skippedChanges } : {}),
       ...(gated.pausedReason ? { paused: gated.paused, pausedReason: gated.pausedReason } : {}),
       ...(gated.keptLiveReason ? { keptLive: gated.keptLive, keptLiveReason: gated.keptLiveReason } : {}),
     };

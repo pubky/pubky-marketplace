@@ -59,7 +59,7 @@ export function dropClockTickMs(reading: DropClockReading): number {
 }
 
 /** Formats a remaining-ms span as a compact `2d 04:11:09` / `04:11:09` label. */
-export function formatDropCountdown(ms: number): string {
+export function formatDropCountdown(ms: number, locale = 'en-US'): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1_000));
   const days = Math.floor(totalSeconds / 86_400);
   const hours = Math.floor((totalSeconds % 86_400) / 3_600);
@@ -67,5 +67,9 @@ export function formatDropCountdown(ms: number): string {
   const seconds = totalSeconds % 60;
   const pad = (value: number) => String(value).padStart(2, '0');
   const clock = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-  return days > 0 ? `${days}d ${clock}` : clock;
+  if (days === 0) return clock;
+  const localizedDays = new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'narrow' }).format(
+    days,
+  );
+  return `${localizedDays} ${clock}`;
 }

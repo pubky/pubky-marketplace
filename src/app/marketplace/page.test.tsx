@@ -46,8 +46,8 @@ describe('marketplace catalog page', () => {
     vi.restoreAllMocks();
   });
 
-  it('emits OG title and description consistent with listing fallback copy', () => {
-    const metadata = generateMetadata();
+  it('emits OG title and description consistent with listing fallback copy', async () => {
+    const metadata = await generateMetadata();
 
     expect(metadata.title).toBe(MARKETPLACE_STATIC_SEO.title);
     expect(metadata.description).toBe(MARKETPLACE_STATIC_SEO.description);

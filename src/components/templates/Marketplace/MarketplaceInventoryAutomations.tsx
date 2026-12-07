@@ -2,12 +2,9 @@
 
 import { useState } from 'react';
 import { ArrowLeft, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
-import {
-  type InventorySessionKind,
-  WEBHOOK_DELIVERY_COPY,
-  WEBHOOK_URL_COPY,
-} from '@/application/commerce/inventory-automations';
+import { type InventorySessionKind } from '@/application/commerce/inventory-automations';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Container } from '@/atoms/Container/Container';
@@ -26,6 +23,8 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionRequiredCard } from '@/organisms/Marketplace/MarketplaceSessionRequiredCard';
 
 export function MarketplaceInventoryAutomations() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceInventoryAutomations');
   const board = useMarketplaceInventoryAutomations();
   const [url, setUrl] = useState('');
   const [revokeTarget, setRevokeTarget] = useState<{ id: string; kind: InventorySessionKind } | null>(null);
@@ -42,14 +41,14 @@ export function MarketplaceInventoryAutomations() {
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          Inventory
+          {ui('inventory')}
         </Link>
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Automations
+            {ui('automations')}
           </Heading>
           <Typography as="p" className="mt-3 max-w-2xl text-muted-foreground">
-            Sessions and webhook endpoints for this shop. Secrets are shown once.
+            {ui('sessionsAndWebhookEndpointsForThisShopSecrets')}
           </Typography>
         </div>
 
@@ -60,7 +59,7 @@ export function MarketplaceInventoryAutomations() {
             <Card className="rounded-md p-0">
               <CardContent className="p-6">
                 <Typography as="p" className="font-semibold">
-                  Inventory Studio requires the durable transaction service.
+                  {ui('inventoryStudioRequiresTheDurableTransactionService')}
                 </Typography>
               </CardContent>
             </Card>
@@ -68,7 +67,7 @@ export function MarketplaceInventoryAutomations() {
             <Card className="rounded-md p-0">
               <CardContent className="p-6">
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  Sign in to manage automations.
+                  {ui('signInToManageAutomations')}
                 </Typography>
               </CardContent>
             </Card>
@@ -79,7 +78,7 @@ export function MarketplaceInventoryAutomations() {
           ) : board.load.status === 'error' ? (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-6">
               <Heading level={3} size="md">
-                Automations could not be loaded
+                {ui('automationsCouldNotBeLoaded')}
               </Heading>
               <Typography as="p" className="mt-2 text-muted-foreground">
                 {board.load.message}
@@ -95,14 +94,14 @@ export function MarketplaceInventoryAutomations() {
 
               <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
                 <Heading level={2} size="md" className="mb-3">
-                  Sessions
+                  {ui('sessions')}
                 </Heading>
                 <SettingsSectionContent>
                   {sessions.length === 0 ? (
                     <Card className="rounded-md p-0">
                       <CardContent className="p-6">
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          No sessions are listed yet.
+                          {ui('noSessionsAreListedYet')}
                         </Typography>
                       </CardContent>
                     </Card>
@@ -112,12 +111,12 @@ export function MarketplaceInventoryAutomations() {
                         <table className="w-full min-w-[48rem] text-left text-sm">
                           <thead>
                             <tr className="border-b border-border text-muted-foreground">
-                              <th className="p-3 font-medium">Kind</th>
-                              <th className="p-3 font-medium">Label</th>
-                              <th className="p-3 font-medium">Issued</th>
-                              <th className="p-3 font-medium">Expires</th>
-                              <th className="p-3 font-medium">Last used</th>
-                              <th className="p-3 font-medium">Actions</th>
+                              <th className="p-3 font-medium">{ui('kind')}</th>
+                              <th className="p-3 font-medium">{ui('label')}</th>
+                              <th className="p-3 font-medium">{ui('issued')}</th>
+                              <th className="p-3 font-medium">{ui('expires')}</th>
+                              <th className="p-3 font-medium">{ui('lastUsed')}</th>
+                              <th className="p-3 font-medium">{ui('actions')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -137,7 +136,7 @@ export function MarketplaceInventoryAutomations() {
                                     onClick={() => setRevokeTarget({ id: session.id, kind: session.kind })}
                                   >
                                     <KeyRound className="size-4" />
-                                    Revoke
+                                    {ui('revoke')}
                                   </Button>
                                 </td>
                               </tr>
@@ -152,10 +151,10 @@ export function MarketplaceInventoryAutomations() {
 
               <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
                 <Heading level={2} size="md" className="mb-3">
-                  Webhooks
+                  {ui('webhooks')}
                 </Heading>
                 <Typography as="p" className="mb-4 text-sm text-muted-foreground">
-                  {WEBHOOK_DELIVERY_COPY}
+                  {productText('deliveryStatusIsNotListedUseTheEventsFeed')}
                 </Typography>
                 <SettingsSectionContent>
                   <form
@@ -171,23 +170,23 @@ export function MarketplaceInventoryAutomations() {
                         type="url"
                         value={url}
                         onChange={(event) => setUrl(event.target.value)}
-                        aria-label="Webhook URL"
+                        aria-label={ui('webhookUrl')}
                         placeholder="https://"
                       />
                       <Typography as="p" className="mt-1 text-xs text-muted-foreground">
-                        {WEBHOOK_URL_COPY}
+                        {productText('useAnHttpsUrlOnAPublicHost')}
                       </Typography>
                     </div>
                     <Button type="submit" className="rounded-full" disabled={board.pendingId === 'add-webhook'}>
                       <Plus className="size-4" />
-                      Add webhook
+                      {ui('addWebhook')}
                     </Button>
                   </form>
                   {webhooks.length === 0 ? (
                     <Card className="rounded-md p-0">
                       <CardContent className="p-6">
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          No webhook endpoints saved on this device.
+                          {ui('noWebhookEndpointsSavedOnThisDevice')}
                         </Typography>
                       </CardContent>
                     </Card>
@@ -198,8 +197,8 @@ export function MarketplaceInventoryAutomations() {
                           <thead>
                             <tr className="border-b border-border text-muted-foreground">
                               <th className="p-3 font-medium">URL</th>
-                              <th className="p-3 font-medium">Added</th>
-                              <th className="p-3 font-medium">Actions</th>
+                              <th className="p-3 font-medium">{ui('added')}</th>
+                              <th className="p-3 font-medium">{ui('actions')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -217,7 +216,7 @@ export function MarketplaceInventoryAutomations() {
                                       onClick={() => void board.rotateWebhook(webhook.id)}
                                     >
                                       <RefreshCw className="size-4" />
-                                      Rotate
+                                      {ui('rotate')}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -227,7 +226,7 @@ export function MarketplaceInventoryAutomations() {
                                       onClick={() => void board.deleteWebhook(webhook.id)}
                                     >
                                       <Trash2 className="size-4" />
-                                      Delete
+                                      {ui('delete')}
                                     </Button>
                                   </div>
                                 </td>

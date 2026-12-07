@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, Circle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 
 export interface RequiredToPublishItem {
@@ -29,6 +30,7 @@ export function RequiredToPublishSummary({
   listClassName = 'mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground',
   itemClassName = 'text-muted-foreground hover:underline',
 }: RequiredToPublishSummaryProps) {
+  const ui = useTranslations('RequiredToPublishSummary');
   return (
     <div className={`flex items-start gap-3${className ? ` ${className}` : ''}`}>
       {isComplete === undefined ? null : isComplete ? (
@@ -38,7 +40,7 @@ export function RequiredToPublishSummary({
       )}
       <div>
         <Typography as="p" className={titleClassName}>
-          Required to publish
+          {ui('requiredToPublish')}
         </Typography>
         {items.length > 0 ? (
           <ul className={listClassName}>

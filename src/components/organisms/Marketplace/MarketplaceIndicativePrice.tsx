@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/atoms/Tooltip/Tooltip';
 import { Typography } from '@/atoms/Typography/Typography';
 import { resolveListingCurrency } from '@/config/currencies';
@@ -34,13 +36,15 @@ export function MarketplaceIndicativePrice({
   className?: string;
   showApproximation?: boolean;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceIndicativePrice');
   const showFxEstimate = useMarketplaceDisplayStore((state) => state.showFxEstimate);
   const displayCurrency = useDisplayCurrency();
   const isConvertible = resolveListingCurrency(money) !== null;
   const rates = useIndicativeBtcRate(showFxEstimate && isConvertible);
   if (rates === null) return null;
 
-  const label = indicativeHintLabel(money, displayCurrency, fxRateSnapshotFromBtcRate(rates));
+  const label = indicativeHintLabel(money, displayCurrency, fxRateSnapshotFromBtcRate(rates), displayLocale);
   if (label === null) return null;
 
   return (
@@ -50,7 +54,7 @@ export function MarketplaceIndicativePrice({
           {showApproximation ? label : label.replace(/^≈\s*/, '')}
         </Typography>
       </TooltipTrigger>
-      <TooltipContent>At current rate, indicative only</TooltipContent>
+      <TooltipContent>{ui('atCurrentRateIndicativeOnly')}</TooltipContent>
     </Tooltip>
   );
 }

@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MarketplaceAuctionPanel } from './MarketplaceAuctionPanel';
@@ -41,6 +42,39 @@ beforeEach(() => {
 });
 
 describe('MarketplaceAuctionPanel', () => {
+  it('shows the closing time and bid timestamps in the selected locale', async () => {
+    const selectedLocale = vi.spyOn(intl, 'useLocale').mockReturnValue('pt-BR');
+    const end = '2026-08-29T20:00:00.000Z';
+    mockedController.getMarketplaceListingBids.mockResolvedValue({
+      bids: [{ sequence: 1, bidderPubky: BIDDER_A, visibleAmount: usd(4500), createdAt: '2026-08-24T11:00:00.000Z' }],
+      auction: { endsAt: end, status: 'sold', bidCount: 1 },
+      serverTime: end,
+    });
+    try {
+      render(
+        <MarketplaceAuctionPanel
+          sellerPubky={SELLER}
+          listingId="listing01"
+          auction={auctionProjection({ endsAt: end })}
+          auctionPhase="ended"
+          scheduledEndsAt={null}
+          isSignedIn
+        />,
+      );
+      const bid = await screen.findByRole('listitem');
+      expect(bid).toHaveTextContent(
+        new Date('2026-08-24T11:00:00.000Z').toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'medium' }),
+      );
+      expect(
+        screen.getByText(new Date(end).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }), {
+          exact: false,
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      selectedLocale.mockRestore();
+    }
+  });
+
   it('shows unavailable history without a retry action', async () => {
     mockedController.getMarketplaceListingBids.mockResolvedValueOnce(null);
     render(

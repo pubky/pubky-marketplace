@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { Tags } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { TagKind } from '@/application/tag/tag.types';
 import { Container } from '@/atoms/Container/Container';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -38,6 +39,7 @@ export interface MarketplaceCommunityTagsProps {
  * seller's own metadata.
  */
 export function MarketplaceCommunityTags({ target, variant = 'card' }: MarketplaceCommunityTagsProps) {
+  const ui = useTranslations('MarketplaceCommunityTags');
   const {
     tags,
     socialHandoffUrl,
@@ -69,13 +71,11 @@ export function MarketplaceCommunityTags({ target, variant = 'card' }: Marketpla
         onTagAdd={(label) => void handleTagAdd(label)}
       />
       {embeddedTaggingUnavailable && (
-        <span className="text-sm text-muted-foreground">
-          Tagging is currently unavailable for this account in Shop.
-        </span>
+        <span className="text-sm text-muted-foreground">{ui('taggingIsCurrentlyUnavailableForThisAccountIn')}</span>
       )}
       {socialHandoffUrl && (
         <a className="text-sm underline" href={socialHandoffUrl} target="_top">
-          Open in Pubky App to tag
+          {ui('openInPubkyAppToTag')}
         </a>
       )}
     </>
@@ -90,10 +90,10 @@ export function MarketplaceCommunityTags({ target, variant = 'card' }: Marketpla
         <Tags className="size-5 shrink-0 text-brand" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Heading level={2} size="sm" className="text-sm leading-5 font-semibold">
-            Community tags
+            {ui('communityTags')}
           </Heading>
           <Typography as="p" overrideDefaults className="text-sm leading-5 font-medium text-muted-foreground">
-            {tags.length > 0 ? 'Tagged by anyone on Pubky' : 'No tags yet'}
+            {tags.length > 0 ? ui('taggedByAnyoneOnPubky') : ui('noTagsYet')}
           </Typography>
           <div className="mt-2">{row}</div>
         </div>
@@ -106,7 +106,7 @@ export function MarketplaceCommunityTags({ target, variant = 'card' }: Marketpla
       <Container
         overrideDefaults
         data-cy="marketplace-community-tags"
-        title="Community tags — added by anyone on Pubky, separate from the seller's own keywords."
+        title={ui('communityTagsAddedByAnyoneOnPubkySeparate')}
         className="flex flex-wrap items-center gap-2"
       >
         {row}
@@ -117,10 +117,10 @@ export function MarketplaceCommunityTags({ target, variant = 'card' }: Marketpla
   return (
     <Container overrideDefaults data-cy="marketplace-community-tags" className="flex w-full flex-col gap-2">
       <Heading level={2} size="lg" className="font-medium text-muted-foreground">
-        Community tags
+        {ui('communityTags')}
       </Heading>
       <Typography as="p" overrideDefaults className="text-xs text-muted-foreground">
-        {tags.length > 0 ? 'Tagged by anyone on Pubky' : 'No tags yet'}
+        {tags.length > 0 ? ui('taggedByAnyoneOnPubky') : ui('noTagsYet')}
       </Typography>
       {row}
     </Container>

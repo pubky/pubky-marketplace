@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { REVIEW_REMOVAL_COPY } from '@/config/commerce-copy';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { toast } from '@/molecules/Toaster/toast';
 
@@ -18,6 +18,7 @@ export interface UseRemoveOwnMarketplaceReviewResult {
  * until the owner reconciles the public copy in Orders.
  */
 export function useRemoveOwnMarketplaceReview(): UseRemoveOwnMarketplaceReviewResult {
+  const productText = useTranslations('ProductCopy');
   const [removingOrderId, setRemovingOrderId] = useState<string | null>(null);
 
   const remove = async (orderId: string, options: { withheld?: boolean } = {}): Promise<boolean> => {
@@ -28,16 +29,22 @@ export function useRemoveOwnMarketplaceReview(): UseRemoveOwnMarketplaceReviewRe
       if (outcome === 'queued') {
         toast({
           variant: 'warning',
-          description: options.withheld === true ? REVIEW_REMOVAL_COPY.queuedWithheld : REVIEW_REMOVAL_COPY.queued,
+          description:
+            options.withheld === true
+              ? productText('yourReviewIsWithdrawnHereOpenYourOrderTo')
+              : productText('yourReviewIsRemovedHereOpenYourOrderTo'),
         });
       } else if (outcome === 'removed') {
         toast({
-          description: options.withheld === true ? REVIEW_REMOVAL_COPY.removedWithheld : REVIEW_REMOVAL_COPY.removed,
+          description:
+            options.withheld === true
+              ? productText('yourReviewWasWithdrawnAndWillNotBePublished')
+              : productText('yourReviewWasRemovedFromYourHomeserver'),
         });
       }
       return outcome !== 'absent';
     } catch {
-      toast({ variant: 'error', description: REVIEW_REMOVAL_COPY.failed });
+      toast({ variant: 'error', description: productText('yourReviewCouldNotBeRemovedTryAgain') });
       return false;
     } finally {
       setRemovingOrderId(null);

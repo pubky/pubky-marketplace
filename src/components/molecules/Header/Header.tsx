@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Flame, Home, Library, MessageCircle, Settings, Store, UserRoundPlus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, isNavItemActive, MARKETPLACE_ROUTES, SETTINGS_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -18,7 +19,6 @@ import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMark
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
 import { Github2, Telegram, XTwitter } from '@/icons';
-import { marketplaceNavAccessibleName } from '@/libs/commerce/marketplace-attention';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
 import { SearchInput } from '@/organisms/SearchInput/SearchInput';
@@ -109,7 +109,7 @@ const isMarketplaceNavEnabled = () => getCommerceAdapterMode() !== 'unavailable'
 const marketplaceNavItem: NavigationItemConfig = {
   href: APP_ROUTES.MARKETPLACE,
   icon: Store,
-  label: 'Market',
+  label: 'market',
   dataCy: 'header-marketplace-btn',
   activePrefix: APP_ROUTES.MARKETPLACE,
 };
@@ -117,7 +117,7 @@ const marketplaceNavItem: NavigationItemConfig = {
 const messagesNavItem: NavigationItemConfig = {
   href: APP_ROUTES.MESSAGES,
   icon: MessageCircle,
-  label: 'Messages',
+  label: 'messages',
   dataCy: 'header-messages-btn',
   activePrefix: APP_ROUTES.MESSAGES,
 };
@@ -126,20 +126,20 @@ const getSocialNavigationItems = (): NavigationItemConfig[] => [
   {
     href: APP_ROUTES.HOME,
     icon: Home,
-    label: 'Home',
+    label: 'home',
     dataCy: 'header-home-btn',
   },
   {
     href: APP_ROUTES.HOT,
     icon: Flame,
-    label: 'Hot',
+    label: 'hot',
     dataCy: 'header-hot-btn',
   },
   ...(isMarketplaceNavEnabled() ? [marketplaceNavItem] : []),
   {
     href: APP_ROUTES.COLLECTIONS,
     icon: Library,
-    label: 'Collections',
+    label: 'collections',
     dataCy: 'header-collections-btn',
     activePrefix: APP_ROUTES.COLLECTIONS,
   },
@@ -147,7 +147,7 @@ const getSocialNavigationItems = (): NavigationItemConfig[] => [
   {
     href: SETTINGS_ROUTES.ACCOUNT,
     icon: Settings,
-    label: 'Settings',
+    label: 'settings',
     dataCy: 'header-settings-btn',
     activePrefix: APP_ROUTES.SETTINGS,
   },
@@ -157,7 +157,7 @@ const getNavigationItems = (): NavigationItemConfig[] => {
   return getSocialNavigationItems()
     .filter((item) => !mirrorApp || item.href !== APP_ROUTES.MESSAGES)
     .map((item) => {
-      if (item.href === APP_ROUTES.MARKETPLACE) return mirrorApp ? { ...item, label: 'Shop' } : item;
+      if (item.href === APP_ROUTES.MARKETPLACE) return mirrorApp ? { ...item, label: 'shop' } : item;
       if (item.href === APP_ROUTES.MESSAGES) return item;
       return { ...item, href: getSocialHostUrl(item.href), external: true };
     });
@@ -178,7 +178,6 @@ type NavigationButtonProps = {
   newLabel?: string;
   /** Honest device-local count (e.g. unread conversations); 0 hides the badge. */
   badgeCount?: number;
-  badgeLabel?: string;
   accessibleName?: string;
 };
 const NavigationButton = ({
@@ -192,16 +191,9 @@ const NavigationButton = ({
   showNew = false,
   newLabel,
   badgeCount = 0,
-  badgeLabel = 'unread',
   accessibleName,
 }: NavigationButtonProps) => {
-  const accessibleLabel =
-    accessibleName ??
-    (badgeCount > 0
-      ? `${label}, ${badgeCount} ${badgeLabel === 'items in cart' && badgeCount === 1 ? 'item in cart' : badgeLabel}`
-      : showNew && newLabel
-        ? `${label}, ${newLabel}`
-        : label);
+  const accessibleLabel = accessibleName ?? (showNew && newLabel ? `${label}, ${newLabel}` : label);
   const button = (
     <Button
       data-cy={href ? undefined : dataCy}
@@ -270,6 +262,8 @@ export function HeaderNavigationButtons({
   avatarSeed,
   className,
 }: HeaderNavigationButtonsProps) {
+  const ui = useTranslations('Header');
+  const navigation = useTranslations('Navigation');
   const pathname = usePathname();
   // Honest badge: conversations on THIS device whose last received message
   // postdates the local read checkpoint — never a server-claimed count.
@@ -290,18 +284,23 @@ export function HeaderNavigationButtons({
             key={item.href}
             href={item.href}
             icon={item.icon}
-            label={item.label}
+            label={navigation(item.label)}
             isActive={!item.external && isNavItemActive(pathname, item)}
             dataCy={item.dataCy}
             external={item.external}
             badgeCount={
               isMessagesItem ? unreadMessages : isMarketplaceItem ? marketplaceCartCount + marketplaceAttention : 0
             }
-            badgeLabel={isMarketplaceItem ? 'items in cart' : 'unread'}
             accessibleName={
-              isMarketplaceItem && marketplaceAttention > 0
-                ? marketplaceNavAccessibleName(marketplaceCartCount, marketplaceAttention)
-                : undefined
+              isMarketplaceItem
+                ? navigation('marketBadge', {
+                    label: navigation(item.label),
+                    cart: marketplaceCartCount,
+                    attention: marketplaceAttention,
+                  })
+                : isMessagesItem && unreadMessages > 0
+                  ? navigation('unreadBadge', { label: navigation(item.label), count: unreadMessages })
+                  : undefined
             }
           />
         );
@@ -319,7 +318,7 @@ export function HeaderNavigationButtons({
           fallbackSeed={avatarSeed || avatarName}
           size="lg"
           className="cursor-pointer"
-          alt={'Profile'}
+          alt={ui('profile')}
         />
         {!usesSocialHostNavigation() && counter > 0 && (
           <Badge
@@ -346,6 +345,8 @@ export function HeaderExploreNavigationButtons({
   className,
   showSearch = true,
 }: HeaderExploreNavigationButtonsProps = {}) {
+  const ui = useTranslations('Header');
+  const navigation = useTranslations('Navigation');
   const pathname = usePathname();
   const router = useRouter();
   const { requireAuth } = useRequireAuth();
@@ -363,7 +364,7 @@ export function HeaderExploreNavigationButtons({
             href={requiresAuth ? undefined : item.href}
             onClick={requiresAuth ? () => requireAuth(() => router.push(item.href)) : undefined}
             icon={item.icon}
-            label={item.label}
+            label={navigation(item.label)}
             isActive={!item.external && isNavItemActive(pathname, item)}
             dataCy={item.dataCy}
             external={item.external}
@@ -376,7 +377,7 @@ export function HeaderExploreNavigationButtons({
         size="icon"
         className="h-12 w-12 border border-border bg-glass [.light_&]:shadow-none"
         onClick={() => setShowSignInDialog(true)}
-        aria-label="Join Pubky"
+        aria-label={ui('joinPubky')}
         data-testid="header-explore-join-button"
       >
         <UserRoundPlus className="size-6" />
