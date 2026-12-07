@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { getCommerceAdapterMode, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -22,6 +22,7 @@ import {
   type ShippingGroupView,
   useMarketplaceShippingGroups,
 } from '@/hooks/useMarketplaceShippingGroups/useMarketplaceShippingGroups';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
   BIND_FAIL_CANCEL_REASON,
   listingAggregatesFromCheckoutLines,
@@ -29,14 +30,12 @@ import {
 } from '@/libs/commerce/checkout-phase';
 import {
   classifyDigitalCheckoutRefusal,
-  DIGITAL_CHECKOUT_REFUSAL_COPY,
   isInstantDigitalDeliveryKind,
   type MarketplaceDigitalDeliveryKind,
 } from '@/libs/commerce/digital';
 import {
+  classifyMarketplaceCheckoutRefusal,
   isPaykitUnavailableRefusal,
-  MARKETPLACE_FAILURE_MESSAGES,
-  marketplaceCheckoutRefusalMessage,
   marketplaceErrorCode,
   marketplaceFailureMessage,
   marketplaceListingNotActiveMessage,
@@ -44,7 +43,7 @@ import {
   marketplaceShippingRefusalMessage,
 } from '@/libs/commerce/failure-messages';
 import { tracksVariantStock } from '@/libs/commerce/listing-variants';
-import { LOCKS_MIXED_CHECKOUT_COPY, locksCheckoutRoute } from '@/libs/commerce/locks-payment';
+import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import {
   commerceListingFulfillmentMethods,
   commerceListingProjectionChargesRecordTerms,
@@ -65,7 +64,7 @@ import {
   isListingDeletedResponse,
   isMarketplaceRevisionConflict,
 } from '@/libs/commerce/transaction-commands';
-import { classifyVariantRefusal, variantRefusalMessage } from '@/libs/commerce/variant-refusals';
+import { classifyVariantRefusal } from '@/libs/commerce/variant-refusals';
 import { AppError } from '@/libs/error/error';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
@@ -83,21 +82,18 @@ import {
   marketplaceCheckoutSchema,
 } from './useMarketplaceCheckout.types';
 
+const BLOCKED_SHIPPING_MESSAGE: Record<Exclude<ShippingGroupView['state']['status'], 'ready'>, string> = {
+  loading: 'orderLoading',
+  unreadable: 'orderUnreadable',
+  'asset-mismatch': 'orderCurrency',
+  'needs-destination': 'needs-destination',
+  refused: 'orderCountry',
+};
+
 /**
  * The bare (non-owner-prefixed) address id the controller works with — the
  * stored primary key is `${owner_id}:${addressId}`.
  */
-/** Why an order with zone-priced shipping cannot be sent yet, in words the buyer can act on. */
-const ZONE_SHIPPING_BLOCKED_COPY: Record<ShippingGroupView['state']['status'], string> = {
-  loading: 'Shipping prices are still loading. Try again in a moment.',
-  unreadable: 'A seller’s shipping prices could not be read. Nothing was reserved. Try again in a moment.',
-  'asset-mismatch':
-    'A seller’s shipping rates are priced in a different currency than their item, so it cannot ship yet.',
-  'needs-destination': 'Enter your delivery country to see shipping prices.',
-  refused: 'A seller in your cart does not ship to that country. Choose another address or remove their items.',
-  ready: '',
-};
-
 function bareAddressId(address: CommerceDeliveryAddressModelSchema): string {
   return address.id.slice(address.owner_id.length + 1);
 }
@@ -249,6 +245,10 @@ export function useMarketplaceCheckout(
   deliveryKeyBlock: DeliveryKeyBlock | null;
   rememberAddress: () => Promise<void>;
 } {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceCheckout');
+  const failureText = useTranslations('CheckoutFailures');
+  const shippingText = useTranslations('ShippingQuote');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Connecting a session replaces this store object; the flag below clears so
   // the cart's session-required card disappears without a submit attempt.
@@ -277,7 +277,7 @@ export function useMarketplaceCheckout(
     blocked: deliveryKeyBlock,
   } = useDeliveryKeyGate();
   const form = useForm<MarketplaceCheckoutData>({
-    resolver: zodResolver(marketplaceCheckoutSchema),
+    resolver: useLocalizedFormResolver(marketplaceCheckoutSchema),
     defaultValues: marketplaceCheckoutDefaults,
     mode: 'onTouched',
   });
@@ -612,7 +612,7 @@ export function useMarketplaceCheckout(
     } catch {
       // The order already succeeded; failing to update the local address book
       // must not look like a failed checkout.
-      toast({ variant: 'error', description: 'Checkout completed, but the address could not be saved.' });
+      toast({ variant: 'error', description: ui('checkoutCompletedButTheAddressCouldNotBe') });
     }
   };
 
@@ -630,8 +630,8 @@ export function useMarketplaceCheckout(
   const handleCheckoutError = (checkoutError: unknown) => {
     if (isMarketplaceSessionRequiredError(checkoutError)) {
       setNeedsSession(true);
-      setSessionError(MARKETPLACE_FAILURE_MESSAGES.session);
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+      setSessionError(failureText('service_session'));
+      toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
       return;
     }
     if (checkoutError instanceof AppError) {
@@ -639,13 +639,14 @@ export function useMarketplaceCheckout(
         variant: 'error',
         description: marketplaceFailureMessage(
           marketplaceErrorCode(checkoutError),
-          MARKETPLACE_FAILURE_MESSAGES.checkout,
+          failureText('service_checkout'),
           checkoutError,
+          failureText,
         ),
       });
       return;
     }
-    toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.checkout });
+    toast({ variant: 'error', description: productText('checkoutCouldNotBeCompleted') });
   };
 
   const createCheckout = async (
@@ -734,12 +735,12 @@ export function useMarketplaceCheckout(
       toast({
         variant: 'error',
         description: sawRemovedListing
-          ? `${MARKETPLACE_FAILURE_MESSAGES.listingRemoved} Nothing was reserved.`
+          ? ui('listingRemovedBeforeCheckout')
           : sawChangedListing
-            ? 'A listing changed while you were checking out. Review your cart and try again.'
+            ? ui('aListingChangedWhileYouWereCheckingOut')
             : sawUnsyncedLocksLine
-              ? 'A Locks item in your cart could not be confirmed with the marketplace. Nothing was reserved. Try again in a moment.'
-              : "A listing in your cart isn't available for checkout right now. Nothing was reserved.",
+              ? ui('aLocksItemInYourCartCouldNot')
+              : ui('aListingInYourCartIsnTAvailable'),
       });
       return { ok: false };
     }
@@ -750,8 +751,8 @@ export function useMarketplaceCheckout(
       toast({
         variant: 'error',
         description: freshKinds.includes(null)
-          ? DIGITAL_CHECKOUT_REFUSAL_COPY.not_ready
-          : DIGITAL_CHECKOUT_REFUSAL_COPY.email_required,
+          ? failureText('digital_not_ready')
+          : failureText('digital_email_required'),
       });
       return { ok: false };
     }
@@ -782,7 +783,9 @@ export function useMarketplaceCheckout(
       if (!priced.ok) {
         toast({
           variant: 'error',
-          description: priced.code ? orderQuoteRefusalCopy(priced.code) : ZONE_SHIPPING_BLOCKED_COPY[priced.reason],
+          description: priced.code
+            ? orderQuoteRefusalCopy(priced.code, shippingText)
+            : shippingText(BLOCKED_SHIPPING_MESSAGE[priced.reason]),
         });
         return { ok: false };
       }
@@ -832,18 +835,18 @@ export function useMarketplaceCheckout(
         return { ok: false as const, refusal, soldOut };
       };
       if (isMarketplaceRevisionConflict(response)) {
-        return refuse('A listing changed while you were checking out. Review your cart and try again.');
+        return refuse(failureText('digital_email_not_needed'));
       }
       const digitalRefusal = classifyDigitalCheckoutRefusal(response.error);
       if (digitalRefusal) {
         if (digitalRefusal !== 'invalid_email') setDigitalKindsAttempt((attempt) => attempt + 1);
-        return refuse(DIGITAL_CHECKOUT_REFUSAL_COPY[digitalRefusal]);
+        return refuse(failureText('digital_' + digitalRefusal));
       }
-      const variantRefusal = variantRefusalMessage(response.error);
+      const variantRefusal = classifyVariantRefusal(response.error);
       if (variantRefusal) {
-        return refuse(variantRefusal, classifyVariantRefusal(response.error) === 'variant_sold_out');
+        return refuse(failureText('variant_' + variantRefusal), variantRefusal === 'variant_sold_out');
       }
-      const shippingRefusal = marketplaceShippingRefusalMessage(response.error);
+      const shippingRefusal = marketplaceShippingRefusalMessage(response.error, failureText);
       if (shippingRefusal) {
         if (response.error.code === 'SHIPPING_CHANGED' || response.error.code === 'SHIPPING_UNAVAILABLE') {
           zoneShipping.refresh();
@@ -851,14 +854,14 @@ export function useMarketplaceCheckout(
         return refuse(shippingRefusal);
       }
       const pickupRefusal = classifyMarketplacePickupCommandRefusal(response);
-      if (pickupRefusal) return refuse(pickupRefusalFailureMessage(pickupRefusal));
-      const checkoutRefusal = marketplaceCheckoutRefusalMessage(response.error.code, response.error.message);
+      if (pickupRefusal) return refuse(pickupRefusalFailureMessage(pickupRefusal, failureText));
+      const checkoutRefusal = classifyMarketplaceCheckoutRefusal(response.error.code, response.error.message);
       return refuse(
-        marketplaceRegionRefusalMessage(response.error) ??
-          marketplaceListingNotActiveMessage(response.error) ??
-          checkoutRefusal ??
-          marketplaceFailureMessage(response.error.code, MARKETPLACE_FAILURE_MESSAGES.checkout),
-        checkoutRefusal === MARKETPLACE_FAILURE_MESSAGES.listingSoldOut,
+        marketplaceRegionRefusalMessage(response.error, 'buyer', failureText) ??
+          marketplaceListingNotActiveMessage(response.error, failureText) ??
+          (checkoutRefusal ? failureText(checkoutRefusal.key) : null) ??
+          marketplaceFailureMessage(response.error.code, failureText('service_checkout'), undefined, failureText),
+        checkoutRefusal?.key === 'service_listingSoldOut',
       );
     }
     return { ok: true, result: response.result, lines: checkoutLines };
@@ -869,7 +872,7 @@ export function useMarketplaceCheckout(
     try {
       await clearCart();
     } catch {
-      toast({ variant: 'error', description: 'Checkout completed, but your cart could not be cleared.' });
+      toast({ variant: 'error', description: ui('checkoutCompletedButYourCartCouldNotBe') });
     }
   };
 
@@ -905,7 +908,7 @@ export function useMarketplaceCheckout(
     if (!items.length || isPaying || checkoutInFlight.current) return empty;
     const route = locksCheckoutRoute(getCommerceAdapterMode(), getPaykitServerApi(), items);
     if (route === 'mixed') {
-      toast({ variant: 'error', description: LOCKS_MIXED_CHECKOUT_COPY });
+      toast({ variant: 'error', description: productText('checkOutDigitalItemsUnlockedThroughLocksOnTheir') });
       return empty;
     }
     let outcome = empty;
@@ -934,7 +937,7 @@ export function useMarketplaceCheckout(
             buyerPubky: currentUserPubky,
           });
           if (createdIds.length === 0) {
-            toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.checkout });
+            toast({ variant: 'error', description: productText('checkoutCouldNotBeCompleted') });
             return;
           }
           const mode = getCommerceAdapterMode();
@@ -950,7 +953,7 @@ export function useMarketplaceCheckout(
           }
           if (!method) {
             await cancelCreatedCheckouts(createdIds);
-            toast({ variant: 'error', description: 'Choose a payment method to pay.' });
+            toast({ variant: 'error', description: ui('chooseAPaymentMethodToPay') });
             return;
           }
           const boundOrders: MarketplaceOrder[] = [];
@@ -962,7 +965,7 @@ export function useMarketplaceCheckout(
             await cancelCreatedCheckouts(createdIds);
             showPaymentMethodRefusalToast({
               error: bindError,
-              fallback: MARKETPLACE_FAILURE_MESSAGES.checkout,
+              fallback: failureText('service_checkout'),
               onRetry,
             });
             if (isPaykitUnavailableRefusal(bindError)) outcome = { ...empty, paykitUnavailable: true };

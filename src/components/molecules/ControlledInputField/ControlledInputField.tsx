@@ -1,9 +1,11 @@
 'use client';
 
+import { useLocale } from 'next-intl';
 import { Controller, FieldValues } from 'react-hook-form';
 import { Container } from '@/atoms/Container/Container';
 import { Label } from '@/atoms/Label/Label';
 import { FORM_LABEL_CLASSES, FORM_REQUIRED_LABEL_CLASSES } from '@/config/forms';
+import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
 import { cn } from '@/libs/utils/utils';
 import { InputField } from '../InputField/InputField';
 import type { ControlledInputFieldProps } from './ControlledInputField.types';
@@ -15,6 +17,7 @@ export function ControlledInputField<T extends FieldValues>({
   labelHint,
   markRequired = false,
   placeholder,
+  decimal = false,
   maxLength,
   variant = 'dashed',
   size = 'lg',
@@ -30,6 +33,8 @@ export function ControlledInputField<T extends FieldValues>({
   autoComplete,
   dataCy,
 }: ControlledInputFieldProps<T>) {
+  const locale = useLocale();
+  const separator = decimal ? decimalMark(locale) : '.';
   const field = (
     <Controller
       name={name}
@@ -38,11 +43,15 @@ export function ControlledInputField<T extends FieldValues>({
         <InputField
           id={name}
           name={controllerField.name}
-          value={controllerField.value}
-          onChange={controllerField.onChange}
+          value={decimal ? displayDecimal(controllerField.value ?? '', separator) : controllerField.value}
+          onChange={
+            decimal
+              ? (event) => controllerField.onChange(readDecimal(event.target.value, separator))
+              : controllerField.onChange
+          }
           onBlur={controllerField.onBlur}
           maxLength={maxLength}
-          placeholder={placeholder}
+          placeholder={decimal && placeholder ? displayDecimal(placeholder, separator) : placeholder}
           variant={variant}
           size={size}
           icon={icon}

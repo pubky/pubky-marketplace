@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { FileText, FileUp, Loader2, RotateCcw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import {
@@ -26,6 +27,7 @@ import { formatFileName } from '@/libs/utils/utils';
 import { toast } from '@/molecules/Toaster/toast';
 
 export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => void }) {
+  const ui = useTranslations('DialogRestoreEncryptedFile');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
@@ -114,7 +116,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
           className="w-full rounded-full sm:w-auto md:flex-none"
         >
           <FileUp className="mr-2 h-4 w-4" />
-          <span>{'Use encrypted file'}</span>
+          <span>{ui('useEncryptedFile')}</span>
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -124,10 +126,10 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
       >
         <DialogHeader className="space-y-1.5 pr-6">
           <DialogTitle className="text-2xl leading-8 font-bold sm:text-xl sm:leading-7">
-            {'Restore with encrypted file'}
+            {ui('restoreWithEncryptedFile')}
           </DialogTitle>
           <DialogDescription className="text-sm leading-5">
-            {'Use your encrypted backup file to restore your account and sign in.'}
+            {ui('useYourEncryptedBackupFileToRestoreYour')}
           </DialogDescription>
         </DialogHeader>
 
@@ -135,7 +137,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
           {/* File Upload Section */}
           <Container className="space-y-2">
             <Label className="text-xs font-medium tracking-widest text-muted-foreground">
-              {'UPLOAD ENCRYPTED FILE'}
+              {ui('uploadEncryptedFile')}
             </Label>
 
             <Container
@@ -160,7 +162,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
                 }}
               >
                 <FileText className="h-4 w-4" />
-                {'Select file'}
+                {ui('selectFile')}
               </Button>
             </Container>
 
@@ -171,14 +173,14 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
               accept=".pkarr"
               onChange={handleFileChange}
               className="hidden"
-              aria-label={'Select file'}
+              aria-label={ui('selectFile')}
             />
           </Container>
 
           {/* Password Section */}
           <Container className="space-y-2">
             <Label htmlFor="restore-password" className="text-xs font-medium tracking-widest text-muted-foreground">
-              {'ENTER PASSWORD'}
+              {ui('enterPassword')}
             </Label>
             <Input
               id="restore-password"
@@ -187,7 +189,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={handleKeyDown}
               className="bg-opacity-90 h-14 rounded-md border border-dashed p-4 shadow-sm"
-              placeholder={'Enter your password'}
+              placeholder={ui('enterYourPassword')}
               autoComplete="current-password"
               disabled={isRestoring}
             />
@@ -213,7 +215,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
               onClick={handleReset}
               disabled={isRestoring}
             >
-              {'Cancel'}
+              {ui('cancel')}
             </Button>
           </DialogClose>
           <Button
@@ -226,12 +228,12 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
             {isRestoring ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {'Restoring...'}
+                {ui('restoring')}
               </>
             ) : (
               <>
                 <RotateCcw className="mr-2 h-4 w-4 rotate-180" />
-                {'Restore'}
+                {ui('restore')}
               </>
             )}
           </Button>

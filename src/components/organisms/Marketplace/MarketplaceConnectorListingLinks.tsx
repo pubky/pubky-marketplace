@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, Link2, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -46,6 +47,7 @@ type RowProps = {
 };
 
 function UnlinkedRow({ row, products, sellerPubky, linking, onLink }: RowProps) {
+  const ui = useTranslations('MarketplaceConnectorListingLinks');
   const [productId, setProductId] = useState<string>('');
   const [picks, setPicks] = useState<Readonly<Record<string, string | null>>>({});
   const product = products.find((entry) => entry.providerProductId === productId) ?? null;
@@ -82,8 +84,12 @@ function UnlinkedRow({ row, products, sellerPubky, linking, onLink }: RowProps) 
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div className="grid gap-2">
             <Select value={productId} onValueChange={chooseProduct}>
-              <SelectTrigger theme="secondary" className="w-full" aria-label={`Store product for ${row.listing.title}`}>
-                <SelectValue placeholder="Choose the product in your store" />
+              <SelectTrigger
+                theme="secondary"
+                className="w-full"
+                aria-label={ui('storeProductForTitle', { title: String(row.listing.title) })}
+              >
+                <SelectValue placeholder={ui('chooseTheProductInYourStore')} />
               </SelectTrigger>
               <SelectContent>
                 {products.map((entry) => (
@@ -107,9 +113,11 @@ function UnlinkedRow({ row, products, sellerPubky, linking, onLink }: RowProps) 
                     <SelectTrigger
                       theme="secondary"
                       className="w-full"
-                      aria-label={`Store variant for ${variantLabel(variant.options, variant.sku, variant.id)}`}
+                      aria-label={ui('storeVariantForValue1', {
+                        value1: String(variantLabel(variant.options, variant.sku, variant.id)),
+                      })}
                     >
-                      <SelectValue placeholder="Choose the variant" />
+                      <SelectValue placeholder={ui('chooseTheVariant')} />
                     </SelectTrigger>
                     <SelectContent>
                       {product.variants.map((entry) => (
@@ -134,7 +142,7 @@ function UnlinkedRow({ row, products, sellerPubky, linking, onLink }: RowProps) 
             ) : (
               <Link2 className="size-4" aria-hidden="true" />
             )}
-            Link
+            {ui('link')}
           </Button>
         </div>
       )}
@@ -154,6 +162,7 @@ export interface MarketplaceConnectorListingLinksProps {
  * while it checks and when every listing is linked.
  */
 export function MarketplaceConnectorListingLinks({ connection }: MarketplaceConnectorListingLinksProps) {
+  const ui = useTranslations('MarketplaceConnectorListingLinks');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const links = useConnectorListingLinks(connection);
   const { state } = links;
@@ -178,7 +187,7 @@ export function MarketplaceConnectorListingLinks({ connection }: MarketplaceConn
           onClick={() => void links.check()}
         >
           <RefreshCw className="size-4" aria-hidden="true" />
-          Check again
+          {ui('checkAgain')}
         </Button>
       </div>
     );
@@ -196,12 +205,10 @@ export function MarketplaceConnectorListingLinks({ connection }: MarketplaceConn
       <CardContent className="grid gap-4 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            {count} {count === 1 ? 'listing is' : 'listings are'} not linked to {connection.domain}
+            {ui('unlinkedListings', { count, domain: connection.domain })}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Orders for {count === 1 ? 'it' : 'them'} are not sent to your {links.store} store, and{' '}
-            {count === 1 ? 'its' : 'their'} stock does not follow it. Link each one to its product in your store. If you
-            sell a listing only on Pubky, you can leave it as it is.
+            {ui('unlinkedOrdersAndStock', { count, store: links.store })}
           </Typography>
         </div>
         <ul className="grid list-none gap-3 p-0">

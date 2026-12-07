@@ -10,10 +10,16 @@ import {
   formatHoldDeadline,
   PAYMENT_WINDOW_ELAPSED_REASON,
 } from '@/libs/commerce/checkout-hold';
-import { buyerCheckoutStateLabel, formatRemainingHMmSs, reservedWhileYouPayCopy } from '@/libs/commerce/checkout-phase';
+import { buyerCheckoutStateLabel, formatRemainingHMmSs, formatRemainingMmSs } from '@/libs/commerce/checkout-phase';
 import { mayPayInBitcoin, observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import type { PaymentMethodKind } from '@/libs/commerce/payment-methods';
 import type { CommerceMoney } from '@/libs/commerce/transaction-contracts';
+import type messages from '../../../messages/en-US.json';
+
+export type BitcoinText = (
+  key: keyof typeof messages.BitcoinStatus,
+  values?: Record<string, string | number>,
+) => string;
 
 /** Buyer-facing label once a Bitcoin payment has been seen. */
 export const PAYMENT_SEEN_LABEL = 'Payment seen';
@@ -451,9 +457,11 @@ export function bitcoinPaidConfirmation(
   };
 }
 
-export function bitcoinPaidConfirmationCopy(paid: BitcoinPaidConfirmation): string {
-  if (!paid.sellerConfirmed) return PAYMENT_CONFIRMED_ON_CHAIN_COPY;
-  return paid.onChain ? SELLER_CONFIRMED_ON_CHAIN_COPY : SELLER_CONFIRMED_PAYMENT_COPY;
+export function bitcoinPaidConfirmationCopy(paid: BitcoinPaidConfirmation, t?: BitcoinText): string {
+  if (!paid.sellerConfirmed) return t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY;
+  return paid.onChain
+    ? (t?.('sellerChain') ?? SELLER_CONFIRMED_ON_CHAIN_COPY)
+    : (t?.('sellerConfirmed') ?? SELLER_CONFIRMED_PAYMENT_COPY);
 }
 
 /** The service has observed the payment. The buyer must not be told to pay again. */
@@ -466,43 +474,69 @@ export function bitcoinPaymentHasBeenSeen(order: BitcoinStatusOrder, payment: Bi
   return (payment?.confirmations ?? 0) > 0;
 }
 
-export function sellerConfirmsByCopy(deadline: string | null | undefined): string {
-  const formatted = formatHoldDeadline(deadline);
-  return formatted ? `Seller confirms by ${formatted}.` : PAYMENT_SEEN_LABEL;
+export function sellerConfirmsByCopy(deadline: string | null | undefined, t?: BitcoinText, locale?: string): string {
+  const formatted = formatHoldDeadline(deadline, locale);
+  return formatted
+    ? (t?.('sellerDeadline', { time: formatted }) ?? `Seller confirms by ${formatted}.`)
+    : (t?.('seen') ?? PAYMENT_SEEN_LABEL);
 }
 
 /** `H:MM:SS left` until the deadline, or null with no deadline or once it has passed. */
-export function holdCountdownCopy(deadline: string | null | undefined, nowMs = Date.now()): string | null {
+export function holdCountdownCopy(
+  deadline: string | null | undefined,
+  nowMs = Date.now(),
+  t?: BitcoinText,
+): string | null {
   if (!deadline) return null;
   const expires = Date.parse(deadline);
   if (!Number.isFinite(expires) || expires <= nowMs) return null;
   const remaining = formatRemainingHMmSs(deadline, nowMs);
-  return remaining ? `${remaining} left` : null;
+  return remaining ? (t?.('timeLeft', { time: remaining }) ?? `${remaining} left`) : null;
 }
 
 /** "Seller confirms by <time>." with the live countdown appended while the window is open. */
-export function sellerConfirmsByWithCountdown(deadline: string | null | undefined, nowMs = Date.now()): string {
-  const base = sellerConfirmsByCopy(deadline);
-  const countdown = holdCountdownCopy(deadline, nowMs);
+export function sellerConfirmsByWithCountdown(
+  deadline: string | null | undefined,
+  nowMs = Date.now(),
+  t?: BitcoinText,
+  locale?: string,
+): string {
+  const base = sellerConfirmsByCopy(deadline, t, locale);
+  const countdown = holdCountdownCopy(deadline, nowMs, t);
   return countdown ? `${base} ${countdown}` : base;
 }
 
 /** Buyer badge for a Bitcoin payment the service has seen. Null before it is seen. */
-export function bitcoinSeenBadgeLabel(order: BitcoinStatusOrder, payment: BitcoinStatusPayment = null): string | null {
+export function bitcoinSeenBadgeLabel(
+  order: BitcoinStatusOrder,
+  payment: BitcoinStatusPayment = null,
+  t?: BitcoinText,
+): string | null {
   if (!bitcoinPaymentHasBeenSeen(order, payment)) return null;
-  return bitcoinConfirmationExists(order, payment) ? PAYMENT_CONFIRMED_ON_CHAIN_LABEL : PAYMENT_SEEN_LABEL;
+  return bitcoinConfirmationExists(order, payment)
+    ? (t?.('chainBadge') ?? PAYMENT_CONFIRMED_ON_CHAIN_LABEL)
+    : (t?.('seen') ?? PAYMENT_SEEN_LABEL);
 }
 
 /** Manual-review sentence. Null when the payment is not in review. */
-export function buyerBitcoinReviewCopy(order: BitcoinStatusOrder, payment: BitcoinStatusPayment): string | null {
+export function buyerBitcoinReviewCopy(
+  order: BitcoinStatusOrder,
+  payment: BitcoinStatusPayment,
+  t?: BitcoinText,
+): string | null {
   if (payment?.state !== 'manual_review') return null;
-  if (payment.reviewReason === 'refund_required') return CHECKOUT_HOLD_COPY.refundRequiredBuyer;
-  if (payment.reviewReason === 'upstream_inconsistent') return PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
+  if (payment.reviewReason === 'refund_required') return t?.('refundBuyer') ?? CHECKOUT_HOLD_COPY.refundRequiredBuyer;
+  if (payment.reviewReason === 'upstream_inconsistent')
+    return t?.('inconsistent') ?? PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
   const confirmed = bitcoinConfirmationExists(order, payment);
   if (payment.reviewReason === 'amount_mismatch') {
-    return confirmed ? PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY : PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY;
+    return confirmed
+      ? (t?.('amountMismatchChain') ?? PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY)
+      : (t?.('amountMismatch') ?? PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY);
   }
-  return confirmed ? PAYMENT_CONFIRMED_REVIEW_COPY : PAYMENT_RECEIVED_REVIEW_COPY;
+  return confirmed
+    ? (t?.('reviewChain') ?? PAYMENT_CONFIRMED_REVIEW_COPY)
+    : (t?.('reviewReceived') ?? PAYMENT_RECEIVED_REVIEW_COPY);
 }
 
 /**
@@ -513,50 +547,62 @@ export function buyerCheckoutProgressCopy(
   order: BitcoinStatusOrder,
   payment: BitcoinStatusPayment = null,
   nowMs = Date.now(),
+  t?: BitcoinText,
+  locale?: string,
 ): string {
   if (payment?.state === 'manual_review' && payment.reviewReason === 'upstream_inconsistent') {
-    return PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
+    return t?.('inconsistent') ?? PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
   }
   if (isBitcoinOrder(order)) {
-    const review = buyerBitcoinReviewCopy(order, payment);
+    const review = buyerBitcoinReviewCopy(order, payment, t);
     if (review) return review;
     if (order.paykitRequestState === 'detected' || order.paykitRequestState === 'awaiting_seller_confirmation') {
       const deadline = sellerConfirmsByWithCountdown(
         order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt,
         nowMs,
+        t,
+        locale,
       );
       if (bitcoinConfirmationExists(order, payment)) {
-        return deadline === PAYMENT_SEEN_LABEL
-          ? PAYMENT_CONFIRMED_ON_CHAIN_COPY
-          : `${PAYMENT_CONFIRMED_ON_CHAIN_COPY} ${deadline}`;
+        return !formatHoldDeadline(order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt, locale)
+          ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
+          : `${t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY} ${deadline}`;
       }
       return deadline;
     }
     if (bitcoinPaymentHasBeenSeen(order, payment)) {
       const paid = bitcoinPaidConfirmation(order, payment);
-      if (paid) return bitcoinPaidConfirmationCopy(paid);
-      return bitcoinConfirmationExists(order, payment) ? PAYMENT_CONFIRMED_ON_CHAIN_COPY : PAYMENT_SEEN_LABEL;
+      if (paid) return bitcoinPaidConfirmationCopy(paid, t);
+      return bitcoinConfirmationExists(order, payment)
+        ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
+        : (t?.('seen') ?? PAYMENT_SEEN_LABEL);
     }
   }
-  if (order.paymentMethod) return reservedWhileYouPayCopy(buyerPayByDeadline(order), nowMs);
-  return buyerCheckoutStateLabel(order);
+  const label = buyerCheckoutBadgeLabel(order, payment, t);
+  const remaining = order.paymentMethod ? formatRemainingMmSs(buyerPayByDeadline(order), nowMs) : null;
+  return remaining ? `${label} · ${remaining}` : label;
 }
 
-export function buyerCheckoutBadgeLabel(order: BitcoinStatusOrder, payment: BitcoinStatusPayment = null): string {
-  if (bitcoinPaymentHasBeenSeen(order, payment)) return PAYMENT_SEEN_LABEL;
-  return buyerCheckoutStateLabel(order);
+export function buyerCheckoutBadgeLabel(
+  order: BitcoinStatusOrder,
+  payment: BitcoinStatusPayment = null,
+  t?: BitcoinText,
+): string {
+  if (bitcoinPaymentHasBeenSeen(order, payment)) return t?.('seen') ?? PAYMENT_SEEN_LABEL;
+  return t?.(order.paymentMethod ? 'reserved' : 'inProgress') ?? buyerCheckoutStateLabel(order);
 }
 
 /** Wallet instructions only while the request is still unpaid. */
 export function buyerBitcoinWalletCopy(
   order: BitcoinStatusOrder,
   payment: BitcoinStatusPayment,
+  t?: BitcoinText,
 ):
   | { kind: 'pay'; text: string }
   | { kind: 'seen'; text: string }
   | { kind: 'review'; text: string }
   | { kind: 'refund'; text: string } {
-  const review = buyerBitcoinReviewCopy(order, payment);
+  const review = buyerBitcoinReviewCopy(order, payment, t);
   if (review) {
     return payment?.reviewReason === 'refund_required'
       ? { kind: 'refund', text: review }
@@ -566,29 +612,34 @@ export function buyerBitcoinWalletCopy(
     return {
       kind: 'seen',
       text: bitcoinConfirmationExists(order, payment)
-        ? PAYMENT_CONFIRMED_WAITING_SELLER_COPY
-        : PAYMENT_SEEN_WAITING_COPY,
+        ? (t?.('waitSellerChain') ?? PAYMENT_CONFIRMED_WAITING_SELLER_COPY)
+        : (t?.('waitSeen') ?? PAYMENT_SEEN_WAITING_COPY),
     };
   }
   if (bitcoinPaymentHasBeenSeen(order, payment)) {
     const paid = bitcoinPaidConfirmation(order, payment);
-    if (paid) return { kind: 'seen', text: bitcoinPaidConfirmationCopy(paid) };
+    if (paid) return { kind: 'seen', text: bitcoinPaidConfirmationCopy(paid, t) };
     return {
       kind: 'seen',
-      text: bitcoinConfirmationExists(order, payment) ? PAYMENT_CONFIRMED_ON_CHAIN_COPY : PAYMENT_SEEN_WAITING_COPY,
+      text: bitcoinConfirmationExists(order, payment)
+        ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
+        : (t?.('waitSeen') ?? PAYMENT_SEEN_WAITING_COPY),
     };
   }
   return {
     kind: 'pay',
-    text: order.paykitDeliveryState === 'delivered' ? BITCOIN_WALLET_SENT_COPY : BITCOIN_WALLET_WAITING_COPY,
+    text:
+      order.paykitDeliveryState === 'delivered'
+        ? (t?.('sent') ?? BITCOIN_WALLET_SENT_COPY)
+        : (t?.('walletWait') ?? BITCOIN_WALLET_WAITING_COPY),
   };
 }
 
-export function sellerBitcoinConfirmPrompt(order: BitcoinStatusOrder): string {
+export function sellerBitcoinConfirmPrompt(order: BitcoinStatusOrder, t?: BitcoinText, locale?: string): string {
   const payable = payableMoney(order);
-  return payable
-    ? `Confirm you received ${formatBitcoinAwareMoney(payable)}`
-    : 'Confirm you received this Bitcoin payment';
+  if (!payable) return t?.('confirmBitcoin') ?? 'Confirm you received this Bitcoin payment';
+  const amount = formatBitcoinAwareMoney(payable, locale);
+  return t?.('confirmAmount', { amount }) ?? `Confirm you received ${amount}`;
 }
 
 export function sellerBitcoinDecision(

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import type { OrderPushRow, StorePushOverview } from '@/application/connectors/connectors';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -46,6 +47,10 @@ const RETRY_REFUSALS: Readonly<Record<string, string>> = {
  * and for a viewer who cannot sell in this store, which never asks.
  */
 export function useConnectorPushStatus() {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const syncText = useTranslations('StoreSync');
+  const ui = useTranslations('useConnectorPushStatus');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const enabled =
@@ -114,16 +119,15 @@ export function useConnectorPushStatus() {
             }
           : current,
       );
-      toast({ description: 'Sending this order to your store again.' });
+      toast({ description: ui('sendingThisOrderToYourStoreAgain') });
       return true;
     } catch (error) {
       const reason = connectorRefusalReason(error);
       toast({
         variant: 'error',
-        title: 'Could not retry',
+        title: ui('couldNotRetry'),
         description:
-          (reason && RETRY_REFUSALS[reason]) ??
-          connectorErrorMessage(error, 'The order was not sent again. Try again in a moment.'),
+          (reason && RETRY_REFUSALS[reason]) ?? connectorErrorMessage(error, errorText('orderNotResent'), refusalText),
       });
       return false;
     } finally {
@@ -141,8 +145,8 @@ export function useConnectorPushStatus() {
     } catch (error) {
       toast({
         variant: 'error',
-        title: 'Could not dismiss',
-        description: connectorErrorMessage(error, 'Try again in a moment.'),
+        title: ui('couldNotDismiss'),
+        description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
       });
       return false;
     }

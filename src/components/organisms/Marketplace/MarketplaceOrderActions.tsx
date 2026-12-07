@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLocale, useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
 import type { AwaitingReleaseReview } from '@/application/commerce/commerce';
 import { Button } from '@/atoms/Button/Button';
@@ -9,26 +10,24 @@ import { Checkbox } from '@/atoms/Checkbox/Checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
 import { trustedMarketplaceAttestorAt } from '@/config/commerce';
-import { REVIEW_PENDING_COPY, REVIEW_REMOVAL_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplaceOrderAction } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction';
 import type { MarketplaceOrderActionData } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 import {
   buyerReviewFormValues,
-  majorToMinor,
   paypalRefundedMinor,
 } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 import { usePickupOrderActions } from '@/hooks/usePickupOrderActions/usePickupOrderActions';
 import { reviewAttestationIssuedAt } from '@/libs/commerce/attestation';
-import { bitcoinRefundReceivedNote, orderRefundEntry, orderReturnEntry } from '@/libs/commerce/bitcoin-payment-code';
+import { bitcoinRefundReceivedSats, orderRefundEntry, orderReturnEntry } from '@/libs/commerce/bitcoin-payment-code';
 import { OTHER_CARRIER_ID } from '@/libs/commerce/carriers';
-import { DIGITAL_ORDER_COPY, DIGITAL_SELLER_COPY, isInstantDigitalDeliveryKind } from '@/libs/commerce/digital';
+import { isInstantDigitalDeliveryKind } from '@/libs/commerce/digital';
 import { formatCommerceMoney } from '@/libs/commerce/format';
-import { ORDER_RETURN_COPY, orderReturnClosure } from '@/libs/commerce/order-returns';
+import { orderReturnClosure } from '@/libs/commerce/order-returns';
 import {
   buyerSellerRatings,
-  formatReviewDate,
   orderReviewListings,
+  pendingReviewMessage,
   reviewListingAggregateId,
   reviewsOfReviewer,
   reviewWindowClosesAtMs,
@@ -42,8 +41,8 @@ import {
 } from '@/libs/commerce/paykit-rail';
 import { formatUsdt } from '@/libs/commerce/payment-options';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
-import { isUsdtFulfilmentBlocked, PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
-import { formatUsdtRefundAmount, isUsdtRefundOrder, USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { isUsdtFulfilmentBlocked } from '@/libs/commerce/usdt-buyer-status';
+import { formatUsdtRefundAmount, isUsdtRefundOrder } from '@/libs/commerce/usdt-refund';
 import { cn } from '@/libs/utils/utils';
 import type { CommerceReviewModelSchema } from '@/models/commerce/commerce.schema';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
@@ -59,11 +58,10 @@ import { MarketplaceReviewFields } from '@/organisms/Marketplace/MarketplaceRevi
 import { MarketplaceReviewRemovalCheck } from '@/organisms/Marketplace/MarketplaceReviewRemovalCheck';
 import { MarketplaceShippingLabelDialog } from '@/organisms/Marketplace/MarketplaceShippingLabelDialog';
 import { MarketplaceTrackingDialog } from '@/organisms/Marketplace/MarketplaceTrackingDialog';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 
 // Paykit cannot withdraw a request Bitkit already shows, so it stays payable after the cancel.
-const PAYKIT_CANCEL_UNPAID_REQUEST_COPY =
-  "The payment request may stay in Bitkit after you cancel. Don't pay it: a late payment still buys the item if it's available, otherwise the seller must refund it.";
 
 export function MarketplaceOrderActions({
   order,
@@ -95,6 +93,11 @@ export function MarketplaceOrderActions({
   /** Reloads the timeline after a pickup-path command (the same refetch `actOnOrder` performs). */
   onChanged?: () => Promise<void> | void;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceOrderActions');
+  const refundAddress = useTranslations('MarketplaceUsdtRefundAddress');
+  const flow = useTranslations('CommerceFlow');
   const reloadOrders = onChanged ?? (() => undefined);
   const [open, setOpen] = useState(false);
   // Read once per mount (render must stay pure, so the clock is sampled in an
@@ -233,7 +236,7 @@ export function MarketplaceOrderActions({
   const refundedMinor = paypalRefundedMinor(order);
   const refundEntry = orderRefundEntry(order);
   const returnEntry = orderReturnEntry(order);
-  const bitcoinReceivedNote = bitcoinRefundReceivedNote(order);
+  const bitcoinReceived = bitcoinRefundReceivedSats(order);
   const isPaypal = order.paymentMethod === 'paypal';
   const isUsdt = isUsdtRefundOrder(order);
   // A USDT refund goes to the address the buyer confirmed; the service refuses
@@ -241,25 +244,25 @@ export function MarketplaceOrderActions({
   const usdtRefundAddress = isUsdt ? (order.refundDestination?.address ?? null) : null;
   const awaitingUsdtRefundAddress = isUsdt && canRecordRefund && usdtRefundAddress === null;
   const refundAmountValue = useWatch({ control: action.form.control, name: 'amount' });
+  const refundAmountMinor =
+    isUsdt && actionType === 'refund' ? parseMajorAmountToMinor(refundAmountValue, refundEntry.exponent) : null;
   const usdtRefundAmount =
-    isUsdt &&
-    actionType === 'refund' &&
-    new RegExp(`^\\d+(?:\\.\\d{1,${Math.max(refundEntry.exponent, 1)}})?$`).test(refundAmountValue)
-      ? formatUsdtRefundAmount(order, majorToMinor(refundAmountValue, refundEntry.exponent))
-      : null;
-  const amountLabel = `Amount (${(actionType === 'refund' ? refundEntry : returnEntry).unitLabel})`;
+    refundAmountMinor === null ? null : formatUsdtRefundAmount(order, refundAmountMinor, { locale: displayLocale });
+  const amountLabel = ui('amountUnitlabel', {
+    unitLabel: String((actionType === 'refund' ? refundEntry : returnEntry).unitLabel),
+  });
   const refundedMoney =
     refundEntry.unitLabel === '₿'
-      ? formatBitcoinAmount(refundedMinor)
+      ? formatBitcoinAmount(refundedMinor, displayLocale)
       : refundEntry.unitLabel === 'USDT'
-        ? formatUsdt(refundedMinor)
-        : formatCommerceMoney({ ...order.total, amountMinor: refundedMinor });
+        ? formatUsdt(refundedMinor, { locale: displayLocale })
+        : formatCommerceMoney({ ...order.total, amountMinor: refundedMinor }, displayLocale);
   const refundCapMoney =
     refundEntry.unitLabel === '₿'
-      ? formatBitcoinAmount(refundEntry.amountMinor)
+      ? formatBitcoinAmount(refundEntry.amountMinor, displayLocale)
       : refundEntry.unitLabel === 'USDT'
-        ? formatUsdt(refundEntry.amountMinor)
-        : formatCommerceMoney({ ...order.total, amountMinor: refundEntry.amountMinor });
+        ? formatUsdt(refundEntry.amountMinor, { locale: displayLocale })
+        : formatCommerceMoney({ ...order.total, amountMinor: refundEntry.amountMinor }, displayLocale);
   const canReveal =
     isBuyer &&
     isPickup &&
@@ -277,13 +280,13 @@ export function MarketplaceOrderActions({
       if (outcome === 'cancelled') {
         // An unpaid pickup checkout reads like a shipping one (#348).
         toast({
-          title: order.state === 'pending_payment' ? 'Checkout cancelled' : 'Order cancelled',
+          title: order.state === 'pending_payment' ? ui('checkoutCancelled') : ui('orderCancelled'),
         });
         setOpen(false);
       } else if (outcome === 'cancel_requested') {
         toast({
           variant: 'info',
-          title: 'Cancellation requested',
+          title: ui('cancellationRequested'),
         });
         setOpen(false);
       }
@@ -291,14 +294,14 @@ export function MarketplaceOrderActions({
     }
     if (await action.submit()) {
       if (actionType === 'refund' && isDigital) {
-        toast({ variant: 'info', title: DIGITAL_SELLER_COPY.refundNote });
+        toast({ variant: 'info', title: productText('refundRecordedTheBuyerCanNoLongerDownloadAn') });
       }
       if (actionType === 'cancel') {
         // An unpaid checkout is cancelled at once; a paid order waits for the seller (#348).
         toast(
           order.state === 'pending_payment'
-            ? { title: 'Checkout cancelled' }
-            : { variant: 'info', title: 'Cancellation requested' },
+            ? { title: ui('checkoutCancelled') }
+            : { variant: 'info', title: ui('cancellationRequested') },
         );
       }
       setOpen(false);
@@ -339,7 +342,7 @@ export function MarketplaceOrderActions({
               setHandoverOpen(true);
             }}
           >
-            Confirm handover
+            {ui('confirmHandover')}
           </Button>
         )}
         {!isBuyer && isPickup && order.state === 'paid' && (
@@ -350,7 +353,7 @@ export function MarketplaceOrderActions({
             disabled={pickup.isActing || fulfilmentBlocked}
             onClick={() => void pickup.markReady()}
           >
-            Mark ready for pickup
+            {ui('markReadyForPickup')}
           </Button>
         )}
         {/* Pickup orders never ship: no tracking, no label (§A6). */}
@@ -362,7 +365,7 @@ export function MarketplaceOrderActions({
               disabled={fulfilmentBlocked}
               onClick={() => begin('ship')}
             >
-              Mark shipped
+              {ui('markShipped')}
             </Button>
             <MarketplaceShippingLabelDialog order={order} actOnOrder={actOnOrder} />
           </>
@@ -384,12 +387,12 @@ export function MarketplaceOrderActions({
             className="rounded-full sm:order-last"
             onClick={() => void actOnOrder(order, 'fulfillment.confirm_delivery', {})}
           >
-            Confirm delivery
+            {ui('confirmDelivery')}
           </Button>
         )}
         {returnable && returnClosure === null && (
           <Button size="default" variant="secondary" className="rounded-full" onClick={() => begin('return')}>
-            Request return
+            {ui('requestReturn')}
           </Button>
         )}
         {!isBuyer && order.state === 'cancel_requested' && (
@@ -398,7 +401,7 @@ export function MarketplaceOrderActions({
             className="rounded-full sm:order-last"
             onClick={() => void actOnOrder(order, 'order.cancel_approve', {})}
           >
-            Approve cancellation
+            {ui('approveCancellation')}
           </Button>
         )}
         {!isBuyer && order.state === 'return_requested' && (
@@ -407,7 +410,7 @@ export function MarketplaceOrderActions({
             className="rounded-full sm:order-last"
             onClick={() => void actOnOrder(order, 'return.approve', {})}
           >
-            Approve return
+            {ui('approveReturn')}
           </Button>
         )}
         {!isBuyer && order.state === 'return_approved' && (
@@ -416,7 +419,7 @@ export function MarketplaceOrderActions({
             className="rounded-full sm:order-last"
             onClick={() => void actOnOrder(order, 'return.receive', {})}
           >
-            Mark return received
+            {ui('markReturnReceived')}
           </Button>
         )}
         {canRecordRefund && (
@@ -426,7 +429,7 @@ export function MarketplaceOrderActions({
             disabled={awaitingUsdtRefundAddress}
             onClick={() => begin('refund')}
           >
-            Record refund
+            {ui('recordRefund')}
           </Button>
         )}
         {reviewable && ownReview === undefined && (
@@ -436,7 +439,7 @@ export function MarketplaceOrderActions({
             className="rounded-full"
             onClick={() => begin('review', perItemReview ? buyerReviewFormValues(order, 'review') : undefined)}
           >
-            Leave review
+            {ui('leaveReview')}
           </Button>
         )}
         {canReviewMoreItems && (
@@ -446,7 +449,7 @@ export function MarketplaceOrderActions({
             className="rounded-full"
             onClick={() => begin('review', buyerReviewFormValues(order, 'review'))}
           >
-            Review more items
+            {ui('reviewMoreItems')}
           </Button>
         )}
         {canEditReview && ownReview && isOwnReviewEditable && (
@@ -463,7 +466,7 @@ export function MarketplaceOrderActions({
               )
             }
           >
-            Edit review
+            {ui('editReview')}
           </Button>
         )}
         {messageAction}
@@ -476,7 +479,7 @@ export function MarketplaceOrderActions({
             className={cn('rounded-full sm:order-first', cancelFullWidth && 'w-full')}
             onClick={() => begin('cancel')}
           >
-            {order.state === 'pending_payment' ? 'Cancel checkout' : 'Cancel order'}
+            {order.state === 'pending_payment' ? ui('cancelCheckout') : ui('cancelOrder')}
           </Button>
         )}
       </div>
@@ -485,7 +488,7 @@ export function MarketplaceOrderActions({
         !isDigital &&
         (isPickup ? ['paid', 'ready_for_pickup'] : ['paid', 'processing']).includes(order.state) && (
           <p className="mt-2 text-xs text-muted-foreground" data-testid="usdt-payment-not-final">
-            {PAYMENT_NOT_FINAL_COPY}
+            {productText('waitToShipThisUsdtPaymentIsnTFinal')}
           </p>
         )}
       {!isBuyer &&
@@ -495,42 +498,44 @@ export function MarketplaceOrderActions({
           (line) => line.digitalKind !== undefined && isInstantDigitalDeliveryKind(line.digitalKind),
         ) && (
           <p className="mt-2 text-xs text-muted-foreground" data-testid="digital-opened-stay-sold">
-            {DIGITAL_SELLER_COPY.openedStaySold}
+            {productText('openedFilesStayCountedAsSold')}
           </p>
         )}
       {isBuyer && isDigital && ['delivered', 'completed'].includes(order.state) && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="digital-no-return-note">
-          {DIGITAL_ORDER_COPY.noReturn}
+          {productText('digitalPurchasesCanTBeReturnedMessageTheSeller')}
         </p>
       )}
       {returnable && returnClosure !== null && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="return-closed-note">
-          {returnClosure === 'final_sale' ? ORDER_RETURN_COPY.finalSale : ORDER_RETURN_COPY.windowClosed}
+          {returnClosure === 'final_sale'
+            ? productText('finalSaleTheSellerDoesnTAcceptReturnsOn')
+            : productText('theReturnWindowForThisOrderHasClosed')}
         </p>
       )}
       {!isBuyer && order.state === 'return_approved' && order.fulfillment === 'pickup' && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="mark-return-received-hint">
-          Press when the buyer has brought it back
+          {ui('pressWhenTheBuyerHasBroughtItBack')}
         </p>
       )}
       {awaitingUsdtRefundAddress && !unverifiedUpstreamPayment && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="usdt-refund-address-hint">
-          {USDT_REFUND_COPY.sellerWaiting}
+          {productText('askTheBuyerToConfirmARefundAddressFirst')}
         </p>
       )}
       {canRecordRefund && isPaypal && refundedMinor === 0 && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="paypal-refund-hint">
-          Refund the buyer in PayPal first, then record it here
+          {ui('refundTheBuyerInPaypalFirstThenRecord')}
         </p>
       )}
       {canRecordRefund && isPaypal && refundedMinor > 0 && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="paypal-partial-refund-hint">
-          PayPal refunded {refundedMoney} of {refundCapMoney}. Record the rest to close this order.
+          {ui('paypalPartialRefund', { refunded: refundedMoney, total: refundCapMoney })}
         </p>
       )}
       {canRecordRefund && !isPaypal && refundedMinor > 0 && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="partial-refund-hint">
-          Recorded {refundedMoney} of {refundCapMoney}. Record the rest to close this order.
+          {ui('recordedPartialRefund', { refunded: refundedMoney, total: refundCapMoney })}
         </p>
       )}
 
@@ -538,9 +543,14 @@ export function MarketplaceOrderActions({
         <div className="mt-2 grid gap-1 text-xs text-muted-foreground" data-testid="own-review-status">
           {awaitingRelease !== null && !allOwnReviewsRemoved && (
             <p data-testid="own-review-pending">
-              {REVIEW_PENDING_COPY.publishesWhen(
+              {pendingReviewMessage(
                 isBuyer ? 'buyer' : 'seller',
-                awaitingRelease.releaseAt === null ? null : formatReviewDate(awaitingRelease.releaseAt),
+                awaitingRelease.releaseAt,
+                {
+                  locale: displayLocale,
+                  text: flow,
+                },
+                'status',
               )}
             </p>
           )}
@@ -561,7 +571,9 @@ export function MarketplaceOrderActions({
                 <div key={aggregateId ?? review.createdAt}>
                   <p>
                     {ownReviews.length > 1 && listing ? `${listing.title}: ` : ''}
-                    {review.publicRemoved === true ? REVIEW_REMOVAL_COPY.removedStatus : reviewRecordStatus(record)}
+                    {review.publicRemoved === true
+                      ? productText('youWithdrewYourReviewYourOrderStillShowsThat')
+                      : reviewRecordStatus(record, ui)}
                   </p>
                   {listing && (review.publicRemoved === true || pendingRemoval) && (
                     <MarketplaceReviewRemovalCheck
@@ -587,66 +599,65 @@ export function MarketplaceOrderActions({
           avoidKeyboard
         >
           <DialogHeader>
-            <DialogTitle>{actionTitle(actionType, order.state)}</DialogTitle>
+            <DialogTitle>{ui(actionTitleKey(actionType, order.state))}</DialogTitle>
           </DialogHeader>
           {actionType === 'cancel' && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              Cancelling moves no money. If you already paid, the refund is arranged with the seller and recorded as
-              external evidence. Cancellation requests may need seller approval before the order is cancelled.
+              {ui('cancellingMovesNoMoneyIfYouAlreadyPaid')}
             </Typography>
           )}
           {isUnpaidCancellation && paykitCheckoutCancellable(order) && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="paykit-cancel-unpaid-request">
-              {PAYKIT_CANCEL_UNPAID_REQUEST_COPY}
+              {productText('thePaymentRequestMayStayInBitkitAfterYou')}
             </Typography>
           )}
           {['cancel', 'return'].includes(actionType) && (
             <ControlledTextareaField
               name="reason"
               control={action.form.control}
-              label="Reason"
-              placeholder="Describe what happened"
+              label={ui('reason')}
+              placeholder={ui('describeWhatHappened')}
             />
           )}
           {actionType === 'ship' && (
             <>
               <MarketplaceCarrierSelect control={action.form.control} name="carrierChoice" id="ship-carrier-select" />
               {carrierChoice === OTHER_CARRIER_ID && (
-                <ControlledInputField name="carrier" control={action.form.control} label="Carrier name" />
+                <ControlledInputField name="carrier" control={action.form.control} label={ui('carrierName')} />
               )}
               <ControlledInputField
                 name="trackingNumber"
                 control={action.form.control}
-                label="Tracking number (optional)"
+                label={ui('trackingNumberOptional')}
               />
             </>
           )}
           {actionType === 'refund' && isPaypal && refundedMinor > 0 && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-paypal-already">
-              PayPal already refunded {refundedMoney}. Enter what you refunded outside PayPal, or 0 to close the order
-              at the PayPal amount.
+              {ui('alreadyRefundedOnPaypal', { refunded: refundedMoney })}
             </Typography>
           )}
           {actionType === 'refund' && <MarketplaceBitcoinAmountBreakdown order={order} />}
-          {actionType === 'refund' && bitcoinReceivedNote && (
+          {actionType === 'refund' && bitcoinReceived !== null && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-bitcoin-received">
-              {bitcoinReceivedNote}
+              {ui('bitcoinReceived', { amount: formatBitcoinAmount(bitcoinReceived, displayLocale) })}
             </Typography>
           )}
           {(actionType === 'return' || (actionType === 'refund' && (refundedMinor === 0 || !isPaypal))) && (
-            <ControlledInputField name="amount" control={action.form.control} label={amountLabel} />
+            <ControlledInputField decimal name="amount" control={action.form.control} label={amountLabel} />
           )}
           {actionType === 'refund' && isPaypal && refundedMinor > 0 && (
             <ControlledInputField
+              decimal
               name="amount"
               control={action.form.control}
-              label={`Refunded outside PayPal (${order.total.currency})`}
+              label={ui('refundedOutsidePaypalCurrency', { currency: String(order.total.currency) })}
             />
           )}
           {actionType === 'refund' && usdtRefundAddress && (
             <div className="grid gap-1" data-testid="refund-usdt-destination">
               <Typography as="p" className="text-sm text-muted-foreground">
-                {USDT_REFUND_COPY.recordHint}
+                {productText('sendTheRefundFromBitkitToThisAddressFirst')}
               </Typography>
               <Typography as="p" className="font-mono text-sm break-all" data-sentry-mask>
                 {usdtRefundAddress}
@@ -654,11 +665,11 @@ export function MarketplaceOrderActions({
               <ArbiscanLookupLink kind="address" value={usdtRefundAddress} />
               {usdtRefundAmount && (
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  Amount to send: {usdtRefundAmount}
+                  {ui('usdtAmountToSend', { amount: usdtRefundAmount })}
                 </Typography>
               )}
               <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-usdt-fee-hint">
-                {USDT_REFUND_COPY.feeHint}
+                {productText('bitkitCanTakeTheNetworkFeeInUsdtKeep')}
               </Typography>
             </div>
           )}
@@ -666,8 +677,8 @@ export function MarketplaceOrderActions({
             <ControlledInputField
               name="transactionId"
               control={action.form.control}
-              label={externalRefundReferenceLabel(observedPaymentRail(order) ?? order.paymentMethod)}
-              placeholder={isUsdt ? '0x…' : undefined}
+              label={refundAddress(externalRefundReferenceLabelKey(observedPaymentRail(order) ?? order.paymentMethod))}
+              placeholder={isUsdt ? ui('0x') : undefined}
             />
           )}
           {['review', 'review_edit'].includes(actionType) && (
@@ -676,7 +687,7 @@ export function MarketplaceOrderActions({
                 <MarketplaceReviewFields
                   form={action.form}
                   showSellerRatings={actionType === 'review_edit' || !sellerRatingsGiven}
-                  sellerRatingsNote="Your shipping and communication ratings for the seller stay as you gave them."
+                  sellerRatingsNote={ui('sellerRatingsUnchanged')}
                 />
               ) : (
                 <>
@@ -685,15 +696,15 @@ export function MarketplaceOrderActions({
                     control={action.form.control}
                     render={({ field }) => <MarketplaceStarRatingInput value={field.value} onChange={field.onChange} />}
                   />
-                  <ControlledTextareaField name="text" control={action.form.control} label="Review" />
+                  <ControlledTextareaField name="text" control={action.form.control} label={ui('review')} />
                 </>
               )}
               <p className="text-xs text-muted-foreground" data-testid="review-disclosure">
                 {isBuyer
                   ? perItemReview
-                    ? `${REVIEW_DISCLOSURE_COPY.buyer} ${REVIEW_DISCLOSURE_COPY.buyerPriceRange}`
-                    : REVIEW_DISCLOSURE_COPY.buyer
-                  : REVIEW_DISCLOSURE_COPY.seller}
+                    ? ui('buyerReviewWithPriceRanges')
+                    : productText('yourReviewIsPublicTiedToYourPubkyAnd')
+                  : productText('yourReviewIsPublicTiedToYourPubkyAnd2')}
               </p>
             </>
           )}
@@ -705,17 +716,14 @@ export function MarketplaceOrderActions({
                 <Checkbox
                   checked={field.value}
                   onCheckedChange={(checked) => field.onChange(checked === true)}
-                  label="Include an approximate price range"
-                  description="Your review's purchase attestation will carry a coarse order-of-magnitude band (never the exact amount), and it becomes public with your review. This seller has allowed it; it is included only if you opt in too."
+                  label={ui('includeAnApproximatePriceRange')}
+                  description={ui('yourReviewSPurchaseAttestationWillCarryA')}
                 />
               )}
             />
           )}
           {actionType === 'review' && isBuyer && sellerBandConsent === false && (
-            <p className="text-xs text-muted-foreground">
-              This seller has not enabled price-range sharing, so your review&apos;s attestation will not carry an
-              amount band.
-            </p>
+            <p className="text-xs text-muted-foreground">{ui('thisSellerHasNotEnabledPriceRangeSharing')}</p>
           )}
           {action.form.formState.errors.root?.message && (
             <Typography as="p" role="alert" className="text-sm text-destructive" data-testid="order-action-unsent">
@@ -724,14 +732,14 @@ export function MarketplaceOrderActions({
           )}
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-              Cancel
+              {ui('cancel')}
             </Button>
             <Button
               className="rounded-full"
               onClick={submit}
               disabled={isPickup && actionType === 'cancel' && pickup.isActing}
             >
-              Confirm
+              {ui('confirm')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -744,27 +752,24 @@ export function MarketplaceOrderActions({
       <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
         <DialogContent className="w-full max-w-lg border-border bg-popover" centered avoidKeyboard>
           <DialogHeader>
-            <DialogTitle>Confirm the handover</DialogTitle>
+            <DialogTitle>{ui('confirmTheHandover')}</DialogTitle>
           </DialogHeader>
           {termsBlocked ? (
             <Typography as="p" role="alert" className="text-sm text-muted-foreground">
-              You changed the pickup terms after this order was paid. Until the buyer has seen the change, only the
-              buyer can confirm the handover — this keeps their instant-cancel exit open.
+              {ui('youChangedThePickupTermsAfterThisOrder')}
             </Typography>
           ) : (
             <Typography as="p" className="text-sm text-muted-foreground">
-              {isBuyer
-                ? 'Only confirm once the item is in your hands.'
-                : 'Confirm only once the buyer has left with the item. A handover you confirm yourself counts toward your reputation only once the order completes without a dispute — the buyer\u2019s confirm counts right away.'}
+              {isBuyer ? ui('onlyConfirmOnceTheItemIsInYour') : ui('confirmOnlyOnceTheBuyerHasLeftWith')}
             </Typography>
           )}
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={() => setHandoverOpen(false)}>
-              {termsBlocked ? 'Close' : 'Not yet'}
+              {termsBlocked ? ui('close') : ui('notYet')}
             </Button>
             {!termsBlocked && (
               <Button className="rounded-full" disabled={pickup.isActing} onClick={() => void confirmHandover()}>
-                Confirm handover
+                {ui('confirmHandover')}
               </Button>
             )}
           </DialogFooter>
@@ -774,12 +779,6 @@ export function MarketplaceOrderActions({
   );
 }
 
-const REVIEW_DISCLOSURE_COPY = {
-  buyer: 'Your review is public, tied to your Pubky, and shows you bought this item.',
-  buyerPriceRange: 'The price range of each item you review becomes public too.',
-  seller: 'Your review is public, tied to your Pubky, and shows this buyer ordered from you.',
-} as const;
-
 /**
  * The truthful publication/verification state of the user's own review.
  * "Verified" means exactly: the published record embeds a purchase
@@ -787,50 +786,53 @@ const REVIEW_DISCLOSURE_COPY = {
  * whose claims bind to this record, and whose issuer is an attestor this
  * client trusts — the same rule as the public review labels.
  */
-function reviewRecordStatus(record: CommerceReviewModelSchema | null): string {
+function reviewRecordStatus(
+  record: CommerceReviewModelSchema | null,
+  text: ReturnType<typeof useTranslations>,
+): string {
   if (record === null) {
-    return 'Your review is saved. Its publication status will appear shortly.';
+    return text('reviewSaved');
   }
   if (record.sync_status === 'pending') {
-    return 'Your review is saved. Publication is pending and will retry automatically.';
+    return text('reviewPendingPublication');
   }
   if (record.attestation_verified && record.attestation_iss !== null) {
     const attestor = `${record.attestation_iss.slice(0, 8)}…`;
     const issuedAt = reviewAttestationIssuedAt(record.record);
     const trustedAttestor = issuedAt === null ? null : trustedMarketplaceAttestorAt(record.attestation_iss, issuedAt);
     return trustedAttestor !== null
-      ? `Verified purchase · ${trustedAttestor.label} — your published review embeds a purchase attestation signed by attestor ${attestor}.`
-      : `Your published review embeds a valid purchase attestation, but its signer (${attestor}) is not an attestor this app recognizes.`;
+      ? text('reviewVerifiedPurchase', { label: trustedAttestor.label, attestor })
+      : text('reviewUnrecognizedSigner', { attestor });
   }
-  return 'Your review record is published, but its embedded attestation did not verify.';
+  return text('reviewUnverified');
 }
 
-function externalRefundReferenceLabel(paymentMethod: MarketplaceOrder['paymentMethod']): string {
+function externalRefundReferenceLabelKey(paymentMethod: MarketplaceOrder['paymentMethod']) {
   switch (paymentMethod) {
     case 'bitcoin':
-      return 'External Bitcoin transaction reference';
+      return 'bitcoinReference';
     case 'paypal':
-      return 'PayPal refund transaction id';
+      return 'paypalReference';
     case 'usdt':
-      return USDT_REFUND_COPY.referenceLabel;
+      return 'referenceLabel';
     default:
-      return 'External payment reference';
+      return 'externalReference';
   }
 }
 
-function actionTitle(action: MarketplaceOrderActionData['action'], orderState?: string): string {
+function actionTitleKey(action: MarketplaceOrderActionData['action'], orderState: MarketplaceOrder['state']) {
   switch (action) {
     case 'cancel':
-      return orderState === 'pending_payment' ? 'Cancel checkout' : 'Cancel order';
+      return orderState === 'pending_payment' ? 'cancelCheckout' : 'cancelOrder';
     case 'ship':
-      return 'Mark as shipped';
+      return 'shipDialogTitle';
     case 'return':
-      return 'Request a return';
-    case 'refund':
-      return 'Record refund';
+      return 'returnDialogTitle';
     case 'review':
-      return 'Leave a review';
+      return 'reviewDialogTitle';
     case 'review_edit':
-      return 'Edit your review';
+      return 'editReviewDialogTitle';
+    case 'refund':
+      return 'recordRefund';
   }
 }

@@ -21,7 +21,7 @@ import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
-setupFixedDateLocale();
+setupFixedDateLocale('en-US');
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 'b'.repeat(52) }));
 const methodPayment = vi.hoisted(() => ({
@@ -152,7 +152,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     const { order, payment } = createUsdtOrderFixture('awaiting', { createdAt: '2026-08-20T20:46:00.000Z' });
     renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by 20 Aug 2026, 21:00.');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
     expect(screen.getByTestId('usdt-finality-note')).toHaveTextContent(
       'The seller ships once Arbitrum finalizes your payment, usually in about 15–20 minutes.',
     );
@@ -166,7 +166,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     });
     renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by 20 Aug 2026, 21:15.');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
     expect(screen.getByTestId('usdt-accept-by')).not.toHaveTextContent(/minutes/);
   });
 

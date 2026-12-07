@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { TagKind } from '@/application/tag/tag.types';
 import { PostController } from '@/controllers/post/post';
 import { TagController } from '@/controllers/tag/tag';
@@ -24,6 +25,7 @@ import type { UsePostTagsOptions, UsePostTagsResult } from './usePostTags.types'
  * writes are reverted back out of IndexedDB.
  */
 export function usePostTags(postId: string | null | undefined, options: UsePostTagsOptions = {}): UsePostTagsResult {
+  const ui = useTranslations('usePostTags');
   const { viewerId: customViewerId } = options;
 
   // selectCurrentUserPubky() throws an error when user is not authenticated;
@@ -234,12 +236,12 @@ export function usePostTags(postId: string | null | undefined, options: UsePostT
     } catch {
       toast({
         variant: 'error',
-        description: 'Could not load more tags',
+        description: ui('couldNotLoadMoreTags'),
       });
     } finally {
       setIsLoadingMore(false);
     }
-  }, [postId, isLoadingMore, hasMore, viewerId]);
+  }, [postId, isLoadingMore, hasMore, viewerId, ui]);
 
   const handleTagAdd = useCallback(
     async (tagString: string): Promise<{ success: boolean; error?: string }> => {
@@ -275,18 +277,18 @@ export function usePostTags(postId: string | null | undefined, options: UsePostT
         setRecentlyAddedLabels((prev) => new Map(prev).set(labelLower, counter));
 
         toast({
-          title: `Tag added: ${label}`,
+          title: ui('tagAddedLabel', { label: String(label) }),
         });
         return { success: true };
       } catch {
         toast({
           variant: 'error',
-          description: `Could not add tag: ${label}`,
+          description: ui('couldNotAddTagLabel', { label: String(label) }),
         });
         return { success: false, error: 'Failed to add tag' };
       }
     },
-    [postId, viewerId, allTags],
+    [postId, viewerId, allTags, ui],
   );
 
   const handleTagToggle = useCallback(
@@ -327,7 +329,7 @@ export function usePostTags(postId: string | null | undefined, options: UsePostT
           });
 
           toast({
-            title: `Tag removed: ${tag.label}`,
+            title: ui('tagRemovedLabel', { label: String(tag.label) }),
           });
           // Removing the tag clears its "recently added" pinning so the natural
           // ordering takes over again if it ever resurfaces.
@@ -352,7 +354,7 @@ export function usePostTags(postId: string | null | undefined, options: UsePostT
           });
 
           toast({
-            title: `Tag added: ${tag.label}`,
+            title: ui('tagAddedLabel', { label: String(tag.label) }),
           });
         }
       } catch {
@@ -366,11 +368,13 @@ export function usePostTags(postId: string | null | undefined, options: UsePostT
         }
         toast({
           variant: 'error',
-          description: userIsTagger ? `Could not remove tag: ${tag.label}` : `Could not add tag: ${tag.label}`,
+          description: userIsTagger
+            ? ui('couldNotRemoveTagLabel', { label: String(tag.label) })
+            : ui('couldNotAddTagLabel', { label: String(tag.label) }),
         });
       }
     },
-    [postId, viewerId, allTags, tagOrder],
+    [postId, viewerId, allTags, tagOrder, ui],
   );
 
   return {

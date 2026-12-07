@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Link } from '@/atoms/Link/Link';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -16,6 +17,7 @@ export function MarketplaceReviewRemovalCheck({
   listingId: string;
   pendingRemoval: boolean;
 }) {
+  const ui = useTranslations('MarketplaceReviewRemovalCheck');
   const [check, setCheck] = useState<RemovalCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [withdrawalFailed, setWithdrawalFailed] = useState(false);
@@ -40,36 +42,31 @@ export function MarketplaceReviewRemovalCheck({
   return (
     <div className="mt-1 grid justify-items-start gap-1">
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void inspect(false)}>
-        Check public copy
+        {ui('checkPublicCopy')}
       </Button>
-      {check?.kind === 'changed' && (
-        <p>A different version is public now. Your earlier removal does not apply to it.</p>
-      )}
-      {check?.kind === 'unknown' && <p>Could not check the public copy. Try again.</p>}
+      {check?.kind === 'changed' && <p>{ui('aDifferentVersionIsPublicNowYourEarlier')}</p>}
+      {check?.kind === 'unknown' && <p>{ui('couldNotCheckThePublicCopyTryAgain')}</p>}
       {check?.kind === 'checked' && (
         <>
           {check.copy === null ? (
-            <p>No public copy of this review was found.</p>
+            <p>{ui('noPublicCopyOfThisReviewWasFound')}</p>
           ) : (
             <div className="grid gap-1 break-all">
-              <p>This review is still on your homeserver.</p>
+              <p>{ui('thisReviewIsStillOnYourHomeserver')}</p>
               <blockquote>{check.copy.text}</blockquote>
-              <p>
-                To remove it, pause edits on your other devices and open this file in your homeserver file manager.
-                Check the review text and purchase attestation before deleting it.
-              </p>
+              <p>{ui('toRemoveItPauseEditsOnYourOther')}</p>
               <code>{check.copy.uri}</code>
               <details>
-                <summary>Purchase attestation</summary>
+                <summary>{ui('purchaseAttestation')}</summary>
                 <code>{check.copy.attestation}</code>
               </details>
-              <Link href="https://github.com/pubky/pubky-drive#readme">Pubky Drive instructions</Link>
+              <Link href="https://github.com/pubky/pubky-drive#readme">{ui('pubkyDriveInstructions')}</Link>
             </div>
           )}
-          {withdrawalFailed && <p>The marketplace could not confirm this version’s withdrawal.</p>}
+          {withdrawalFailed && <p>{ui('theMarketplaceCouldNotConfirmThisVersionS')}</p>}
           {pendingRemoval && !check.withdrawn && (
             <Button size="sm" variant="destructive-soft" disabled={busy} onClick={() => void inspect(true)}>
-              Withdraw this version from the marketplace
+              {ui('withdrawThisVersionFromTheMarketplace')}
             </Button>
           )}
         </>

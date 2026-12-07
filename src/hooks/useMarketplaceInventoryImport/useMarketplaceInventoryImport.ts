@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, useWatch } from 'react-hook-form';
 import type {
   InventoryImportListingProgress,
+  InventoryImportPublishResult,
   InventoryImportUnfinished,
 } from '@/application/commerce/inventory-import';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -14,6 +15,7 @@ import {
   readShippingProfilesNow,
   useMarketplaceShippingProfiles,
 } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { toast } from '@/molecules/Toaster/toast';
 import type {
   InventoryImportDryRunCounts,
@@ -25,7 +27,7 @@ import {
   lossReportToCsv,
   summarizeLossReport,
 } from '@/pipes/commerce/import-loss-report';
-import { gateNotice, type ImportPublishGate, keptLiveLine } from '@/pipes/commerce/import-publish-gate';
+import { gateNoticeKey, type ImportPublishGate } from '@/pipes/commerce/import-publish-gate';
 import { type ImportSettings, missingImportChoices } from '@/pipes/commerce/import-settings';
 import { storeCurrency, type WooStoreCatalog } from '@/pipes/commerce/import-woo-store';
 import { ImportStoreValidators } from '@/pipes/import-store/import-store.validators';
@@ -35,7 +37,7 @@ import {
   IMPORT_SETTINGS_FIELDS,
   type ImportSettingsFormData,
   importSettingsFormDefaults,
-  importSettingsFormSchema,
+  importSettingsSchemaWithPriceError,
   type ImportStoreUrlFormData,
   importStoreUrlFormDefaults,
   importStoreUrlFormSchema,
@@ -44,6 +46,27 @@ import {
 } from './useMarketplaceInventoryImport.types';
 
 const PARSE_FAIL_COPY = 'This file could not be planned. Nothing was published.';
+
+function completionMessage(
+  result: Extract<InventoryImportPublishResult, { status: 'complete' }>,
+  gateText: ReturnType<typeof useTranslations>,
+  importText: ReturnType<typeof useTranslations>,
+) {
+  const note = result.completionNotice;
+  const parts: string[] = [];
+  if (note?.kind === 'conflict') parts.push(importText('thisListingChangedSinceThePlanConfirmOr'));
+  else if (note?.kind === 'mixed') parts.push(importText('someListingsSyncedSomeDidNotResumePublishes'));
+  else if (note && 'count' in note) parts.push(gateText(note.kind, { count: note.count }));
+
+  if (result.paused && result.pausedReason) {
+    parts.push(gateText('paused', { count: result.paused, reason: gateText(`${result.pausedReason}Reason`) }));
+  }
+  if (result.keptLive && result.keptLiveReason) {
+    parts.push(gateText('kept', { count: result.keptLive, action: gateText(`${result.keptLiveReason}Action`) }));
+  }
+  if (result.skippedChanges) parts.push(gateText('skipped', { count: result.skippedChanges }));
+  return parts.length ? parts.join(' ') : result.message;
+}
 
 function downloadText(content: BlobPart, type: string, fileName: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -55,10 +78,16 @@ function downloadText(content: BlobPart, type: string, fileName: string) {
 }
 
 export function useMarketplaceInventoryImport(sellerPubky: string | null) {
+  const ui = useTranslations('useMarketplaceInventoryImport');
+  const validation = useTranslations('Validation');
+  const gateText = useTranslations('ImportGate');
+  const blockText = useTranslations('ListingPublishBlock');
+  const productText = useTranslations('ProductCopy');
+  const importText = useTranslations('MarketplaceInventoryImport');
   const [scene, setScene] = useState<InventoryImportScene>('upload');
   const [step, setStep] = useState(1);
   const [fileName, setFileName] = useState<string | undefined>();
-  const [message, setMessage] = useState<string | undefined>();
+  const [notice, setMessage] = useState<string | Extract<InventoryImportPublishResult, { status: 'complete' }>>();
   const [counts, setCounts] = useState<InventoryImportDryRunCounts | undefined>();
   const [listingCount, setListingCount] = useState<number | undefined>();
   const [manifestId, setManifestId] = useState<string | null>(null);
@@ -83,7 +112,11 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const [publishGate, setPublishGate] = useState<ImportPublishGate | undefined>();
 
   const form = useForm<ImportSettingsFormData>({
-    resolver: zodResolver(importSettingsFormSchema),
+    resolver: useLocalizedFormResolver(
+      importSettingsSchemaWithPriceError((currency, decimals) =>
+        validation('flatShippingPrice', { currency, decimals }),
+      ),
+    ),
     defaultValues: importSettingsFormDefaults,
     mode: 'onChange',
   });
@@ -99,7 +132,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   }, [sellerPubky]);
 
   const storeForm = useForm<ImportStoreUrlFormData>({
-    resolver: zodResolver(importStoreUrlFormSchema),
+    resolver: useLocalizedFormResolver(importStoreUrlFormSchema),
     defaultValues: importStoreUrlFormDefaults,
     mode: 'onSubmit',
   });
@@ -286,7 +319,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     if (!(await form.trigger())) return false;
     const planned = await plan(fileName ?? '');
     if (!planned) {
-      toast({ variant: 'error', description: 'The import could not be planned with these settings.' });
+      toast({ variant: 'error', description: ui('theImportCouldNotBePlannedWithThese') });
     }
     return planned;
   };
@@ -313,7 +346,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       setProgress({ done: result.synced + result.failed, total: result.synced + result.failed });
       setScene(result.mixed ? 'mixed' : 'result');
       setStep(6);
-      setMessage(result.message);
+      setMessage(result);
       setConflictListingId(null);
       return;
     }
@@ -371,7 +404,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     } catch {
       toast({
         variant: 'error',
-        description: 'Photos could not be saved. Resume to load the rest; nothing is published for those listings yet.',
+        description: ui('photosCouldNotBeSavedResumeToLoad'),
       });
       setMessage(
         'Photos are paused after an error. Resume to load the rest; nothing is published for those listings yet.',
@@ -492,11 +525,11 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       if (!result.cleared) {
         toast({
           variant: 'error',
-          description: `${result.failedFiles} photo ${result.failedFiles === 1 ? 'file' : 'files'} could not be removed from your homeserver, so the import was kept. Try Discard again.`,
+          description: ui('photoRemovalFailed', { count: result.failedFiles }),
         });
       }
     } catch {
-      toast({ variant: 'error', description: 'The import could not be discarded. Try again.' });
+      toast({ variant: 'error', description: ui('theImportCouldNotBeDiscardedTryAgain') });
     } finally {
       setBusy(false);
     }
@@ -573,21 +606,23 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   let publishDisabledReason: string | undefined;
   if (format) {
     if (missing.length === 2) {
-      publishDisabledReason = 'Choose a shipping option and where your listings ship from, then apply the settings.';
+      publishDisabledReason = gateText('shippingAndOrigin');
     } else if (missing[0] === 'shipping') {
-      publishDisabledReason = 'Choose a shipping option, then apply the settings.';
+      publishDisabledReason = gateText('shipping');
     } else if (missing[0] === 'countryCode') {
-      publishDisabledReason = 'Choose where your listings ship from, then apply the settings.';
+      publishDisabledReason = gateText('origin');
     } else if (settingsChanged) {
-      publishDisabledReason = 'Apply your changed settings before publishing.';
+      publishDisabledReason = gateText('applySettings');
     }
   }
+
+  const paykitUnavailable = publishGate?.reason === 'paykit-unreachable';
 
   return {
     scene,
     step,
     fileName,
-    message,
+    message: typeof notice === 'string' || !notice ? notice : completionMessage(notice, gateText, importText),
     counts,
     listingCount,
     progress,
@@ -617,11 +652,21 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     publishDisabledReason,
     publishNotice: publishGate?.reason
       ? {
-          ...gateNotice(publishGate.reason, { pausing: publishGate.pausing, keptLive: publishGate.keptLive.length }),
+          title: gateText(gateNoticeKey(publishGate.pausing, publishGate.keptLive.length), {
+            requirement: paykitUnavailable
+              ? productText('paykitIsTemporarilyUnreachableRetrying')
+              : blockText(`${publishGate.reason}Title`),
+          }),
+          body: paykitUnavailable
+            ? productText('yourPaymentSettingsAreUnchangedYouCanKeepPreparing')
+            : blockText(`${publishGate.reason}Body`),
           ...(publishGate.keptLive.length > 0
             ? {
                 keptLive: {
-                  line: keptLiveLine(publishGate.reason),
+                  line: gateText('livePreview', {
+                    count: publishGate.keptLive.length,
+                    action: gateText(`${publishGate.reason}Action`),
+                  }),
                   titles: publishGate.keptLive.slice(0, 5).map((listing) => listing.title),
                   total: publishGate.keptLive.length,
                 },

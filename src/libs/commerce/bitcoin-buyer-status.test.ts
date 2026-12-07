@@ -1,3 +1,4 @@
+import { createTranslator } from 'use-intl/core';
 import { describe, expect, it } from 'vitest';
 import { marketplaceOrderSchema } from '@/core/services/marketplace/marketplace-projections';
 import projectionSamples from '@/libs/commerce/contracts/samples/projections.json';
@@ -50,6 +51,25 @@ const seenOrder = {
 };
 
 describe('bitcoin buyer status', () => {
+  it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
+    'distinguishes observed and confirmed payments in %s',
+    async (locale) => {
+      const { default: messages } = await import(`../../../messages/${locale}.json`);
+      const text = createTranslator({ locale, messages, namespace: 'BitcoinStatus' });
+      const payment = { state: 'manual_review', reviewReason: 'amount_mismatch', confirmations: 0 };
+      const confirmed = { ...payment, confirmations: 1 };
+      expect(buyerCheckoutProgressCopy(seenOrder, payment, NOW, text, locale)).toBe(
+        messages.BitcoinStatus.amountMismatch,
+      );
+      expect(buyerBitcoinWalletCopy(seenOrder, confirmed, text)).toEqual({
+        kind: 'review',
+        text: messages.BitcoinStatus.amountMismatchChain,
+      });
+      expect(bitcoinSeenBadgeLabel(seenOrder, payment, text)).toBe(messages.BitcoinStatus.seen);
+      expect(bitcoinSeenBadgeLabel(seenOrder, confirmed, text)).toBe(messages.BitcoinStatus.chainBadge);
+    },
+  );
+
   it.each(BITCOIN_BUYER_STATUS_TABLE)('$id', (row) => {
     const order = {
       paymentMethod: 'bitcoin' as const,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
 import { createUsdtOrderFixture } from '@/test/fixtures/commerce/usdt-orders';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   CHECKOUT_SUBMIT_LABEL,
   followsBitcoinFlow,
@@ -117,10 +118,13 @@ describe('Paykit copy', () => {
   });
 
   it('labels the single picker entry by asset and wallet, never as a Pay action', () => {
-    expect(paykitPickerLabel(['BTC'])).toEqual({ assets: 'Bitcoin', wallet: 'via Bitkit' });
-    expect(paykitPickerLabel(['USDT', 'BTC'])).toEqual({ assets: 'Bitcoin or USDT', wallet: 'via Bitkit' });
-    expect(paykitPickerLabel(['USDT'])).toEqual({ assets: 'USDT', wallet: 'via Bitkit' });
-    expect(paykitPickerLabel([])).toEqual({ assets: 'Bitcoin', wallet: 'via Bitkit' });
+    expect(paykitPickerLabel(['BTC'], englishCommerceFlow.text)).toEqual({ assets: 'Bitcoin', wallet: 'via Bitkit' });
+    expect(paykitPickerLabel(['USDT', 'BTC'], englishCommerceFlow.text)).toEqual({
+      assets: 'Bitcoin or USDT',
+      wallet: 'via Bitkit',
+    });
+    expect(paykitPickerLabel(['USDT'], englishCommerceFlow.text)).toEqual({ assets: 'USDT', wallet: 'via Bitkit' });
+    expect(paykitPickerLabel([], englishCommerceFlow.text)).toEqual({ assets: 'Bitcoin', wallet: 'via Bitkit' });
   });
 
   it('names the next step on the checkout submit button for each rail', () => {

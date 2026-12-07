@@ -5,8 +5,8 @@ import { generateMetadata as notFoundMetadata } from './not-found';
 import { generateMetadata as offlineMetadata } from './offline/page';
 
 describe('site metadata', () => {
-  it('sets the root browser tab title to Pubky Market', () => {
-    const metadata = generateMetadata();
+  it('sets the root browser tab title to Pubky Market', async () => {
+    const metadata = await generateMetadata();
 
     expect(metadata.title).toBe('Pubky Market');
     expect(metadata.description).toBe(MARKETPLACE_STATIC_SEO.description);
@@ -15,8 +15,8 @@ describe('site metadata', () => {
     expect(metadata.appleWebApp.title).toBe('Pubky Market');
   });
 
-  it('keeps the page name and uses Pubky Market as the site name', () => {
-    expect(notFoundMetadata().title).toBe('Page Not Found - Pubky Market');
-    expect(offlineMetadata().title).toBe('Offline - Pubky Market');
+  it('keeps the page name and uses Pubky Market as the site name', async () => {
+    expect((await notFoundMetadata()).title).toBe('Page Not Found - Pubky Market');
+    expect((await offlineMetadata()).title).toBe('Offline - Pubky Market');
   });
 });

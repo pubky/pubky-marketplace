@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { POST_ROUTES } from '@/app/routes';
@@ -42,6 +43,7 @@ import {
  * without changes to the actual post content.
  */
 export const PostText = memo(function PostText({ content, isArticle, onLinkClick, className }: PostTextProps) {
+  const ui = useTranslations('PostText');
   const pathname = usePathname();
   const onPostPage = pathname.startsWith(POST_ROUTES.POST);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -93,7 +95,7 @@ export const PostText = memo(function PostText({ content, isArticle, onLinkClick
     return (
       <Container data-cy="post-text" overrideDefaults className={cn('wrap-anywhere', className)}>
         <Container overrideDefaults className="rounded-md border border-border bg-muted/30 px-3 py-2">
-          <span className="text-xs text-muted-foreground">Structured data</span>
+          <span className="text-xs text-muted-foreground">{ui('structuredData')}</span>
           <pre className="mt-1 overflow-x-auto font-mono text-sm leading-5 whitespace-pre-wrap text-secondary-foreground">
             {visibleBody}
           </pre>
@@ -102,14 +104,14 @@ export const PostText = memo(function PostText({ content, isArticle, onLinkClick
           <Button
             overrideDefaults
             type="button"
-            aria-label="Show full structured post content"
+            aria-label={ui('showFullStructuredPostContent')}
             className="mt-2 cursor-pointer text-brand transition-colors hover:text-brand/80"
             onClick={(event) => {
               event.stopPropagation();
               setIsExpanded(true);
             }}
           >
-            Show more
+            {ui('showMore')}
           </Button>
         )}
       </Container>
@@ -247,14 +249,14 @@ export const PostText = memo(function PostText({ content, isArticle, onLinkClick
         <Button
           overrideDefaults
           type="button"
-          aria-label="Show full post content"
+          aria-label={ui('showFullPostContent')}
           className="mt-4 cursor-pointer text-brand transition-colors hover:text-brand/80"
           onClick={(event) => {
             event.stopPropagation();
             setIsExpanded(true);
           }}
         >
-          Show more
+          {ui('showMore')}
         </Button>
       )}
     </Container>

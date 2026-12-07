@@ -1,6 +1,7 @@
 'use client';
 
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import type { CommerceDeliveryAddressModelSchema } from '@/models/commerce/commerce.schema';
 import { toast } from '@/molecules/Toaster/toast';
@@ -19,6 +20,7 @@ export function bareDeliveryAddressId(address: CommerceDeliveryAddressModelSchem
  * hook and the checkout command are the only things that ever see them.
  */
 export function useMarketplaceAddressBook() {
+  const ui = useTranslations('useMarketplaceAddressBook');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
 
   const addresses = useLiveQuery(
@@ -44,7 +46,7 @@ export function useMarketplaceAddressBook() {
       });
       return true;
     } catch {
-      toast({ variant: 'error', description: 'The address could not be saved.' });
+      toast({ variant: 'error', description: ui('theAddressCouldNotBeSaved') });
       return false;
     }
   };
@@ -53,7 +55,7 @@ export function useMarketplaceAddressBook() {
     try {
       await CommerceController.commitDeleteDeliveryAddress(bareDeliveryAddressId(address));
     } catch {
-      toast({ variant: 'error', description: 'The address could not be deleted.' });
+      toast({ variant: 'error', description: ui('theAddressCouldNotBeDeleted') });
     }
   };
 
@@ -61,7 +63,7 @@ export function useMarketplaceAddressBook() {
     try {
       await CommerceController.commitSetDefaultDeliveryAddress(bareDeliveryAddressId(address));
     } catch {
-      toast({ variant: 'error', description: 'The default address could not be changed.' });
+      toast({ variant: 'error', description: ui('theDefaultAddressCouldNotBeChanged') });
     }
   };
 

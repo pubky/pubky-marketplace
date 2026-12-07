@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Store,
 } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { APP_ROUTES, getMarketplaceListingRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -49,16 +50,14 @@ import { useMeasurementSystem } from '@/hooks/useMeasurementSystem/useMeasuremen
 import { useRegionAvailability } from '@/hooks/useRegionAvailability/useRegionAvailability';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
 import { useSellerPaymentBadges } from '@/hooks/useSellerPaymentBadges/useSellerPaymentBadges';
-import { CHAT_COPY } from '@/libs/chat/copy';
 import { getAuctionPhase } from '@/libs/commerce/auction-phase';
-import { SOLD_OUT_COPY } from '@/libs/commerce/cart-stock';
 import {
   CHECKOUT_HOLD_COPY,
   findViewerAcceptedOfferHold,
   findViewerPendingHoldOrder,
 } from '@/libs/commerce/checkout-hold';
 import { getMarketplaceCheckoutRoute, getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
-import { DIGITAL_DELIVERY_COPY, digitalDeliveryBadgeLabel } from '@/libs/commerce/digital';
+import { digitalDeliveryBadgeLabel } from '@/libs/commerce/digital';
 import { sellerDeclaration } from '@/libs/commerce/eu-region';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
 import { formatCommerceCondition, formatCommerceMoney } from '@/libs/commerce/format';
@@ -67,7 +66,6 @@ import {
   firstAvailableVariantId,
   isVariantSoldOut,
   listingSoldOutVariantIds,
-  MADE_TO_ORDER_LABEL,
   madeToOrderVariantIds,
   projectionReadsSoldOut,
 } from '@/libs/commerce/listing-variants';
@@ -75,10 +73,10 @@ import {
   commerceListingFulfillmentMethods,
   type CommerceListingRecord,
   commerceListingTakesOffers,
-  type CommerceShippingOption,
   commerceVariantUnitPrice,
 } from '@/libs/commerce/marketplace-records';
 import type { MarketplaceFulfillmentMethod } from '@/libs/commerce/pickup';
+import { formatShippingEstimate, type ShippingText } from '@/libs/commerce/shipping-quote-copy';
 import {
   countryDisplayName,
   formatShipsToCountries,
@@ -123,7 +121,13 @@ export interface MarketplaceListingProps {
 }
 
 export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: MarketplaceListingProps) {
-  const [error, setError] = useState<string | null>(null);
+  const listingText = useTranslations('MarketplaceListingForm');
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const shippingText = useTranslations('ShippingQuote');
+  const ui = useTranslations('MarketplaceListing');
+  const checkout = useTranslations('CheckoutFailures');
+  const [fetchErrorKey, setFetchErrorKey] = useState<'removed' | 'loadFailed' | null>(null);
   // Local cache answers `null` instantly for a listing this device has never
   // seen, while the network fetch is still in flight — without tracking the
   // fetch, the page flashes "Listing unavailable" before the record lands.
@@ -161,6 +165,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
     let active = true;
+    setFetchErrorKey(null);
     setIsFetchSettled(false);
     CommerceController.getOrFetchListing(sellerPubky, listingId)
       .catch(async (fetchError: unknown) => {
@@ -171,9 +176,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
           confirmedRemoved = false;
         }
         if (active) {
-          setError(
-            confirmedRemoved ? MARKETPLACE_FAILURE_MESSAGES.listingRemoved : 'This listing could not be loaded.',
-          );
+          setFetchErrorKey(confirmedRemoved ? 'removed' : 'loadFailed');
         }
       })
       .finally(() => {
@@ -255,7 +258,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     return () => window.clearInterval(timer);
   }, [auctionEndsAt]);
 
-  if (listing === undefined || shop === undefined || (!listing && !isFetchSettled && !error)) {
+  if (listing === undefined || shop === undefined || (!listing && !isFetchSettled && !fetchErrorKey)) {
     return (
       <MarketplaceContentLayout className="marketplace-surface font-medium">
         <Container overrideDefaults className="w-full">
@@ -265,22 +268,22 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     );
   }
 
-  if (!listing || error) {
+  if (!listing || fetchErrorKey) {
     return (
       <MarketplaceContentLayout className="marketplace-surface font-medium">
         <Container className="min-h-96 items-center justify-center px-6 text-center">
           <Store className="mb-4 size-12 text-muted-foreground" />
           <Heading level={1} size="lg">
-            Listing unavailable
+            {ui('listingUnavailable')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            {negotiation.listingRemoved
-              ? MARKETPLACE_FAILURE_MESSAGES.listingRemoved
-              : (error ?? 'This listing is no longer in the local marketplace catalog.')}
+            {negotiation.listingRemoved || fetchErrorKey === 'removed'
+              ? productText('thisListingWasRemoved')
+              : ui(fetchErrorKey ?? 'thisListingIsNoLongerInTheLocal')}
           </Typography>
           <Button asChild className="mt-6 rounded-full">
             <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-              Back to market
+              {ui('backToMarket')}
             </Link>
           </Button>
         </Container>
@@ -302,21 +305,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // with neither takes no offers.
   const offersPhysical = shipsItem || methods.includes('pickup');
   const offersDigitalOnly = offersDigital && !offersPhysical;
-  const shippingCopy =
-    shipsItem && zoneShipping.status !== 'none'
-      ? formatZoneShipping(zoneShipping, price)
-      : formatListingShipping(record, methods);
-  const hasFreeShipping = shippingCopy === 'Shipping: free';
-  const flatShipping =
-    shipsItem && zoneShipping.status === 'none'
-      ? record.shippingOptions.find((option) => option.pricing === 'flat')
-      : undefined;
-  const shippingBadge =
-    hasFreeShipping || flatShipping?.price.amountMinor === 0
-      ? 'Shipping: Free'
-      : flatShipping
-        ? `Shipping: ${formatCommerceMoney(flatShipping.price)}`
-        : null;
+  const shipping = listingShippingInfo(record, methods, zoneShipping, price, displayLocale, shippingText);
   const sellerDisplayName = shop?.record.name ?? `${sellerPubky.slice(0, 10)}…`;
   const shipsToCountries = shopShipsToCountries(shop?.record);
   const recordQuantity = record.variants.reduce(
@@ -350,12 +339,21 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
   const stateNotice =
     record.state === 'paused'
-      ? 'The seller has unlisted this item. It cannot be purchased right now.'
+      ? ui('pausedNotice')
       : record.state === 'ended'
-        ? 'This listing has ended.'
+        ? checkout('listing_ended')
         : record.state === 'removed'
-          ? 'This listing was removed.'
+          ? productText('thisListingWasRemoved')
           : null;
+  let projectionNotice = negotiation.error;
+  if (projectionNotice === MARKETPLACE_FAILURE_MESSAGES.claimListingUnavailable) {
+    projectionNotice =
+      auctionPhase === 'ended' ? productText('thisAuctionIsNoLongerOpenForBidding') : ui('unavailableForCheckout');
+  } else if (projectionNotice === MARKETPLACE_FAILURE_MESSAGES.listingRemoved) {
+    projectionNotice = productText('thisListingWasRemoved');
+  } else if (projectionNotice === 'Transaction service is unavailable.') {
+    projectionNotice = ui('transactionUnavailable');
+  }
   const revealSessionRequired = () => setShowSessionRequired(true);
   const beginPurchaseAuth = () => {
     requireAuth(revealSessionRequired);
@@ -400,7 +398,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
-            Back to results
+            {ui('backToResults')}
           </Link>
           {cart.itemCount > 0 && (
             <Link
@@ -410,7 +408,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               className="inline-flex items-center gap-2 rounded-full border border-border/60 px-3 py-1.5 text-sm text-foreground transition-colors hover:border-brand/40 hover:text-brand"
             >
               <ShoppingCart className="size-4" />
-              Cart
+              {ui('cart')}
               <Badge variant="secondary" className="px-1.5">
                 {cart.itemCount}
               </Badge>
@@ -445,10 +443,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             )}
             <div>
               <div className="mb-3 flex flex-wrap gap-2">
-                <Badge variant="secondary">{formatCommerceCondition(record.condition)}</Badge>
-                {shippingBadge ? (
+                <Badge variant="secondary">{formatCommerceCondition(record.condition, listingText)}</Badge>
+                {shipping.badge ? (
                   <>
-                    <Badge variant="secondary">{shippingBadge}</Badge>
+                    <Badge variant="secondary">{shipping.text}</Badge>
                     {methods.includes('pickup') && <MarketplaceFulfillmentBadge methods={['pickup']} />}
                   </>
                 ) : (
@@ -459,19 +457,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     {digitalDeliveryBadgeLabel(negotiation.projection?.digitalDelivery ?? null)}
                   </Badge>
                 )}
-                {isSoldOut && record.sale.format === 'fixed_price' && <Badge variant="outline">Sold out</Badge>}
+                {isSoldOut && record.sale.format === 'fixed_price' && <Badge variant="outline">{ui('soldOut')}</Badge>}
                 {!isSoldOut && selectedMadeToOrder && record.sale.format === 'fixed_price' && (
                   <Badge variant="secondary" data-testid="marketplace-listing-made-to-order">
-                    {MADE_TO_ORDER_LABEL}
+                    {productText('madeToOrder')}
                   </Badge>
                 )}
                 {shop?.record.vacationMode && (
                   <Badge variant="outline" className="border-amber-500/50 bg-amber-500/10 text-warning-foreground">
                     <PlaneTakeoff className="mr-1 size-3" />
-                    Seller on vacation
+                    {ui('sellerOnVacation')}
                   </Badge>
                 )}
-                {adapterMode === 'sandbox' && <Badge variant="outline">Sandbox · no real funds</Badge>}
+                {adapterMode === 'sandbox' && <Badge variant="outline">{ui('sandboxNoRealFunds')}</Badge>}
               </div>
               <Heading level={1} size="xl" className="text-3xl leading-none sm:text-5xl sm:leading-none">
                 {record.title}
@@ -484,7 +482,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <MarketplaceSnippetRating snippet={listingRating} emptyClassName="text-sm text-muted-foreground" />
                   ) : (
                     <Typography as="p" className="text-sm text-muted-foreground">
-                      No rating yet
+                      {ui('noRatingYet')}
                     </Typography>
                   )}
                 </div>
@@ -493,19 +491,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 {record.sale.format === 'auction'
                   ? negotiation.projection?.auction?.bidCount
                     ? auctionStatus === 'sold'
-                      ? 'Final bid '
-                      : 'Current bid '
-                    : 'Starting bid '
+                      ? ui('finalBid') + ' '
+                      : ui('currentBid') + ' '
+                    : ui('startingBid') + ' '
                   : ''}
-                {formatCommerceMoney(displayPrice)}
+                {formatCommerceMoney(displayPrice, displayLocale)}
               </Typography>
               <MarketplaceIndicativePrice
                 money={displayPrice}
                 className="text-base font-medium text-muted-foreground"
               />
-              {!shippingBadge && (
+              {!shipping.badge && (
                 <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                  {shippingCopy}
+                  {shipping.text}
                 </Typography>
               )}
               {shipsItem && shipsToCountries && zoneShipping.status === 'none' && (
@@ -514,13 +512,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   className="mt-1 text-sm text-muted-foreground"
                   data-testid="marketplace-listing-ships-to"
                 >
-                  Ships to: {formatShipsToCountries(shipsToCountries)}
+                  {shippingText('shipsTo', { countries: formatShipsToCountries(shipsToCountries, displayLocale) })}
                 </Typography>
               )}
               {negotiation.projection?.auction && (
                 <Typography as="p" className="mt-1 text-sm text-muted-foreground">
                   {negotiation.projection.auction.bidCount}{' '}
-                  {negotiation.projection.auction.bidCount === 1 ? 'bid' : 'bids'}
+                  {negotiation.projection.auction.bidCount === 1 ? ui('bid') : ui('bids')}
                 </Typography>
               )}
               <MarketplacePaymentMethodBadges
@@ -556,7 +554,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             <div className="flex flex-wrap items-center gap-2" data-surface="marketplace-listing-purchase">
               {record.sale.format === 'auction' && zoneShipping.status !== 'none' ? (
                 <Typography as="p" className="text-sm text-muted-foreground" data-testid="zone-priced-auction-notice">
-                  Shipping on this auction is priced by destination, which this Shop cannot collect when bidding yet.
+                  {ui('shippingOnThisAuctionIsPricedByDestination')}
                 </Typography>
               ) : record.sale.format === 'auction' ? (
                 <div className="[&_[data-slot=button]]:border-brand [&_[data-slot=button]]:bg-brand [&_[data-slot=button]]:text-brand-foreground [&_[data-slot=button]:hover]:bg-brand/90">
@@ -581,7 +579,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         overrideDefaults
                         data-cy="marketplace-listing-held-for-you"
                       >
-                        Buy
+                        {ui('buy')}
                       </Link>
                     </Button>
                   ) : viewerOfferHold && !region.commerce.held ? (
@@ -591,7 +589,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         overrideDefaults
                         data-cy="marketplace-listing-held-for-you-offer"
                       >
-                        Buy
+                        {ui('buy')}
                       </Link>
                     </Button>
                   ) : listingSoldOut ? (
@@ -601,7 +599,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       disabled
                       data-cy="marketplace-listing-sold-out"
                     >
-                      {SOLD_OUT_COPY.listingSoldOut}
+                      {productText('soldOut')}
                     </Button>
                   ) : (
                     <Button
@@ -628,12 +626,12 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       onClick={availabilityNeedsSession ? beginPurchase : addSelectedVariantToCart}
                     >
                       <ShoppingCart className="size-4" />
-                      Buy
+                      {ui('buy')}
                     </Button>
                   )}
                   {((projectionIsReserved && !viewerHoldOrder && !viewerOfferHold) || publicHold) && (
                     <Typography as="p" className="w-full text-sm text-muted-foreground">
-                      {CHECKOUT_HOLD_COPY.listingReserved}
+                      {productText('anotherBuyerIsCurrentlyPayingForThisItemIf')}
                     </Typography>
                   )}
                   {publicHold && !isOwner && (
@@ -644,7 +642,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       data-cy="marketplace-listing-hold-owner-check"
                       onClick={beginPurchaseAuth}
                     >
-                      {CHECKOUT_HOLD_COPY.holdOwnerCheckPrompt}
+                      {productText('isThisYourHoldApprovePurchasesToCheck')}
                     </Button>
                   )}
                   {isPurchasable && commerceListingTakesOffers(record) && !viewerOfferHold && !listingSoldOut && (
@@ -673,10 +671,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         data-testid="marketplace-listing-digital-offer-note"
                       >
                         {offersDigitalOnly
-                          ? DIGITAL_DELIVERY_COPY.offersUnavailable
+                          ? productText('offersArenTAvailableOnDigitalItemsYet')
                           : shipsItem
-                            ? DIGITAL_DELIVERY_COPY.offersBuyShipped
-                            : DIGITAL_DELIVERY_COPY.offersBuyPickup}
+                            ? productText('offersBuyTheShippedVersion')
+                            : productText('offersBuyThePickupVersion')}
                       </Typography>
                     )}
                 </>
@@ -685,7 +683,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 size="icon"
                 variant="secondary"
                 className="size-10 rounded-full"
-                aria-label={favorite.isFavorite ? 'Remove from watchlist' : 'Add to watchlist'}
+                aria-label={favorite.isFavorite ? ui('removeFromWatchlist') : ui('addToWatchlist')}
                 aria-pressed={favorite.isFavorite}
                 disabled={favorite.isMutating}
                 onClick={favorite.toggle}
@@ -708,7 +706,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       }),
                   )}
                   target="_top"
-                  aria-label="Share listing on Pubky"
+                  aria-label={ui('shareListingOnPubky')}
                 >
                   <Share2 />
                 </a>
@@ -716,7 +714,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             </div>
             {adapterMode === 'unavailable' && (
               <Typography as="p" className="text-center text-sm text-muted-foreground">
-                Transactions are disabled in this deployment.
+                {ui('transactionsAreDisabledInThisDeployment')}
               </Typography>
             )}
             {isTransactionalCommerceMode(adapterMode) && (
@@ -732,9 +730,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             )}
             {isTransactionalCommerceMode(adapterMode) && negotiation.error && !negotiation.needsSession && (
               <Typography as="p" role="alert" className="text-center text-sm text-warning-foreground">
-                {auctionPhase === 'ended' && negotiation.error === MARKETPLACE_FAILURE_MESSAGES.claimListingUnavailable
-                  ? MARKETPLACE_FAILURE_MESSAGES.bidClosed
-                  : negotiation.error}
+                {projectionNotice}
               </Typography>
             )}
             {!isOwner && (
@@ -760,7 +756,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   </div>
                   {isOwner && !shop && (
                     <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-                      You haven&apos;t created a storefront yet — buyers only see your key.
+                      {ui('youHavenTCreatedAStorefrontYetBuyers')}
                     </Typography>
                   )}
                 </div>
@@ -768,21 +764,21 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   {isOwner && !shop ? (
                     <Button asChild size="sm" className="rounded-full">
                       <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
-                        Set up your storefront
+                        {ui('setUpYourStorefront')}
                       </Link>
                     </Button>
                   ) : (
                     <Button asChild variant="secondary" size="sm" className="rounded-full">
                       <Link href={getMarketplaceShopRoute(sellerPubky)} overrideDefaults>
                         <Store className="size-4" aria-hidden="true" />
-                        View storefront
+                        {ui('viewStorefront')}
                       </Link>
                     </Button>
                   )}
                   <ChatEntryButton
                     peerPubky={sellerPubky}
                     context={{ listingId }}
-                    label={CHAT_COPY.listingCta}
+                    label={productText('messageSeller')}
                     className="rounded-full"
                     dataTestId="marketplace-listing-message-seller"
                   />
@@ -795,7 +791,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       onClick={() => requireAuth(() => setReportOpen(true))}
                     >
                       <Flag className="size-4" aria-hidden="true" />
-                      Report listing
+                      {ui('reportListing')}
                     </Button>
                   )}
                 </div>
@@ -804,7 +800,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
             {!isOwner && (
               <DialogReportPost open={reportOpen} onOpenChange={setReportOpen} listing={{ sellerPubky, listingId }} />
             )}
-            <section aria-label="Fulfillment and listing information" className="flex min-w-0 flex-col gap-5">
+            <section aria-label={ui('fulfillmentAndListingInformation')} className="flex min-w-0 flex-col gap-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <MarketplaceListingSpecifics record={record} />
                 {(shipsItem || methods.includes('pickup')) && (
@@ -812,7 +808,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <MapPin className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-col gap-1">
                       <Typography as="p" className="text-sm leading-5 font-semibold">
-                        {shipsItem ? 'Ships from' : 'Pickup location'}
+                        {shipsItem ? ui('shipsFrom') : ui('pickupLocation')}
                       </Typography>
                       <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
                         {record.location.region ? `${record.location.region}, ` : ''}
@@ -826,10 +822,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <ShieldCheck className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <Typography as="p" className="text-sm leading-5 font-semibold">
-                        Owner-signed
+                        {ui('ownerSigned')}
                       </Typography>
                       <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-                        Revision {record.revision}
+                        {ui('revision')} {record.revision}
                       </Typography>
                     </div>
                     <ChevronDown
@@ -838,7 +834,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     />
                   </summary>
                   <p className="px-5 pb-5 text-sm leading-5 font-medium text-muted-foreground">
-                    Signed by the listing owner. This does not verify the item&apos;s authenticity.
+                    {ui('signedByTheListingOwnerThisDoesNot')}
                   </p>
                 </details>
                 {record.package && (
@@ -846,7 +842,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <Package className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-col gap-1">
                       <Typography as="p" className="text-sm leading-5 font-semibold">
-                        Package
+                        {ui('package')}
                       </Typography>
                       <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
                         {formatWeight(record.package.weightGrams, measurementSystem)} ·{' '}
@@ -860,7 +856,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <Hash className="size-5 shrink-0 text-brand" aria-hidden="true" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <Heading level={2} size="sm" className="text-sm leading-5 font-semibold">
-                        Seller&apos;s keywords
+                        {ui('sellerSKeywords')}
                       </Heading>
                       <div className="flex flex-wrap gap-1" data-cy="marketplace-seller-keywords">
                         {record.tags.map((tag) => (
@@ -892,54 +888,53 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
 function formatZoneShipping(
   state: Exclude<ListingShippingPreviewState, { status: 'none' }>,
   asset: { currency: string; exponent: number },
+  locale: string,
+  t: ShippingText,
 ): string {
-  if (state.status === 'loading') return 'Shipping: loading prices';
-  if (state.status === 'unreadable') return 'Shipping: prices could not be loaded';
-  if (state.status === 'asset-mismatch') return 'Shipping: the seller’s rates use a different currency than the item';
+  if (state.status === 'loading') return t('previewLoading');
+  if (state.status === 'unreadable') return t('previewUnreadable');
+  if (state.status === 'asset-mismatch') return t('previewCurrency');
   const { destination, countries } = state.preview;
   if (destination) {
-    const name = countryDisplayName(destination.country);
+    const country = countryDisplayName(destination.country, locale);
     if (destination.quotes === null) {
-      return countries === null || countries.length === 0
-        ? `Does not ship to ${name}`
-        : `Does not ship to ${name}. Ships to: ${formatShipsToCountries(countries)}`;
+      return countries?.length
+        ? t('otherCountries', { country, countries: formatShipsToCountries(countries, locale) })
+        : t('unavailable', { country });
     }
-    return `One item to ${name}: ${destination.quotes
+    const rates = destination.quotes
       .map((quote) => {
-        const days =
-          quote.estimatedMinDays === quote.estimatedMaxDays
-            ? `${quote.estimatedMinDays} days`
-            : `${quote.estimatedMinDays}-${quote.estimatedMaxDays} days`;
         const price =
           quote.amountMinor === 0
-            ? 'free'
-            : formatCommerceMoney({
-                amountMinor: quote.amountMinor,
-                currency: asset.currency,
-                exponent: asset.exponent,
-              });
-        return `${quote.label} ${price}, ${days}`;
+            ? t('free')
+            : formatCommerceMoney({ ...asset, amountMinor: quote.amountMinor }, locale);
+        return `${quote.label} ${price}, ${formatShippingEstimate(quote, t)}`;
       })
-      .join(' · ')}. Final shipping is set at checkout.`;
+      .join(' · ');
+    return t('oneItem', { country, rates });
   }
-  if (countries === null) return 'Shipping: price depends on your country';
-  return countries.length === 0 ? 'Does not ship to any country' : `Ships to: ${formatShipsToCountries(countries)}`;
+  if (countries === null) return t('depends');
+  return countries.length ? t('shipsTo', { countries: formatShipsToCountries(countries, locale) }) : t('noCountry');
 }
 
-function formatListingShipping(
+function listingShippingInfo(
   record: CommerceListingRecord,
   methods: readonly MarketplaceFulfillmentMethod[],
-): string {
-  if (!methods.includes('shipping')) return methods.includes('pickup') ? 'Local pickup only' : 'Digital delivery';
+  zoneShipping: ListingShippingPreviewState,
+  asset: { currency: string; exponent: number },
+  locale: string,
+  t: ShippingText,
+): { text: string; badge: boolean } {
+  if (!methods.includes('shipping'))
+    return { text: t(methods.includes('pickup') ? 'pickupOnly' : 'digital'), badge: false };
+  if (zoneShipping.status !== 'none') return { text: formatZoneShipping(zoneShipping, asset, locale, t), badge: false };
+
   const flat = record.shippingOptions.find((option) => option.pricing === 'flat');
-  if (flat) return `Shipping: ${formatShippingOption(flat)} ${formatCommerceMoney(flat.price)}`;
-
-  const free = record.shippingOptions.find((option) => option.pricing === 'free');
-  if (free) return 'Shipping: free';
-
-  return 'Shipping: calculated at checkout';
-}
-
-function formatShippingOption(option: CommerceShippingOption): string {
-  return option.label.endsWith(':') ? option.label.slice(0, -1) : option.label;
+  if (flat) {
+    const text =
+      flat.price.amountMinor === 0 ? t('freeBadge') : t('flatRate', { rate: formatCommerceMoney(flat.price, locale) });
+    return { text, badge: true };
+  }
+  if (record.shippingOptions.some((option) => option.pricing === 'free')) return { text: t('freeBadge'), badge: true };
+  return { text: t('checkoutRate'), badge: false };
 }

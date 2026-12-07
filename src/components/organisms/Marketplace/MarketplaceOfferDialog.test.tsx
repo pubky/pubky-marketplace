@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUYER_COUNTRY_PROMPT } from '@/libs/commerce/eu-region';
 import { BTC_ASSET, USD_ASSET } from '@/libs/commerce/pricing';
@@ -8,6 +9,7 @@ import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.sc
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
 import { asOpaque } from '@/test-utils/type-assertions';
+import portuguese from '../../../../messages/pt-BR.json';
 import { MarketplaceOfferDialog } from './MarketplaceOfferDialog';
 
 const SIGNED_IN_PUBKY = 'y'.repeat(52);
@@ -90,6 +92,38 @@ describe('MarketplaceOfferDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // focus returns to the element that opened the dialog
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('uses the selected locale for asking price, decimal entry and the comparison against it', async () => {
+    const actual = await vi.importActual<typeof import('next-intl')>('next-intl');
+    const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    const locale = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+    try {
+      const user = userEvent.setup();
+      render(
+        <intl.NextIntlClientProvider locale="pt-BR" messages={portuguese} timeZone="UTC">
+          <MarketplaceOfferDialog
+            aggregateId="listing:x"
+            expectedRevision={1}
+            priceAsset={USD_ASSET}
+            askingPrice={{ amountMinor: 125050, currency: 'USD', exponent: 2 }}
+            onAccepted={vi.fn()}
+          />
+        </intl.NextIntlClientProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: portuguese.MarketplaceOfferDialog.makeOffer }));
+      expect(screen.getByText('Preço pedido: US$ 1.250,50')).toBeInTheDocument();
+      const amount = screen.getByLabelText(
+        portuguese.MarketplaceOfferDialog.offerAmountValue1.replace('{value1}', 'USD'),
+      );
+      fireEvent.change(amount, { target: { value: '1000,40' } });
+      expect(screen.getByText('20% abaixo do preço pedido')).toBeInTheDocument();
+      fireEvent.change(amount, { target: { value: '1250,50' } });
+      expect(screen.getByText('Igual ao preço pedido')).toBeInTheDocument();
+    } finally {
+      translations.mockRestore();
+      locale.mockRestore();
+    }
   });
 
   it('shows the live offer percentage against asking price', async () => {

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Save,
 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -82,7 +83,6 @@ function paykitMismatchMessage(pubky: string | null): string {
 }
 
 /** A setup that finished but that the service's Paykit lookup could not confirm; the seller re-checks, not re-approves. */
-const PAYKIT_UNCONFIRMED_COPY = "We couldn't confirm Bitkit's approval just now. Check again in a moment.";
 
 function paykitTimeoutMessage(pubky: string | null): string {
   return `No approval received. If you approved in Bitkit, check that Bitkit holds the pubky you're signed in with here${paykitKeyLabel(pubky)}, then try again.`;
@@ -99,22 +99,14 @@ const UNSAVED_SELLER_PAYMENT_CONFIG: SellerPaymentConfigOwnView = {
   paypalMerchantEmail: null,
   updatedAt: '',
 };
-const PAYPAL_EMAIL_INVALID_COPY = 'Enter a valid email address.';
-const PAYKIT_RECONNECT_EXPLANATION =
-  'Scan the code with Bitkit, or open this page on your phone and tap Continue with Bitkit, to share a USDT address.';
-const PAYKIT_BITCOIN_RECONNECT_EXPLANATION =
-  "Paykit already has a Bitkit setup for this pubky. Approve it again in Bitkit to reconnect. Bitkit gives Paykit a new Bitcoin account, which can cancel a buyer's pending Bitcoin request that has not been accepted yet.";
+
 /** Upstream `/setup` refuses an account Paykit already holds (for example one set up for Locks); reconnect re-approves it. */
-const PAYKIT_SETUP_FAILED_COPY =
-  'Bitkit setup failed. If this pubky already has a Paykit setup, for example from Locks or another Shop, reconnect it instead.';
+
 /**
  * A failed first setup for a seller the service does not say Paykit holds. paykit-server ends a setup flow after five
  * minutes and the failure callback carries no reason, so this is the likeliest cause; reconnecting cannot help because
  * Paykit has no account to reconnect.
  */
-const PAYKIT_SETUP_EXPIRED_COPY =
-  'The Bitkit setup request ran out of time, so nothing was set up yet. Connect Bitkit to start again, and approve it in Bitkit within 5 minutes.';
-const PAYKIT_RECONNECT_FAILED_COPY = 'Reconnecting Bitkit failed. Try again.';
 
 function createPaykitSetupState(): string {
   const bytes = new Uint8Array(16);
@@ -185,6 +177,8 @@ function MethodCard({
 type PaymentCard = 'paypal' | 'bitcoin' | 'usdt';
 
 export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettingsProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceGetPaidSettings');
   const [savingCard, setSavingCard] = useState<PaymentCard | null>(null);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -262,7 +256,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
         commitAccountClaimed(true);
         setPaykitSetupProblem(null);
         closePaykitSetup();
-        toast({ title: paykitSetupMode === 'bitcoin-reconnect' ? 'Bitkit reconnected' : 'Bitkit setup connected' });
+        toast({
+          title: paykitSetupMode === 'bitcoin-reconnect' ? ui('bitkitReconnected') : ui('bitkitSetupConnected'),
+        });
         return;
       }
       // `false` is a definite answer. After a finished setup it means Bitkit approved a different key; after an error
@@ -286,7 +282,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
       if (paykitSetupGenerationRef.current !== state) return;
       if (next && deriveUsdtSellerReadiness(next) === 'ready') {
         closePaykitSetup();
-        toast({ title: 'USDT is ready' });
+        toast({ title: ui('usdtIsReady') });
         return;
       }
       if (outcome === 'finished') setPaykitSetupStatus('usdt-missing');
@@ -404,7 +400,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
       ) : (
         <Save className="size-4" />
       )}
-      Save changes
+      {ui('saveChanges')}
     </Button>
   );
 
@@ -476,7 +472,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
     if (!marketplaceSession) {
       return (
         <Typography as="p" className="text-sm text-muted-foreground">
-          Enable selling above to set this up.
+          {ui('enableSellingAboveToSetThisUp')}
         </Typography>
       );
     }
@@ -484,7 +480,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
       return (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" />
-          Loading payment settings…
+          {ui('loadingPaymentSettings')}
         </div>
       );
     }
@@ -499,19 +495,19 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   };
 
   return (
-    <section aria-label="Payment methods" className="flex flex-col gap-6" data-surface="marketplace-get-paid">
+    <section aria-label={ui('paymentMethods')} className="flex flex-col gap-6" data-surface="marketplace-get-paid">
       {!marketplaceSession && (
         <Card className="rounded-md p-0 shadow-lg" data-testid="enable-selling-card">
           <CardContent className="grid gap-6 p-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div className="grid gap-1">
               <Heading level={2} size="md">
-                Enable selling
+                {ui('enableSelling')}
               </Heading>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Enable selling to save your payment methods.
+                {ui('enableSellingToSaveYourPaymentMethods')}
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
-                You approve once, with the same app you signed in with.
+                {ui('youApproveOnceWithTheSameAppYou')}
               </Typography>
             </div>
             <MarketplaceSessionConnectDialog triggerLabel="Enable selling" intent="sell" />
@@ -521,7 +517,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
 
       <MethodCard
         icon={HandCoins}
-        title="PayPal"
+        title={ui('paypal')}
         promise="Get paid directly to your PayPal account."
         status={paypalStatus}
         statusTestId="payment-method-status-paypal"
@@ -531,7 +527,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
             <div className="grid gap-3">
               <div>
                 <Label htmlFor="get-paid-paypal" className="font-medium">
-                  PayPal email
+                  {ui('paypalEmail')}
                 </Label>
               </div>
               <Input
@@ -540,17 +536,17 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 type="email"
                 value={paypalValue}
                 onChange={(event) => setRailDraft((draft) => ({ ...draft, paypal: event.target.value }))}
-                placeholder="you@example.com"
+                placeholder={ui('youExampleCom')}
                 autoComplete="off"
                 className="max-w-md"
-                aria-label="PayPal merchant email"
+                aria-label={ui('paypalMerchantEmail')}
                 onBlur={() => setPaypalTouched(true)}
                 aria-invalid={showPaypalError || undefined}
                 aria-describedby={showPaypalError ? 'get-paid-paypal-error' : undefined}
               />
               {showPaypalError && (
                 <Typography as="p" id="get-paid-paypal-error" role="alert" className="text-sm text-warning-foreground">
-                  {PAYPAL_EMAIL_INVALID_COPY}
+                  {productText('enterAValidEmailAddress')}
                 </Typography>
               )}
             </div>
@@ -561,16 +557,18 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
 
       <MethodCard
         icon={Bitcoin}
-        title="Bitcoin"
+        title={ui('bitcoin')}
         promise="Connect your Bitkit wallet to accept bitcoin."
         status={bitcoinStatus}
         statusTestId="payment-method-status-bitcoin"
-        headerContent={getPaykitServerApi() === 'upstream' ? <BitkitDownloads compact label="Get Bitkit" /> : undefined}
+        headerContent={
+          getPaykitServerApi() === 'upstream' ? <BitkitDownloads compact label={ui('getBitkit')} /> : undefined
+        }
       >
         <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <div>
             <Typography as="h3" className="text-sm font-semibold">
-              {bitkitRead === 'checking' || bitkitRead === 'unknown' ? '1. Bitkit wallet' : '1. Connect Bitkit'}
+              {bitkitRead === 'checking' || bitkitRead === 'unknown' ? ui('1BitkitWallet') : ui('1ConnectBitkit')}
             </Typography>
             {bitkitRead === 'checking' ? (
               <Typography
@@ -579,7 +577,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 data-testid="bitkit-setup-checking"
               >
                 <LoaderCircle className="size-4 animate-spin" />
-                Checking Bitkit…
+                {ui('checkingBitkit')}
               </Typography>
             ) : bitkitRead === 'unknown' ? (
               <Typography
@@ -593,13 +591,13 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               </Typography>
             ) : (
               <Typography as="p" className="text-sm text-muted-foreground">
-                Approve payment setup in Bitkit to receive bitcoin.
+                {ui('approvePaymentSetupInBitkitToReceiveBitcoin')}
               </Typography>
             )}
             {payments.accountClaimed === true && (
               <Typography as="p" className="mt-2 flex items-center gap-2 text-sm text-brand">
                 <CheckCircle2 className="size-4" />
-                Wallet connected.
+                {ui('walletConnected')}
               </Typography>
             )}
             {payments.accountClaimed !== true && !paykitSetupOpen && paykitSetupProblem && (
@@ -612,21 +610,21 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 {paykitSetupProblem === 'mismatch'
                   ? paykitMismatchMessage(currentUserPubky)
                   : paykitSetupProblem === 'unconfirmed'
-                    ? PAYKIT_UNCONFIRMED_COPY
+                    ? productText('weCouldnTConfirmBitkitSApprovalJustNow')
                     : expiredSetupOnCard
-                      ? PAYKIT_SETUP_EXPIRED_COPY
+                      ? productText('theBitkitSetupRequestRanOutOfTimeSo')
                       : step2Mode === 'bitcoin-reconnect'
                         ? paykitSetupProblemState?.failedMode === 'setup'
-                          ? PAYKIT_SETUP_FAILED_COPY
-                          : PAYKIT_RECONNECT_FAILED_COPY
-                        : 'Bitkit setup failed. Try again.'}
+                          ? productText('bitkitSetupFailedIfThisPubkyAlreadyHasA')
+                          : productText('reconnectingBitkitFailedTryAgain')
+                        : ui('bitkitSetupFailedTryAgain')}
               </Typography>
             )}
           </div>
           {bitkitRead === 'unknown' ? (
             <Button variant="secondary" className="w-fit" onClick={() => void refreshPaymentConfig()}>
               <RefreshCw className="size-4" />
-              Check again
+              {ui('checkAgain')}
             </Button>
           ) : bitkitRead === 'checking' ? null : (
             <div className="flex flex-wrap gap-2">
@@ -639,10 +637,10 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 data-testid="get-paid-connect-bitkit"
               >
                 {step2Mode === 'bitcoin-reconnect'
-                  ? 'Reconnect Bitkit'
+                  ? ui('reconnectBitkit')
                   : paykitSetupProblem && payments.accountClaimed !== true && !expiredSetupOnCard
-                    ? 'Try again'
-                    : 'Connect Bitkit'}
+                    ? ui('tryAgain')
+                    : ui('connectBitkit')}
                 <ExternalLink className="size-4" />
               </Button>
             </div>
@@ -652,10 +650,10 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
         <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <div>
             <Typography as="label" htmlFor="get-paid-bitcoin" className="block text-sm font-semibold">
-              2. Accept bitcoin
+              {ui('2AcceptBitcoin')}
             </Typography>
             <Typography as="p" className="text-sm text-muted-foreground">
-              Offer bitcoin payment option at checkout.
+              {ui('offerBitcoinPaymentOptionAtCheckout')}
             </Typography>
             {(bitcoinToggleBlocker === 'bitkit' || bitcoinToggleBlocker === 'bitkit-reconnect') && (
               <Typography
@@ -671,7 +669,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                   disabled={!currentUserPubky}
                   onClick={() => openPaykitSetup(step2Mode)}
                 >
-                  {step2Mode === 'bitcoin-reconnect' ? 'Reconnect now' : 'Connect now'}
+                  {step2Mode === 'bitcoin-reconnect' ? ui('reconnectNow') : ui('connectNow')}
                 </Button>
               </Typography>
             )}
@@ -696,7 +694,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               Boolean(payments.loadError) ||
               (!bitcoinValue && bitcoinStatus !== 'connected')
             }
-            aria-label="Accept bitcoin"
+            aria-label={ui('acceptBitcoin')}
           />
         </div>
 
@@ -705,13 +703,11 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
             <Collapsible>
               <CollapsibleTrigger className="group flex w-fit items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                 <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
-                Technical details
+                {ui('technicalDetails')}
               </CollapsibleTrigger>
               <CollapsibleContent className="grid gap-3 pt-4 text-sm text-muted-foreground data-[state=closed]:hidden">
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  Bitkit keeps your spending keys private and shares a watch-only account with Paykit to generate
-                  payment addresses. Payments go directly to your wallet through private payment requests, without
-                  exposing your identity secret to Shop.
+                  {ui('bitkitKeepsYourSpendingKeysPrivateAndShares')}
                   {payments.accountClaimed !== true &&
                     (payments.accountClaimed === null
                       ? ' Your wallet status is currently unavailable.'
@@ -765,10 +761,10 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
           <DialogHeader>
             <DialogTitle>
               {paykitSetupMode === 'reconnect'
-                ? 'Add USDT in Bitkit'
+                ? ui('addUsdtInBitkit')
                 : paykitSetupMode === 'bitcoin-reconnect'
-                  ? 'Reconnect Bitkit'
-                  : 'Connect Bitkit'}
+                  ? ui('reconnectBitkit')
+                  : ui('connectBitkit')}
             </DialogTitle>
           </DialogHeader>
           {paykitSetupStatus !== 'idle' && (
@@ -776,26 +772,26 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               <Typography as="p">
                 {paykitSetupStatus === 'error'
                   ? failedSetupInDialog
-                    ? PAYKIT_SETUP_FAILED_COPY
+                    ? productText('bitkitSetupFailedIfThisPubkyAlreadyHasA')
                     : expiredSetupInDialog
-                      ? PAYKIT_SETUP_EXPIRED_COPY
+                      ? productText('theBitkitSetupRequestRanOutOfTimeSo')
                       : paykitSetupMode === 'bitcoin-reconnect'
-                        ? PAYKIT_RECONNECT_FAILED_COPY
-                        : 'Bitkit setup failed. Try again.'
+                        ? productText('reconnectingBitkitFailedTryAgain')
+                        : ui('bitkitSetupFailedTryAgain')
                   : paykitSetupStatus === 'mismatch'
                     ? paykitMismatchMessage(currentUserPubky)
                     : paykitSetupStatus === 'unconfirmed'
-                      ? PAYKIT_UNCONFIRMED_COPY
+                      ? productText('weCouldnTConfirmBitkitSApprovalJustNow')
                       : paykitSetupStatus === 'verifying'
                         ? paykitSetupMode === 'reconnect'
-                          ? 'Confirming your USDT address…'
-                          : 'Confirming your pubky…'
+                          ? ui('confirmingYourUsdtAddress')
+                          : ui('confirmingYourPubky')
                         : paykitSetupStatus === 'usdt-missing'
-                          ? 'Bitkit did not confirm a USDT address. Try again.'
+                          ? ui('bitkitDidNotConfirmAUsdtAddressTry')
                           : paykitTimeoutMessage(currentUserPubky)}
               </Typography>
               {expiredServiceReconnectInDialog && (
-                <Typography as="p">If Bitkit never showed a request, Connect Bitkit starts the setup again.</Typography>
+                <Typography as="p">{ui('ifBitkitNeverShowedARequestConnectBitkit')}</Typography>
               )}
               <div className="flex flex-wrap gap-2">
                 {failedSetupInDialog && (
@@ -805,19 +801,19 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                     onClick={() => openPaykitSetup('bitcoin-reconnect')}
                   >
                     <RefreshCw className="size-4" />
-                    Reconnect Bitkit
+                    {ui('reconnectBitkit')}
                   </Button>
                 )}
                 {expiredServiceReconnectInDialog && (
                   <Button variant="secondary" className="w-fit rounded-full" onClick={() => openPaykitSetup('setup')}>
                     <RefreshCw className="size-4" />
-                    Connect Bitkit
+                    {ui('connectBitkit')}
                   </Button>
                 )}
                 {expiredSetupInDialog && (
                   <Button variant="default" className="w-fit rounded-full" onClick={() => openPaykitSetup('setup')}>
                     <RefreshCw className="size-4" />
-                    Connect Bitkit
+                    {ui('connectBitkit')}
                   </Button>
                 )}
                 {paykitSetupStatus === 'unconfirmed' ? (
@@ -831,7 +827,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                     }}
                   >
                     <RefreshCw className="size-4" />
-                    Check again
+                    {ui('checkAgain')}
                   </Button>
                 ) : (
                   !expiredSetupInDialog && (
@@ -841,7 +837,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                       onClick={() => openPaykitSetup(paykitSetupMode)}
                     >
                       <RefreshCw className="size-4" />
-                      Retry
+                      {ui('retry')}
                     </Button>
                   )
                 )}
@@ -850,14 +846,14 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
           )}
           <Typography as="p" className="text-sm text-muted-foreground">
             {paykitSetupMode === 'reconnect' ? (
-              PAYKIT_RECONNECT_EXPLANATION
+              productText('scanTheCodeWithBitkitOrOpenThisPage')
             ) : paykitSetupMode === 'bitcoin-reconnect' ? (
-              PAYKIT_BITCOIN_RECONNECT_EXPLANATION
+              productText('paykitAlreadyHasABitkitSetupForThisPubky')
             ) : (
               <>
-                <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">Scan the code with Bitkit</span>
+                <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">{ui('scanTheCodeWithBitkit')}</span>
                 <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">
-                  Tap Continue with Bitkit
+                  {ui('tapContinueWithBitkit')}
                 </span>
               </>
             )}
@@ -867,7 +863,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               data-testid="paykit-setup-qr-expired"
               className="flex h-40 w-full items-center justify-center rounded-md bg-muted/40 p-6 text-center text-sm text-muted-foreground"
             >
-              This code expired.
+              {ui('thisCodeExpired')}
             </div>
           ) : (
             paykitSetupUrl && (
@@ -877,12 +873,13 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 src={`${paykitSetupUrl}#embed`}
                 title={
                   paykitSetupMode === 'reconnect'
-                    ? 'Add USDT in Bitkit'
+                    ? ui('addUsdtInBitkit')
                     : paykitSetupMode === 'bitcoin-reconnect'
-                      ? 'Reconnect Bitkit'
-                      : 'Connect Bitkit'
+                      ? ui('reconnectBitkit')
+                      : ui('connectBitkit')
                 }
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-to-custom-protocols"
+                allow="clipboard-write"
                 referrerPolicy="no-referrer"
                 className={
                   // Upstream Paykit's page is only its 192px QR panel (a 60px Bitkit button on touch screens).
@@ -895,7 +892,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
           )}
           <DialogFooter>
             <Button variant="secondary" className="rounded-full" onClick={closePaykitSetup}>
-              Cancel
+              {ui('cancel')}
             </Button>
           </DialogFooter>
         </DialogContent>

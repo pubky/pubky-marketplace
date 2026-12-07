@@ -1,4 +1,5 @@
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { QRCodeSVG } from 'qrcode.react';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
@@ -23,6 +24,7 @@ export function QrCodeSlot({
   expiredReloadAction,
   logo = 'ring',
 }: QrCodeSlotProps) {
+  const ui = useTranslations('QrCodeSlot');
   if (isLoading || (!url && !isExpired)) {
     return (
       <Container className="items-center gap-2">
@@ -93,18 +95,18 @@ export function QrCodeSlot({
                 size={18}
                 className="size-[18px] text-white [&_path]:fill-current"
                 role="img"
-                aria-label="Pubky Ring"
+                aria-label={ui('pubkyRing')}
               />
-              <Bitkit size={18} className="size-[18px]" role="img" aria-label="Bitkit" />
+              <Bitkit size={18} className="size-[18px]" role="img" aria-label={ui('bitkit')} />
             </span>
           ) : logo === 'bitkit' ? (
-            <Bitkit size={24} className="size-6" role="img" aria-label="Bitkit" />
+            <Bitkit size={24} className="size-6" role="img" aria-label={ui('bitkit')} />
           ) : (
             <PubkyIcon
               size={24}
               className="size-6 text-white [&_path]:fill-current"
               role="img"
-              aria-label="Pubky Ring"
+              aria-label={ui('pubkyRing')}
             />
           )}
         </span>

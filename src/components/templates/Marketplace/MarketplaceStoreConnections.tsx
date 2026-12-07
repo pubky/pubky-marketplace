@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Plug } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Container } from '@/atoms/Container/Container';
@@ -40,14 +41,10 @@ const PROVIDER_TABS: readonly { id: ConnectorProvider; label: string }[] = [
   { id: 'shopify', label: 'Shopify' },
 ];
 
-function returnNoticeCopy(returned: ConnectionReturn | null): string | null {
-  if (!returned) return null;
-  if (returned.kind === 'error') return shopifyReturnErrorCopy(returned.code);
-  return null;
-}
-
 /** Settings, Store connections: the seller's WooCommerce and Shopify stores. */
 export function MarketplaceStoreConnections() {
+  const ui = useTranslations('MarketplaceStoreConnections');
+  const statusText = useTranslations('ConnectorStatus');
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -92,7 +89,7 @@ export function MarketplaceStoreConnections() {
 
   const liveCount = connections.connections.length;
   const atLimit = liveCount >= CONNECTOR_MAX_CONNECTIONS;
-  const notice = returnNoticeCopy(returned);
+  const notice = returned?.kind === 'error' ? shopifyReturnErrorCopy(returned.code, statusText) : null;
 
   const onCheckShopify = () => {
     const id = shopify.draft?.id;
@@ -107,10 +104,10 @@ export function MarketplaceStoreConnections() {
         <BackToMyShop />
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Store connections
+            {ui('storeConnections')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            Connect your WooCommerce or Shopify store to publish its products on Pubky and receive Pubky orders in it.
+            {ui('connectYourWoocommerceOrShopifyStoreToPublish')}
           </Typography>
         </div>
 
@@ -152,7 +149,7 @@ export function MarketplaceStoreConnections() {
           >
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-              {connectorAlertCopy(alert.kind)} Connect the store again below to resume.
+              {connectorAlertCopy(alert.kind, statusText)} {ui('connectTheStoreAgainBelowToResume')}
             </div>
             <Button
               type="button"
@@ -161,7 +158,7 @@ export function MarketplaceStoreConnections() {
               className="shrink-0 rounded-full"
               onClick={() => void connections.dismissLostAlert(alert.id)}
             >
-              Dismiss
+              {ui('dismiss')}
             </Button>
           </div>
         ))}
@@ -181,7 +178,7 @@ export function MarketplaceStoreConnections() {
         ) : !connections.enabled ? (
           <Card className="rounded-md p-0">
             <CardContent className="p-6 text-sm text-muted-foreground">
-              Store connections need your Pubky shop to be signed in to the live marketplace.
+              {ui('storeConnectionsNeedYourPubkyShopToBe')}
             </CardContent>
           </Card>
         ) : connections.unavailable ? (
@@ -190,11 +187,10 @@ export function MarketplaceStoreConnections() {
               <Plug className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="grid gap-1">
                 <Heading level={2} size="md">
-                  Not available on this server yet
+                  {ui('notAvailableOnThisServerYet')}
                 </Heading>
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  {connections.error} Nothing is wrong with your shop. Connecting a store will work here as soon as the
-                  server supports it.
+                  {connections.error} {ui('nothingIsWrongWithYourShopConnectingA')}
                 </Typography>
               </div>
             </CardContent>
@@ -232,10 +228,10 @@ export function MarketplaceStoreConnections() {
                 <CardContent className="flex min-h-32 flex-col items-center justify-center gap-1 p-6 text-center">
                   <Plug className="mb-2 size-8 text-muted-foreground" aria-hidden="true" />
                   <Heading level={2} size="md">
-                    No store connected yet
+                    {ui('noStoreConnectedYet')}
                   </Heading>
                   <Typography as="p" className="text-sm text-muted-foreground">
-                    Connect a store below to choose which of its products to also publish on Pubky.
+                    {ui('connectAStoreBelowToChooseWhichOf')}
                   </Typography>
                 </CardContent>
               </Card>
@@ -243,12 +239,11 @@ export function MarketplaceStoreConnections() {
 
             {atLimit ? (
               <Typography as="p" className="text-sm text-muted-foreground">
-                You have {CONNECTOR_MAX_CONNECTIONS} store connections, the most a shop can have. Disconnect one to add
-                another.
+                {statusText('limit', { limit: CONNECTOR_MAX_CONNECTIONS })}
               </Typography>
             ) : (
               <>
-                <div role="tablist" aria-label="Store type" className="flex flex-wrap gap-2">
+                <div role="tablist" aria-label={ui('storeType')} className="flex flex-wrap gap-2">
                   {PROVIDER_TABS.map((tab) => (
                     <Button
                       key={tab.id}

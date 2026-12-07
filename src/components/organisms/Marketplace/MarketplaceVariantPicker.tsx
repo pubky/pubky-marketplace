@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { isVariantSoldOut, MADE_TO_ORDER_LABEL } from '@/libs/commerce/listing-variants';
@@ -34,15 +35,16 @@ export function MarketplaceVariantPicker({
   showHeading = true,
   className,
 }: MarketplaceVariantPickerProps) {
+  const ui = useTranslations('MarketplaceVariantPicker');
   return (
     <div data-surface="marketplace-variant-picker" className={className}>
       {showHeading && (
         <Typography as="p" className="mb-2 text-sm font-semibold">
-          Variant
+          {ui('variant')}
         </Typography>
       )}
       <Select value={selectedVariantId} onValueChange={onSelect}>
-        <SelectTrigger theme="secondary" className="w-full" aria-label="Choose listing variant">
+        <SelectTrigger theme="secondary" className="w-full" aria-label={ui('chooseListingVariant')}>
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
@@ -59,7 +61,7 @@ export function MarketplaceVariantPicker({
                   : `${stock} left`;
             return (
               <SelectItem key={variant.id} value={variant.id} disabled={!variant.enabled || soldOut}>
-                {Object.values(variant.options).join(' · ') || variant.sku || 'Default'} · {availability}
+                {Object.values(variant.options).join(' · ') || variant.sku || ui('default')} · {availability}
               </SelectItem>
             );
           })}

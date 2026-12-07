@@ -1,17 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useBuyerCountry } from '@/hooks/useBuyerCountry/useBuyerCountry';
 import { useCommerceAvailability } from '@/hooks/useCommerceAvailability/useCommerceAvailability';
 import { type CommerceAvailability, shopCountryCode } from '@/libs/commerce/commerce-availability';
-import {
-  digitalHoldRefusal,
-  fenceRefusal,
-  SELLER_LIMIT_MESSAGE,
-  type SellerDeclaration,
-  sellerDeclaration,
-} from '@/libs/commerce/eu-region';
+import { digitalHoldRefusal, fenceRefusal, type SellerDeclaration, sellerDeclaration } from '@/libs/commerce/eu-region';
 import { canonicalCountryCode } from '@/libs/commerce/postal-address';
 import { nuancedCountry } from '@/libs/commerce/region-modes';
 import { getRegionPolicy } from '@/libs/runtime-config/runtime-config';
@@ -55,6 +50,7 @@ export function useCheckoutRegion(input: {
   addressCountry: string;
   currentUserPubky: string | null;
 }): CheckoutRegion {
+  const flow = useTranslations('CommerceFlow');
   const buyer = useBuyerCountry();
   const policy = getRegionPolicy();
   const fence = policy.fenceActive;
@@ -115,20 +111,23 @@ export function useCheckoutRegion(input: {
   if (fence && known) {
     for (const pubky of key.split(',')) {
       if (known.limitReached[pubky]) {
-        refusal = SELLER_LIMIT_MESSAGE;
+        refusal = flow('limitReached');
         break;
       }
-      const sellerRefusal = fenceRefusal({
-        buyerCountry: nuancedBuyerCountry,
-        declaration: known.declarations[pubky] ?? 'unknown',
-      });
+      const sellerRefusal = fenceRefusal(
+        {
+          buyerCountry: nuancedBuyerCountry,
+          declaration: known.declarations[pubky] ?? 'unknown',
+        },
+        { limitReached: flow('limitReached'), unavailable: flow('regionUnavailable') },
+      );
       if (sellerRefusal) {
         refusal = sellerRefusal;
         break;
       }
     }
   }
-  if (!refusal && digitalHold) refusal = digitalHoldRefusal(nuancedBuyerCountry);
+  if (!refusal && digitalHold && digitalHoldRefusal(nuancedBuyerCountry)) refusal = flow('digitalRegion');
   if (commerce.blocked) refusal = null;
 
   return {

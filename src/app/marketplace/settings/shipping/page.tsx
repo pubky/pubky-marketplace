@@ -1,12 +1,14 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 
 export { MarketplaceShippingSettings as default } from '@/templates/Marketplace/MarketplaceShippingSettings';
 
-export function generateMetadata() {
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceSettingsShippingPage');
   return gatedMarketplaceMetadata(
-    'Shipping presets | Pubky Market',
-    'Manage the reusable shipping option templates saved on this device.',
+    ui('shippingPresetsPubkyMarket'),
+    ui('manageTheReusableShippingOptionTemplatesSavedOn'),
     MARKETPLACE_ROUTES.SETTINGS_SHIPPING,
   );
 }

@@ -1,11 +1,13 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { MarketplaceMyShop } from '@/templates/Marketplace/MarketplaceMyShop';
 
-export function generateMetadata() {
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceStorefrontPage');
   return gatedMarketplaceMetadata(
-    'Storefront | Pubky Market',
-    'Manage your storefront on Pubky Market.',
+    ui('storefrontPubkyMarket'),
+    ui('manageYourStorefrontOnPubkyMarket'),
     MARKETPLACE_ROUTES.MY_SHOP,
   );
 }

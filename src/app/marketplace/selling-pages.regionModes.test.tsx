@@ -17,6 +17,11 @@ import ConnectorCatalogPage from './settings/store-connections/[connectionId]/pa
 import StoreConnectionsPage from './settings/store-connections/page';
 import StorefrontPage from './storefront/page';
 
+vi.mock('next/navigation', async (load) => ({
+  ...(await load<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 vi.mock('@/hooks/useSignOut/useSignOut', () => ({ useSignOut: () => ({ isLoading: false, handleSignOut: vi.fn() }) }));
 
 vi.mock('@/controllers/commerce/commerce', () => ({

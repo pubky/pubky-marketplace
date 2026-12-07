@@ -1,6 +1,8 @@
+import { createTranslator } from 'use-intl/core';
 import { describe, expect, it } from 'vitest';
 import { marketplaceListingProjectionSchema } from '@/core/services/marketplace/marketplace-projections';
 import { serviceListingProjectionWire as serviceListingSample } from '@/test/fixtures/commerce/listing-projection.wire';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   awaitsSellerRelease,
   bindOrderDigitalLine,
@@ -349,13 +351,19 @@ describe('digital checkout contract (§3 "Checkout", §6 B4, B5, F1–F3)', () =
 
 describe('digital checkout lines (§3 "Checkout")', () => {
   it('says how each kind arrives, and when a line cannot be bought yet', () => {
-    expect(digitalCheckoutLineLabel('file')).toBe('Digital delivery · Instant download');
-    expect(digitalCheckoutLineLabel('link')).toBe('Digital delivery · Instant access');
-    expect(digitalCheckoutLineLabel('text')).toBe('Digital delivery · Instant access');
-    expect(digitalCheckoutLineLabel('email')).toBe('Digital delivery · Emailed by the seller after payment');
-    expect(digitalCheckoutLineLabel('message')).toBe('Digital delivery · Sent by the seller in messages after payment');
-    expect(digitalCheckoutLineLabel(null)).toBe("The seller hasn't finished setting up delivery for this item.");
-    expect(digitalCheckoutLineLabel(undefined)).toBe('Digital delivery');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'file')).toBe('Digital delivery · Instant download');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'link')).toBe('Digital delivery · Instant access');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'text')).toBe('Digital delivery · Instant access');
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'email')).toBe(
+      'Digital delivery · Emailed by the seller after payment',
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, 'message')).toBe(
+      'Digital delivery · Sent by the seller in messages after payment',
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, null)).toBe(
+      "The seller hasn't finished setting up delivery for this item.",
+    );
+    expect(digitalCheckoutLineLabel(englishCommerceFlow, undefined)).toBe('Digital delivery');
   });
 
   it('carries the design copy for the email field and consent lines', () => {
@@ -475,8 +483,10 @@ describe('buyer order panel copy (§3 "After payment", §6 D1, E4, F9)', () => {
   });
 
   it('writes the email line before and after the seller marks it emailed', () => {
-    expect(digitalOrderEmailLine('buyer@example.com', null)).toBe('The seller will email this to buyer@example.com');
-    expect(digitalOrderEmailLine('buyer@example.com', '2026-09-26T12:00:00.000Z')).toBe(
+    expect(digitalOrderEmailLine('buyer@example.com', null, englishCommerceFlow)).toBe(
+      'The seller will email this to buyer@example.com',
+    );
+    expect(digitalOrderEmailLine('buyer@example.com', '2026-09-26T12:00:00.000Z', englishCommerceFlow)).toBe(
       'Emailed to buyer@example.com on Sep 26, 2026. Check your spam folder, or message the seller.',
     );
   });
@@ -599,6 +609,51 @@ describe('seller delivery evidence (§3 "Seller\u2019s orders")', () => {
     messageDeliveredAt: null,
   };
 
+  it.each([
+    ['en-US', 'The seller will email this to', 'Marked emailed', '1 time', '3 times'],
+    ['pt-BR', 'O vendedor vai enviar', 'Marcado como enviado por e-mail', '1 acesso', '3 acessos'],
+    ['pt-PT', 'O vendedor vai enviar', 'Marcado como enviado por e-mail', '1 acesso', '3 acessos'],
+    ['es', 'El vendedor enviará', 'Marcado como enviado por correo electrónico', '1 acceso', '3 accesos'],
+    ['tr', 'e-postayla gönderecek', 'e-postayla gönderildi olarak işaretlendi', '1 kez', '3 kez'],
+    ['id', 'Penjual akan mengirim', 'Ditandai sudah dikirim melalui email', '1 kali', '3 kali'],
+  ])('formats the delivery email, timestamps and open count in %s', async (locale, pending, marked, once, thrice) => {
+    const { default: messages } = await import(`../../../messages/${locale}.json`);
+    const copy = {
+      locale,
+      text: createTranslator({ locale, messages: messages.CommerceFlow as Record<string, string> }),
+    };
+    const when = '2026-09-26T13:02:00Z';
+    const date = new Date(when).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+    const address = 'customer+shop@example.com';
+    const sent = digitalOrderEmailLine(address, when, copy);
+    expect(sent).toContain(address);
+    expect(sent).toContain(date);
+    expect(digitalOrderEmailLine(address, null, copy)).toContain(pending);
+    expect(digitalOrderEmailLine(address, 'invalid', copy)).toContain(address);
+    expect(digitalOrderEmailLine(address, 'invalid', copy)).not.toContain('Invalid Date');
+
+    const file = [{ digitalKind: 'file' as const }];
+    const record = { ...none, emailedAt: when, firstOpenedAt: when, openCount: 1 };
+    const [opened, emailed] = digitalEvidenceLines(record, file, {}, copy);
+    expect(opened).toContain(once);
+    expect(emailed).toContain(marked);
+    expect(digitalEvidenceLines({ ...record, openCount: 3 }, file, {}, copy)[0]).toContain(thrice);
+    const [unknownOpenTime, unknownEmailTime] = digitalEvidenceLines(
+      {
+        ...record,
+        firstOpenedAt: 'invalid',
+        emailedAt: 'invalid',
+      },
+      file,
+      {},
+      copy,
+    );
+    expect(unknownOpenTime).toContain(once);
+    expect(unknownOpenTime).not.toContain('Invalid Date');
+    expect(unknownEmailTime.toLocaleLowerCase(locale)).toContain(marked.toLocaleLowerCase(locale));
+    expect(unknownEmailTime).not.toContain('Invalid Date');
+  });
+
   it('parses the service read', () => {
     expect(
       marketplaceOrderDigitalEvidenceSchema.parse({ ...none, firstOpenedAt: '2026-09-26T13:02:00.000Z', openCount: 3 })
@@ -609,53 +664,71 @@ describe('seller delivery evidence (§3 "Seller\u2019s orders")', () => {
 
   it('writes the instant line, then each manual mark', () => {
     const at = '2026-09-26T13:02:00.000Z';
-    expect(digitalEvidenceLines(none, [{ digitalKind: 'file' }], {})).toEqual([
+    expect(digitalEvidenceLines(none, [{ digitalKind: 'file' }], {}, englishCommerceFlow)).toEqual([
       'Delivered automatically · not opened yet',
     ]);
-    expect(digitalEvidenceLines({ ...none, firstOpenedAt: at, openCount: 1 }, [{ digitalKind: 'text' }], {})).toEqual([
-      expect.stringMatching(/^Delivered automatically · first opened Sep 26, \d\d:\d\d · opened 1 time$/),
-    ]);
+    expect(
+      digitalEvidenceLines(
+        { ...none, firstOpenedAt: at, openCount: 1 },
+        [{ digitalKind: 'text' }],
+        {},
+        englishCommerceFlow,
+      ),
+    ).toEqual([expect.stringMatching(/^Delivered automatically · first opened Sep 26, \d\d:\d\d · opened 1 time$/)]);
     expect(
       digitalEvidenceLines(
         { ...none, emailedAt: at, messageDeliveredAt: at },
         [{ digitalKind: 'email' }, { digitalKind: 'message' }],
         {},
+        englishCommerceFlow,
       ),
     ).toEqual([
       expect.stringMatching(/^Marked emailed Sep 26, \d\d:\d\d$/),
       expect.stringMatching(/^Marked delivered Sep 26, \d\d:\d\d$/),
     ]);
-    expect(digitalEvidenceLines(none, [{ digitalKind: 'email' }], {})).toEqual([]);
+    expect(digitalEvidenceLines(none, [{ digitalKind: 'email' }], {}, englishCommerceFlow)).toEqual([]);
   });
 
   it('reports a seller-mode delivery only when the service stamped one, whatever the order state', () => {
     const unreleased = { digitalRelease: 'seller' as const, digitalReleasedAt: null };
     // Ended before the release: no delivery was ever stamped.
-    expect(digitalEvidenceLines(none, [{ digitalKind: 'file' }], unreleased)).toEqual([]);
+    expect(digitalEvidenceLines(none, [{ digitalKind: 'file' }], unreleased, englishCommerceFlow)).toEqual([]);
     // Delivered by a service binary from before the release existed, and
     // possibly refunded or closed since: the stamp stays.
     const delivered = { ...none, deliveredAt: '2026-09-26T13:01:00.000Z' };
-    expect(digitalEvidenceLines(delivered, [{ digitalKind: 'file' }], unreleased)).toEqual([
+    expect(digitalEvidenceLines(delivered, [{ digitalKind: 'file' }], unreleased, englishCommerceFlow)).toEqual([
       'Delivered automatically · not opened yet',
     ]);
   });
 
   it('reports nothing for a purchase that waits for the seller, then the seller’s release', () => {
     const at = '2026-09-26T13:02:00.000Z';
-    expect(digitalEvidenceLines(none, [{ digitalKind: 'file' }], { digitalRelease: 'seller' })).toEqual([]);
     expect(
-      digitalEvidenceLines(none, [{ digitalKind: 'file' }], {
-        ...PAID,
-        digitalRelease: 'seller',
-        digitalReleasedAt: at,
-      }),
+      digitalEvidenceLines(none, [{ digitalKind: 'file' }], { digitalRelease: 'seller' }, englishCommerceFlow),
+    ).toEqual([]);
+    expect(
+      digitalEvidenceLines(
+        none,
+        [{ digitalKind: 'file' }],
+        {
+          ...PAID,
+          digitalRelease: 'seller',
+          digitalReleasedAt: at,
+        },
+        englishCommerceFlow,
+      ),
     ).toEqual([expect.stringMatching(/^Released by you Sep 26, \d\d:\d\d · not opened yet$/)]);
     expect(
-      digitalEvidenceLines(none, [{ digitalKind: 'file' }], {
-        ...PAID,
-        digitalRelease: 'payment',
-        digitalReleasedAt: at,
-      }),
+      digitalEvidenceLines(
+        none,
+        [{ digitalKind: 'file' }],
+        {
+          ...PAID,
+          digitalRelease: 'payment',
+          digitalReleasedAt: at,
+        },
+        englishCommerceFlow,
+      ),
     ).toEqual(['Delivered automatically · not opened yet']);
   });
 });

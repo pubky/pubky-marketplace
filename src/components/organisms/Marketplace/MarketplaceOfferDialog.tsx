@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { HandCoins } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -50,6 +51,8 @@ export function MarketplaceOfferDialog({
   /** Commerce is blocked for this listing (its seller's country); the visitor's own region is read here. */
   regionHeld?: boolean;
 }) {
+  const ui = useTranslations('MarketplaceOfferDialog');
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const commerce = useCommerceAvailability();
   const commerceHeld = regionHeld || commerce.held;
@@ -59,8 +62,10 @@ export function MarketplaceOfferDialog({
   const { requireAuth } = useRequireAuth();
   const amount = offer.form.watch('amount');
   const comparableAsking = askingPriceComparableToAsset(askingPrice, priceAsset);
-  const askingPriceLine = formatAskingPriceLine(comparableAsking);
-  const comparisonLine = formatOfferComparisonLine(amount, comparableAsking, priceAsset);
+  const askingPriceLine = comparableAsking
+    ? ui('askingPrice', { price: formatCommerceMoney(comparableAsking, locale) })
+    : null;
+  const comparisonLine = formatOfferComparisonLine(amount, comparableAsking, priceAsset, ui);
 
   const buyer = useBuyerCountry();
   const showsCountry = getEuFenceEnabled();
@@ -96,18 +101,19 @@ export function MarketplaceOfferDialog({
           disabled={isOwner || holdDisabled || commerceHeld || (expectedRevision === null && !isSessionRequired)}
         >
           <HandCoins className="size-4" />
-          {isOwner ? 'You cannot buy your own listing' : holdDisabled ? (holdLabel ?? 'Held') : 'Make offer'}
+          {isOwner ? ui('youCannotBuyYourOwnListing') : holdDisabled ? (holdLabel ?? ui('held')) : ui('makeOffer')}
         </Button>
       </DialogTrigger>
       <DialogContent className="border-border bg-popover">
         <DialogHeader>
-          <DialogTitle>Make a private offer</DialogTitle>
+          <DialogTitle>{ui('makeAPrivateOffer')}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-4">
           <ControlledInputField
+            decimal
             name="amount"
             control={offer.form.control}
-            label={`Offer amount (${amountInputUnitLabel(priceAsset)})`}
+            label={ui('offerAmountValue1', { value1: String(amountInputUnitLabel(priceAsset)) })}
             placeholder={amountInputExample(priceAsset, AMOUNT_EXAMPLES.offer)}
           />
           {(askingPriceLine || comparisonLine) && (
@@ -124,12 +130,12 @@ export function MarketplaceOfferDialog({
               )}
             </div>
           )}
-          <ControlledInputField name="quantity" control={offer.form.control} label="Quantity" placeholder="1" />
+          <ControlledInputField name="quantity" control={offer.form.control} label={ui('quantity')} placeholder="1" />
           <ControlledTextareaField
             name="message"
             control={offer.form.control}
-            label="Message (optional)"
-            placeholder="Add context for the seller"
+            label={ui('messageOptional')}
+            placeholder={ui('addContextForTheSeller')}
             rows={4}
           />
         </div>
@@ -138,10 +144,10 @@ export function MarketplaceOfferDialog({
         )}
         <DialogFooter>
           <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
           <Button className="rounded-full" onClick={submit} disabled={needsCountry}>
-            Send offer
+            {ui('sendOffer')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -157,14 +163,11 @@ function askingPriceComparableToAsset(
   return askingPrice;
 }
 
-function formatAskingPriceLine(askingPrice: CommerceMoney | null): string | null {
-  return askingPrice ? `Asking price: ${formatCommerceMoney(askingPrice)}` : null;
-}
-
 function formatOfferComparisonLine(
   amount: string,
   askingPrice: CommerceMoney | null,
   priceAsset: CommerceAsset,
+  text: ReturnType<typeof useTranslations>,
 ): string | null {
   if (!askingPrice || askingPrice.amountMinor <= 0 || amount.trim() === '') return null;
 
@@ -172,8 +175,8 @@ function formatOfferComparisonLine(
   if (offerAmount === null || offerAmount.amountMinor <= 0) return null;
 
   const difference = offerAmount.amountMinor - askingPrice.amountMinor;
-  if (difference === 0) return 'Matches asking';
+  if (difference === 0) return text('matchesAsking');
 
   const percent = Math.max(1, Math.round((Math.abs(difference) / askingPrice.amountMinor) * 100));
-  return `${percent}% ${difference < 0 ? 'below' : 'above'} asking`;
+  return text(difference < 0 ? 'belowAsking' : 'aboveAsking', { fraction: percent / 100 });
 }

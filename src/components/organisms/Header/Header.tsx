@@ -10,6 +10,7 @@ import { HeaderContainer, HeaderExploreNavigationButtons, HeaderTitle } from '@/
 import { HeaderHome } from '@/molecules/HeaderHome/HeaderHome';
 import { HeaderSignIn } from '@/molecules/HeaderSignIn/HeaderSignIn';
 import { Logo } from '@/molecules/Logo/Logo';
+import { LanguageSelector } from '@/organisms/Settings/LanguageSelector/LanguageSelector';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { pathToTitle } from './Header.constants';
 
@@ -59,13 +60,14 @@ export function Header() {
   // The host app owns the page chrome when the Shop is embedded in it.
   if (isEmbedded) return null;
 
-  // Copyright page shows only logo (minimal header).
+  // Copyright uses the minimal header and keeps the guest language control accessible.
   // Pass the same classNameNav as other routes so the logo doesn't shift
   // horizontally when navigating between the app and /copyright.
   if (isCopyrightPage) {
     return (
       <HeaderContainer classNameNav={classNameNav}>
         <StagingLogo />
+        {!isAuthenticated && <LanguageSelector compact />}
       </HeaderContainer>
     );
   }
@@ -75,6 +77,7 @@ export function Header() {
       <StagingLogo noLink={pathname === ACCOUNT_ROUTES.COMPLETE_PROFILE} />
       {shouldShowTitle && <HeaderTitle currentTitle={currentTitle} />}
       {renderHeaderContent()}
+      {!isAuthenticated && !isAccountMaintenance && <LanguageSelector compact />}
     </HeaderContainer>
   );
 }

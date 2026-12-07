@@ -1,4 +1,5 @@
 import { ShieldAlert } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getMarketplaceShopRoute } from '@/app/routes';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Link } from '@/atoms/Link/Link';
@@ -15,20 +16,21 @@ const PROFILE_URI_PATTERN = /^pubky:\/\/([^/]+)\/pub\/pubky\.app\/profile\.json$
 /** Where the restricted item can be opened in the Shop, or null for a review or a malformed target. */
 export function moderationTargetLink(
   decision: Pick<MarketplaceModerationDecision, 'restriction' | 'targetUri'>,
+  label: (key: 'viewListing' | 'viewShop') => string = (key) => MODERATION_DECISION_COPY[key],
 ): { href: string; label: string } | null {
   if (decision.restriction === 'listing_removed') {
     const listing = parseListingUri(decision.targetUri);
     return listing
       ? {
           href: getMarketplaceListingRoute(listing.sellerPubky, listing.listingId),
-          label: MODERATION_DECISION_COPY.viewListing,
+          label: label('viewListing'),
         }
       : null;
   }
   if (decision.restriction === 'shop_suspended') {
     const owner = PROFILE_URI_PATTERN.exec(decision.targetUri)?.[1];
     return owner && commercePubkySchema.safeParse(owner).success
-      ? { href: getMarketplaceShopRoute(owner), label: MODERATION_DECISION_COPY.viewShop }
+      ? { href: getMarketplaceShopRoute(owner), label: label('viewShop') }
       : null;
   }
   return null;
@@ -36,12 +38,13 @@ export function moderationTargetLink(
 
 export function moderationAutomationCopy(
   decision: Pick<MarketplaceModerationDecision, 'automatedDetection' | 'automatedDecision'>,
+  message: (key: keyof typeof MODERATION_DECISION_COPY.automation) => string = (key) =>
+    MODERATION_DECISION_COPY.automation[key],
 ): string {
-  const { automation } = MODERATION_DECISION_COPY;
-  if (decision.automatedDetection && decision.automatedDecision) return automation.detectedAndDecided;
-  if (decision.automatedDetection) return automation.detectedOnly;
-  if (decision.automatedDecision) return automation.decidedOnly;
-  return automation.none;
+  if (decision.automatedDetection && decision.automatedDecision) return message('detectedAndDecided');
+  if (decision.automatedDetection) return message('detectedOnly');
+  if (decision.automatedDecision) return message('decidedOnly');
+  return message('none');
 }
 
 /** The appeal email, with the decision's reference in the subject when it is known. */
@@ -84,7 +87,8 @@ export function MarketplaceModerationDecisionCard({
   decision: MarketplaceModerationDecision | null | undefined;
   createdAt: string;
 }) {
-  const copy = MODERATION_DECISION_COPY;
+  const ui = useTranslations('ModerationDecision');
+  const locale = useLocale();
   return (
     <Card className="rounded-md p-0" data-testid="moderation-decision-card">
       <CardContent className="space-y-4 p-6">
@@ -93,21 +97,21 @@ export function MarketplaceModerationDecisionCard({
             <ShieldAlert className="size-5" />
           </div>
           <Typography as="h2" className="font-semibold">
-            {copy.heading}
+            {ui('heading')}
           </Typography>
           <time dateTime={createdAt} className="ml-auto text-xs text-muted-foreground">
-            {formatDateTime(new Date(createdAt))}
+            {formatDateTime(new Date(createdAt), { locale })}
           </time>
         </div>
         {decision ? (
           <ModerationDecisionDetails decision={decision} />
         ) : (
           <>
-            <Body testId="moderation-decision-unreadable">{copy.unreadable(COMPLAINT_EMAIL)}</Body>
+            <Body testId="moderation-decision-unreadable">{ui('unreadable', { email: COMPLAINT_EMAIL })}</Body>
             <Link href={moderationAppealHref(null)} className="text-sm" data-testid="moderation-decision-appeal">
-              {copy.appealAction}
+              {ui('appealAction')}
             </Link>
-            <Body>{copy.otherRedress}</Body>
+            <Body>{ui('otherRedress')}</Body>
           </>
         )}
       </CardContent>
@@ -116,49 +120,52 @@ export function MarketplaceModerationDecisionCard({
 }
 
 function ModerationDecisionDetails({ decision }: { decision: MarketplaceModerationDecision }) {
-  const copy = MODERATION_DECISION_COPY;
-  const target = moderationTargetLink(decision);
+  const ui = useTranslations('ModerationDecision');
+  const locale = useLocale();
+  const target = moderationTargetLink(decision, ui);
   return (
     <>
-      <Section label={copy.whatLabel}>
-        <Body testId="moderation-decision-restriction">{copy.restriction[decision.restriction]}</Body>
+      <Section label={ui('whatLabel')}>
+        <Body testId="moderation-decision-restriction">{ui(decision.restriction)}</Body>
         {target ? (
           <Link href={target.href} className="text-sm">
             {target.label}
           </Link>
         ) : null}
       </Section>
-      <Section label={copy.scopeLabel}>
+      <Section label={ui('scopeLabel')}>
         <Body>{decision.territorialScope}</Body>
       </Section>
-      <Section label={copy.durationLabel}>
+      <Section label={ui('durationLabel')}>
         <Body testId="moderation-decision-duration">
-          {decision.endsAt ? copy.until(formatDateTime(new Date(decision.endsAt))) : copy.untilLifted}
+          {decision.endsAt
+            ? ui('until', { date: formatDateTime(new Date(decision.endsAt), { locale }) })
+            : ui('untilLifted')}
         </Body>
       </Section>
-      <Section label={copy.decidedLabel}>
-        <Body>{formatDateTime(new Date(decision.decidedAt))}</Body>
+      <Section label={ui('decidedLabel')}>
+        <Body>{formatDateTime(new Date(decision.decidedAt), { locale })}</Body>
       </Section>
-      <Section label={copy.groundLabel}>
-        <Body testId="moderation-decision-ground">{copy.ground[decision.ground](decision.groundReference)}</Body>
+      <Section label={ui('groundLabel')}>
+        <Body testId="moderation-decision-ground">{ui(decision.ground, { reference: decision.groundReference })}</Body>
         <Body>{decision.explanation}</Body>
       </Section>
-      <Section label={copy.factsLabel}>
-        <Body testId="moderation-decision-basis">{copy.basis[decision.basis]}</Body>
+      <Section label={ui('factsLabel')}>
+        <Body testId="moderation-decision-basis">{ui(decision.basis)}</Body>
         <Body>{decision.facts}</Body>
       </Section>
-      <Section label={copy.automationLabel}>
-        <Body testId="moderation-decision-automation">{moderationAutomationCopy(decision)}</Body>
+      <Section label={ui('automationLabel')}>
+        <Body testId="moderation-decision-automation">{moderationAutomationCopy(decision, ui)}</Body>
         {decision.automatedMeans ? <Body>{decision.automatedMeans}</Body> : null}
       </Section>
-      <Section label={copy.redressLabel}>
-        <Body>{copy.appeal(COMPLAINT_EMAIL)}</Body>
+      <Section label={ui('redressLabel')}>
+        <Body>{ui('appeal', { email: COMPLAINT_EMAIL })}</Body>
         <Link href={moderationAppealHref(decision.id)} className="text-sm" data-testid="moderation-decision-appeal">
-          {copy.appealAction}
+          {ui('appealAction')}
         </Link>
-        <Body>{copy.otherRedress}</Body>
+        <Body>{ui('otherRedress')}</Body>
       </Section>
-      <Section label={copy.referenceLabel}>
+      <Section label={ui('referenceLabel')}>
         <Body testId="moderation-decision-reference">{decision.id}</Body>
       </Section>
     </>

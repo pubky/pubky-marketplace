@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useAttestorKeyWindowsVersion } from '@/hooks/useAttestorKeyWindows/useAttestorKeyWindows';
 import { countedSnippetReputation } from '@/libs/commerce/review-counting';
@@ -23,12 +24,13 @@ export interface MarketplaceSnippetRatingProps {
  * attestor's profile narrows it.
  */
 export function MarketplaceSnippetRating({ snippet, emptyClassName }: MarketplaceSnippetRatingProps) {
+  const ui = useTranslations('MarketplaceSnippetRating');
   useAttestorKeyWindowsVersion();
   const counted = countedSnippetReputation(snippet);
   if (counted === null || counted.itemRating === null) {
     return (
       <Typography as="p" className={cn('text-xs text-secondary-foreground', emptyClassName)}>
-        No rating yet
+        {ui('noRatingYet')}
       </Typography>
     );
   }

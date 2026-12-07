@@ -102,10 +102,11 @@ export function indicativeHintLabel(
   money: Money,
   display: ListingCurrencyCode,
   snapshot: FxRateSnapshot,
+  locale?: string,
 ): string | null {
   const source = resolveListingCurrency(money);
   if (!source) return null;
   const converted = convertMoney(money, hintTargetCurrency(source.code, display), snapshot);
   if (!converted || converted.amountMinor === 0) return null;
-  return `≈ ${formatMoney(converted)}`;
+  return `≈ ${formatMoney(converted, locale)}`;
 }

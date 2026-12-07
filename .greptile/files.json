@@ -11,6 +11,11 @@
       "scope": ["**"]
     },
     {
+      "path": "docs/localization.md",
+      "description": "Catalogs, translation workflow, regional terminology and reviewer guidance",
+      "scope": ["messages/**", "src/**"]
+    },
+    {
       "path": "docs/architecture.md",
       "description": "Layered architecture rules, dependency constraints, ADR-0009 allow-list, high-risk areas, import conventions",
       "scope": ["src/core/**", "src/libs/env/**", "src/libs/runtime-config/**", "src/libs/network/**"]
