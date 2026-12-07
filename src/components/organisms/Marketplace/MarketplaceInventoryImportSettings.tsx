@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale, useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -11,6 +12,8 @@ import {
   IMPORT_SETTINGS_FIELDS,
   type ImportSettingsFormData,
 } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport.types';
+import { decimalMark, displayDecimal, readDecimal } from '@/i18n/decimal-input';
+import { formatCommerceCondition } from '@/libs/commerce/format';
 import { MarketplaceImportShippingProfilePicker } from '@/organisms/Marketplace/MarketplaceImportShippingProfilePicker';
 import type { ImportSourceFormat } from '@/pipes/commerce/import-loss-report';
 
@@ -25,16 +28,11 @@ export type InventoryImportSettingsProps = {
   onChooseFreeShipping?: () => void;
 };
 
-const IMPORT_FORMAT_INTRO: Record<ImportSourceFormat, string> = {
-  woocommerce: 'WooCommerce export detected. These apply to every listing in this file.',
-  woocommerce_store: 'WooCommerce store read. These apply to every listing from this store.',
-  shopify: 'Shopify export detected. These apply to every listing in this file.',
-};
-
-function conditionLabel(value: string): string {
-  const text = value.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+const IMPORT_FORMAT_INTRO = {
+  woocommerce: 'wooFile',
+  woocommerce_store: 'wooStore',
+  shopify: 'shopifyFile',
+} as const satisfies Record<ImportSourceFormat, string>;
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
@@ -54,19 +52,22 @@ export function MarketplaceInventoryImportSettings({
   onApply,
   onChooseFreeShipping,
 }: InventoryImportSettingsProps) {
+  const ui = useTranslations('MarketplaceInventoryImportSettings');
+  const listingText = useTranslations('MarketplaceListingForm');
+  const separator = decimalMark(useLocale());
   const shippingMode = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MODE });
   const currency = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.CURRENCY });
   const minDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MIN_DAYS });
   const maxDays = useWatch({ control, name: IMPORT_SETTINGS_FIELDS.SHIPPING_MAX_DAYS });
 
   return (
-    <section className="flex flex-col gap-3" aria-label="Import settings" data-testid="inventory-import-settings">
+    <section className="flex flex-col gap-3" aria-label={ui('importSettings')} data-testid="inventory-import-settings">
       <div className="flex flex-col gap-1">
         <Typography as="h3" className="text-base font-semibold">
-          Import settings
+          {ui('importSettings')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
-          {IMPORT_FORMAT_INTRO[format]}
+          {ui(IMPORT_FORMAT_INTRO[format])}
         </Typography>
       </div>
 
@@ -76,9 +77,14 @@ export function MarketplaceInventoryImportSettings({
           control={control}
           render={({ field, fieldState }) => (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="import-currency">Listing currency</Label>
+              <Label htmlFor="import-currency">{ui('listingCurrency')}</Label>
               <Select value={field.value} onValueChange={field.onChange} disabled={format === 'woocommerce_store'}>
-                <SelectTrigger theme="secondary" id="import-currency" className="w-full" aria-label="Listing currency">
+                <SelectTrigger
+                  theme="secondary"
+                  id="import-currency"
+                  className="w-full"
+                  aria-label={ui('listingCurrency')}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -91,8 +97,8 @@ export function MarketplaceInventoryImportSettings({
               </Select>
               <Typography as="p" className="text-xs text-muted-foreground">
                 {format === 'woocommerce_store'
-                  ? 'Set by your store. Prices are read as-is. Nothing is converted.'
-                  : 'Prices are read as-is in this currency. Nothing is converted.'}
+                  ? ui('setByYourStorePricesAreReadAs')
+                  : ui('pricesAreReadAsIsInThisCurrency')}
               </Typography>
               <FieldError message={fieldState.error?.message} />
             </div>
@@ -104,15 +110,15 @@ export function MarketplaceInventoryImportSettings({
           control={control}
           render={({ field, fieldState }) => (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="import-condition">Condition</Label>
+              <Label htmlFor="import-condition">{ui('condition')}</Label>
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger theme="secondary" id="import-condition" className="w-full" aria-label="Condition">
+                <SelectTrigger theme="secondary" id="import-condition" className="w-full" aria-label={ui('condition')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {conditionOptions.map((option) => (
                     <SelectItem key={option} value={option}>
-                      {conditionLabel(option)}
+                      {formatCommerceCondition(option, listingText)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -127,7 +133,7 @@ export function MarketplaceInventoryImportSettings({
           control={control}
           render={({ field, fieldState }) => (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="import-country">Ships from (country code)</Label>
+              <Label htmlFor="import-country">{ui('shipsFromCountryCode')}</Label>
               <Input
                 {...field}
                 id="import-country"
@@ -137,7 +143,7 @@ export function MarketplaceInventoryImportSettings({
                 aria-invalid={fieldState.error ? true : undefined}
               />
               <Typography as="p" className="text-xs text-muted-foreground">
-                Required. Filled in from your shop settings when they have a country.
+                {ui('requiredFilledInFromYourShopSettingsWhen')}
               </Typography>
               <FieldError message={fieldState.error?.message} />
             </div>
@@ -149,26 +155,32 @@ export function MarketplaceInventoryImportSettings({
           control={control}
           render={({ field, fieldState }) => (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="import-shipping">Default shipping</Label>
+              <Label htmlFor="import-shipping">{ui('defaultShipping')}</Label>
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger theme="secondary" id="import-shipping" className="w-full" aria-label="Default shipping">
-                  <SelectValue placeholder="Choose shipping" />
+                <SelectTrigger
+                  theme="secondary"
+                  id="import-shipping"
+                  className="w-full"
+                  aria-label={ui('defaultShipping')}
+                >
+                  <SelectValue placeholder={ui('chooseShipping')} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="free">Free shipping</SelectItem>
-                  <SelectItem value="flat">Flat rate</SelectItem>
-                  <SelectItem value="profile">Shipping profile</SelectItem>
+                  <SelectItem value="free">{ui('freeShipping')}</SelectItem>
+                  <SelectItem value="flat">{ui('flatRate')}</SelectItem>
+                  <SelectItem value="profile">{ui('shippingProfile')}</SelectItem>
                 </SelectContent>
               </Select>
               {field.value === '' && (
                 <Typography as="p" className="text-xs text-muted-foreground">
-                  Required. Every imported listing needs a shipping option.
+                  {ui('requiredEveryImportedListingNeedsAShippingOption')}
                 </Typography>
               )}
               {field.value === '' && onChooseFreeShipping && (
                 <div>
                   <Button variant="secondary" className="rounded-full" onClick={onChooseFreeShipping}>
-                    Use free shipping ({minDays}–{maxDays} days)
+                    {ui('useFreeShipping')}
+                    {minDays}–{maxDays} {ui('days')}
                   </Button>
                 </div>
               )}
@@ -183,12 +195,16 @@ export function MarketplaceInventoryImportSettings({
             control={control}
             render={({ field, fieldState }) => (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="import-shipping-price">Flat rate ({currency})</Label>
+                <Label htmlFor="import-shipping-price">
+                  {ui('flatRate2')}
+                  {currency})
+                </Label>
                 <Input
                   {...field}
                   id="import-shipping-price"
+                  value={displayDecimal(field.value, separator)}
+                  onChange={(event) => field.onChange(readDecimal(event.target.value, separator))}
                   theme="outline"
-                  inputMode="decimal"
                   aria-invalid={fieldState.error ? true : undefined}
                 />
                 <FieldError message={fieldState.error?.message} />
@@ -208,7 +224,7 @@ export function MarketplaceInventoryImportSettings({
               control={control}
               render={({ field, fieldState }) => (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="import-shipping-min">Delivery, fewest days</Label>
+                  <Label htmlFor="import-shipping-min">{ui('deliveryFewestDays')}</Label>
                   <Input
                     {...field}
                     id="import-shipping-min"
@@ -226,7 +242,7 @@ export function MarketplaceInventoryImportSettings({
               control={control}
               render={({ field, fieldState }) => (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="import-shipping-max">Delivery, most days</Label>
+                  <Label htmlFor="import-shipping-max">{ui('deliveryMostDays')}</Label>
                   <Input
                     {...field}
                     id="import-shipping-max"
@@ -247,7 +263,7 @@ export function MarketplaceInventoryImportSettings({
             control={control}
             render={({ field, fieldState }) => (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="import-unmanaged-stock">Default quantity</Label>
+                <Label htmlFor="import-unmanaged-stock">{ui('defaultQuantity')}</Label>
                 <Input
                   {...field}
                   id="import-unmanaged-stock"
@@ -257,8 +273,8 @@ export function MarketplaceInventoryImportSettings({
                 />
                 <Typography as="p" className="text-xs text-muted-foreground">
                   {format === 'woocommerce_store'
-                    ? 'A store shares a count only when stock is low. Every other product in stock gets this many. Each one is listed in the loss report.'
-                    : 'For products that are in stock without a count. Each one is listed in the loss report.'}
+                    ? ui('aStoreSharesACountOnlyWhenStock')
+                    : ui('forProductsThatAreInStockWithoutA')}
                 </Typography>
                 <FieldError message={fieldState.error?.message} />
               </div>
@@ -274,15 +290,14 @@ export function MarketplaceInventoryImportSettings({
           render={({ field }) => (
             <div className="flex items-start justify-between gap-3 rounded-md border border-input p-3">
               <div className="flex flex-col gap-1">
-                <Label htmlFor="import-use-csv-quantities">Use CSV quantities as total stock</Label>
+                <Label htmlFor="import-use-csv-quantities">{ui('useCsvQuantitiesAsTotalStock')}</Label>
                 <Typography as="p" className="text-xs text-muted-foreground">
-                  A Shopify export does not say which location holds the stock. Turn this on if the quantity is your
-                  total. Otherwise stock is 0 and the listing is paused.
+                  {ui('aShopifyExportDoesNotSayWhichLocation')}
                 </Typography>
               </div>
               <Switch
                 id="import-use-csv-quantities"
-                aria-label="Use CSV quantities as total stock"
+                aria-label={ui('useCsvQuantitiesAsTotalStock')}
                 checked={field.value}
                 onCheckedChange={field.onChange}
               />
@@ -293,7 +308,7 @@ export function MarketplaceInventoryImportSettings({
 
       <div>
         <Button variant="secondary" className="rounded-full" disabled={busy} onClick={onApply}>
-          Apply settings
+          {ui('applySettings')}
         </Button>
       </div>
     </section>

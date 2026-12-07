@@ -1,7 +1,6 @@
+import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
-  USDT_NETWORK_LABEL,
-  USDT_RECHECKING_NEXT_STEP_COPY,
   usdtAmountLabel,
   usdtPaidAsLine,
   usdtPhaseCopy,
@@ -30,13 +29,16 @@ export function MarketplaceUsdtPaymentSummary({
   isBuyer: boolean;
   className?: string;
 }) {
+  const paymentCopy = { text: useTranslations(), locale: useLocale() };
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceUsdtPaymentSummary');
   const phase = usdtSettlementPhase(order, payment);
   if (phase === null) return null;
-  const amount = usdtAmountLabel(order);
+  const amount = usdtAmountLabel(order, paymentCopy.locale);
   // Money never applied to the order is shown as what arrived, never as the quote.
   const unapplied = phase === 'review' || phase === 'abandoned' || phase === 'refunded';
-  const paidAs = unapplied ? usdtReceivedLine(order) : usdtPaidAsLine(order);
-  const copy = usdtPhaseCopy(order, payment, isBuyer);
+  const paidAs = unapplied ? usdtReceivedLine(paymentCopy, order) : usdtPaidAsLine(paymentCopy, order);
+  const copy = usdtPhaseCopy(paymentCopy.text, order, payment, isBuyer);
   const awaiting = phase === 'awaiting';
   // The buyer's awaiting sentence rides the status card's progress line; review copy rides its review paragraph.
   const showCopy = phase !== 'review' && (!awaiting || !isBuyer);
@@ -45,7 +47,7 @@ export function MarketplaceUsdtPaymentSummary({
     <div className={cn('grid gap-1', className)} data-testid="usdt-payment-summary">
       {awaiting && isBuyer && amount ? (
         <Typography as="p" className="text-lg font-semibold text-brand" data-testid="usdt-amount-due">
-          Pay exactly {amount}
+          {ui('payExactly')} {amount}
         </Typography>
       ) : null}
       {!awaiting && paidAs ? (
@@ -55,7 +57,7 @@ export function MarketplaceUsdtPaymentSummary({
       ) : null}
       {amount ? (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-network">
-          {USDT_NETWORK_LABEL}
+          {productText('usdt0OnArbitrumOne')}
         </Typography>
       ) : null}
       {showCopy && copy ? (
@@ -65,7 +67,7 @@ export function MarketplaceUsdtPaymentSummary({
       ) : null}
       {phase === 'rechecking' && !isBuyer ? (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="usdt-recheck-next-step">
-          {USDT_RECHECKING_NEXT_STEP_COPY}
+          {productText('ifThePaymentDoesnTComeBackCheckBitkit')}
         </Typography>
       ) : null}
     </div>

@@ -4,7 +4,7 @@ import projectionSamples from '@/libs/commerce/contracts/samples/projections.jso
 import { createBitcoinQuotedOrderFixture, createOrderFixture } from '@/test/fixtures/commerce/orders';
 import {
   bitcoinPaymentBreakdown,
-  bitcoinRefundReceivedNote,
+  bitcoinRefundReceivedSats,
   formatBitcoinAmountBreakdown,
   orderAmountEntry,
   orderRefundEntry,
@@ -340,7 +340,7 @@ describe('refund amount entry for a Bitcoin payment', () => {
   it('names the sats received beside the form unless the breakdown already ends on them', () => {
     const received = (amountMinor: number) => ({ amountMinor, unit: 'sat' as const, exponent: 0 });
     const order = createOrderFixture('cancelled', { ...usdPriced, refundCap: received(51_637) });
-    expect(bitcoinRefundReceivedNote(order)).toBe('Received ₿51,637. Record the refund in bitcoin, up to that amount.');
+    expect(bitcoinRefundReceivedSats(order)).toBe(51_637);
     const brokenDown = createOrderFixture('cancelled', {
       ...usdPriced,
       subtotal: sat(48_000),
@@ -349,13 +349,11 @@ describe('refund amount entry for a Bitcoin payment', () => {
       total: sat(51_637),
       refundCap: received(51_637),
     });
-    expect(bitcoinRefundReceivedNote(brokenDown)).toBeNull();
-    expect(bitcoinRefundReceivedNote({ ...brokenDown, refundCap: received(50_500) })).toBe(
-      'Received ₿50,500. Record the refund in bitcoin, up to that amount.',
-    );
+    expect(bitcoinRefundReceivedSats(brokenDown)).toBeNull();
+    expect(bitcoinRefundReceivedSats({ ...brokenDown, refundCap: received(50_500) })).toBe(50_500);
     expect(
-      bitcoinRefundReceivedNote({ ...order, refundCap: { amountMinor: 13_700, unit: 'order', exponent: 2 } }),
+      bitcoinRefundReceivedSats({ ...order, refundCap: { amountMinor: 13_700, unit: 'order', exponent: 2 } }),
     ).toBeNull();
-    expect(bitcoinRefundReceivedNote({ ...order, refundCap: undefined })).toBeNull();
+    expect(bitcoinRefundReceivedSats({ ...order, refundCap: undefined })).toBeNull();
   });
 });

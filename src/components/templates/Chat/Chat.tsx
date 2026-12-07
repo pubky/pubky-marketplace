@@ -1,6 +1,7 @@
 'use client';
 
 import { MessageCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -12,7 +13,6 @@ import { getCommerceAdapterMode } from '@/config/commerce';
 import { useChatConversations } from '@/hooks/useChatConversations/useChatConversations';
 import { useChatIdentity } from '@/hooks/useChatIdentity/useChatIdentity';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
-import { CHAT_COPY } from '@/libs/chat/copy';
 import { ChatConversationRow } from '@/organisms/Chat/ChatConversationRow';
 import { ChatIdentityNotice } from '@/organisms/Chat/ChatIdentityNotice';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
@@ -21,6 +21,8 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 
 /** `/messages`: every conversation of the signed-in account, newest activity first. */
 export function Chat() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('Chat');
   const { conversations, isLoading, isSignedIn } = useChatConversations();
   const { identityState, retry } = useChatIdentity();
   const isEmbedded = useIsEmbedded();
@@ -41,23 +43,23 @@ export function Chat() {
       <Container overrideDefaults className="mx-auto flex w-full max-w-3xl flex-col gap-6" data-surface="chat-inbox">
         <div className="flex flex-col gap-1">
           <Heading level={1} size="xl">
-            {CHAT_COPY.inboxTitle}
+            {productText('messages')}
           </Heading>
           <Typography as="p" className="text-muted-foreground">
-            {CHAT_COPY.inboxSubtitle}
+            {productText('yourConversationsWithBuyersAndSellers')}
           </Typography>
         </div>
 
         {!isSignedIn ? (
           <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-border p-6">
             <Heading level={2} size="md">
-              {CHAT_COPY.inboxSignedOutTitle}
+              {productText('signInToSeeYourMessages')}
             </Heading>
             <Typography as="p" className="text-muted-foreground">
-              {CHAT_COPY.inboxSignedOutBody}
+              {productText('messagesBelongToThePubkySignedInOnThis')}
             </Typography>
             <Button type="button" className="rounded-full" onClick={() => setShowSignInDialog(true)}>
-              Sign in
+              {ui('signIn')}
             </Button>
           </div>
         ) : (
@@ -76,15 +78,15 @@ export function Chat() {
               >
                 <MessageCircle className="size-10 text-muted-foreground" aria-hidden="true" />
                 <Heading level={2} size="md">
-                  {CHAT_COPY.inboxEmptyTitle}
+                  {productText('noMessagesYet')}
                 </Heading>
                 <Typography as="p" className="max-w-sm text-muted-foreground">
-                  {CHAT_COPY.inboxEmptyBody}
+                  {productText('openAListingOrAnOrderAndMessageThe')}
                 </Typography>
                 {commerceAvailable ? (
                   <Button asChild variant="secondary" className="mt-2 rounded-full">
                     <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                      Browse market
+                      {ui('browseMarket')}
                     </Link>
                   </Button>
                 ) : null}

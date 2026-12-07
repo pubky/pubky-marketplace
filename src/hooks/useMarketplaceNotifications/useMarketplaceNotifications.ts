@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getCommercePollIntervalMs, isTransactionalCommerceMode } from '@/config/commerce';
 import { readAuthEpoch, subscribeAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
@@ -78,6 +79,7 @@ const getServerAuthEpoch = () => 0;
  * must not pretend otherwise.
  */
 export function useMarketplaceNotifications() {
+  const productText = useTranslations('ProductCopy');
   const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
   const canMarkRead = adapterMode === 'sandbox';
@@ -225,7 +227,7 @@ export function useMarketplaceNotifications() {
     // Re-checked at call time: `notification.mark_read` does not exist on the
     // durable service (delivered notifications are immutable outbox rows).
     if (getCommerceAdapterMode() !== 'sandbox') {
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.notificationsReadUnavailable });
+      toast({ variant: 'error', description: productText('theDurableMarketplaceServiceDoesNotStoreReadState') });
       return;
     }
     const scope = activeScopeRef.current;
@@ -270,7 +272,7 @@ export function useMarketplaceNotifications() {
         };
       });
     } catch {
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.notificationsReadFailed });
+      toast({ variant: 'error', description: productText('couldNotMarkCommerceNotificationsRead') });
     }
   };
 
@@ -283,7 +285,7 @@ export function useMarketplaceNotifications() {
     if (getCommerceAdapterMode() !== 'sandbox') {
       toast({
         variant: 'error',
-        description: MARKETPLACE_FAILURE_MESSAGES.notificationPreferencesUnavailable,
+        description: productText('theDurableMarketplaceServiceDoesNotStoreNotificationPreferences'),
       });
       return false;
     }
@@ -322,7 +324,7 @@ export function useMarketplaceNotifications() {
       });
       return true;
     } catch {
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.notificationPreferencesFailed });
+      toast({ variant: 'error', description: productText('couldNotUpdateCommerceNotificationPreferences') });
       return false;
     }
   };

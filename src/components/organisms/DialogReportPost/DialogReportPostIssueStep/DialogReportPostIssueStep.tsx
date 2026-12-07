@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
@@ -20,6 +21,7 @@ export function DialogReportPostIssueStep({
   onCancel,
   onOpenChange,
 }: DialogReportPostIssueStepProps) {
+  const ui = useTranslations('DialogReportPostIssueStep');
   const router = useRouter();
   const [selectedType, setSelectedType] = useState<ReportReasonType | null>(null);
   const handleSelect = (issueType: ReportReasonType) => {
@@ -42,10 +44,10 @@ export function DialogReportPostIssueStep({
     <>
       <DialogHeader>
         <DialogTitle>{REPORT_SUBJECT_TITLES[subject]}</DialogTitle>
-        <DialogDescription>{'What sort of issue are you reporting?'}</DialogDescription>
+        <DialogDescription>{ui('whatSortOfIssueAreYouReporting')}</DialogDescription>
       </DialogHeader>
 
-      <Container className="gap-1 py-2" role="listbox" aria-label={'Issue types'}>
+      <Container className="gap-1 py-2" role="listbox" aria-label={ui('issueTypes')}>
         {REPORT_ISSUE_OPTIONS[subject].map(({ value: issueType, label, Icon }) => {
           const isSelected = selectedType === issueType;
           return (
@@ -78,9 +80,9 @@ export function DialogReportPostIssueStep({
           variant="secondary"
           size="lg"
           onClick={onCancel}
-          aria-label={'Cancel'}
+          aria-label={ui('cancel')}
         >
-          {'Cancel'}
+          {ui('cancel')}
         </Button>
         <Button
           data-cy="report-issue-step-next"
@@ -88,9 +90,9 @@ export function DialogReportPostIssueStep({
           size="lg"
           onClick={handleNext}
           disabled={!selectedType}
-          aria-label={'Next'}
+          aria-label={ui('next')}
         >
-          {'Next'}
+          {ui('next')}
         </Button>
       </DialogFooter>
     </>

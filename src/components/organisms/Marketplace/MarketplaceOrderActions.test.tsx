@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AwaitingReleaseReview } from '@/application/commerce/commerce';
 import { COMMERCE_REVIEW_EDIT_WINDOW_SECONDS } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import { ORDER_COMMAND_UNSENDABLE_COPY } from '@/hooks/useMarketplaceOrderAction/useMarketplaceOrderAction.types';
 import type { CommerceReviewModelSchema } from '@/models/commerce/commerce.schema';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import { marketplaceOrderSchema } from '@/services/marketplace/marketplace-projections';
@@ -17,6 +16,7 @@ import {
 } from '@/test/fixtures/commerce/orders';
 import { purchaseAttestationJwsFixture, TEST_TRUSTED_ATTESTOR } from '@/test/fixtures/commerce/trusted-attestors';
 import { REFUND_FIXTURE_ADDRESS, REFUND_FIXTURE_TX_HASH } from '@/test/fixtures/commerce/usdt-refund.wire';
+import english from '../../../../messages/en-US.json';
 import { MarketplaceOrderActions } from './MarketplaceOrderActions';
 
 // The component reads two honest projections through the controller: the
@@ -477,7 +477,7 @@ describe('MarketplaceOrderActions a review the double-blind window withholds', (
     renderActions();
 
     expect(await screen.findByTestId('own-review-pending')).toHaveTextContent(
-      'Publishes when the seller reviews, or on Nov 1, 2026',
+      /^Publishes when the seller reviews, or on Nov 1, 2026$/,
     );
     expect(screen.getByTestId('own-review-status')).not.toHaveTextContent(/publication status will appear/);
   });
@@ -490,7 +490,7 @@ describe('MarketplaceOrderActions a review the double-blind window withholds', (
     render(<MarketplaceOrderActions order={order} isBuyer={false} canEditReview={true} actOnOrder={vi.fn()} />);
 
     expect(await screen.findByTestId('own-review-pending')).toHaveTextContent(
-      'Publishes when the buyer reviews, or on Nov 1, 2026',
+      /^Publishes when the buyer reviews, or on Nov 1, 2026$/,
     );
   });
 
@@ -880,7 +880,7 @@ describe('MarketplaceOrderActions refund reference labels', () => {
     await user.type(screen.getByLabelText('PayPal refund transaction id'), 'PAYPALREFUND100');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(ORDER_COMMAND_UNSENDABLE_COPY);
+    expect(await screen.findByRole('alert')).toHaveTextContent(english.ProductCopy.thisCouldNotBeSentTheShopRefusedThe);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(actOnOrder).not.toHaveBeenCalled();
   });

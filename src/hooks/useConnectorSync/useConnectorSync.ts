@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getStoreSyncEnabled, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
@@ -11,7 +12,6 @@ import {
   isConnectorsUnavailableError,
 } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
-import { SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
@@ -20,14 +20,15 @@ export type ConnectorSyncState =
   | { status: 'ready'; sync: ConnectorSync }
   | { status: 'failed'; message: string };
 
-const LOAD_FAILED = 'The sync settings could not be loaded. Try again in a moment.';
-
 /**
  * Where each part of a connected store's products comes from: the store, or nowhere (Off). The service
  * keeps the setting and rebases it: changing a direction drops the pending changes of that group, so a
  * change reviewed under the old setting can never apply under the new one.
  */
 export function useConnectorSync(connectionId: string | null, options: { onSaved?: () => void } = {}) {
+  const syncText = useTranslations('StoreSync');
+  const refusalText = useTranslations('ConnectorRefusals');
+  const ui = useTranslations('useConnectorSync');
   const sellerPubky = useAuthStore((auth) => auth.currentUserPubky);
   const marketplaceSession = useCommerceStore((commerce) => commerce.marketplaceSession);
   const enabled =
@@ -49,7 +50,7 @@ export function useConnectorSync(connectionId: string | null, options: { onSaved
       setState(
         isConnectorsUnavailableError(error)
           ? { status: 'unavailable' }
-          : { status: 'failed', message: connectorErrorMessage(error, LOAD_FAILED) },
+          : { status: 'failed', message: connectorErrorMessage(error, syncText('loadFailed'), refusalText) },
       );
     }
   };
@@ -73,16 +74,16 @@ export function useConnectorSync(connectionId: string | null, options: { onSaved
       const sync = await ConnectorsController.commitSync(connectionId, { [group]: direction });
       setState({ status: 'ready', sync });
       toast({
-        title: `${SYNC_GROUP_LABELS[group]}: ${direction === 'from_store' ? 'from your store' : 'off'}`,
-        description: 'Changes waiting in the review for this setting were cleared.',
+        title: syncText(direction === 'from_store' ? 'groupFromStore' : 'groupOff', { group: syncText(group) }),
+        description: ui('changesWaitingInTheReviewForThisSetting'),
       });
       options.onSaved?.();
       return true;
     } catch (error) {
       toast({
         variant: 'error',
-        title: 'Could not save this setting',
-        description: connectorErrorMessage(error, 'Try again in a moment.'),
+        title: ui('couldNotSaveThisSetting'),
+        description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
       });
       return false;
     } finally {

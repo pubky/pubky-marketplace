@@ -28,12 +28,13 @@ import { fetchImageAsDataUriResult, type OgMediaFetchResult, resetOgImageDecodeS
  * Revalidation window (seconds) for marketplace record/media fetches feeding
  * metadata and OG images. Shorter than the social OG_REVALIDATE hour because
  * listings change state (paused/ended/price) and stale previews would misstate
- * purchasability; still long enough that crawler bursts and SSR catalog hits
- * stay cached instead of hammering seller homeservers.
+ * purchasability. Catalog seller reads and public image responses use this
+ * window while still keeping crawler bursts cached instead of hammering seller
+ * homeservers.
  */
 export const OG_COMMERCE_REVALIDATE = 300;
 export const OG_COMMERCE_CACHE_TTL_MS = OG_COMMERCE_REVALIDATE * 1_000;
-const OG_COMMERCE_NOT_FOUND_TTL_MS = 60_000;
+const OG_COMMERCE_NOT_FOUND_TTL_MS = 15_000;
 export const OG_COMMERCE_CACHE_MAX_ENTRIES = 500;
 const OG_COMMERCE_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 export const OG_RECORD_MAX_BYTES = 256 * 1024;

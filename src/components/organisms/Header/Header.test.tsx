@@ -386,6 +386,7 @@ describe('Header', () => {
 
       render(<Header />);
 
+      expect(screen.getByRole('combobox', { name: 'Select language' })).toBeInTheDocument();
       expect(screen.getByTestId('header-explore-navigation-buttons')).toBeInTheDocument();
       expect(screen.queryByTestId('header-home')).not.toBeInTheDocument();
       expect(screen.queryByTestId('header-sign-in')).not.toBeInTheDocument();

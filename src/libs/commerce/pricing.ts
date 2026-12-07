@@ -72,8 +72,8 @@ export function hasSameAsset(left: CommerceAsset, right: CommerceAsset): boolean
 }
 
 /** BIP-177 display: the bitcoin symbol followed by grouped integer base units, e.g. `₿15,000`. */
-export function formatBitcoinAmount(baseUnits: number): string {
-  return formatBitcoinBaseUnits(baseUnits);
+export function formatBitcoinAmount(baseUnits: number, locale?: string): string {
+  return formatBitcoinBaseUnits(baseUnits, locale);
 }
 
 /** The unit a price input for this asset is denominated in, for labels like `Price (₿)`. */

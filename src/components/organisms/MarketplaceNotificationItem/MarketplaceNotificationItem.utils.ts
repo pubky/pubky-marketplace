@@ -5,6 +5,7 @@ import {
   bitcoinNotificationCopy,
   DIGITAL_DELIVERED_COPY,
   type DigitalDeliveryNotice,
+  marketplaceNotificationKey,
 } from '@/services/marketplace/marketplace-activity-copy';
 
 type MarketplaceNotificationActionInput = {
@@ -24,30 +25,35 @@ type MarketplaceNotificationActionInput = {
  * units, never "sats"). Exhaustive: adding a notification type fails
  * compilation.
  */
-export function getMarketplaceNotificationActionText(notification: MarketplaceNotificationActionInput): string {
+export function getMarketplaceNotificationActionText(
+  notification: MarketplaceNotificationActionInput,
+  translate?: (key: string, values?: { money: string }) => string,
+  locale?: string,
+): string {
+  const key = marketplaceNotificationKey(notification.type, notification.digitalDelivery, notification.reviewReason);
   if (notification.type === 'order_delivered' && notification.digitalDelivery) {
-    return DIGITAL_DELIVERED_COPY[notification.digitalDelivery].action;
+    return translate ? translate(key) : DIGITAL_DELIVERED_COPY[notification.digitalDelivery].action;
   }
   const bitcoin = bitcoinNotificationCopy(notification);
-  if (bitcoin) return bitcoin.action;
-  const base = getBaseActionText(notification.type);
+  if (bitcoin) return translate ? translate(key) : bitcoin.action;
+  const base = translate ? translate(key) : getBaseActionText(notification.type);
   if (!notification.amount) return base;
-  const money = formatBitcoinAwareMoney(notification.amount);
+  const money = formatBitcoinAwareMoney(notification.amount, locale);
   switch (notification.type) {
     case 'offer_received':
-      return `sent you an offer of ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `sent you an offer of ${money}`;
     case 'offer_countered':
-      return `countered an offer at ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `countered an offer at ${money}`;
     case 'offer_accepted':
-      return `accepted an offer of ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `accepted an offer of ${money}`;
     case 'offer_rejected':
-      return `declined an offer of ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `declined an offer of ${money}`;
     case 'outbid':
-      return `outbid you in an auction — now at ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `outbid you in an auction — now at ${money}`;
     case 'auction_won':
-      return `closed an auction you won at ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `closed an auction you won at ${money}`;
     case 'auction_ended':
-      return `ended an auction at ${money}`;
+      return translate ? translate(key + '_amount', { money }) : `ended an auction at ${money}`;
     default:
       // Other types never carry amounts today; if one ever does, render the
       // mechanical base text rather than inventing phrasing for it.

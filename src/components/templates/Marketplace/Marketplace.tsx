@@ -3,6 +3,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Gavel, ShieldCheck, Store, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
@@ -40,7 +41,6 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionConnectDialog } from '@/organisms/Marketplace/MarketplaceSessionConnectDialog';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { MarketplaceSkeleton } from './Marketplace.skeleton';
-import { DROPS_INDEX_CAVEAT } from './MarketplaceDrops';
 
 const MARKETPLACE_PROMO_DEVICE_STORAGE_KEY = buildFeatureDiscoveryDeviceStorageKey(MARKETPLACE_PROMO_STORAGE_ID);
 
@@ -51,6 +51,9 @@ export function Marketplace({
   initialListings?: MarketplaceCatalogItem[];
   initialShops?: CommerceShopRecord[];
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('Marketplace');
+  const filters = useTranslations('MarketplaceFilters');
   const router = useRouter();
   const { requireAuth } = useRequireAuth();
   const sellingAccess = useMarketplaceSellingAccess();
@@ -162,7 +165,7 @@ export function Marketplace({
         {renderPromo && (
           <section
             data-marketplace-promo=""
-            aria-label="Market promo"
+            aria-label={ui('marketPromo')}
             className={cn(
               'marketplace-promo-enter relative overflow-hidden rounded-md bg-card p-6 sm:p-10',
               isPromoDismissing && 'marketplace-promo-exit',
@@ -171,7 +174,7 @@ export function Marketplace({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Dismiss market promo"
+              aria-label={ui('dismissMarketPromo')}
               onClick={dismissMarketplacePromo}
               className="absolute top-2 right-2 z-10 size-8 text-muted-foreground hover:text-foreground sm:top-3 sm:right-3 sm:size-10"
             >
@@ -184,17 +187,17 @@ export function Marketplace({
                   size="xl"
                   className="relative pr-8 text-3xl leading-tight sm:text-4xl lg:pr-0 lg:text-5xl"
                 >
-                  <span className="text-foreground-strong">Find something rare.</span>{' '}
-                  <span className="text-brand">Trade freely.</span>
+                  <span className="text-foreground-strong">{ui('findSomethingRare')}</span>{' '}
+                  <span className="text-brand">{ui('tradeFreely')}</span>
                 </Heading>
                 <div className="relative mt-6 hidden w-full gap-6 sm:grid sm:grid-cols-3">
                   {[
-                    { icon: Gavel, label: 'Fair auctions', detail: 'Verified bids. Clear outcomes.' },
-                    { icon: ShieldCheck, label: 'Signed by owner', detail: 'Listings remain tied to a pubky.' },
+                    { icon: Gavel, label: ui('fairAuctions'), detail: ui('verifiedBidSummary') },
+                    { icon: ShieldCheck, label: ui('signedByOwner'), detail: ui('signedListingSummary') },
                     {
                       icon: ArrowRight,
-                      label: 'Local first',
-                      detail: 'Browser cached catalog records.',
+                      label: ui('localFirst'),
+                      detail: ui('localCatalogSummary'),
                     },
                   ].map(({ icon: Icon, label, detail }) => (
                     <Card key={label} className="flex-row items-start gap-4 rounded-md bg-background p-6">
@@ -238,17 +241,17 @@ export function Marketplace({
                 style={SEARCH_CLOSED_STYLE}
               >
                 <Input
-                  aria-label="Filter market"
+                  aria-label={ui('filterMarket')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search"
+                  placeholder={ui('search')}
                   className="h-auto min-w-0 flex-1 border-none bg-transparent p-0 text-xs font-medium text-foreground md:text-xs"
                 />
                 <span
                   className="shrink-0 text-xs font-medium whitespace-nowrap text-muted-foreground"
                   aria-live="polite"
                 >
-                  {resultCount.toLocaleString('en-US')} {resultCount === 1 ? 'item' : 'items'}
+                  {filters('itemCount', { count: resultCount })}
                 </span>
                 <MarketplaceSavedSearches />
               </div>
@@ -266,7 +269,7 @@ export function Marketplace({
                   }
                 >
                   <Store className="size-4" />
-                  Sell an item
+                  {ui('sellAnItem')}
                 </Button>
               )
             }
@@ -277,13 +280,13 @@ export function Marketplace({
               role="status"
               className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-notice-foreground"
             >
-              Market transactions are unavailable in this deployment. Public browsing remains read-only.
+              {ui('marketTransactionsAreUnavailableInThisDeploymentPublic')}
             </div>
           )}
 
           {saleFormat === 'drops' && !drops.isLoading && (
             <Typography as="p" role="note" className="text-sm text-muted-foreground">
-              {DROPS_INDEX_CAVEAT}
+              {productText('discoverTimedLimitedReleasesOpenADropToCheck')}
             </Typography>
           )}
           {saleFormat === 'drops' &&
@@ -291,8 +294,8 @@ export function Marketplace({
             ((!isDurableCommerceMode(adapterMode) && adapterMode !== 'sandbox') || drops.error || !drops.isIndexed) && (
               <Typography as="p" role="status" className="text-sm text-muted-foreground">
                 {!isDurableCommerceMode(adapterMode)
-                  ? 'Drops are not available in this sandbox.'
-                  : (drops.error ?? 'Drop discovery is not available on this deployment yet.')}
+                  ? ui('dropsAreNotAvailableInThisSandbox')
+                  : (drops.error ?? ui('dropDiscoveryIsNotAvailableOnThisDeployment'))}
               </Typography>
             )}
           {isLoading ? (
@@ -332,7 +335,7 @@ export function Marketplace({
               {paymentFilter.status === 'unavailable' && paymentFilter.method ? (
                 <>
                   <Heading level={2} size="md">
-                    Payment filter unavailable
+                    {ui('paymentFilterUnavailable')}
                   </Heading>
                   <Typography as="p" role="status" className="mt-2 text-muted-foreground">
                     {paymentFilterUnavailableCopy(paymentFilter.method)}
@@ -341,10 +344,10 @@ export function Marketplace({
               ) : (
                 <>
                   <Heading level={2} size="md">
-                    No listings match
+                    {ui('noListingsMatch')}
                   </Heading>
                   <Typography as="p" className="mt-2 text-muted-foreground">
-                    Try another search or clear the active filters.
+                    {ui('tryAnotherSearchOrClearTheActiveFilters')}
                   </Typography>
                 </>
               )}

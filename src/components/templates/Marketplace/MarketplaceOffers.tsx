@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HandCoins } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -44,6 +46,8 @@ import type { MarketplaceOffer, MarketplaceOrder } from '@/services/marketplace/
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export function MarketplaceOffers() {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceOffers');
   const router = useRouter();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
@@ -118,10 +122,10 @@ export function MarketplaceOffers() {
         <MarketplaceSectionNav />
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Offers
+            {ui('offers')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            Manage offers you’ve sent and received.
+            {ui('manageOffersYouVeSentAndReceived')}
           </Typography>
         </div>
 
@@ -139,8 +143,8 @@ export function MarketplaceOffers() {
         ) : offers.needsSession && offers.error ? (
           <MarketplaceEmptyState
             icon={HandCoins}
-            title="No offers yet"
-            description="Offers you send and receive will appear here."
+            title={ui('noOffersYet')}
+            description={ui('offersYouSendAndReceiveWillAppearHere')}
           />
         ) : offers.error ? (
           <div role="alert" className="rounded-md border border-destructive/40 p-4">
@@ -148,7 +152,7 @@ export function MarketplaceOffers() {
           </div>
         ) : linkedOfferMissing ? (
           <Typography as="p" role="status" className="rounded-md p-4 text-muted-foreground">
-            This offer is no longer available.
+            {ui('thisOfferIsNoLongerAvailable')}
           </Typography>
         ) : offers.offers.length ? (
           <div className="grid gap-4">
@@ -169,18 +173,19 @@ export function MarketplaceOffers() {
                         isHydrating={isHydrating}
                       />
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">{incoming ? 'Incoming' : 'Sent'}</Badge>
+                        <Badge variant="outline">{incoming ? ui('incoming') : ui('sent')}</Badge>
                         <Badge variant="outline">{offerStateLabel(offer.state, offer.expiresAt)}</Badge>
                       </div>
                       {offerIsOpen(offer.state) && (
                         <Typography as="p" className="mt-4 text-sm text-muted-foreground">
-                          Offer expires {formatDateTime(new Date(offer.expiresAt))}
+                          {ui('offerExpires')} {formatDateTime(new Date(offer.expiresAt), { locale: displayLocale })}
                         </Typography>
                       )}
                       {offer.award && offer.state === 'accepted' && offer.buyerPubky === currentUserPubky && (
                         <Typography as="p" className="mt-2 text-sm text-brand">
-                          Accepted offer · {formatCommerceMoney(offer.award.unitPrice)} each · Quantity{' '}
-                          {offer.award.quantity} · Buy by {formatDateTime(new Date(offer.award.convertBy))}
+                          {ui('acceptedOffer')} {formatCommerceMoney(offer.award.unitPrice, displayLocale)}{' '}
+                          {ui('eachQuantity')} {offer.award.quantity} {ui('buyBy')}{' '}
+                          {formatDateTime(new Date(offer.award.convertBy), { locale: displayLocale })}
                         </Typography>
                       )}
                       {offer.state === 'accepted' &&
@@ -189,7 +194,7 @@ export function MarketplaceOffers() {
                           offer.award.state !== 'active' ||
                           !isMarketplaceAwardCheckoutEligible(offer.award)) && (
                           <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-                            Checkout for this offer is unavailable.
+                            {ui('checkoutForThisOfferIsUnavailable')}
                           </Typography>
                         )}
                       {offer.state === 'accepted' &&
@@ -197,12 +202,13 @@ export function MarketplaceOffers() {
                         offer.award?.state === 'active' &&
                         offer.award.convertBy && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            Buyer checkout window closes {formatDateTime(new Date(offer.award.convertBy))}
+                            {ui('buyerCheckoutWindowCloses')}{' '}
+                            {formatDateTime(new Date(offer.award.convertBy), { locale: displayLocale })}
                           </Typography>
                         )}
                       {convertedAward && (
                         <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-                          Converted to an order
+                          {ui('convertedToAnOrder')}
                           {convertedAward.convertedOrderId && (
                             <>
                               {' · '}
@@ -211,7 +217,7 @@ export function MarketplaceOffers() {
                                 overrideDefaults
                                 className="underline"
                               >
-                                View order
+                                {ui('viewOrder')}
                               </Link>
                             </>
                           )}
@@ -229,7 +235,7 @@ export function MarketplaceOffers() {
                               overrideDefaults
                               className="underline"
                             >
-                              Make a new offer to buy this item
+                              {ui('makeANewOfferToBuyThisItem')}
                             </Link>
                           </Typography>
                         )}
@@ -262,10 +268,10 @@ export function MarketplaceOffers() {
                             if (added) router.push(getMarketplaceOfferCheckoutRoute(offer.id));
                           }}
                         >
-                          Buy for {formatCommerceMoney(offer.award.subtotal)} + shipping
+                          {ui('buyFor')} {formatCommerceMoney(offer.award.subtotal, displayLocale)} {ui('shipping')}
                         </Button>
                         <Typography as="p" className="text-xs text-muted-foreground">
-                          Priced from your accepted offer
+                          {ui('pricedFromYourAcceptedOffer')}
                         </Typography>
                       </div>
                     ) : actionable ? (
@@ -278,7 +284,7 @@ export function MarketplaceOffers() {
                               disabled={commerce.held}
                               onClick={() => void offers.act(offer, 'offer.accept')}
                             >
-                              Accept
+                              {ui('accept')}
                             </Button>
                             <Button
                               size="default"
@@ -287,7 +293,7 @@ export function MarketplaceOffers() {
                               disabled={commerce.held}
                               onClick={() => setCountering(offer)}
                             >
-                              Counter
+                              {ui('counter')}
                             </Button>
                             <Button
                               size="default"
@@ -295,7 +301,7 @@ export function MarketplaceOffers() {
                               className="rounded-full"
                               onClick={() => void offers.act(offer, 'offer.reject')}
                             >
-                              Decline
+                              {ui('decline')}
                             </Button>
                           </>
                         ) : (
@@ -305,7 +311,7 @@ export function MarketplaceOffers() {
                             className="rounded-full"
                             onClick={() => void offers.act(offer, 'offer.withdraw')}
                           >
-                            Withdraw
+                            {ui('withdraw')}
                           </Button>
                         )}
                       </div>
@@ -318,8 +324,8 @@ export function MarketplaceOffers() {
         ) : (
           <MarketplaceEmptyState
             icon={HandCoins}
-            title="No offers yet"
-            description="Offers you send and receive will appear here."
+            title={ui('noOffersYet')}
+            description={ui('offersYouSendAndReceiveWillAppearHere')}
           />
         )}
       </Container>
@@ -327,27 +333,30 @@ export function MarketplaceOffers() {
       <Dialog open={Boolean(countering)} onOpenChange={(open) => !open && setCountering(null)}>
         <DialogContent className="border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Send a counteroffer</DialogTitle>
+            <DialogTitle>{ui('sendACounteroffer')}</DialogTitle>
           </DialogHeader>
           <ControlledInputField
+            decimal
             name="amount"
             control={offers.form.control}
-            label={`Counter amount (${countering ? amountInputUnitLabel(countering.amount) : 'USD'})`}
+            label={ui('counterAmountValue1', {
+              value1: String(countering ? amountInputUnitLabel(countering.amount) : 'USD'),
+            })}
             placeholder={countering ? amountInputExample(countering.amount, AMOUNT_EXAMPLES.counterOffer) : '110.00'}
           />
-          <ControlledInputField name="quantity" control={offers.form.control} label="Quantity" placeholder="1" />
+          <ControlledInputField name="quantity" control={offers.form.control} label={ui('quantity')} placeholder="1" />
           <ControlledTextareaField
             name="message"
             control={offers.form.control}
-            label="Message"
-            placeholder="Explain your terms"
+            label={ui('message')}
+            placeholder={ui('explainYourTerms')}
           />
           <DialogFooter>
             <Button variant="outline" className="rounded-full" onClick={() => setCountering(null)}>
-              Cancel
+              {ui('cancel')}
             </Button>
             <Button className="rounded-full" onClick={submitCounter}>
-              Send counter
+              {ui('sendCounter')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -498,6 +507,8 @@ export function OfferListingSummary({
   listing?: CommerceListingRecord;
   isHydrating?: boolean;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceOffers');
   const listingRef = parseListingAggregateId(offer.listingAggregateId);
 
   const imageUri = listing?.media.find(({ type }) => type === 'image')?.url ?? null;
@@ -505,7 +516,7 @@ export function OfferListingSummary({
   return (
     <MarketplaceProductSummary
       inset
-      title={listing?.title ?? (isHydrating ? 'Loading listing…' : 'Listing details unavailable')}
+      title={listing?.title ?? (isHydrating ? ui('loadingListing') : ui('listingDetailsUnavailable'))}
       href={
         listingRef && listing ? getMarketplaceListingRoute(listingRef.sellerPubky, listingRef.listingId) : undefined
       }
@@ -514,7 +525,7 @@ export function OfferListingSummary({
       quantity={offer.quantity}
       price={
         <>
-          {formatCommerceMoney(offer.amount)}
+          {formatCommerceMoney(offer.amount, displayLocale)}
           <MarketplaceIndicativePrice money={offer.amount} className="font-normal" />
         </>
       }

@@ -1,7 +1,15 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import {
   type CommerceAdapterMode,
@@ -17,6 +25,7 @@ import {
   marketplaceOfferDefaults,
   marketplaceOfferSchema,
 } from '@/hooks/useMarketplaceOffer/useMarketplaceOffer.types';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
@@ -80,6 +89,13 @@ const subscribeNoop = () => () => {};
 const getServerAuthEpoch = () => 0;
 
 export function useMarketplaceOffers() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceOffers');
+  const locale = useLocale();
+  const offerCopy = useRef({ locale, ui });
+  useLayoutEffect(() => {
+    offerCopy.current = { locale, ui };
+  }, [locale, ui]);
   const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -103,7 +119,7 @@ export function useMarketplaceOffers() {
   const activeGuardRef = useRef<() => boolean>(() => false);
   const activeScopeRef = useRef<OffersScope>(currentScope);
   const form = useForm<MarketplaceOfferData>({
-    resolver: zodResolver(marketplaceOfferSchema),
+    resolver: useLocalizedFormResolver(marketplaceOfferSchema),
     defaultValues: marketplaceOfferDefaults,
     mode: 'onChange',
   });
@@ -211,7 +227,7 @@ export function useMarketplaceOffers() {
           if (isCurrent()) await loadOffers(scope, setState, isCurrent);
           toast({
             variant: 'error',
-            description: MARKETPLACE_FAILURE_MESSAGES.offerChanged,
+            description: productText('thisOfferChangedSinceYouLoadedItTheLatest'),
           });
           return false;
         }
@@ -227,9 +243,11 @@ export function useMarketplaceOffers() {
       const refreshed = isCurrent() ? (await loadOffers(scope, setState, isCurrent)).offers : null;
       if (kind === 'offer.accept') {
         const convertBy = refreshed?.find(({ id }) => id === offer.id)?.award?.convertBy;
-        toast({ title: offerAcceptedTitle(convertBy) });
+        const copy = offerCopy.current;
+        const closes = formatOrderInstant(convertBy, copy.locale);
+        toast({ title: closes ? copy.ui('acceptedUntil', { date: closes }) : copy.ui('accepted') });
       } else if (kind === 'offer.reject') {
-        toast({ title: 'Offer declined.' });
+        toast({ title: ui('offerDeclined') });
       }
       return true;
     } catch (actionError) {
@@ -237,10 +255,10 @@ export function useMarketplaceOffers() {
         // Expiry mid-action must surface the reconnect affordance, not a
         // generic failure: the surface swaps to the session-required card.
         markSessionRequired(scope, isCurrent);
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+        toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
         return false;
       }
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.offer });
+      toast({ variant: 'error', description: productText('couldNotUpdateThisOffer') });
       return false;
     }
   };
@@ -278,7 +296,7 @@ export function useMarketplaceOffers() {
             if (isCurrent()) await loadOffers(scope, setState, isCurrent);
             toast({
               variant: 'error',
-              description: MARKETPLACE_FAILURE_MESSAGES.offerChanged,
+              description: productText('thisOfferChangedSinceYouLoadedItTheLatest'),
             });
             return;
           }
@@ -299,10 +317,10 @@ export function useMarketplaceOffers() {
       } catch (actionError) {
         if (isMarketplaceSessionRequiredError(actionError)) {
           markSessionRequired(scope, isCurrent);
-          toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.session });
+          toast({ variant: 'error', description: productText('yourMarketplaceSessionExpiredReconnectAndTryAgain') });
           return;
         }
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.counterOffer });
+        toast({ variant: 'error', description: productText('couldNotSendThisCounteroffer') });
       }
     })();
     return succeeded;
@@ -372,10 +390,4 @@ async function loadOffers(
       );
     }
   }
-}
-
-/** The checkout window is the service's `convertBy`; with it unread the toast names no length. */
-function offerAcceptedTitle(convertBy: string | undefined): string {
-  const closes = formatOrderInstant(convertBy);
-  return closes ? `Offer accepted. The buyer's checkout window closes ${closes}.` : 'Offer accepted.';
 }

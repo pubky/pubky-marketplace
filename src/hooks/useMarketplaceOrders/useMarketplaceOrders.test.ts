@@ -15,7 +15,7 @@ import { toast } from '@/molecules/Toaster/toast';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { USDT_WIRE_PAYMENT_NOT_FINAL_REFUSAL } from '@/test/fixtures/commerce/usdt-orders';
-import { ORDER_COMMAND_UNSENDABLE_COPY } from '../useMarketplaceOrderAction/useMarketplaceOrderAction.types';
+import english from '../../../messages/en-US.json';
 import { useMarketplaceOrders } from './useMarketplaceOrders';
 
 const BUYER = 'b'.repeat(52);
@@ -260,7 +260,10 @@ describe('useMarketplaceOrders', () => {
 
       expect(accepted).toBe(false);
       expect(toast).toHaveBeenCalledTimes(1);
-      expect(toast).toHaveBeenCalledWith({ variant: 'error', description: ORDER_COMMAND_UNSENDABLE_COPY });
+      expect(toast).toHaveBeenCalledWith({
+        variant: 'error',
+        description: english.ProductCopy.thisCouldNotBeSentTheShopRefusedThe,
+      });
       expect(result.current.needsSession).toBe(false);
       expect(Logger.error).not.toHaveBeenCalled();
     });

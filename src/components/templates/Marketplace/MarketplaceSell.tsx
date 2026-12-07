@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, History, Rocket } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingEditRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -70,6 +71,7 @@ export function MarketplaceSell() {
 }
 
 function MarketplaceSellComposer() {
+  const ui = useTranslations('MarketplaceSell');
   const router = useRouter();
   const listing = useCreateMarketplaceListing();
   const paymentGate = useSellerPaymentMethodGate();
@@ -126,10 +128,10 @@ function MarketplaceSellComposer() {
 
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Create a listing
+            {ui('createAListing')}
           </Heading>
           <Typography as="p" className="mt-3 max-w-2xl text-muted-foreground">
-            Add your item, set a price or start an auction, and choose how buyers receive it.
+            {ui('addYourItemSetAPriceOrStart')}
           </Typography>
         </div>
 
@@ -151,17 +153,17 @@ function MarketplaceSellComposer() {
                 <Typography as="p" className="text-sm text-muted-foreground">
                   {listingDraftTitleLabel(listing.pendingRestore.title)}
                   {listing.pendingRestore.extraCount > 0
-                    ? ` · ${listing.pendingRestore.extraCount} more in Seller studio`
+                    ? ui('extracountMoreInSellerStudio', { extraCount: String(listing.pendingRestore.extraCount) })
                     : ''}
                 </Typography>
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
               <Button className="rounded-full" size="sm" onClick={listing.resumeDraft}>
-                Resume
+                {ui('resume')}
               </Button>
               <Button variant="secondary" size="sm" className="rounded-full" onClick={listing.reset}>
-                Discard
+                {ui('discard')}
               </Button>
             </div>
           </div>
@@ -177,7 +179,9 @@ function MarketplaceSellComposer() {
               <History className="mt-0.5 size-5 shrink-0 text-brand" />
               <div>
                 <Typography as="p" className="font-semibold">
-                  {listing.seededFromTitle ? `Draft created from ${listing.seededFromTitle}` : 'Draft restored'}
+                  {listing.seededFromTitle
+                    ? ui('draftCreatedFromSeededfromtitle', { seededFromTitle: String(listing.seededFromTitle) })
+                    : ui('draftRestored')}
                 </Typography>
                 <Typography as="p" className="text-sm text-muted-foreground">
                   {listing.seededFromTitle
@@ -187,7 +191,7 @@ function MarketplaceSellComposer() {
                       ]
                         .filter(Boolean)
                         .join(' ')
-                    : 'We loaded your unfinished listing from this device, including photos saved on it.'}
+                    : ui('weLoadedYourUnfinishedListingFromThisDevice')}
                 </Typography>
               </div>
             </div>
@@ -198,7 +202,7 @@ function MarketplaceSellComposer() {
               disabled={isPublishing}
               onClick={listing.reset}
             >
-              Discard draft and start fresh
+              {ui('discardDraftAndStartFresh')}
             </Button>
           </div>
         )}
@@ -210,15 +214,15 @@ function MarketplaceSellComposer() {
                 <div className="flex items-center gap-2">
                   <Rocket className="size-5 shrink-0 text-brand" aria-hidden="true" />
                   <Heading level={2} size="sm">
-                    Drops
+                    {ui('drops')}
                   </Heading>
                 </div>
                 <Typography as="p" size="sm" className="text-muted-foreground">
-                  Bundle listings into a scheduled release with limited quantities.
+                  {ui('bundleListingsIntoAScheduledReleaseWithLimited')}
                 </Typography>
                 <Button asChild variant="secondary" size="sm" className="w-full rounded-full">
                   <Link href={MARKETPLACE_ROUTES.SELL_DROPS} overrideDefaults>
-                    Open Drops
+                    {ui('openDrops')}
                   </Link>
                 </Button>
               </div>
@@ -251,7 +255,7 @@ function MarketplaceSellComposer() {
         )}
         <Typography as="p" size="sm" className="flex items-center justify-center gap-2 text-muted-foreground">
           <Check className="size-4 shrink-0 text-brand" aria-hidden="true" />
-          Drafts are saved locally
+          {ui('draftsAreSavedLocally')}
         </Typography>
       </Container>
     </MarketplaceContentLayout>

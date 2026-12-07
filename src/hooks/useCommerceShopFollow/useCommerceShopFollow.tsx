@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export function useCommerceShopFollow(sellerPubky: string) {
+  const ui = useTranslations('useCommerceShopFollow');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const { requireAuth } = useRequireAuth();
   const [isMutating, setIsMutating] = useState(false);
@@ -26,7 +28,7 @@ export function useCommerceShopFollow(sellerPubky: string) {
           await CommerceController.commitCreateShopFollow(sellerPubky);
         }
       } catch {
-        toast({ variant: 'error', description: 'Could not update this shop follow.' });
+        toast({ variant: 'error', description: ui('couldNotUpdateThisShopFollow') });
       } finally {
         setIsMutating(false);
       }

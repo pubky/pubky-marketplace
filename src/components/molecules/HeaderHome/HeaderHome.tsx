@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { Eye } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { HTMLAttributes } from 'react';
 import { AUTH_ROUTES, getShopHomeRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
@@ -10,6 +11,7 @@ import { HeaderSocialLinks } from '../Header/Header';
 import { HeaderButtonSignIn } from '../HeaderButtonSignIn/HeaderButtonSignIn';
 
 export const HeaderHome = ({ ...props }: HTMLAttributes<HTMLDivElement>) => {
+  const ui = useTranslations('HeaderHome');
   const router = useRouter();
   const pathname = usePathname();
   const isLogoutPage = pathname === AUTH_ROUTES.LOGOUT;
@@ -29,7 +31,7 @@ export const HeaderHome = ({ ...props }: HTMLAttributes<HTMLDivElement>) => {
           className="hidden gap-2 md:inline-flex"
         >
           <Eye className="size-4" />
-          {'Explore'}
+          {ui('explore')}
         </Button>
         <HeaderButtonSignIn />
       </Container>

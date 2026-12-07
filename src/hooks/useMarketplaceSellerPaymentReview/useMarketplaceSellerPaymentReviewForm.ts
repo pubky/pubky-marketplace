@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import type { z } from 'zod';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
   sellerPaymentConfirmationInputSchema,
   sellerPaymentResolutionInputSchema,
@@ -32,11 +32,13 @@ export function useMarketplaceSellerPaymentReviewForm(
 } {
   const mutation = useMarketplaceSellerPaymentReview(onChanged, rail);
   const confirmForm = useForm<SellerPaymentConfirmationForm, unknown, SellerPaymentConfirmationSubmission>({
-    resolver: zodResolver(sellerPaymentConfirmationInputSchema),
+    resolver: useLocalizedFormResolver(sellerPaymentConfirmationInputSchema),
     defaultValues: { reason: '' },
   });
   const resolveForm = useForm<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>({
-    resolver: zodResolver(rail === 'usdt' ? usdtPaymentResolutionInputSchema : sellerPaymentResolutionInputSchema),
+    resolver: useLocalizedFormResolver(
+      rail === 'usdt' ? usdtPaymentResolutionInputSchema : sellerPaymentResolutionInputSchema,
+    ),
     defaultValues: { outcome: 'paid', reason: '', externalRefundReference: '' },
   });
   const { reset } = mutation;

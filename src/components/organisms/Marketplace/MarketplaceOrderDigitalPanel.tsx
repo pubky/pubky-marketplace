@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Input } from '@/atoms/Input/Input';
@@ -39,6 +40,7 @@ export function MarketplaceOrderDigitalPanel({
   order: MarketplaceOrder;
   onChanged?: () => Promise<void> | void;
 }) {
+  const productText = useTranslations('ProductCopy');
   const delivery = useOrderDigitalDelivery(order);
   const email = useOrderDeliveryEmail(order, { enabled: true, onChanged });
   if (delivery.lines.length === 0) return null;
@@ -49,11 +51,11 @@ export function MarketplaceOrderDigitalPanel({
   return (
     <section
       className={`${SETTINGS_SECTION_CONTENT_CLASSNAME} mt-3`}
-      aria-label={DIGITAL_ORDER_COPY.heading}
+      aria-label={productText('yourPurchase')}
       data-surface="order-digital-panel"
     >
       <Heading level={3} size="sm" className="text-base font-semibold">
-        {DIGITAL_ORDER_COPY.heading}
+        {productText('yourPurchase')}
       </Heading>
       {delivery.lines.map((line) => (
         <div key={line.lineIndex} className="grid gap-2" data-testid={`order-digital-line-${line.lineIndex}`}>
@@ -65,8 +67,8 @@ export function MarketplaceOrderDigitalPanel({
           ) : line.kind === 'message' ? (
             <Typography as="p" className="text-sm text-muted-foreground">
               {['delivered', 'completed'].includes(order.state)
-                ? DIGITAL_ORDER_COPY.messageDelivered
-                : DIGITAL_ORDER_COPY.messagePending}
+                ? productText('theSellerMarkedThisDeliveredCheckYourMessages')
+                : productText('theSellerWillSendThisInYourMessages')}
             </Typography>
           ) : ended || takenBack ? (
             <Typography as="p" className="text-sm text-muted-foreground">
@@ -78,7 +80,7 @@ export function MarketplaceOrderDigitalPanel({
             </Typography>
           ) : awaitsSellerRelease(order) ? (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="order-digital-awaiting-release">
-              {DIGITAL_ORDER_COPY.awaitingRelease}
+              {productText('paidTheSellerReleasesThisToYouOnceThey')}
             </Typography>
           ) : (
             <OrderInstantLine line={line} delivery={delivery} />
@@ -96,6 +98,7 @@ function OrderInstantLine({
   line: OrderDigitalLine;
   delivery: ReturnType<typeof useOrderDigitalDelivery>;
 }) {
+  const productText = useTranslations('ProductCopy');
   const [copied, setCopied] = useState(false);
   const state = delivery.stateFor(line.lineIndex);
   const reveal = delivery.revealFor(line.lineIndex);
@@ -121,7 +124,7 @@ function OrderInstantLine({
                 void navigator.clipboard?.writeText(reveal.text).then(() => setCopied(true));
               }}
             >
-              {copied ? DIGITAL_ORDER_COPY.copied : DIGITAL_ORDER_COPY.copy}
+              {copied ? productText('copied') : productText('copy')}
             </Button>
             <Button
               size="sm"
@@ -132,7 +135,7 @@ function OrderInstantLine({
                 delivery.hide(line.lineIndex);
               }}
             >
-              {DIGITAL_ORDER_COPY.hide}
+              {productText('hide')}
             </Button>
           </div>
         </div>
@@ -140,12 +143,12 @@ function OrderInstantLine({
         <div className="flex flex-wrap items-center gap-2" data-sentry-mask>
           <Button asChild size="sm" className="rounded-full">
             <Link href={reveal.url} target="_blank" rel="noopener noreferrer" overrideDefaults>
-              {DIGITAL_ORDER_COPY.openLink}
+              {productText('openLink')}
               <ExternalLink className="size-3.5" />
             </Link>
           </Button>
           <Button size="sm" variant="secondary" className="rounded-full" onClick={() => delivery.hide(line.lineIndex)}>
-            {DIGITAL_ORDER_COPY.hide}
+            {productText('hide')}
           </Button>
         </div>
       ) : (
@@ -161,11 +164,11 @@ function OrderInstantLine({
               ? opening
                 ? DIGITAL_ORDER_COPY.downloading
                 : state.status === 'started'
-                  ? DIGITAL_ORDER_COPY.downloadAgain
-                  : DIGITAL_ORDER_COPY.download
+                  ? productText('downloadAgain')
+                  : productText('download')
               : line.kind === 'link'
-                ? DIGITAL_ORDER_COPY.showLink
-                : DIGITAL_ORDER_COPY.revealText}
+                ? productText('showLink')
+                : productText('revealText')}
           </Button>
         </div>
       )}
@@ -176,7 +179,7 @@ function OrderInstantLine({
           className="text-sm text-muted-foreground"
           data-testid={`order-digital-started-${line.lineIndex}`}
         >
-          {DIGITAL_ORDER_COPY.downloadStarted}
+          {productText('downloadStartedCheckYourDownloads')}
         </Typography>
       )}
       {state.status === 'failed' && state.message && (
@@ -197,13 +200,17 @@ function OrderEmailLine({
   email: ReturnType<typeof useOrderDeliveryEmail>;
   ended: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceOrderDigitalPanel');
+  const flow = useTranslations('CommerceFlow');
+  const locale = useLocale();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const { state } = email;
   const changeable = !ended && ['pending_payment', 'paid'].includes(order.state);
 
   if (state.status === 'idle' || state.status === 'loading') {
-    return <Skeleton className="h-5 w-64" aria-label="Loading the delivery email" />;
+    return <Skeleton className="h-5 w-64" aria-label={ui('loadingTheDeliveryEmail')} />;
   }
   if (state.status === 'failed') {
     return (
@@ -212,7 +219,7 @@ function OrderEmailLine({
           {state.message}
         </Typography>
         <Button size="sm" variant="secondary" className="rounded-full" onClick={email.retry}>
-          Retry
+          {ui('retry')}
         </Button>
       </div>
     );
@@ -224,8 +231,8 @@ function OrderEmailLine({
     <div className="grid gap-2">
       <Typography as="p" className="text-sm text-muted-foreground" data-sentry-mask>
         {state.status === 'missing'
-          ? DIGITAL_ORDER_COPY.emailMissing
-          : digitalOrderEmailLine(state.email.deliveryEmail, emailedAt)}
+          ? productText('enterYourEmailSoTheSellerCanDeliver')
+          : digitalOrderEmailLine(state.email.deliveryEmail, emailedAt, { locale, text: flow })}
       </Typography>
       {changeable && emailedAt === null && state.status === 'ready' && !editing && (
         <div>
@@ -238,7 +245,7 @@ function OrderEmailLine({
               setEditing(true);
             }}
           >
-            {DIGITAL_ORDER_COPY.change}
+            {productText('change')}
           </Button>
         </div>
       )}
@@ -252,18 +259,18 @@ function OrderEmailLine({
             });
           }}
         >
-          <Label htmlFor={`delivery-email-${order.id}`}>{DIGITAL_ORDER_COPY.emailLabel}</Label>
+          <Label htmlFor={`delivery-email-${order.id}`}>{productText('emailForDelivery')}</Label>
           <Input
             theme="dashed"
             id={`delivery-email-${order.id}`}
             value={value}
-            placeholder="you@example.com"
+            placeholder={ui('youExampleCom')}
             onChange={(event) => setValue(event.target.value)}
             data-sentry-mask
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" className="rounded-full" disabled={email.saving}>
-              {DIGITAL_ORDER_COPY.save}
+              {productText('save')}
             </Button>
             {state.status === 'ready' && (
               <Button
@@ -273,7 +280,7 @@ function OrderEmailLine({
                 className="rounded-full"
                 onClick={() => setEditing(false)}
               >
-                {DIGITAL_ORDER_COPY.cancel}
+                {productText('cancel')}
               </Button>
             )}
           </div>

@@ -1,6 +1,8 @@
 'use client';
 
 import { AlertTriangle, CheckCircle2, LoaderCircle, RotateCcw, Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import type { OrderPushRow } from '@/application/connectors/connectors';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -28,7 +30,7 @@ function shortId(orderId: string): string {
   return orderId.length > 8 ? orderId.slice(0, 8) : orderId;
 }
 
-function OrderLink({ orderId }: { orderId: string }) {
+function OrderLink({ orderId, children }: { orderId: string; children: ReactNode }) {
   return (
     <Link
       href={getMarketplaceOrderRoute(orderId)}
@@ -36,12 +38,13 @@ function OrderLink({ orderId }: { orderId: string }) {
       overrideDefaults
       className="font-semibold underline-offset-2 hover:underline"
     >
-      Order {shortId(orderId)}
+      {children}
     </Link>
   );
 }
 
 function StateBadge({ row }: { row: OrderPushRow }) {
+  const text = useTranslations('ConnectorStatus');
   const { push } = row;
   const className =
     push.state === 'created'
@@ -52,7 +55,7 @@ function StateBadge({ row }: { row: OrderPushRow }) {
   return (
     <Badge variant="secondary" className={className} data-testid="store-push-state">
       {push.state === 'created' && <CheckCircle2 aria-hidden="true" />}
-      {pushStateLabel(push)}
+      {pushStateLabel(push, text)}
     </Badge>
   );
 }
@@ -63,6 +66,8 @@ function StateBadge({ row }: { row: OrderPushRow }) {
  * Renders nothing for a seller with no connected store.
  */
 export function MarketplaceConnectorPushStatus() {
+  const ui = useTranslations('MarketplaceConnectorPushStatus');
+  const text = useTranslations('ConnectorStatus');
   const status = useConnectorPushStatus();
   if (!status.visible) return null;
 
@@ -76,12 +81,12 @@ export function MarketplaceConnectorPushStatus() {
           <div className="flex items-center gap-3">
             <Store className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Orders in your store
+              {ui('ordersInYourStore')}
             </Heading>
           </div>
           <Button asChild variant="secondary" size="sm" className="rounded-full">
             <Link href={MARKETPLACE_ROUTES.SETTINGS_STORE_CONNECTIONS} overrideDefaults>
-              Store connections
+              {ui('storeConnections')}
             </Link>
           </Button>
         </div>
@@ -98,11 +103,15 @@ export function MarketplaceConnectorPushStatus() {
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
                   <div className="grid gap-1 text-sm">
                     <Typography as="p">
-                      <OrderLink orderId={row.push.pubkyOrderId} />
-                      <span className="text-muted-foreground"> was not sent to {row.connection.domain}.</span>
+                      {text.rich('notSent', {
+                        id: shortId(row.push.pubkyOrderId),
+                        domain: row.connection.domain,
+                        order: (label) => <OrderLink orderId={row.push.pubkyOrderId}>{label}</OrderLink>,
+                        detail: (label) => <span className="text-muted-foreground">{label}</span>,
+                      })}
                     </Typography>
                     <Typography as="p" className="text-muted-foreground">
-                      {quarantineReasonCopy(row.push.quarantineReason)}
+                      {quarantineReasonCopy(row.push.quarantineReason, text)}
                     </Typography>
                   </div>
                 </div>
@@ -118,64 +127,65 @@ export function MarketplaceConnectorPushStatus() {
                   ) : (
                     <RotateCcw className="size-4" aria-hidden="true" />
                   )}
-                  Retry
+                  {ui('retry')}
                 </Button>
               </li>
             ))}
-            {status.alerts.map((alert) => (
-              <li
-                key={alert.id}
-                className="flex flex-col gap-3 rounded-md border border-dashed border-border p-4 sm:flex-row sm:items-center sm:justify-between"
-                data-testid="store-push-alert"
-              >
-                <div className="grid gap-1 text-sm">
-                  {alert.pubkyOrderId && (
-                    <Typography as="p">
-                      <OrderLink orderId={alert.pubkyOrderId} />
+            {status.alerts.map((alert) => {
+              const action = connectorAlertAction(alert);
+              return (
+                <li
+                  key={alert.id}
+                  className="flex flex-col gap-3 rounded-md border border-dashed border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                  data-testid="store-push-alert"
+                >
+                  <div className="grid gap-1 text-sm">
+                    {alert.pubkyOrderId && (
+                      <Typography as="p">
+                        <OrderLink orderId={alert.pubkyOrderId}>
+                          {text('order', { id: shortId(alert.pubkyOrderId) })}
+                        </OrderLink>
+                      </Typography>
+                    )}
+                    <Typography as="p" className="text-muted-foreground">
+                      {connectorAlertCopy(alert.kind, text)}
                     </Typography>
-                  )}
-                  <Typography as="p" className="text-muted-foreground">
-                    {connectorAlertCopy(alert.kind)}
-                  </Typography>
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  {connectorAlertAction(alert) && (
-                    <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-action">
-                      <Link
-                        href={getMarketplaceOrderRoute(connectorAlertAction(alert)?.orderId ?? '')}
-                        scroll={false}
-                        overrideDefaults
-                      >
-                        {connectorAlertAction(alert)?.label}
-                      </Link>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {action && (
+                      <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-action">
+                        <Link href={getMarketplaceOrderRoute(action.orderId)} scroll={false} overrideDefaults>
+                          {text(action.labelKey)}
+                        </Link>
+                      </Button>
+                    )}
+                    {connectorAlertLinkRoute(alert) && (
+                      <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-link">
+                        <Link href={connectorAlertLinkRoute(alert) ?? ''} overrideDefaults>
+                          {ui('linkListing')}
+                        </Link>
+                      </Button>
+                    )}
+                    {connectorAlertCatalogRoute(alert) && (
+                      <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-catalog">
+                        <Link href={connectorAlertCatalogRoute(alert) ?? ''} overrideDefaults>
+                          {ui('openTheCatalog')}
+                        </Link>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="rounded-full"
+                      onClick={() => void status.dismissAlert(alert.id)}
+                    >
+                      {ui('dismiss')}
                     </Button>
-                  )}
-                  {connectorAlertLinkRoute(alert) && (
-                    <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-link">
-                      <Link href={connectorAlertLinkRoute(alert) ?? ''} overrideDefaults>
-                        Link listing
-                      </Link>
-                    </Button>
-                  )}
-                  {connectorAlertCatalogRoute(alert) && (
-                    <Button asChild size="sm" className="rounded-full" data-testid="store-push-alert-catalog">
-                      <Link href={connectorAlertCatalogRoute(alert) ?? ''} overrideDefaults>
-                        Open the catalog
-                      </Link>
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => void status.dismissAlert(alert.id)}
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              </li>
-            ))}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -188,12 +198,14 @@ export function MarketplaceConnectorPushStatus() {
                 data-testid="store-push-row"
               >
                 <span className="min-w-0">
-                  <OrderLink orderId={row.push.pubkyOrderId} />
-                  <span className="text-muted-foreground">
-                    {' '}
-                    in {row.connection.domain} ({CONNECTOR_PROVIDER_LABELS[row.push.provider]}
-                    {row.push.externalId ? `, #${row.push.externalId}` : ''})
-                  </span>
+                  {text.rich(row.push.externalId ? 'inStoreWithId' : 'inStore', {
+                    id: shortId(row.push.pubkyOrderId),
+                    domain: row.connection.domain,
+                    provider: CONNECTOR_PROVIDER_LABELS[row.push.provider],
+                    externalId: row.push.externalId ?? '',
+                    order: (label) => <OrderLink orderId={row.push.pubkyOrderId}>{label}</OrderLink>,
+                    detail: (label) => <span className="text-muted-foreground">{label}</span>,
+                  })}
                 </span>
                 <StateBadge row={row} />
               </li>
@@ -202,7 +214,7 @@ export function MarketplaceConnectorPushStatus() {
         ) : (
           !hasIssues && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="store-push-empty">
-              Paid Pubky orders will appear here once they reach your store.
+              {ui('paidPubkyOrdersWillAppearHereOnceThey')}
             </Typography>
           )
         )}

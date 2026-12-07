@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import { deliveredCompletionNote, orderReturnClosure } from './order-returns';
 
 const delivered = { deliveredAt: '2026-10-01T12:00:00.000Z' };
@@ -34,17 +35,17 @@ describe('orderReturnClosure', () => {
 describe('deliveredCompletionNote', () => {
   it('keeps the return clause off a final sale and names its auto-complete period', () => {
     const finalSale = { acceptsReturns: false, returnWindowDays: null };
-    expect(deliveredCompletionNote({ returnPolicy: finalSale, autoCompleteDays: 7 })).toBe(
+    expect(deliveredCompletionNote(englishCommerceFlow, { returnPolicy: finalSale, autoCompleteDays: 7 })).toBe(
       'Completes automatically 7 days after delivery.',
     );
-    expect(deliveredCompletionNote({ returnPolicy: finalSale, autoCompleteDays: null })).toBe(
+    expect(deliveredCompletionNote(englishCommerceFlow, { returnPolicy: finalSale, autoCompleteDays: null })).toBe(
       'Completes automatically 14 days after delivery.',
     );
   });
 
   it('names the auto-complete period and the separate return window when returns are accepted', () => {
     expect(
-      deliveredCompletionNote({
+      deliveredCompletionNote(englishCommerceFlow, {
         returnPolicy: { acceptsReturns: true, returnWindowDays: 30 },
         autoCompleteDays: 14,
       }),
@@ -55,7 +56,7 @@ describe('deliveredCompletionNote', () => {
 
   it('only says a return outlasts completion when the window is longer than the auto-complete period', () => {
     expect(
-      deliveredCompletionNote({
+      deliveredCompletionNote(englishCommerceFlow, {
         returnPolicy: { acceptsReturns: true, returnWindowDays: 7 },
         autoCompleteDays: 14,
       }),
@@ -63,7 +64,7 @@ describe('deliveredCompletionNote', () => {
       'Completes automatically 14 days after delivery unless a return is requested. A return can be requested within 7 days of delivery.',
     );
     expect(
-      deliveredCompletionNote({
+      deliveredCompletionNote(englishCommerceFlow, {
         returnPolicy: { acceptsReturns: true, returnWindowDays: 14 },
         autoCompleteDays: 14,
       }),
@@ -71,7 +72,7 @@ describe('deliveredCompletionNote', () => {
       'Completes automatically 14 days after delivery unless a return is requested. A return can be requested within 14 days of delivery.',
     );
     expect(
-      deliveredCompletionNote({
+      deliveredCompletionNote(englishCommerceFlow, {
         returnPolicy: { acceptsReturns: true, returnWindowDays: 2 },
         autoCompleteDays: 1,
       }),
@@ -82,8 +83,10 @@ describe('deliveredCompletionNote', () => {
 
   it('falls back to the default auto-complete period and leaves the window out when none was frozen', () => {
     const note = 'Completes automatically 14 days after delivery unless a return is requested.';
-    expect(deliveredCompletionNote({ returnPolicy: null })).toBe(note);
-    expect(deliveredCompletionNote({})).toBe(note);
-    expect(deliveredCompletionNote({ returnPolicy: { acceptsReturns: true, returnWindowDays: null } })).toBe(note);
+    expect(deliveredCompletionNote(englishCommerceFlow, { returnPolicy: null })).toBe(note);
+    expect(deliveredCompletionNote(englishCommerceFlow, {})).toBe(note);
+    expect(
+      deliveredCompletionNote(englishCommerceFlow, { returnPolicy: { acceptsReturns: true, returnWindowDays: null } }),
+    ).toBe(note);
   });
 });

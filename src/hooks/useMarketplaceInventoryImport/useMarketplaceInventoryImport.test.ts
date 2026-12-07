@@ -1,9 +1,13 @@
+import { createElement, type ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImportLossReport } from '@/pipes/commerce/import-loss-report';
 import type { WooStoreCatalog } from '@/pipes/commerce/import-woo-store';
 import type { StoreApiProduct } from '@/pipes/import-store/import-store.product';
 import { asOpaque } from '@/test-utils/type-assertions';
+import brazilian from '../../../messages/pt-BR.json';
+import portuguese from '../../../messages/pt-PT.json';
 import { useMarketplaceInventoryImport } from './useMarketplaceInventoryImport';
 import {
   IMPORT_CONDITION_OPTIONS,
@@ -209,6 +213,8 @@ describe('import settings form schema', () => {
     expect(importSettingsFormSchema.safeParse(flat).success).toBe(false);
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '7.90' }).success).toBe(true);
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '7.905' }).success).toBe(false);
+    expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '1.500' }).success).toBe(false);
+    expect(toImportSettings({ ...flat, shippingPrice: '1.500' }).shipping).toBeNull();
     expect(importSettingsFormSchema.safeParse({ ...flat, shippingPrice: '0' }).success).toBe(false);
     expect(toImportSettings({ ...flat, shippingPrice: '7.90', countryCode: 'ch' })).toMatchObject({
       countryCode: 'CH',
@@ -941,6 +947,20 @@ describe('publish gates (C11)', () => {
     expect(result.current.publishNotice).toBeUndefined();
   });
 
+  it('shows the seller outage explanation when Paykit cannot check the payment settings', async () => {
+    mocks.plan.mockResolvedValue(
+      planned({ publishGate: { reason: 'paykit-unreachable', ships: true, pausing: 1, keptLive: [] } }),
+    );
+    const { result } = renderHook(() => useMarketplaceInventoryImport('seller'));
+    await act(async () => {
+      await result.current.planFile(FILE);
+    });
+    expect(result.current.publishNotice?.title).toContain('Paykit is temporarily unreachable, retrying…');
+    expect(result.current.publishNotice?.body).toBe(
+      'Your payment settings are unchanged. You can keep preparing drafts; publishing unlocks on its own as soon as Paykit is back.',
+    );
+  });
+
   it('says which listings stay live, and what to fix, when some are live and some are new', async () => {
     mocks.plan.mockResolvedValue(
       planned({
@@ -961,7 +981,7 @@ describe('publish gates (C11)', () => {
     });
     expect(result.current.publishNotice?.title).toMatch(/^New and paused listings will be saved as paused\./);
     expect(result.current.publishNotice?.keptLive).toEqual({
-      line: 'kept live; fix payment method to keep publishing',
+      line: '2 listings are live: kept live; fix payment method to keep publishing',
       titles: ['Vintage leather boots', 'Wool hat'],
       total: 2,
     });
@@ -980,7 +1000,59 @@ describe('publish gates (C11)', () => {
       await result.current.planFile(FILE);
     });
     expect(result.current.publishNotice?.title).toMatch(/^Listings that are live stay live\./);
-    expect(result.current.publishNotice?.keptLive?.line).toBe('kept live; fix delivery key to keep publishing');
+    expect(result.current.publishNotice?.keptLive?.line).toBe(
+      '1 listing is live: kept live; fix delivery key to keep publishing',
+    );
+  });
+
+  it('retranslates an existing completion when the locale changes, keeping mixed outcomes and skipped changes', async () => {
+    const actual = await vi.importActual<typeof import('next-intl')>('next-intl');
+    const translate = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    let locale: 'pt-BR' | 'pt-PT' = 'pt-BR';
+    function Wrapper(props: { children: ReactNode }) {
+      return createElement(actual.NextIntlClientProvider, {
+        ...props,
+        locale,
+        messages: locale === 'pt-BR' ? brazilian : portuguese,
+        timeZone: 'UTC',
+      });
+    }
+    mocks.plan.mockResolvedValue(planned());
+    mocks.publish.mockResolvedValue({
+      status: 'complete',
+      published: 3,
+      synced: 3,
+      failed: 1,
+      mixed: true,
+      completionNotice: { kind: 'invalid', count: 1 },
+      paused: 2,
+      pausedReason: 'no-method',
+      keptLive: 1,
+      keptLiveReason: 'no-delivery-key',
+      skippedChanges: 2,
+      message: 'English service copy',
+    });
+    try {
+      const { result, rerender } = renderHook(() => useMarketplaceInventoryImport('seller'), { wrapper: Wrapper });
+      await act(async () => {
+        await result.current.planFile(FILE);
+      });
+      await act(async () => {
+        await result.current.publish();
+      });
+      expect(result.current.message).toContain('2 anúncios foram salvos como pausados');
+      expect(result.current.message).toContain('1 anúncio não foi publicado.');
+      expect(result.current.message).toContain('publique sua chave de entrega.');
+      expect(result.current.message).toContain('2 alterações foram ignoradas.');
+      locale = 'pt-PT';
+      rerender();
+      expect(result.current.message).toContain('2 anúncios foram guardados como suspensos');
+      expect(result.current.message).toContain('publique a sua chave de entrega.');
+      expect(result.current.message).not.toContain('English service copy');
+      expect(mocks.publish).toHaveBeenCalledTimes(1);
+    } finally {
+      translate.mockRestore();
+    }
   });
 
   it('shows the paused count and reason after publishing', async () => {
@@ -995,7 +1067,7 @@ describe('publish gates (C11)', () => {
       mixed: false,
       paused: 2,
       pausedReason: 'no-method',
-      message: '2 listings were saved as paused: no payment method set up.',
+      message: 'Canonical CSV copy must not appear in the translated summary.',
     });
     const { result } = renderHook(() => useMarketplaceInventoryImport('seller'));
     await act(async () => {

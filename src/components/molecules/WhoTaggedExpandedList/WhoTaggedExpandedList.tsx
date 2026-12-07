@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Container } from '@/atoms/Container/Container';
 import { useBulkUserAvatars } from '@/hooks/useBulkUserAvatars/useBulkUserAvatars';
 import { useFollowUser } from '@/hooks/useFollowUser/useFollowUser';
@@ -23,6 +24,7 @@ export function WhoTaggedExpandedList({
   isLoadingTaggers,
   'data-testid': dataTestId,
 }: WhoTaggedExpandedListProps) {
+  const ui = useTranslations('WhoTaggedExpandedList');
   const { toggleFollow, isUserLoading } = useFollowUser();
   const { requireAuth } = useRequireAuth();
   const { currentUserPubky } = useAuthStore();
@@ -58,7 +60,7 @@ export function WhoTaggedExpandedList({
 
   return (
     <Container
-      aria-label="Who tagged expanded list"
+      aria-label={ui('whoTaggedExpandedList')}
       role="list"
       overrideDefaults
       className="flex max-h-(--who-tagged-expanded-list-max-height) w-full max-w-(--who-tagged-expanded-list-width) flex-col gap-2 overflow-y-auto rounded-md border border-border bg-popover p-4 shadow-2xl"

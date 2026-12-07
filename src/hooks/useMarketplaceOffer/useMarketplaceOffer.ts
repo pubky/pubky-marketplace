@@ -1,8 +1,9 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
   marketplaceListingNotActiveMessage,
   marketplaceOfferFailureMessage,
@@ -35,15 +36,16 @@ export function useMarketplaceOffer(
   priceAsset: CommerceAsset,
   isOwner = false,
 ): UseMarketplaceOfferResult {
+  const ui = useTranslations('useMarketplaceOffer');
   const form = useForm<MarketplaceOfferData>({
-    resolver: zodResolver(marketplaceOfferSchema),
+    resolver: useLocalizedFormResolver(marketplaceOfferSchema),
     defaultValues: marketplaceOfferDefaults,
     mode: 'onChange',
   });
 
   const submit = async (): Promise<boolean> => {
     if (isOwner) {
-      toast({ variant: 'error', description: 'You cannot buy your own listing' });
+      toast({ variant: 'error', description: ui('youCannotBuyYourOwnListing') });
       return false;
     }
     if (expectedRevision === null) return false;
@@ -74,7 +76,7 @@ export function useMarketplaceOffer(
             await onConflict();
             toast({
               variant: 'error',
-              description: 'This listing changed since you loaded it. The latest terms were reloaded — offer again.',
+              description: ui('thisListingChangedSinceYouLoadedItThe'),
             });
             return;
           }
@@ -88,9 +90,9 @@ export function useMarketplaceOffer(
           return;
         }
         succeeded = true;
-        toast({ title: 'Offer sent', description: 'The seller has 24 hours to respond.' });
+        toast({ title: ui('offerSent'), description: ui('theSellerHas24HoursToRespond') });
       } catch {
-        toast({ variant: 'error', description: 'Could not send this offer.' });
+        toast({ variant: 'error', description: ui('couldNotSendThisOffer') });
       }
     })();
     return succeeded;

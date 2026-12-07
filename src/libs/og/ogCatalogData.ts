@@ -32,6 +32,7 @@ const catalogListingsInFlight = new Map<string, Promise<MarketplaceCatalogItem[]
 export function resetOgCatalogCacheForTests(): void {
   catalogListingsCache.clear();
   catalogListingsInFlight.clear();
+  sellerShops.clear();
   resetOgCommerceCacheForTests();
 }
 
@@ -143,10 +144,8 @@ async function fetchCatalogListings(cacheKey: string, nexusUrl: string): Promise
  *
  * The listing stream is cached in-process for `OG_COMMERCE_REVALIDATE` seconds
  * with single-flight deduplication and a bounded request/body deadline, while
- * seller shop records are resolved via `ogCommerceData`'s bounded TTL cache so
- * warm sellers resolve in O(1) without network IO and transient shop
- * failures/timeouts recover on subsequent hits instead of pinning pubky
- * fallbacks for 5 minutes.
+ * seller shop records share in-process reads for 5 minutes (with a 15-second
+ * retry window for missing/unavailable lookups).
  *
  * Sandbox deployments never query Nexus (seeded local catalogs only).
  */
@@ -163,18 +162,46 @@ export async function fetchMarketplaceCatalogForSsr(): Promise<MarketplaceCatalo
 }
 
 /**
- * Per-seller budget for catalog shop names on a cold cache miss. Kept at 3s
- * so cold PKARR + `/info` + `shop.json` lookups resolve shop names instead of
- * falling back to shortened seller pubkys; warm reads hit `ogCommerceData`'s
- * 5-minute in-process cache in O(1) without network IO.
+ * Per-seller budget for catalog shop names on a cold cache miss. A cold read
+ * resolves PKARR, reads the homeserver's `/info`, and then `shop.json`; three
+ * seconds lets that sequence finish without holding up the page indefinitely,
+ * while warm reads hit the 5-minute in-process cache in O(1).
  */
 export const CATALOG_SHOP_FETCH_TIMEOUT_MS = 3_000;
 
+const UNAVAILABLE_SHOP_RETRY_SECONDS = 15;
+
+// Only the first catalog page uses this cache. Keep at most one page of sellers per process.
+const sellerShops = new Map<string, { read: ReturnType<typeof fetchShopForMetadata>; expiresAt: number }>();
+
+async function readCatalogShop(seller: string) {
+  const now = Date.now();
+  const cached = sellerShops.get(seller);
+  if (cached && cached.expiresAt > now) return cached.read;
+
+  sellerShops.delete(seller);
+  if (sellerShops.size >= NEXUS_LISTINGS_PER_PAGE) {
+    const oldest = sellerShops.keys().next().value;
+    if (oldest !== undefined) sellerShops.delete(oldest);
+  }
+  const entry = {
+    read: fetchShopForMetadata(seller, { timeoutMs: CATALOG_SHOP_FETCH_TIMEOUT_MS }),
+    expiresAt: Infinity,
+  };
+  sellerShops.set(seller, entry);
+  let ttlSeconds = UNAVAILABLE_SHOP_RETRY_SECONDS;
+  try {
+    const result = await entry.read;
+    if (result.kind === 'found') ttlSeconds = OG_COMMERCE_REVALIDATE;
+    return result;
+  } finally {
+    entry.expiresAt = Date.now() + ttlSeconds * 1000;
+  }
+}
+
 async function fetchShopsForCatalogSellers(listings: MarketplaceCatalogItem[]): Promise<CommerceShopRecord[]> {
   const sellers = [...new Set(listings.map((listing) => listing.sellerId))];
-  const settled = await Promise.allSettled(
-    sellers.map((seller) => fetchShopForMetadata(seller, { timeoutMs: CATALOG_SHOP_FETCH_TIMEOUT_MS })),
-  );
+  const settled = await Promise.allSettled(sellers.map(readCatalogShop));
   return settled.flatMap((result) => {
     if (result.status !== 'fulfilled' || result.value.kind !== 'found') return [];
     return [result.value.record];

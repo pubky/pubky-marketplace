@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -12,12 +13,6 @@ import {
   type ConnectorConnection,
   type ConnectorSyncDirection,
 } from '@/libs/commerce/connectors';
-import { SYNC_GROUP_HELP, SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
-
-const DIRECTION_LABELS: Readonly<Record<ConnectorSyncDirection, string>> = {
-  from_store: 'From your store',
-  off: 'Off',
-};
 
 export interface MarketplaceConnectorSyncSettingsProps {
   connection: Pick<ConnectorConnection, 'id' | 'domain'>;
@@ -31,6 +26,8 @@ export interface MarketplaceConnectorSyncSettingsProps {
  * a server with no store connections.
  */
 export function MarketplaceConnectorSyncSettings({ connection, sync }: MarketplaceConnectorSyncSettingsProps) {
+  const syncText = useTranslations('StoreSync');
+  const ui = useTranslations('MarketplaceConnectorSyncSettings');
   if (sync.state.status === 'failed') {
     return (
       <div
@@ -50,7 +47,7 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
           onClick={() => void sync.reload()}
         >
           <RefreshCw className="size-4" aria-hidden="true" />
-          Try again
+          {ui('tryAgain')}
         </Button>
       </div>
     );
@@ -63,10 +60,10 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
       <CardContent className="grid gap-4 p-6">
         <div className="grid gap-1">
           <Heading level={2} size="md">
-            Sync with {connection.domain}
+            {ui('syncWith')} {connection.domain}
           </Heading>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Choose where each part of your linked listings comes from. Stock always follows your store.
+            {ui('chooseWhereEachPartOfYourLinkedListings')}
           </Typography>
         </div>
         <ul className="grid list-none gap-3 p-0">
@@ -78,10 +75,12 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
             >
               <div className="grid gap-0.5">
                 <Typography as="p" className="text-sm font-semibold">
-                  {SYNC_GROUP_LABELS[group.fieldGroup]}
+                  {syncText(group.fieldGroup)}
                 </Typography>
                 <Typography as="p" className="text-xs text-muted-foreground">
-                  {group.direction === 'from_store' ? SYNC_GROUP_HELP[group.fieldGroup] : 'Not synced.'}
+                  {group.direction === 'from_store'
+                    ? syncText(group.fieldGroup === 'content' ? 'onOpen' : 'approval')
+                    : ui('notSynced')}
                 </Typography>
               </div>
               <Select
@@ -89,13 +88,13 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
                 disabled={sync.savingGroup !== null}
                 onValueChange={(next) => void sync.setDirection(group.fieldGroup, next as ConnectorSyncDirection)}
               >
-                <SelectTrigger theme="secondary" className="w-full" aria-label={SYNC_GROUP_LABELS[group.fieldGroup]}>
+                <SelectTrigger theme="secondary" className="w-full" aria-label={syncText(group.fieldGroup)}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {CONNECTOR_SYNC_DIRECTIONS.map((direction) => (
                     <SelectItem key={direction} value={direction}>
-                      {DIRECTION_LABELS[direction]}
+                      {syncText(direction)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -104,8 +103,7 @@ export function MarketplaceConnectorSyncSettings({ connection, sync }: Marketpla
           ))}
         </ul>
         <Typography as="p" className="text-xs text-muted-foreground">
-          A product your store stops selling always pauses its listing, whatever these say, because an order for it
-          could not reach your store.
+          {ui('aProductYourStoreStopsSellingAlwaysPauses')}
         </Typography>
       </CardContent>
     </Card>

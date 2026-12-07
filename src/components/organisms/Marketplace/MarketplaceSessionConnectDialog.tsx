@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Copy, KeyRound, Loader2, type LucideIcon, RefreshCw, Smartphone, TriangleAlert } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -26,24 +27,24 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 
 const APPROVAL_COPY = {
   buy: {
-    title: 'Enable purchases',
-    success: 'Purchases approved',
-    description: 'Authorize with your keychain to let the marketplace handle your purchases and marketplace data.',
+    title: 'enablePurchases',
+    success: 'purchasesApproved',
+    description: 'approvePurchasesDescription',
   },
   sell: {
-    title: 'Enable selling',
-    success: 'Selling enabled',
-    description: 'Authorize with your keychain to let the marketplace handle your sales and marketplace data.',
+    title: 'enableSelling',
+    success: 'sellingEnabled',
+    description: 'approveSellingDescription',
   },
   sync: {
-    title: 'Enable device sync',
-    success: 'Device sync approved',
-    description: 'Authorize with your keychain to sync your watchlist across devices and enable selling and buying.',
+    title: 'enableDeviceSync',
+    success: 'deviceSyncApproved',
+    description: 'approveSyncDescription',
   },
   messages: {
-    title: 'Enable messages',
-    success: 'Messages enabled',
-    description: 'Approve the chat storage scopes with your keychain to send and receive messages on this device.',
+    title: 'enableMessages',
+    success: 'messagesEnabled',
+    description: 'approveMessagesDescription',
   },
 } as const;
 
@@ -67,7 +68,7 @@ export const GRANT_APPROVAL_SIGNER_HINT =
  * which is what makes the dependent durable-mode surfaces refetch.
  */
 export function MarketplaceSessionConnectDialog({
-  triggerLabel = 'Connect market session',
+  triggerLabel,
   triggerVariant = 'default',
   triggerIcon: TriggerIcon = KeyRound,
   onConnected,
@@ -87,6 +88,10 @@ export function MarketplaceSessionConnectDialog({
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const labels = useTranslations('MarketplaceUiLabels');
+  const disclosure = useTranslations('MarketplaceApprovalDisclosure');
+  const ui = useTranslations('MarketplaceSessionConnectDialog');
   const copy = APPROVAL_COPY[intent];
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -108,7 +113,7 @@ export function MarketplaceSessionConnectDialog({
     signer: signerChoice,
     onConnected: () => {
       toast({
-        title: copy.success,
+        title: labels(copy.success),
       });
       // Before the close: a parent that treats `onOpenChange(false)` as a dismissal must see the session first.
       void onConnected?.();
@@ -136,10 +141,10 @@ export function MarketplaceSessionConnectDialog({
   const copyUrl = async () => {
     try {
       await session.copyAuthUrl();
-      toast({ variant: 'info', title: 'Authorization link copied' });
+      toast({ variant: 'info', title: ui('authorizationLinkCopied') });
     } catch (error) {
       Logger.error('Failed to copy the marketplace authorization link', { error });
-      toast({ variant: 'error', description: 'Could not copy to clipboard' });
+      toast({ variant: 'error', description: ui('couldNotCopyToClipboard') });
     }
   };
 
@@ -163,25 +168,27 @@ export function MarketplaceSessionConnectDialog({
   const introCopy = session.requiresSignIn
     ? null
     : passportDisabled && !signerChoice
-      ? 'Pubky Passport is disabled on this deployment. Choose Pubky Ring or Bitkit with the same pubky to approve marketplace access.'
+      ? labels('passportDisabled')
       : needsSignerChoice && !signerChoice
-        ? 'Choose the signer that holds the same pubky as this Shop session. A recovery file must first be imported into a compatible signer to approve marketplace access.'
+        ? labels('chooseMatchingSigner')
         : requestsGrantBootstrap
           ? bootstrapSigner
-            ? `Approve with ${bootstrapSigner} to connect the marketplace for the identity signed in to Shop. Nothing is charged until you pay.`
-            : 'Choose the signer that holds the pubky signed in to Shop. Nothing is charged until you pay.'
+            ? labels('signerConnect', { signer: bootstrapSigner })
+            : labels('chooseCurrentSigner')
           : requestsGrantReconnect
             ? requestsPassport
-              ? 'Approve with Pubky Passport to reconnect the marketplace session for the identity already signed in to Shop. Nothing is charged until you pay.'
-              : `Approve with ${selectedSignerName} to reconnect the marketplace session for the identity already signed in to Shop. Nothing is charged until you pay.`
+              ? labels('passportReconnect')
+              : labels('signerReconnect', { signer: selectedSignerName })
             : ['awaiting', 'creating'].includes(session.status)
-              ? copy.description
+              ? labels(copy.description)
               : null;
   const retry = () => {
     session.start();
     if (requestsPassport) session.startPassport();
   };
-  const approvalDisclosure = session.authorizationUrl ? marketplaceApprovalDisclosure(session.authorizationUrl) : null;
+  const approvalDisclosure = session.authorizationUrl
+    ? marketplaceApprovalDisclosure(session.authorizationUrl, disclosure)
+    : null;
   const showCopyLink =
     !refusesGrantSession &&
     !session.requiresSignIn &&
@@ -195,13 +202,13 @@ export function MarketplaceSessionConnectDialog({
         <DialogTrigger asChild>
           <Button variant={triggerVariant} className="rounded-full">
             <TriggerIcon className="size-4" aria-hidden="true" />
-            {triggerLabel}
+            {triggerLabel ?? ui('connectMarketSession')}
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="w-[386px] border-border bg-popover">
         <DialogHeader>
-          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogTitle>{labels(copy.title)}</DialogTitle>
         </DialogHeader>
 
         {introCopy && (
@@ -211,22 +218,22 @@ export function MarketplaceSessionConnectDialog({
         )}
 
         {!refusesGrantSession && !session.requiresSignIn && needsSignerChoice && (
-          <div className="grid gap-2" aria-label="Market approval signer">
+          <div className="grid gap-2" aria-label={ui('marketApprovalSigner')}>
             <Button variant={signerChoice === 'ring' ? 'default' : 'outline'} onClick={() => setSignerChoice('ring')}>
-              Pubky Ring
+              {ui('pubkyRing')}
             </Button>
             <Button
               variant={signerChoice === 'bitkit' ? 'default' : 'outline'}
               onClick={() => setSignerChoice('bitkit')}
             >
-              Bitkit
+              {ui('bitkit')}
             </Button>
             {getPassportSignInEnabled() && (
               <Button
                 variant={signerChoice === 'passport' ? 'default' : 'outline'}
                 onClick={() => setSignerChoice('passport')}
               >
-                Pubky Passport
+                {ui('pubkyPassport')}
               </Button>
             )}
           </div>
@@ -246,7 +253,7 @@ export function MarketplaceSessionConnectDialog({
         ) : session.requiresSignIn ? (
           <div className="grid gap-3">
             <Typography as="p" className="text-sm text-muted-foreground">
-              Sign in again to connect the marketplace.
+              {ui('signInAgainToConnectTheMarketplace')}
             </Typography>
             <Button
               onClick={() => {
@@ -254,7 +261,7 @@ export function MarketplaceSessionConnectDialog({
                 if (!requestShopHostAction('request-login')) useAuthStore.getState().setShowSignInDialog(true);
               }}
             >
-              {hosted ? 'Continue in Pubky App' : 'Sign in'}
+              {hosted ? ui('continueInPubkyApp') : ui('signIn')}
             </Button>
           </div>
         ) : needsSignerChoice && !signerChoice ? null : ['error', 'mismatch', 'expired', 'cancelled'].includes(
@@ -265,22 +272,22 @@ export function MarketplaceSessionConnectDialog({
               <TriangleAlert className="size-4 shrink-0 text-destructive-foreground" aria-hidden="true" />
               <Typography as="p" size="sm" className="font-medium text-destructive-foreground">
                 {session.status === 'mismatch'
-                  ? 'That approval used a different identity. Approve with the same identity currently signed in to Shop.'
+                  ? ui('thatApprovalUsedADifferentIdentityApproveWith')
                   : session.status === 'expired'
-                    ? 'This approval expired.'
+                    ? ui('thisApprovalExpired')
                     : session.status === 'cancelled'
-                      ? 'Approval cancelled.'
+                      ? ui('approvalCancelled')
                       : session.errorMessage}
               </Typography>
             </div>
             {showsGrantSignerHint ? (
               <Typography as="p" className="text-sm text-muted-foreground" data-testid="grant-approval-signer-hint">
-                {GRANT_APPROVAL_SIGNER_HINT}
+                {productText('approveWithTheAppThatHoldsThisPubkyPubky')}
               </Typography>
             ) : null}
             <Button className="w-fit rounded-full" onClick={retry}>
               <RefreshCw className="size-4" />
-              Try again
+              {ui('tryAgain')}
             </Button>
           </div>
         ) : requestsPassport ? (
@@ -295,8 +302,7 @@ export function MarketplaceSessionConnectDialog({
           // progress), which holds the only scannable URL. No QR, Copy, or
           // Open here — approving there settles this session too.
           <div role="status" className="rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
-            An approval is already in progress on another surface. Approve it there — it also connects this marketplace
-            session.
+            {ui('anApprovalIsAlreadyInProgressOnAnother')}
           </div>
         ) : (
           <div className="grid justify-items-center gap-4">
@@ -305,7 +311,7 @@ export function MarketplaceSessionConnectDialog({
               className="group relative hidden size-48 cursor-pointer items-center justify-center rounded-md bg-foreground p-2 md:flex [.light_&]:bg-white"
               onClick={() => void copyUrl()}
               disabled={!session.authorizationUrl}
-              aria-label="Copy authorization link"
+              aria-label={ui('copyAuthorizationLink')}
             >
               <QrCodeSlot
                 isLoading={session.status !== 'awaiting'}
@@ -323,7 +329,7 @@ export function MarketplaceSessionConnectDialog({
             {session.status === 'awaiting' && (
               <div className="flex items-center gap-2 text-sm font-bold text-muted-foreground" aria-live="polite">
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                {`Waiting for approval in ${selectedSignerName}…`}
+                {ui('waitingForApprovalInSelectedsignername', { selectedSignerName: String(selectedSignerName) })}
               </div>
             )}
             {['creating', 'verifying', 'claiming'].includes(session.status) && (
@@ -331,11 +337,11 @@ export function MarketplaceSessionConnectDialog({
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                 {session.status === 'creating'
                   ? requestsGrantBootstrap
-                    ? 'Confirming with your homeserver…'
-                    : 'Preparing secure approval…'
+                    ? ui('confirmingWithYourHomeserver')
+                    : ui('preparingSecureApproval')
                   : session.status === 'verifying'
-                    ? 'Verifying approval…'
-                    : 'Connecting market…'}
+                    ? ui('verifyingApproval')
+                    : ui('connectingMarket')}
               </div>
             )}
 
@@ -352,7 +358,9 @@ export function MarketplaceSessionConnectDialog({
                 ) : (
                   <Smartphone className="size-4" />
                 )}
-                {session.isOpeningRing ? `Opening ${selectedSignerName}...` : `Authorize with ${selectedSignerName}`}
+                {session.isOpeningRing
+                  ? ui('openingSelectedsignername', { selectedSignerName: String(selectedSignerName) })
+                  : ui('authorizeWithSelectedsignername', { selectedSignerName: String(selectedSignerName) })}
               </Button>
             </div>
           </div>
@@ -360,7 +368,7 @@ export function MarketplaceSessionConnectDialog({
 
         <DialogFooter className="flex-row [&>*]:flex-1">
           <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
           {showCopyLink && (
             <Button
@@ -370,7 +378,7 @@ export function MarketplaceSessionConnectDialog({
               disabled={!session.authorizationUrl}
             >
               <Copy className="size-4" />
-              Copy link
+              {ui('copyLink')}
             </Button>
           )}
         </DialogFooter>
@@ -396,6 +404,7 @@ function MarketplacePassportApproval({
   confirmingHomeserver: boolean;
   onStart: () => void;
 }) {
+  const ui = useTranslations('MarketplaceSessionConnectDialog');
   const inProgress = status !== 'idle';
   return (
     <div className="grid justify-items-center gap-4" data-testid="marketplace-passport-approval">
@@ -407,19 +416,19 @@ function MarketplacePassportApproval({
         data-testid="marketplace-passport-approve"
       >
         {inProgress ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
-        Continue in Pubky Passport
+        {ui('continueInPubkyPassport')}
       </Button>
       <MarketplaceApprovalDisclosure sentence={approvalDisclosure} />
       {inProgress ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
           <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
           {status === 'awaiting'
-            ? 'Waiting for approval in Pubky Passport…'
+            ? ui('waitingForApprovalInPubkyPassport')
             : status === 'creating'
               ? confirmingHomeserver
-                ? 'Confirming with your homeserver…'
-                : 'Preparing secure approval…'
-              : 'Connecting market…'}
+                ? ui('confirmingWithYourHomeserver')
+                : ui('preparingSecureApproval')
+              : ui('connectingMarket')}
         </div>
       ) : null}
     </div>

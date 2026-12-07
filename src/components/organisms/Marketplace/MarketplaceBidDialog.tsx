@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { Gavel } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -41,6 +43,8 @@ export function MarketplaceBidDialog({
   /** Commerce is blocked for this listing (its seller's country); the visitor's own region is read here. */
   regionHeld?: boolean;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceBidDialog');
   const [open, setOpen] = useState(false);
   const commerce = useCommerceAvailability();
   const commerceHeld = regionHeld || commerce.held;
@@ -95,71 +99,79 @@ export function MarketplaceBidDialog({
           disabled={isOwner || auctionPhase === 'ended' || commerceHeld || (!projection?.auction && !isSessionRequired)}
         >
           <Gavel className="size-4" />
-          {auctionPhase === 'ended' ? 'Auction ended' : isOwner ? 'You cannot bid on your own listing' : 'Place a bid'}
+          {auctionPhase === 'ended'
+            ? ui('auctionEnded')
+            : isOwner
+              ? ui('youCannotBidOnYourOwnListing')
+              : ui('placeABid')}
         </Button>
       </DialogTrigger>
       <DialogContent className="border-border bg-popover">
         <DialogHeader>
-          <DialogTitle>Set your maximum bid</DialogTitle>
+          <DialogTitle>{ui('setYourMaximumBid')}</DialogTitle>
         </DialogHeader>
         {projection?.auction && (
           <div className="rounded-md bg-card p-6">
             <Typography as="p" className="text-sm text-muted-foreground">
-              Current visible price
+              {ui('currentVisiblePrice')}
             </Typography>
             <Typography as="p" className="text-2xl font-bold text-brand">
-              {formatCommerceMoney(projection.auction.currentPrice)}
+              {formatCommerceMoney(projection.auction.currentPrice, displayLocale)}
             </Typography>
             <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-              {projection.auction.bidCount} {projection.auction.bidCount === 1 ? 'bid' : 'bids'}
+              {projection.auction.bidCount} {projection.auction.bidCount === 1 ? ui('bid') : ui('bids')}
             </Typography>
             <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-              Minimum maximum:{' '}
-              {formatCommerceMoney({
-                ...projection.auction.currentPrice,
-                amountMinor: marketplaceBidMinimum(
-                  projection.auction.currentPrice.amountMinor,
-                  projection.auction.minimumIncrement.amountMinor,
-                  projection.auction.bidCount,
-                  projection.viewerBid?.minimumNextBid.amountMinor,
-                ),
-              })}{' '}
+              {ui('minimumMaximum')}{' '}
+              {formatCommerceMoney(
+                {
+                  ...projection.auction.currentPrice,
+                  amountMinor: marketplaceBidMinimum(
+                    projection.auction.currentPrice.amountMinor,
+                    projection.auction.minimumIncrement.amountMinor,
+                    projection.auction.bidCount,
+                    projection.viewerBid?.minimumNextBid.amountMinor,
+                  ),
+                },
+                displayLocale,
+              )}{' '}
               {projection.viewerBid &&
               projection.viewerBid.minimumNextBid.amountMinor >
                 projection.auction.currentPrice.amountMinor + projection.auction.minimumIncrement.amountMinor
-                ? 'minimum required to exceed your own current proxy maximum.'
+                ? ui('minimumRequiredToExceedYourOwnCurrentProxy')
                 : projection.auction.bidCount === 0
-                  ? 'the starting bid.'
-                  : 'floor based on the visible price.'}
+                  ? ui('theStartingBid')
+                  : ui('floorBasedOnTheVisiblePrice')}
             </Typography>
             {projection.viewerBid && (
               <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                Your current proxy maximum: {formatCommerceMoney(projection.viewerBid.maximumAmount)}
+                {ui('yourCurrentProxyMaximum')} {formatCommerceMoney(projection.viewerBid.maximumAmount, displayLocale)}
               </Typography>
             )}
           </div>
         )}
         <ControlledInputField
+          decimal
           name="maximumAmount"
           control={bid.form.control}
-          label={`Maximum bid (${amountInputUnitLabel(priceAsset)})`}
+          label={ui('maximumBidValue1', { value1: String(amountInputUnitLabel(priceAsset)) })}
           placeholder={amountInputExample(priceAsset, AMOUNT_EXAMPLES.offer)}
         />
         <Typography as="p" className="text-sm text-muted-foreground">
-          We bid only what&apos;s needed to keep you ahead, up to your maximum.
+          {ui('weBidOnlyWhatSNeededToKeep')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
-          Your maximum stays private. The visible price advances only enough to keep you ahead.
+          {ui('yourMaximumStaysPrivateTheVisiblePriceAdvances')}
         </Typography>
         {showsCountry && (
           <BuyerCountryField value={buyer.country} onChange={buyer.setCountry} id="dialog-buyer-country" />
         )}
         <DialogFooter>
           <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
           <Button className="rounded-full" onClick={submit} disabled={auctionPhase === 'ended' || needsCountry}>
-            Confirm bid
+            {ui('confirmBid')}
           </Button>
         </DialogFooter>
       </DialogContent>

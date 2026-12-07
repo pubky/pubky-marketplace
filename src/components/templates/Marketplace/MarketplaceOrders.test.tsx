@@ -579,7 +579,7 @@ describe('MarketplaceOrders tabs', () => {
       ),
     ];
     render(<MarketplaceOrders />);
-    expect(screen.getByText(`Seller confirms by 29 Sept 2026, 10:56. 23:56:41 left`)).toBeInTheDocument();
+    expect(screen.getByText(`Seller confirms by Sep 29, 2026, 10:56 AM. 23:56:41 left`)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View payment' })).toBeInTheDocument();
     expect(screen.queryByText(/Awaiting payment · Item reserved/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
@@ -603,7 +603,7 @@ describe('MarketplaceOrders tabs', () => {
       ),
     ];
     render(<MarketplaceOrders />);
-    expect(screen.getByText(`Seller confirms by 29 Sept 2026, 10:56.`)).toBeInTheDocument();
+    expect(screen.getByText(`Seller confirms by Sep 29, 2026, 10:56 AM.`)).toBeInTheDocument();
   });
 
   it('does not tell a buyer in unconfirmed manual review to pay again', () => {
@@ -929,12 +929,12 @@ describe('MarketplaceOrders tabs', () => {
       const card = screen.getAllByText(title)[0].closest('[data-slot="card"]') as HTMLElement;
       return within(card).getByTestId('order-placed-at');
     };
-    expect(placedAt(/Bought dated coat/)).toHaveTextContent(`Placed 30 Sept 2026, 18:45`);
+    expect(placedAt(/Bought dated coat/)).toHaveTextContent(`Placed Sep 30, 2026, 6:45 PM`);
     expect(placedAt(/Bought dated coat/)).toHaveAttribute('dateTime', '2026-09-30T18:45:00.000Z');
-    expect(placedAt(/Sold held boots/)).toHaveTextContent(`Placed 1 Oct 2026, 08:10`);
-    expect(placedAt(/Bought checkout scarf/)).toHaveTextContent(`Placed 1 Oct 2026, 08:55`);
+    expect(placedAt(/Sold held boots/)).toHaveTextContent(`Placed Oct 1, 2026, 8:10 AM`);
+    expect(placedAt(/Bought checkout scarf/)).toHaveTextContent(`Placed Oct 1, 2026, 8:55 AM`);
     expect(within(screen.getByTestId('marketplace-reservations')).getByText(/restocks/)).toHaveTextContent(
-      `Held for a buyer · restocks 2 Oct 2026, 08:10`,
+      `Held for a buyer · restocks Oct 2, 2026, 8:10 AM`,
     );
   });
 
@@ -2011,7 +2011,7 @@ describe('MarketplaceOrders shipment tracking', () => {
     await userEvent.setup().click(await screen.findByRole('tab', { name: /^All/ }));
 
     const card = (await screen.findByText(/Olive oil/)).closest('[data-slot="card"]') as HTMLElement;
-    expect(within(card).getByText('UPS · 1Z999AA10123456784 · shipped')).toBeInTheDocument();
+    expect(within(card).getByText('UPS · 1Z999AA10123456784 · Shipped')).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: /Track package/ })).toHaveAttribute(
       'href',
       'https://www.ups.com/track?tracknum=1Z999AA10123456784',

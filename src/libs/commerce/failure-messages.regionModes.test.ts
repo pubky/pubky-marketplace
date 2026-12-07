@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import { REGION_UNAVAILABLE_MESSAGE, SELLER_LIMIT_MESSAGE } from './eu-region';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
@@ -68,9 +69,15 @@ describe('the sentences the service refusals for blocked regions map to', () => 
     });
 
     it('maps both codes on a failed offer checkout', () => {
-      expect(marketplaceOfferCheckoutFailureMessage('COMMERCE_UNAVAILABLE_IN_REGION')).toBe(COMMERCE_BLOCKED_MESSAGE);
-      expect(marketplaceOfferCheckoutFailureMessage('SELLER_UNAVAILABLE_IN_REGION')).toBe(SELLING_BLOCKED_MESSAGE);
-      expect(marketplaceOfferCheckoutFailureMessage('NOPE')).toBe(MARKETPLACE_FAILURE_MESSAGES.checkout);
+      expect(marketplaceOfferCheckoutFailureMessage('COMMERCE_UNAVAILABLE_IN_REGION', englishCommerceFlow.text)).toBe(
+        COMMERCE_BLOCKED_MESSAGE,
+      );
+      expect(marketplaceOfferCheckoutFailureMessage('SELLER_UNAVAILABLE_IN_REGION', englishCommerceFlow.text)).toBe(
+        SELLING_BLOCKED_MESSAGE,
+      );
+      expect(marketplaceOfferCheckoutFailureMessage('NOPE', englishCommerceFlow.text)).toBe(
+        MARKETPLACE_FAILURE_MESSAGES.checkout,
+      );
     });
   });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,10 +11,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/atoms/AlertDialog/AlertDialog';
-
-const UNSAVED_CHANGES_TITLE = 'Leave without saving?';
-const UNSAVED_CHANGES_STAY_LABEL = 'Keep editing';
-const UNSAVED_CHANGES_LEAVE_LABEL = 'Discard changes';
 
 /** Asks before a click takes the seller away from a form with unsaved edits. */
 export function UnsavedChangesDialog({
@@ -28,19 +25,22 @@ export function UnsavedChangesDialog({
   onStay: () => void;
   onLeave: () => void;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('UnsavedChangesDialog');
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && onStay()}>
       <AlertDialogContent data-testid="unsaved-changes-dialog">
         <AlertDialogHeader>
-          <AlertDialogTitle>{UNSAVED_CHANGES_TITLE}</AlertDialogTitle>
+          <AlertDialogTitle>{productText('leaveWithoutSaving')}</AlertDialogTitle>
           <AlertDialogDescription>
-            You have unsaved changes to your {subject}. If you leave now, they will be lost.
+            {ui('youHaveUnsavedChangesToYour')} {subject}
+            {ui('ifYouLeaveNowTheyWillBeLost')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{UNSAVED_CHANGES_STAY_LABEL}</AlertDialogCancel>
+          <AlertDialogCancel>{productText('keepEditing')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onLeave}>
-            {UNSAVED_CHANGES_LEAVE_LABEL}
+            {productText('discardChanges')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

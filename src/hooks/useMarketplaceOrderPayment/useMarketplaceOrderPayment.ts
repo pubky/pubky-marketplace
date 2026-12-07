@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAuctionWinnerDeliveryAddress } from '@/hooks/useAuctionWinnerDeliveryAddress/useAuctionWinnerDeliveryAddress';
 import { usePaykitOutage } from '@/hooks/usePaykitOutage/usePaykitOutage';
@@ -39,6 +40,7 @@ export function useMarketplaceOrderPayment({
   enabled: boolean;
   onPaymentChanged: () => void | Promise<void>;
 }) {
+  const ui = useTranslations('useMarketplaceOrderPayment');
   const needsConfig = enabled && !order.paymentMethod;
   const [sellerConfig, setSellerConfig] = useState<SellerPaymentConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -101,14 +103,14 @@ export function useMarketplaceOrderPayment({
         showPaymentMethodRefusalToast({
           error,
           fallback: 'The payment action could not be completed.',
-          title: 'Payment action failed',
+          title: ui('paymentActionFailed'),
           onRetry,
         });
       } finally {
         setPendingAction(null);
       }
     },
-    [onPaymentChanged, markPaykitRefused],
+    [onPaymentChanged, markPaykitRefused, ui],
   );
 
   const bind = async (method: PaymentMethodKind) => {

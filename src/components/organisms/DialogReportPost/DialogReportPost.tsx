@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
 import { useReportPost } from '@/hooks/useReportPost/useReportPost';
 import { REPORT_POST_STEPS } from '@/hooks/useReportPost/useReportPost.constants';
@@ -12,6 +13,7 @@ import { DialogReportPostReasonStep } from './DialogReportPostReasonStep/DialogR
 import { DialogReportPostSuccess } from './DialogReportPostSuccess/DialogReportPostSuccess';
 
 export function DialogReportPost({ open, onOpenChange, postId, listing, review }: DialogReportPostProps) {
+  const ui = useTranslations('DialogReportPost');
   const target: ReportTarget = review
     ? { kind: 'review', ...review }
     : listing
@@ -77,7 +79,9 @@ export function DialogReportPost({ open, onOpenChange, postId, listing, review }
       <DialogContent className="w-xl" hiddenTitle={subjectTitle} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="sr-only">{subjectTitle}</DialogTitle>
-          <DialogDescription className="sr-only">{`Report ${subject} dialog`}</DialogDescription>
+          <DialogDescription className="sr-only">
+            {ui('reportSubjectDialog', { subject: String(subject) })}
+          </DialogDescription>
         </DialogHeader>
         {renderContent()}
       </DialogContent>
