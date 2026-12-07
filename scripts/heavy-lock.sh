@@ -156,6 +156,22 @@ heavy_flock_probe_cleanup() {
   fi
 }
 
+heavy_parse_trap_spec() {
+  local spec="$1"
+  HEAVY_PARSED_TRAP_CMD=""
+  [ -n "$spec" ] || return 1
+  eval "set -- $spec"
+  if [ "${1:-}" = "trap" ] && [ "${2:-}" = "--" ] && [ "$#" -ge 3 ]; then
+    HEAVY_PARSED_TRAP_CMD="$3"
+    return 0
+  fi
+  return 1
+}
+
+heavy_trap_is_ignored() {
+  heavy_parse_trap_spec "$1" && [ -z "${HEAVY_PARSED_TRAP_CMD:-}" ]
+}
+
 heavy_flock_probe_finish_exit() {
   local status=$? self="${HEAVY_FLOCK_PROBE_SELF_PID:-}"
   trap '' INT TERM
@@ -169,12 +185,14 @@ heavy_flock_probe_finish_exit() {
   trap - EXIT
   if [ -n "${HEAVY_FLOCK_PROBE_SAVED_EXIT:-}" ]; then
     eval "$HEAVY_FLOCK_PROBE_SAVED_EXIT"
+    HEAVY_FLOCK_PROBE_SAVED_EXIT=""
   fi
   exit "$status"
 }
 
 heavy_flock_probe_finish_signal() {
   local sig="$1" self="${HEAVY_FLOCK_PROBE_SELF_PID:-}"
+  local saved_sig="" caller_cmd="" has_saved_exit=0
   trap '' INT TERM
   HEAVY_FLOCK_PROBE_DEFER_SIGNAL=0
   HEAVY_FLOCK_PROBE_PENDING_SIG=""
@@ -190,8 +208,32 @@ heavy_flock_probe_finish_signal() {
   if [ -n "$self" ] && [ "${HEAVY_SELF:-}" = "$self" ]; then
     heavy_release
   fi
-  trap - EXIT INT TERM
-  if [[ "$self" =~ ^[0-9]+$ ]] && [ "$((10#$self))" -gt 0 ]; then
+  case "$sig" in
+    INT) saved_sig="${HEAVY_FLOCK_PROBE_SAVED_INT:-}" ;;
+    TERM) saved_sig="${HEAVY_FLOCK_PROBE_SAVED_TERM:-}" ;;
+  esac
+  if [ -n "${HEAVY_FLOCK_PROBE_SAVED_EXIT:-}" ]; then
+    has_saved_exit=1
+  fi
+  # Restore caller EXIT/INT/TERM handlers before canceling so both caught
+  # signal handlers and EXIT cleanup run on Bash 3.2 and Bash 4+.
+  heavy_flock_probe_disarm_traps
+  if [ -n "$saved_sig" ] && heavy_parse_trap_spec "$saved_sig"; then
+    caller_cmd="$HEAVY_PARSED_TRAP_CMD"
+    HEAVY_PARSED_TRAP_CMD=""
+    if [ -n "$caller_cmd" ]; then
+      # Execute the restored handler directly rather than relying on re-entrant
+      # kill -s "$sig" while Bash 3.2 still holds running_trap == sig + 1.
+      eval "$caller_cmd"
+      case "$sig" in
+        INT) exit 130 ;;
+        TERM) exit 143 ;;
+        *) exit 1 ;;
+      esac
+    fi
+    return 0
+  fi
+  if [ "$has_saved_exit" -eq 0 ] && [[ "$self" =~ ^[0-9]+$ ]] && [ "$((10#$self))" -gt 0 ]; then
     kill -s "$sig" "$self"
   fi
   case "$sig" in
@@ -233,12 +275,16 @@ heavy_flock_probe_arm_traps() {
   if [ -n "${BASHPID:-}" ]; then
     HEAVY_FLOCK_PROBE_SELF_PID="$BASHPID"
   fi
-  HEAVY_FLOCK_PROBE_SAVED_EXIT=$(trap -p EXIT || true)
-  HEAVY_FLOCK_PROBE_SAVED_INT=$(trap -p INT || true)
-  HEAVY_FLOCK_PROBE_SAVED_TERM=$(trap -p TERM || true)
+  HEAVY_FLOCK_PROBE_SAVED_EXIT=$(trap -p EXIT)
+  HEAVY_FLOCK_PROBE_SAVED_INT=$(trap -p INT)
+  HEAVY_FLOCK_PROBE_SAVED_TERM=$(trap -p TERM)
   trap 'heavy_flock_probe_finish_exit' EXIT
-  trap 'heavy_flock_probe_on_signal INT' INT
-  trap 'heavy_flock_probe_on_signal TERM' TERM
+  if ! heavy_trap_is_ignored "$HEAVY_FLOCK_PROBE_SAVED_INT"; then
+    trap 'heavy_flock_probe_on_signal INT' INT
+  fi
+  if ! heavy_trap_is_ignored "$HEAVY_FLOCK_PROBE_SAVED_TERM"; then
+    trap 'heavy_flock_probe_on_signal TERM' TERM
+  fi
 }
 
 heavy_flock_probe_disarm_traps() {
@@ -961,9 +1007,153 @@ heavy_finish_exit() {
   exit "$status"
 }
 
+heavy_snapshot_subtree() {
+  local root="$1" idx=0 pid child
+  local -a queue=()
+  if ! [[ "$root" =~ ^[0-9]+$ ]] || [ "$((10#$root))" -le 0 ]; then
+    return 0
+  fi
+  root="$((10#$root))"
+  queue=("$root")
+  while [ "$idx" -lt "${#queue[@]}" ]; do
+    pid="${queue[$idx]}"
+    idx=$((idx + 1))
+    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+      if ! [[ "$child" =~ ^[0-9]+$ ]] || [ "$((10#$child))" -le 0 ]; then
+        continue
+      fi
+      child="$((10#$child))"
+      case "${HEAVY_TRACK_SEEN:- }" in
+        *" ${child} "*) continue ;;
+      esac
+      HEAVY_TRACK_SEEN="${HEAVY_TRACK_SEEN:- }${child} "
+      HEAVY_TRACK_PIDS+=("$child")
+      HEAVY_TRACK_PPIDS+=("$pid")
+      queue+=("$child")
+    done
+  done
+}
+
+heavy_signal_once() {
+  local sig="$1" pid="$2"
+  if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$((10#$pid))" -le 0 ]; then
+    return 0
+  fi
+  pid="$((10#$pid))"
+  case "${HEAVY_SIGNALED_PIDS:- }" in
+    *" ${pid} "*) return 0 ;;
+  esac
+  # Record existing children before signaling pid so non-forwarding parents
+  # that exit immediately still have their surviving children promoted, while
+  # forwarding parents (such as npm) keep sole delivery to pre-existing children.
+  heavy_snapshot_subtree "$pid"
+  HEAVY_SIGNALED_PIDS="${HEAVY_SIGNALED_PIDS:- }${pid} "
+  HEAVY_SIGNALED_LIST+=("$pid")
+  kill -s "$sig" "$pid" 2>/dev/null || true
+}
+
+heavy_signal_frontier_start() {
+  local sig="$1" holder="$2" k=0 signaled_child=0 pid ppid
+  if ! [[ "$holder" =~ ^[0-9]+$ ]] || [ "$((10#$holder))" -le 0 ]; then
+    return 0
+  fi
+  holder="$((10#$holder))"
+  heavy_snapshot_subtree "$holder"
+  while [ "$k" -lt "${#HEAVY_TRACK_PIDS[@]}" ]; do
+    pid="${HEAVY_TRACK_PIDS[$k]}"
+    ppid="${HEAVY_TRACK_PPIDS[$k]}"
+    k=$((k + 1))
+    if [ "$ppid" -eq "$holder" ]; then
+      heavy_signal_once "$sig" "$pid"
+      signaled_child=1
+    fi
+  done
+  if [ "$signaled_child" -eq 0 ]; then
+    heavy_signal_once "$sig" "$holder"
+  fi
+}
+
+heavy_promote_orphaned_descendants() {
+  local sig="$1" k=0 count="${#HEAVY_TRACK_PIDS[@]}" pid ppid
+  while [ "$k" -lt "$count" ]; do
+    pid="${HEAVY_TRACK_PIDS[$k]}"
+    ppid="${HEAVY_TRACK_PPIDS[$k]}"
+    k=$((k + 1))
+    case "${HEAVY_SIGNALED_PIDS:- }" in
+      *" ${pid} "*) continue ;;
+    esac
+    if heavy_pid_gone "$pid"; then
+      continue
+    fi
+    if heavy_pid_gone "$ppid"; then
+      heavy_signal_once "$sig" "$pid"
+    fi
+  done
+}
+
+heavy_signal_new_descendants() {
+  local sig="$1" holder="$2" k=0 parent child
+  local -a parents=()
+  if [[ "$holder" =~ ^[0-9]+$ ]] && [ "$((10#$holder))" -gt 0 ]; then
+    holder="$((10#$holder))"
+    if ! heavy_pid_gone "$holder"; then
+      parents+=("$holder")
+    fi
+  else
+    holder=""
+  fi
+  while [ "$k" -lt "${#HEAVY_SIGNALED_LIST[@]}" ]; do
+    parent="${HEAVY_SIGNALED_LIST[$k]}"
+    k=$((k + 1))
+    if [ -n "$holder" ] && [ "$parent" -eq "$holder" ]; then
+      continue
+    fi
+    if ! heavy_pid_gone "$parent"; then
+      parents+=("$parent")
+    fi
+  done
+  k=0
+  while [ "$k" -lt "${#parents[@]}" ]; do
+    parent="${parents[$k]}"
+    k=$((k + 1))
+    for child in $(pgrep -P "$parent" 2>/dev/null || true); do
+      if ! [[ "$child" =~ ^[0-9]+$ ]] || [ "$((10#$child))" -le 0 ]; then
+        continue
+      fi
+      child="$((10#$child))"
+      case "${HEAVY_TRACK_SEEN:- }" in
+        *" ${child} "*) continue ;;
+      esac
+      HEAVY_TRACK_SEEN="${HEAVY_TRACK_SEEN:- }${child} "
+      HEAVY_TRACK_PIDS+=("$child")
+      HEAVY_TRACK_PPIDS+=("$parent")
+      heavy_signal_once "$sig" "$child"
+    done
+  done
+}
+
+heavy_has_live_unsignaled_tracked() {
+  local k=0 pid
+  while [ "$k" -lt "${#HEAVY_TRACK_PIDS[@]}" ]; do
+    pid="${HEAVY_TRACK_PIDS[$k]}"
+    k=$((k + 1))
+    case "${HEAVY_SIGNALED_PIDS:- }" in
+      *" ${pid} "*) continue ;;
+    esac
+    if ! heavy_pid_gone "$pid"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 heavy_finish_signal() {
   local sig="$1" child_sig child self holder_pid marker i
   local HEAVY_SIGNALED_PIDS=" "
+  local -a HEAVY_SIGNALED_LIST=()
+  local HEAVY_TRACK_SEEN=" "
+  local -a HEAVY_TRACK_PIDS=()
+  local -a HEAVY_TRACK_PPIDS=()
   self="${HEAVY_SELF:-$$}"
   holder_pid="${HEAVY_HOLDER_PID:-}"
   marker="${HEAVY_MARKER:-}"
@@ -976,16 +1166,18 @@ heavy_finish_signal() {
   fi
   heavy_release
   if [ -n "$holder_pid" ]; then
-    heavy_signal_tree "$child_sig" "$holder_pid" 1 1
+    heavy_signal_frontier_start "$child_sig" "$holder_pid"
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-      if heavy_pid_gone "$holder_pid"; then
+      heavy_promote_orphaned_descendants "$child_sig"
+      if heavy_pid_gone "$holder_pid" && ! heavy_has_live_unsignaled_tracked; then
         break
       fi
       sleep 0.05
       if [ "$i" -eq 4 ] || [ "$i" -eq 10 ]; then
-        heavy_signal_tree "$child_sig" "$holder_pid" 1 1
+        heavy_signal_new_descendants "$child_sig" "$holder_pid"
       fi
     done
+    heavy_promote_orphaned_descendants "$child_sig"
     if heavy_pid_gone "$holder_pid"; then
       wait "$holder_pid" 2>/dev/null || true
     fi

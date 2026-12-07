@@ -3053,4 +3053,568 @@ EOF
 echo "test: normal probe completion drains reparented orphans and honors deferred SIGTERM"
 normal_completion_orphan_drain_and_deferred_signal
 
+# Mid-probe SIGTERM handler preservation regression: when SIGTERM arrives
+# during the initial flock capability probe, heavy_flock_probe_finish_signal
+# must restore the caller's EXIT/INT/TERM cleanup handlers instead of resetting
+# them with `trap - EXIT INT TERM` (so both caller TERM and EXIT handlers run
+# on Bash 3.2 and Bash 4+), while still cleaning up probe files and processes.
+probe_cancel_preserves_caller_cleanup_handlers() {
+  local logdir fake_block invoke_pid st fl_pid ch_pid deadline
+  local log_exiting log_nonexiting log_exitonly log_defer log_parent
+  local sub_pid_file sub_rc_file parent_ok sub_pid parent_pid probe_file
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  fake_block="$HEAVY_LOCK_DIR/fakebin-probe-handlers"
+  (umask 077 && mkdir -p "$logdir" "$fake_block")
+
+  cat > "$fake_block/flock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${HEAVY_TEST_PH_FLOCK_PID}"
+bash -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 &
+printf '%s\n' "$!" > "${HEAVY_TEST_PH_CHILD_PID}"
+printf 'blocked\n' > "${HEAVY_TEST_PH_READY}"
+sleep 30
+exit 1
+EOF
+  chmod 700 "$fake_block/flock"
+
+  # 1. Caller TERM (exiting with custom code 42) + EXIT handlers both run.
+  log_exiting="$logdir/exiting.log"
+  rm -f "$log_exiting" "$logdir/exiting.ready" "$logdir/exiting.fl" "$logdir/exiting.ch"
+  trap - EXIT
+  PATH="$fake_block:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_PH_READY="$logdir/exiting.ready" \
+    HEAVY_TEST_PH_FLOCK_PID="$logdir/exiting.fl" \
+    HEAVY_TEST_PH_CHILD_PID="$logdir/exiting.ch" \
+    HEAVY_TEST_PH_LOG="$log_exiting" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      trap '\''printf "CALLER_EXIT:" >> "$HEAVY_TEST_PH_LOG"'\'' EXIT
+      trap '\''printf "CALLER_TERM:" >> "$HEAVY_TEST_PH_LOG"; exit 42'\'' TERM
+      run_heavy node true
+      printf "CONTINUED:" >> "$HEAVY_TEST_PH_LOG"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/exiting.out" 2>"$logdir/exiting.err" &
+  invoke_pid=$!
+  trap cleanup EXIT
+  trial_pid="$invoke_pid"
+  wait_for "$logdir/exiting.ready" blocked || fail "probe-handlers (exiting): blocked fake flock did not start"
+  fl_pid="$(tr -cd '0-9' < "$logdir/exiting.fl")"
+  ch_pid="$(tr -cd '0-9' < "$logdir/exiting.ch")"
+  track_pid_only "$fl_pid"
+  track_pid_only "$ch_pid"
+  kill -s TERM "$invoke_pid"
+  set +e
+  wait "$invoke_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 42 ] || fail "probe-handlers (exiting): expected exit 42, got $st ($(cat "$logdir/exiting.err"))"
+  [ "$(cat "$log_exiting" 2>/dev/null || true)" = "CALLER_TERM:CALLER_EXIT:" ] \
+    || fail "probe-handlers (exiting): expected CALLER_TERM:CALLER_EXIT:, got '$(cat "$log_exiting" 2>/dev/null || true)'"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "probe-handlers (exiting): residual flock-probe.* file remained"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$fl_pid" || ! process_gone "$ch_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "probe-handlers (exiting): leaked probe process (flock=$fl_pid child=$ch_pid)"
+    sleep 0.05
+  done
+
+  # 2. Caller non-exiting TERM + EXIT handlers both run and probe cancels with 143.
+  log_nonexiting="$logdir/nonexiting.log"
+  rm -f "$log_nonexiting" "$logdir/nonexiting.ready" "$logdir/nonexiting.fl" "$logdir/nonexiting.ch"
+  trap - EXIT
+  PATH="$fake_block:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_PH_READY="$logdir/nonexiting.ready" \
+    HEAVY_TEST_PH_FLOCK_PID="$logdir/nonexiting.fl" \
+    HEAVY_TEST_PH_CHILD_PID="$logdir/nonexiting.ch" \
+    HEAVY_TEST_PH_LOG="$log_nonexiting" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      trap '\''printf "CALLER_EXIT:" >> "$HEAVY_TEST_PH_LOG"'\'' EXIT
+      trap '\''printf "CALLER_TERM:" >> "$HEAVY_TEST_PH_LOG"'\'' TERM
+      run_heavy node true
+      printf "CONTINUED:" >> "$HEAVY_TEST_PH_LOG"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/nonexiting.out" 2>"$logdir/nonexiting.err" &
+  invoke_pid=$!
+  trap cleanup EXIT
+  trial_pid="$invoke_pid"
+  wait_for "$logdir/nonexiting.ready" blocked || fail "probe-handlers (nonexiting): blocked fake flock did not start"
+  fl_pid="$(tr -cd '0-9' < "$logdir/nonexiting.fl")"
+  ch_pid="$(tr -cd '0-9' < "$logdir/nonexiting.ch")"
+  track_pid_only "$fl_pid"
+  track_pid_only "$ch_pid"
+  kill -s TERM "$invoke_pid"
+  set +e
+  wait "$invoke_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "probe-handlers (nonexiting): expected exit 143, got $st ($(cat "$logdir/nonexiting.err"))"
+  [ "$(cat "$log_nonexiting" 2>/dev/null || true)" = "CALLER_TERM:CALLER_EXIT:" ] \
+    || fail "probe-handlers (nonexiting): expected CALLER_TERM:CALLER_EXIT:, got '$(cat "$log_nonexiting" 2>/dev/null || true)'"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "probe-handlers (nonexiting): residual flock-probe.* file remained"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$fl_pid" || ! process_gone "$ch_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "probe-handlers (nonexiting): leaked probe process (flock=$fl_pid child=$ch_pid)"
+    sleep 0.05
+  done
+
+  # 3. Caller EXIT-only handler (no TERM handler) runs on mid-probe SIGTERM.
+  log_exitonly="$logdir/exitonly.log"
+  rm -f "$log_exitonly" "$logdir/exitonly.ready" "$logdir/exitonly.fl" "$logdir/exitonly.ch"
+  trap - EXIT
+  PATH="$fake_block:$PATH" \
+    HEAVY_LOCK_BACKEND=auto \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+    HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_PH_READY="$logdir/exitonly.ready" \
+    HEAVY_TEST_PH_FLOCK_PID="$logdir/exitonly.fl" \
+    HEAVY_TEST_PH_CHILD_PID="$logdir/exitonly.ch" \
+    HEAVY_TEST_PH_LOG="$log_exitonly" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      trap '\''printf "CALLER_EXIT:" >> "$HEAVY_TEST_PH_LOG"'\'' EXIT
+      run_heavy node true
+      printf "CONTINUED:" >> "$HEAVY_TEST_PH_LOG"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/exitonly.out" 2>"$logdir/exitonly.err" &
+  invoke_pid=$!
+  trap cleanup EXIT
+  trial_pid="$invoke_pid"
+  wait_for "$logdir/exitonly.ready" blocked || fail "probe-handlers (exitonly): blocked fake flock did not start"
+  fl_pid="$(tr -cd '0-9' < "$logdir/exitonly.fl")"
+  ch_pid="$(tr -cd '0-9' < "$logdir/exitonly.ch")"
+  track_pid_only "$fl_pid"
+  track_pid_only "$ch_pid"
+  kill -s TERM "$invoke_pid"
+  set +e
+  wait "$invoke_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "probe-handlers (exitonly): expected exit 143, got $st ($(cat "$logdir/exitonly.err"))"
+  [ "$(cat "$log_exitonly" 2>/dev/null || true)" = "CALLER_EXIT:" ] \
+    || fail "probe-handlers (exitonly): expected CALLER_EXIT:, got '$(cat "$log_exitonly" 2>/dev/null || true)'"
+  ls "$HEAVY_LOCK_DIR"/flock-probe.* >/dev/null 2>&1 \
+    && fail "probe-handlers (exitonly): residual flock-probe.* file remained"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$fl_pid" || ! process_gone "$ch_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "probe-handlers (exitonly): leaked probe process (flock=$fl_pid child=$ch_pid)"
+    sleep 0.05
+  done
+
+  # 4. Deferred SIGTERM flushed via heavy_flock_probe_flush_signal also runs
+  #    both caller TERM and EXIT handlers and removes the probe file.
+  log_defer="$logdir/defer-handlers.log"
+  probe_file="$HEAVY_LOCK_DIR/flock-probe.deferhandlers"
+  rm -f "$log_defer" "$probe_file"
+  set +e
+  HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_PH_FILE="$probe_file" \
+    HEAVY_TEST_PH_LOG="$log_defer" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      trap '\''printf "CALLER_EXIT:" >> "$HEAVY_TEST_PH_LOG"'\'' EXIT
+      trap '\''printf "CALLER_TERM:" >> "$HEAVY_TEST_PH_LOG"; exit 43'\'' TERM
+      heavy_flock_probe_arm_traps 1
+      HEAVY_FLOCK_PROBE_SELF_PID="$$"
+      (umask 077 && : > "$HEAVY_TEST_PH_FILE")
+      HEAVY_FLOCK_PROBE_FILE="$HEAVY_TEST_PH_FILE"
+      kill -s TERM "$$"
+      [ "${HEAVY_FLOCK_PROBE_PENDING_SIG:-}" = "TERM" ]
+      heavy_flock_probe_flush_signal
+      printf "CONTINUED:" >> "$HEAVY_TEST_PH_LOG"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/defer-handlers.out" 2>"$logdir/defer-handlers.err"
+  st=$?
+  set -e
+  [ "$st" = 43 ] || fail "probe-handlers (defer): expected exit 43, got $st ($(cat "$logdir/defer-handlers.err"))"
+  [ "$(cat "$log_defer" 2>/dev/null || true)" = "CALLER_TERM:CALLER_EXIT:" ] \
+    || fail "probe-handlers (defer): expected CALLER_TERM:CALLER_EXIT:, got '$(cat "$log_defer" 2>/dev/null || true)'"
+  [ ! -e "$probe_file" ] || fail "probe-handlers (defer): probe file was not removed"
+
+  # 5. Subshell without local traps must never run parent's TERM/EXIT handlers
+  #    when canceled mid-probe.
+  log_parent="$logdir/sub-parent.log"
+  sub_pid_file="$logdir/sub-parent.pid"
+  sub_rc_file="$logdir/sub-parent.rc"
+  parent_ok="$logdir/sub-parent.ok"
+  rm -f "$log_parent" "$sub_pid_file" "$sub_rc_file" "$parent_ok" "$logdir/sub-parent.ready" "$logdir/sub-parent.fl" "$logdir/sub-parent.ch"
+  trap - EXIT
+  HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_LOCK_FLOCK_PROBE_TIMEOUT_SECONDS=30 \
+    HEAVY_TEST_FAKE_BIN="$fake_block" \
+    HEAVY_TEST_PH_READY="$logdir/sub-parent.ready" \
+    HEAVY_TEST_PH_FLOCK_PID="$logdir/sub-parent.fl" \
+    HEAVY_TEST_PH_CHILD_PID="$logdir/sub-parent.ch" \
+    HEAVY_TEST_PH_LOG="$log_parent" \
+    HEAVY_TEST_SUB_PID_FILE="$sub_pid_file" \
+    HEAVY_TEST_SUB_RC_FILE="$sub_rc_file" \
+    HEAVY_TEST_PARENT_OK="$parent_ok" \
+    "${BASH:-bash}" -c '
+      set -euo pipefail
+      source "$1"
+      trap '\''printf "P_EXIT:" >> "$HEAVY_TEST_PH_LOG"'\'' EXIT
+      trap '\''printf "P_TERM:" >> "$HEAVY_TEST_PH_LOG"; exit 91'\'' TERM
+      sub_rc=0
+      (
+        sh -c '\''echo "$PPID"'\'' > "$HEAVY_TEST_SUB_PID_FILE"
+        PATH="$HEAVY_TEST_FAKE_BIN:$PATH"
+        HEAVY_LOCK_BACKEND=auto
+        run_heavy node true
+      ) || sub_rc=$?
+      printf "%s\n" "$sub_rc" > "$HEAVY_TEST_SUB_RC_FILE"
+      printf survived > "$HEAVY_TEST_PARENT_OK"
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/sub-parent.out" 2>"$logdir/sub-parent.err" &
+  parent_pid=$!
+  trap cleanup EXIT
+  trial_pid="$parent_pid"
+  wait_for "$logdir/sub-parent.ready" blocked || fail "probe-handlers (subshell): blocked fake flock did not start"
+  sub_pid="$(tr -cd '0-9' < "$sub_pid_file")"
+  fl_pid="$(tr -cd '0-9' < "$logdir/sub-parent.fl")"
+  ch_pid="$(tr -cd '0-9' < "$logdir/sub-parent.ch")"
+  track_pid_only "$fl_pid"
+  track_pid_only "$ch_pid"
+  kill -s TERM "$sub_pid"
+  set +e
+  wait "$parent_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 0 ] || fail "probe-handlers (subshell): parent exited $st unexpectedly"
+  [ "$(cat "$parent_ok" 2>/dev/null || true)" = "survived" ] \
+    || fail "probe-handlers (subshell): parent did not survive subshell SIGTERM"
+  [ "$(cat "$sub_rc_file" 2>/dev/null || true)" = "143" ] \
+    || fail "probe-handlers (subshell): expected subshell rc=143, got '$(cat "$sub_rc_file" 2>/dev/null || true)'"
+  [ "$(cat "$log_parent" 2>/dev/null || true)" = "P_EXIT:" ] \
+    || fail "probe-handlers (subshell): subshell leaked parent handlers: '$(cat "$log_parent" 2>/dev/null || true)'"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$fl_pid" || ! process_gone "$ch_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "probe-handlers (subshell): leaked probe process (flock=$fl_pid child=$ch_pid)"
+    sleep 0.05
+  done
+
+  echo "probe-cancel-preserves-caller-handlers ok"
+}
+
+echo "test: mid-probe SIGTERM preserves and runs caller TERM and EXIT cleanup handlers"
+probe_cancel_preserves_caller_cleanup_handlers
+
+# Forwarding-parent and real npm single-cancellation regression:
+# When run_heavy cancels a process tree whose parent forwards SIGTERM to its
+# child (such as `npm run` or a generic forwarding wrapper), the wrapper must
+# signal only the forwarding parent so the child receives exactly one SIGTERM
+# and finishes its delayed cleanup cleanly, while non-forwarding parents that
+# exit immediately still have their surviving children promoted and canceled.
+forwarding_parent_and_npm_single_term() {
+  local backend="$1"
+  local logdir pkgdir ready countf cleaned p_countf wrapper_pid task_pid st try_rc after_rc deadline
+  local grand_pidf grand_ready grand_pid
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  pkgdir="$HEAVY_LOCK_DIR/npm-pkg"
+  (umask 077 && mkdir -p "$logdir" "$pkgdir")
+
+  # 1. Real `npm run` task with delayed SIGTERM cleanup (>500ms, spanning both
+  #    rescan intervals) receives exactly one SIGTERM and finishes cleanup while
+  #    the slot lock stays held.
+  if command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+    cat > "$pkgdir/package.json" <<'EOF'
+{
+  "name": "heavy-lock-npm-single-term-test",
+  "version": "1.0.0",
+  "scripts": {
+    "delayed": "exec node ./task.js 550",
+    "plain": "node ./task.js 450"
+  }
+}
+EOF
+    cat > "$pkgdir/task.js" <<'EOF'
+const fs = require("fs");
+const ms = Number(process.argv[2] || "500");
+const { HEAVY_TEST_READY, HEAVY_TEST_COUNT, HEAVY_TEST_CLEANED } = process.env;
+let terms = 0;
+process.on("SIGTERM", function () {
+  terms += 1;
+  fs.writeFileSync(HEAVY_TEST_COUNT, String(terms) + "\n");
+  if (terms > 1) {
+    process.exit(99);
+  }
+  setTimeout(function () {
+    fs.writeFileSync(HEAVY_TEST_CLEANED, "cleaned\n");
+    process.exit(0);
+  }, ms);
+});
+fs.writeFileSync(HEAVY_TEST_READY, String(process.pid) + "\n");
+setInterval(function () {}, 1000);
+EOF
+
+    # 1a. Direct forwarding (npm to node, matching exec scripts and macOS /bin/sh).
+    ready="$logdir/npm-delayed.ready"
+    countf="$logdir/npm-delayed.count"
+    cleaned="$logdir/npm-delayed.cleaned"
+    rm -f "$ready" "$countf" "$cleaned"
+    trap - EXIT
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_TEST_READY="$ready" HEAVY_TEST_COUNT="$countf" HEAVY_TEST_CLEANED="$cleaned" \
+      "${BASH:-bash}" -c '
+        source "$1"
+        cd "$2"
+        run_heavy node npm run --silent delayed
+      ' _ "$DIR/heavy-lock.sh" "$pkgdir" \
+      >"$logdir/npm-delayed.out" 2>"$logdir/npm-delayed.err" &
+    wrapper_pid=$!
+    trap cleanup EXIT
+    trial_pid="$wrapper_pid"
+
+    deadline=$(( $(date +%s) + 10 ))
+    while [ ! -s "$ready" ]; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "npm-single-term ($backend delayed): task did not start ($(cat "$logdir/npm-delayed.err"))"
+      sleep 0.02
+    done
+    task_pid="$(tr -cd '0-9' < "$ready")"
+    [ -n "$task_pid" ] || fail "npm-single-term ($backend delayed): missing task pid"
+    trial_child_pids="$task_pid"
+
+    kill -s TERM "$wrapper_pid"
+    sleep 0.15
+    if process_gone "$task_pid"; then
+      fail "npm-single-term ($backend delayed): task exited before delayed cleanup finished (count='$(cat "$countf" 2>/dev/null || true)')"
+    fi
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" heavy_with_lock try "$HEAVY_LOCK_DIR/node.1.lock" true
+    try_rc=$?
+    set -e
+    [ "$try_rc" -eq 75 ] \
+      || fail "npm-single-term ($backend delayed): slot lock was released before task cleanup finished (try_rc=$try_rc)"
+
+    set +e
+    wait "$wrapper_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    trial_child_pids=""
+    [ "$st" = 143 ] || fail "npm-single-term ($backend delayed): expected wrapper exit 143, got $st"
+    [ "$(cat "$countf" 2>/dev/null || true)" = "1" ] \
+      || fail "npm-single-term ($backend delayed): expected exactly 1 SIGTERM, got '$(cat "$countf" 2>/dev/null || true)'"
+    [ "$(cat "$cleaned" 2>/dev/null || true)" = "cleaned" ] \
+      || fail "npm-single-term ($backend delayed): delayed cleanup did not finish"
+    process_gone "$task_pid" \
+      || fail "npm-single-term ($backend delayed): task $task_pid still alive after wrapper exit"
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" heavy_with_lock try "$HEAVY_LOCK_DIR/node.1.lock" true
+    after_rc=$?
+    set -e
+    [ "$after_rc" -eq 0 ] \
+      || fail "npm-single-term ($backend delayed): slot lock not released after task exited (after_rc=$after_rc)"
+    ls "$HEAVY_LOCK_DIR/node.q"/*.ticket >/dev/null 2>&1 \
+      && fail "npm-single-term ($backend delayed): leftover ticket"
+
+    # 1b. Non-exec npm script (npm to sh -c to node on dash, or npm to node on bash):
+    #     must still deliver exactly 1 SIGTERM without leaking `node`.
+    ready="$logdir/npm-plain.ready"
+    countf="$logdir/npm-plain.count"
+    cleaned="$logdir/npm-plain.cleaned"
+    rm -f "$ready" "$countf" "$cleaned"
+    trap - EXIT
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      HEAVY_TEST_READY="$ready" HEAVY_TEST_COUNT="$countf" HEAVY_TEST_CLEANED="$cleaned" \
+      "${BASH:-bash}" -c '
+        source "$1"
+        cd "$2"
+        run_heavy node npm run --silent plain
+      ' _ "$DIR/heavy-lock.sh" "$pkgdir" \
+      >"$logdir/npm-plain.out" 2>"$logdir/npm-plain.err" &
+    wrapper_pid=$!
+    trap cleanup EXIT
+    trial_pid="$wrapper_pid"
+
+    deadline=$(( $(date +%s) + 10 ))
+    while [ ! -s "$ready" ]; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "npm-single-term ($backend plain): task did not start ($(cat "$logdir/npm-plain.err"))"
+      sleep 0.02
+    done
+    task_pid="$(tr -cd '0-9' < "$ready")"
+    [ -n "$task_pid" ] || fail "npm-single-term ($backend plain): missing task pid"
+    trial_child_pids="$task_pid"
+
+    kill -s TERM "$wrapper_pid"
+    set +e
+    wait "$wrapper_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    [ "$st" = 143 ] || fail "npm-single-term ($backend plain): expected wrapper exit 143, got $st"
+    deadline=$(( $(date +%s) + 3 ))
+    while ! process_gone "$task_pid"; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "npm-single-term ($backend plain): task $task_pid leaked after cancellation"
+      sleep 0.02
+    done
+    trial_child_pids=""
+    [ "$(cat "$countf" 2>/dev/null || true)" = "1" ] \
+      || fail "npm-single-term ($backend plain): expected exactly 1 SIGTERM, got '$(cat "$countf" 2>/dev/null || true)'"
+    [ "$(cat "$cleaned" 2>/dev/null || true)" = "cleaned" ] \
+      || fail "npm-single-term ($backend plain): delayed cleanup did not finish"
+    ls "$HEAVY_LOCK_DIR/node.q"/*.ticket >/dev/null 2>&1 \
+      && fail "npm-single-term ($backend plain): leftover ticket"
+  fi
+
+  # 2. Generic forwarding parent (independent of npm): parent traps SIGTERM,
+  #    forwards once to its child, and waits for child's 550ms cleanup.
+  if command -v python3 >/dev/null 2>&1; then
+    ready="$logdir/fwd.ready"
+    p_countf="$logdir/fwd-parent.count"
+    countf="$logdir/fwd-child.count"
+    cleaned="$logdir/fwd-child.cleaned"
+    rm -f "$ready" "$p_countf" "$countf" "$cleaned"
+    trap - EXIT
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      "${BASH:-bash}" -c '
+        source "$1"
+        run_heavy vrt python3 -c '\''
+import os, signal, subprocess, sys, time
+ready, p_countf, c_countf, cleaned = sys.argv[1:5]
+child_code = """
+import os, signal, sys, time
+ready, c_countf, cleaned = sys.argv[1:4]
+terms = [0]
+def on_term(signum, frame):
+    terms[0] += 1
+    with open(c_countf, "w") as f:
+        f.write(str(terms[0]) + "\\n")
+    if terms[0] > 1:
+        sys.exit(99)
+    end = time.monotonic() + 0.55
+    while time.monotonic() < end:
+        time.sleep(0.02)
+    with open(cleaned, "w") as f:
+        f.write("cleaned\\n")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, on_term)
+with open(ready, "w") as f:
+    f.write(str(os.getpid()) + "\\n")
+while True:
+    time.sleep(1)
+"""
+proc = subprocess.Popen([sys.executable, "-c", child_code, ready, c_countf, cleaned])
+pterms = [0]
+def forward_term(signum, frame):
+    pterms[0] += 1
+    with open(p_countf, "w") as f:
+        f.write(str(pterms[0]) + "\n")
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+signal.signal(signal.SIGTERM, forward_term)
+rc = proc.wait()
+sys.exit(rc)
+'\'' "$2" "$3" "$4" "$5"
+      ' _ "$DIR/heavy-lock.sh" "$ready" "$p_countf" "$countf" "$cleaned" \
+      >"$logdir/fwd.out" 2>"$logdir/fwd.err" &
+    wrapper_pid=$!
+    trap cleanup EXIT
+    trial_pid="$wrapper_pid"
+
+    deadline=$(( $(date +%s) + 5 ))
+    while [ ! -s "$ready" ]; do
+      [ "$(date +%s)" -gt "$deadline" ] \
+        && fail "forwarding-parent ($backend): child did not start"
+      sleep 0.02
+    done
+    task_pid="$(tr -cd '0-9' < "$ready")"
+    trial_child_pids="$task_pid"
+
+    kill -s TERM "$wrapper_pid"
+    set +e
+    wait "$wrapper_pid"
+    st=$?
+    set -e
+    trial_pid=""
+    trial_child_pids=""
+    [ "$st" = 143 ] || fail "forwarding-parent ($backend): expected exit 143, got $st"
+    [ "$(cat "$p_countf" 2>/dev/null || true)" = "1" ] \
+      || fail "forwarding-parent ($backend): parent expected 1 SIGTERM, got '$(cat "$p_countf" 2>/dev/null || true)'"
+    [ "$(cat "$countf" 2>/dev/null || true)" = "1" ] \
+      || fail "forwarding-parent ($backend): child expected 1 SIGTERM, got '$(cat "$countf" 2>/dev/null || true)'"
+    [ "$(cat "$cleaned" 2>/dev/null || true)" = "cleaned" ] \
+      || fail "forwarding-parent ($backend): child cleanup did not complete"
+    process_gone "$task_pid" \
+      || fail "forwarding-parent ($backend): child $task_pid still alive"
+    ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+      && fail "forwarding-parent ($backend): leftover ticket"
+  fi
+
+  # 3. Non-forwarding nested shells (bash to sh to sleep) still promote
+  #    and terminate grandchildren cleanly without leaking them.
+  grand_pidf="$logdir/nonfwd-grand.pid"
+  grand_ready="$logdir/nonfwd-grand.ready"
+  rm -f "$grand_pidf" "$grand_ready"
+  cat > "$logdir/nonfwd-mid.sh" <<'EOF'
+#!/bin/sh
+sleep 10 &
+printf '%s\n' "$!" > "$HEAVY_TEST_GRAND_PID"
+printf 'ready\n' > "$HEAVY_TEST_GRAND_READY"
+wait "$!"
+EOF
+  chmod 700 "$logdir/nonfwd-mid.sh"
+  trap - EXIT
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    HEAVY_TEST_GRAND_PID="$grand_pidf" HEAVY_TEST_GRAND_READY="$grand_ready" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy vrt "${BASH:-bash}" -c '\''"$1"; true'\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$logdir/nonfwd-mid.sh" \
+    >"$logdir/nonfwd.out" 2>"$logdir/nonfwd.err" &
+  wrapper_pid=$!
+  trap cleanup EXIT
+  trial_pid="$wrapper_pid"
+  wait_for "$grand_ready" ready || fail "nonfwd-nested ($backend): grandchild did not start ($(cat "$logdir/nonfwd.err"))"
+  grand_pid="$(tr -cd '0-9' < "$grand_pidf")"
+  [ -n "$grand_pid" ] || fail "nonfwd-nested ($backend): missing grandchild pid"
+  trial_child_pids="$grand_pid"
+  kill -s TERM "$wrapper_pid"
+  set +e
+  wait "$wrapper_pid"
+  st=$?
+  set -e
+  trial_pid=""
+  [ "$st" = 143 ] || fail "nonfwd-nested ($backend): expected exit 143, got $st"
+  deadline=$(( $(date +%s) + 2 ))
+  while ! process_gone "$grand_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "nonfwd-nested ($backend): grandchild $grand_pid leaked after cancellation"
+    sleep 0.02
+  done
+  trial_child_pids=""
+  ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+    && fail "nonfwd-nested ($backend): leftover ticket"
+
+  echo "forwarding-parent-and-npm-single-term ($backend) ok"
+}
+
+echo "test: forwarding parents and real npm tasks receive a single SIGTERM and finish delayed cleanup"
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
+  forwarding_parent_and_npm_single_term flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  forwarding_parent_and_npm_single_term python3
+fi
+
 echo "ALL OK"
