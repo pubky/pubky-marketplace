@@ -6,7 +6,7 @@ import {
   fetchListingForMetadata,
   fetchShopForMetadata,
   OG_COMMERCE_CACHE_MAX_ENTRIES,
-  OG_COMMERCE_CACHE_TTL_MS,
+  OG_COMMERCE_METADATA_CACHE_TTL_MS,
   OG_RECORD_MAX_BYTES,
   OG_RECORD_MAX_JSON_DEPTH,
   readBoundedTextBody,
@@ -110,9 +110,10 @@ describe('fetchListingForMetadata', () => {
     await expect(fetchListingForMetadata(seller, fixture.listingId)).resolves.toEqual({ kind: 'not_found' });
   });
 
-  it('caches found listings for 5 minutes and deduplicates concurrent in-flight requests', async () => {
+  it('caches found listings for 60 seconds and deduplicates concurrent in-flight requests', async () => {
     vi.useFakeTimers();
     try {
+      expect(OG_COMMERCE_METADATA_CACHE_TTL_MS).toBe(60_000);
       const fixture = createCommerceListingFixture({ ownerPubky: seller, listingId: 'cached_01' });
       fixture.media = fixture.media.map((media) => ({
         ...media,
@@ -136,12 +137,13 @@ describe('fetchListingForMetadata', () => {
         { kind: 'found', record: { listingId: 'cached_01' } },
       ]);
 
-      // Warm cache hit within 5-minute TTL makes no new homeserver fetch.
+      // Warm cache hit just before the 60-second metadata TTL makes no new homeserver fetch.
+      vi.advanceTimersByTime(OG_COMMERCE_METADATA_CACHE_TTL_MS - 1);
       await expect(fetchListingForMetadata(seller, 'cached_01')).resolves.toMatchObject({ kind: 'found' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Expired entry re-fetches once TTL elapses.
-      vi.advanceTimersByTime(OG_COMMERCE_CACHE_TTL_MS + 1);
+      // Expired entry re-fetches once the 60-second metadata TTL elapses.
+      vi.advanceTimersByTime(2);
       fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(fixture), { status: 200 }));
       await expect(fetchListingForMetadata(seller, 'cached_01')).resolves.toMatchObject({ kind: 'found' });
       expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -192,27 +194,38 @@ describe('fetchListingForMetadata', () => {
     expect(fetchMock).toHaveBeenCalledTimes(OG_COMMERCE_CACHE_MAX_ENTRIES + 2);
   });
 
-  it('caches and deduplicates fetchShopForMetadata reads', async () => {
-    const shop = createCommerceShopFixture({ ownerPubky: seller });
-    let resolveFetch: ((response: Response) => void) | undefined;
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveFetch = resolve;
-        }),
-    );
+  it('caches and deduplicates fetchShopForMetadata reads for 60 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const shop = createCommerceShopFixture({ ownerPubky: seller });
+      let resolveFetch: ((response: Response) => void) | undefined;
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
 
-    const pending = Promise.all([fetchShopForMetadata(seller), fetchShopForMetadata(seller)]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+      const pending = Promise.all([fetchShopForMetadata(seller), fetchShopForMetadata(seller)]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    resolveFetch?.(new Response(JSON.stringify(shop), { status: 200 }));
-    await expect(pending).resolves.toMatchObject([
-      { kind: 'found', record: { name: shop.name } },
-      { kind: 'found', record: { name: shop.name } },
-    ]);
+      resolveFetch?.(new Response(JSON.stringify(shop), { status: 200 }));
+      await expect(pending).resolves.toMatchObject([
+        { kind: 'found', record: { name: shop.name } },
+        { kind: 'found', record: { name: shop.name } },
+      ]);
 
-    await expect(fetchShopForMetadata(seller)).resolves.toMatchObject({ kind: 'found', record: { name: shop.name } });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(OG_COMMERCE_METADATA_CACHE_TTL_MS - 1);
+      await expect(fetchShopForMetadata(seller)).resolves.toMatchObject({ kind: 'found', record: { name: shop.name } });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(2);
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(shop), { status: 200 }));
+      await expect(fetchShopForMetadata(seller)).resolves.toMatchObject({ kind: 'found', record: { name: shop.name } });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects oversized listing and shop JSON responses before parsing and never caches them', async () => {

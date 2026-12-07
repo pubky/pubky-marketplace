@@ -9,10 +9,11 @@ export const COMMERCE_POLL_MAX_BACKOFF_MS = 60_000;
 export const COMMERCE_POLL_MISSING_SESSION_MIN_BACKOFF_MS = 30_000;
 
 /**
- * Adaptive polling cadence for order timelines: uses the configured interval
- * (default 5s) when idle, and speeds up to 2s while an order awaits payment.
- * Explicitly longer intervals (> 10s, including unit-test overrides) are kept
- * unchanged.
+ * Adaptive polling cadence for active checkout flows (order timelines with a
+ * pending payment and in-flight Locks payment admission polling): uses the
+ * configured interval (default 5s) when idle, and speeds up to 2s while a
+ * payment is in flight. Explicitly longer intervals (> 10s, including
+ * unit-test overrides) are kept unchanged.
  */
 export function getAdaptiveOrderPollIntervalMs(hasActiveCheckout: boolean): number {
   const configured = getCommercePollIntervalMs();

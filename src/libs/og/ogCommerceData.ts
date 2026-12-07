@@ -34,6 +34,13 @@ import { fetchImageAsDataUriResult, type OgMediaFetchResult, resetOgImageDecodeS
  */
 export const OG_COMMERCE_REVALIDATE = 300;
 export const OG_COMMERCE_CACHE_TTL_MS = OG_COMMERCE_REVALIDATE * 1_000;
+/**
+ * Shorter in-process TTL (60s) for individual listing and shop metadata reads
+ * so single-flight still absorbs crawler bursts while seller price edits,
+ * pauses, or removals propagate within a minute. Catalog stream and OG media
+ * caches retain `OG_COMMERCE_CACHE_TTL_MS` (5 minutes).
+ */
+export const OG_COMMERCE_METADATA_CACHE_TTL_MS = 60_000;
 const OG_COMMERCE_NOT_FOUND_TTL_MS = 15_000;
 export const OG_COMMERCE_CACHE_MAX_ENTRIES = 500;
 const OG_COMMERCE_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
@@ -727,7 +734,7 @@ export async function fetchListingForMetadata(
   const promise = load()
     .then((result) => {
       if (result.kind === 'found') {
-        listingCache.set(cacheKey, result, OG_COMMERCE_CACHE_TTL_MS, estimateMetadataResultBytes(result));
+        listingCache.set(cacheKey, result, OG_COMMERCE_METADATA_CACHE_TTL_MS, estimateMetadataResultBytes(result));
       } else if (result.kind === 'not_found') {
         listingCache.set(cacheKey, result, OG_COMMERCE_NOT_FOUND_TTL_MS, estimateMetadataResultBytes(result));
       }
@@ -801,7 +808,7 @@ export async function fetchShopForMetadata(
     const created = load()
       .then((result) => {
         if (result.kind === 'found') {
-          shopCache.set(cacheKey, result, OG_COMMERCE_CACHE_TTL_MS, estimateMetadataResultBytes(result));
+          shopCache.set(cacheKey, result, OG_COMMERCE_METADATA_CACHE_TTL_MS, estimateMetadataResultBytes(result));
         } else if (result.kind === 'not_found') {
           shopCache.set(cacheKey, result, OG_COMMERCE_NOT_FOUND_TTL_MS, estimateMetadataResultBytes(result));
         }
