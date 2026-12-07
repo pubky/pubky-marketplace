@@ -1,5 +1,5 @@
 import type { Metadata as NextMetadata } from 'next';
-import { Metadata } from '@/molecules/Metadata/Metadata';
+import { localizedMetadata } from '@/i18n/metadata';
 
 /**
  * Static branded metadata for auth-gated marketplace surfaces (orders, offers,
@@ -10,8 +10,8 @@ import { Metadata } from '@/molecules/Metadata/Metadata';
  * images do NOT cascade to nested routes, so without this the pages would
  * unfurl with no image at all (verified against the dev server).
  */
-export function gatedMarketplaceMetadata(title: string, description: string, url: string): NextMetadata {
-  const { openGraph, twitter, alternates, robots } = Metadata({
+export async function gatedMarketplaceMetadata(title: string, description: string, url: string): Promise<NextMetadata> {
+  const { openGraph, twitter, alternates, robots } = await localizedMetadata({
     title,
     description,
     url,

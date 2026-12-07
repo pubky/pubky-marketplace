@@ -1,12 +1,14 @@
 import { redirect } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
 
-export function generateMetadata() {
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceAwardCheckoutPage');
   return gatedMarketplaceMetadata(
-    'Checkout | Pubky Market',
-    'Review and pay the terms accepted for your marketplace offer.',
+    ui('checkoutPubkyMarket'),
+    ui('reviewAndPayTheTermsAcceptedForYour'),
     MARKETPLACE_ROUTES.CHECKOUT,
   );
 }

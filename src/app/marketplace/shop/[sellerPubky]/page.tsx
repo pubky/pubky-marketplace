@@ -1,10 +1,11 @@
 import { notFound } from 'next/navigation';
 import type { Metadata as NextMetadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 import { getMarketplaceShopRoute } from '@/app/routes';
+import { localizedMetadata } from '@/i18n/metadata';
 import { buildShopDescription, buildShopTitle, MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
 import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { fetchShopForMetadata } from '@/libs/og/ogCommerceData';
-import { Metadata } from '@/molecules/Metadata/Metadata';
 import { MarketplaceShop } from '@/templates/Marketplace/MarketplaceShop';
 
 // Metadata reads the seller's shop record on every request; a prerendered page would pin a stale copy.
@@ -29,16 +30,18 @@ export async function generateMetadata({ params }: MarketplaceShopPageProps): Pr
   const { sellerPubky } = await params;
   const canonical = getMarketplaceShopRoute(sellerPubky);
 
-  const fallback = () => {
-    const { openGraph, twitter, alternates } = Metadata({
+  const fallback = async () => {
+    const t = await getTranslations('SiteMetadata');
+    const description = t('description');
+    const { openGraph, twitter, alternates } = await localizedMetadata({
       title: MARKETPLACE_STATIC_SEO.title,
-      description: MARKETPLACE_STATIC_SEO.description,
+      description,
       url: canonical,
       omitImages: true,
     });
     return {
       title: MARKETPLACE_STATIC_SEO.title,
-      description: MARKETPLACE_STATIC_SEO.description,
+      description,
       openGraph,
       twitter,
       alternates,
@@ -50,7 +53,12 @@ export async function generateMetadata({ params }: MarketplaceShopPageProps): Pr
 
   const title = buildShopTitle(result.record);
   const description = buildShopDescription(result.record);
-  const { openGraph, twitter, alternates } = Metadata({ title, description, url: canonical, omitImages: true });
+  const { openGraph, twitter, alternates } = await localizedMetadata({
+    title,
+    description,
+    url: canonical,
+    omitImages: true,
+  });
 
   return { title, description: description || null, openGraph, twitter, alternates };
 }

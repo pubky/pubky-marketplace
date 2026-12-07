@@ -352,13 +352,20 @@ export const PICKUP_REFUSAL_FAILURE_MESSAGES: Record<string, string> = {
   unavailable: 'The pickup request was refused.',
 };
 
-export function pickupRefusalFailureMessage(refusal: MarketplacePickupRefusal | null | undefined): string {
+export function pickupRefusalFailureMessage(
+  refusal: MarketplacePickupRefusal | null | undefined,
+  text?: (key: string) => string,
+): string {
+  if (text)
+    return text(
+      'pickup_' + (refusal && Object.hasOwn(PICKUP_REFUSAL_FAILURE_MESSAGES, refusal) ? refusal : 'unavailable'),
+    );
   return PICKUP_REFUSAL_FAILURE_MESSAGES[refusal ?? ''] ?? PICKUP_REFUSAL_FAILURE_MESSAGES.unavailable;
 }
 
 /** Client-owned toast copy for a pickup command envelope: classify, never interpolate the server string. */
-export function pickupRefusalToastDescription(serverMessage: string): string {
-  return pickupRefusalFailureMessage(classifyMarketplacePickupRefusal(serverMessage));
+export function pickupRefusalToastDescription(serverMessage: string, text?: (key: string) => string): string {
+  return pickupRefusalFailureMessage(classifyMarketplacePickupRefusal(serverMessage), text);
 }
 
 export const PICKUP_LISTING_GONE_TOAST = 'This listing is gone. Refresh the page.';

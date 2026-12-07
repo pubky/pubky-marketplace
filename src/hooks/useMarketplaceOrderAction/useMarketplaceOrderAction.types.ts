@@ -10,7 +10,8 @@ import {
   reviewsOfReviewer,
   unreviewedListings,
 } from '@/libs/commerce/order-reviews';
-import { isArbitrumTxHash, USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { isArbitrumTxHash, USDT_REFUND_VALIDATION } from '@/libs/commerce/usdt-refund';
+import { minorToMajorString, parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 
 const REVIEW_STARS = /^[1-5]$/;
 
@@ -19,7 +20,7 @@ const reviewItemDraftSchema = z.object({
   listingId: z.string(),
   title: z.string(),
   rating: z.string().trim(),
-  text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS }),
+  text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS, message: 'Use 5,000 characters or fewer.' }),
 });
 
 export type ReviewItemDraft = z.infer<typeof reviewItemDraftSchema>;
@@ -27,16 +28,16 @@ export type ReviewItemDraft = z.infer<typeof reviewItemDraftSchema>;
 export const marketplaceOrderActionSchema = z
   .object({
     action: z.enum(['cancel', 'ship', 'return', 'refund', 'review', 'review_edit']),
-    reason: trimmedText({ max: 2_000 }),
+    reason: trimmedText({ max: 2_000, message: 'Use 2,000 characters or fewer.' }),
     /** Curated carrier id from the registry, or `other` with a free-text name below; required to ship, with no default. */
     carrierChoice: carrierChoiceFieldSchema,
-    carrier: trimmedText({ max: 100 }),
-    trackingNumber: trimmedText({ max: 200 }),
+    carrier: trimmedText({ max: 100, message: 'Use 100 characters or fewer.' }),
+    trackingNumber: trimmedText({ max: 200, message: 'Use 200 characters or fewer.' }),
     amount: z.string().trim(),
-    transactionId: trimmedText({ max: 200 }),
+    transactionId: trimmedText({ max: 200, message: 'Use 200 characters or fewer.' }),
     /** The v1 rating and text a seller gives the buyer (and any review while `reviewItems` is empty). */
     rating: z.string().trim(),
-    text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS }),
+    text: trimmedText({ max: COMMERCE_REVIEW_TEXT_MAX_CHARS, message: 'Use 5,000 characters or fewer.' }),
     /** The buyer's per-listing reviews (per-item terms); empty for the v1 review. */
     reviewItems: z.array(reviewItemDraftSchema),
     /** The buyer's optional seller ratings; both or neither, empty meaning unrated. */
@@ -109,52 +110,61 @@ export type MarketplaceRefundCap = {
   exponent: number;
 };
 
-export function majorToMinor(amount: string, exponent: number): number {
-  return Math.round(Number(amount) * 10 ** exponent);
-}
-
 export function formatOrderMajor(total: MarketplaceRefundCap): string {
-  return (total.amountMinor / 10 ** total.exponent).toFixed(Math.max(0, total.exponent));
+  return minorToMajorString(total.amountMinor, total.exponent);
 }
 
 /**
- * Same action schema, plus the service rules for `refund.record_external`.
+ * A return request uses the merchandise total in the order's units. The service's refund cap can use a different asset.
  * The entered amount is what has not been recorded yet: the whole refund,
  * or what was refunded outside PayPal after PayPal refunds (`refundedMinor`).
  * The recorded total, `refundedMinor` plus the entry, must be positive and
  * at most the cap.
  */
 export function marketplaceOrderActionSchemaFor(
-  total: MarketplaceRefundCap,
+  refundCap: MarketplaceRefundCap,
+  returnCap: MarketplaceRefundCap,
   refundedMinor = 0,
   rail: 'paypal' | 'usdt' | 'bitcoin' | 'other' = 'other',
 ) {
   return marketplaceOrderActionSchema.superRefine((data, context) => {
+    if (data.action === 'return') {
+      const amountMinor = parseMajorAmountToMinor(data.amount, returnCap.exponent);
+      if (amountMinor === null || amountMinor <= 0) {
+        context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid amount for the return.' });
+      } else if (amountMinor > returnCap.amountMinor) {
+        context.addIssue({
+          code: 'custom',
+          path: ['amount'],
+          message: 'The requested amount exceeds the order total.',
+        });
+      }
+    }
     if (data.action !== 'refund') return;
     // A USDT refund is recorded with the Arbitrum transaction hash, which the
     // service checks as `0x` + 64 hex; any other rail takes free evidence.
     if (rail === 'usdt') {
       if (!isArbitrumTxHash(data.transactionId)) {
-        context.addIssue({ code: 'custom', path: ['transactionId'], message: USDT_REFUND_COPY.referenceRequired });
+        context.addIssue({
+          code: 'custom',
+          path: ['transactionId'],
+          message: USDT_REFUND_VALIDATION.referenceRequired,
+        });
       }
     } else if (codePointLength(data.transactionId) < 8) {
       context.addIssue({ code: 'custom', path: ['transactionId'], message: 'Transaction evidence is required.' });
     }
     if (!/^\d+(?:\.\d{1,6})?$/.test(data.amount)) return;
-    if (!new RegExp(`^\\d+(?:\\.\\d{1,${Math.max(total.exponent, 2)}})?$`).test(data.amount)) {
-      context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid refund amount.' });
-      return;
-    }
-    if (total.exponent === 0 && !/^\d+$/.test(data.amount)) {
+    if (refundCap.exponent === 0 && data.amount.includes('.')) {
       context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a whole number.' });
       return;
     }
-    const amountMinor = majorToMinor(data.amount, total.exponent);
-    if (refundedMinor === 0 && amountMinor <= 0) {
+    const amountMinor = parseMajorAmountToMinor(data.amount, refundCap.exponent);
+    if (amountMinor === null || (refundedMinor === 0 && amountMinor === 0)) {
       context.addIssue({ code: 'custom', path: ['amount'], message: 'Enter a valid refund amount.' });
       return;
     }
-    if (!Number.isSafeInteger(amountMinor) || refundedMinor + amountMinor > total.amountMinor) {
+    if (amountMinor > refundCap.amountMinor - refundedMinor) {
       context.addIssue({
         code: 'custom',
         path: ['amount'],
@@ -198,10 +208,6 @@ export const marketplaceOrderActionDefaults: MarketplaceOrderActionData = {
   sellerCommunication: '',
   allowAmountBand: false,
 };
-
-/** The dialog's line when the Shop refuses the command it built, so nothing was sent. */
-export const ORDER_COMMAND_UNSENDABLE_COPY =
-  'This could not be sent: the Shop refused the request it built, so nothing was recorded. Reload the page and try again.';
 
 /** Stars a listing starts at in the review dialog. */
 export const REVIEW_DEFAULT_RATING = '5';

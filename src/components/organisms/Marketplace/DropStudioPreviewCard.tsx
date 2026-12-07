@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Clock3 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -33,13 +34,14 @@ export function DropStudioPreviewCard({
   endsAtIso,
   listingCount,
 }: DropStudioPreviewCardProps) {
+  const ui = useTranslations('DropStudioPreviewCard');
   const countdown = useDropStudioCountdown(startsAtIso, endsAtIso, 0);
   const [mediaFailed, setMediaFailed] = useState(false);
   const mediaUrl = useMarketplaceMediaUrl(mediaUri);
   const showMedia = mediaUrl !== null && !mediaFailed;
 
   return (
-    <Card className="overflow-hidden p-0" aria-label="Preview of the announced drop card">
+    <Card className="overflow-hidden p-0" aria-label={ui('previewOfTheAnnouncedDropCard')}>
       <div className="relative aspect-[2/1] w-full bg-gradient-to-br from-brand/25 via-muted to-background">
         {showMedia && (
           // eslint-disable-next-line @next/next/no-img-element -- teaser media comes from arbitrary homeservers; next/image cannot optimize them.
@@ -50,14 +52,14 @@ export function DropStudioPreviewCard({
             onError={() => setMediaFailed(true)}
           />
         )}
-        <Badge className="absolute top-3 left-3 bg-background/90 text-foreground">PREVIEW</Badge>
+        <Badge className="absolute top-3 left-3 bg-background/90 text-foreground">{ui('preview')}</Badge>
         <Badge variant="secondary" className="absolute top-3 right-3">
-          Upcoming drop
+          {ui('upcomingDrop')}
         </Badge>
       </div>
       <CardContent className="flex flex-col gap-2 p-6">
         <Typography as="p" className="text-lg font-semibold">
-          {title.trim() === '' ? 'Untitled drop' : title}
+          {title.trim() === '' ? ui('untitledDrop') : title}
         </Typography>
         {description.trim() !== '' && (
           <Typography as="p" className="line-clamp-2 text-sm text-muted-foreground">
@@ -68,21 +70,22 @@ export function DropStudioPreviewCard({
           <span className="inline-flex items-center gap-1.5 font-mono tabular-nums motion-reduce:transition-none">
             <Clock3 className="size-4 text-brand" aria-hidden />
             <span aria-hidden>
-              {countdown.reading.phase === 'before_start' ? `Starts in ${countdown.label}` : 'Launch time has passed'}
+              {countdown.reading.phase === 'before_start'
+                ? ui('startsInLabel', { label: String(countdown.label) })
+                : ui('launchTimeHasPassed')}
             </span>
           </span>
           <Typography as="span" className="text-sm text-muted-foreground">
-            {listingCount === 1 ? '1 listing' : `${listingCount} listings`}
+            {listingCount === 1 ? ui('1Listing') : ui('listingcountListings', { listingCount: String(listingCount) })}
           </Typography>
         </div>
         <span aria-live="polite" className="sr-only">
           {countdown.reading.phase === 'before_start'
-            ? `Preview countdown: starts in ${countdown.announcedLabel}`
-            : 'Preview countdown: launch time has passed'}
+            ? ui('previewCountdownStartsInAnnouncedlabel', { announcedLabel: String(countdown.announcedLabel) })
+            : ui('previewCountdownLaunchTimeHasPassed')}
         </span>
         <Typography as="p" className="text-xs text-muted-foreground">
-          Estimated from your device clock — once published, shoppers see a countdown corrected to the transaction
-          service&apos;s clock, and &ldquo;live&rdquo; only ever comes from the service.
+          {ui('estimatedFromYourDeviceClockOncePublishedShoppers')}
         </Typography>
       </CardContent>
     </Card>

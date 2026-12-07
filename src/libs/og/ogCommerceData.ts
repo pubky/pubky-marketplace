@@ -28,8 +28,7 @@ import { fetchImageAsDataUri } from './ogData';
  * Revalidation window (seconds) for marketplace record/media fetches feeding
  * metadata and OG images. Shorter than the social OG_REVALIDATE hour because
  * listings change state (paused/ended/price) and stale previews would misstate
- * purchasability; still long enough that crawler bursts (each platform fetches
- * the page + image separately) hit the Data Cache instead of the homeserver.
+ * purchasability. Catalog seller reads and public image responses use this window.
  */
 export const OG_COMMERCE_REVALIDATE = 300;
 

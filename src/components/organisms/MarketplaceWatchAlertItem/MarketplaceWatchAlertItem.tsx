@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, Gavel, type LucideIcon, Tag, Timer } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Container } from '@/atoms/Container/Container';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -10,7 +11,7 @@ import { useRelativeTime } from '@/hooks/useRelativeTime/useRelativeTime';
 import { cn } from '@/libs/utils/utils';
 import { RelativeTimestamp } from '@/molecules/RelativeTimestamp/RelativeTimestamp';
 import type { MarketplaceWatchAlertFeedItem } from '@/pipes/marketplaceWatch/marketplaceWatchAlert.types';
-import { getWatchAlertDetail, getWatchAlertHeadline } from './MarketplaceWatchAlertItem.utils';
+import { getWatchAlertDetail, getWatchAlertHeadlineKey } from './MarketplaceWatchAlertItem.utils';
 
 const ICON_SIZE = 24;
 const BADGE_SIZE = 11;
@@ -32,10 +33,12 @@ export function MarketplaceWatchAlertItem({
   isMobile = false,
   showSourceBadge = false,
 }: MarketplaceWatchAlertItemProps) {
+  const locale = useLocale();
+  const ui = useTranslations('MarketplaceWatchAlertItem');
   const router = useRouter();
   const { formatRelativeTime } = useRelativeTime();
   const timestampDate = new Date(item.timestamp);
-  const detail = getWatchAlertDetail(item);
+  const detail = getWatchAlertDetail(item, { text: ui, locale });
 
   const handleRowClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button')) return;
@@ -72,7 +75,7 @@ export function MarketplaceWatchAlertItem({
             )}
           >
             <Link href={item.href} className="text-foreground hover:underline">
-              {getWatchAlertHeadline(item)}: {item.title}
+              {ui(getWatchAlertHeadlineKey(item))}: {item.title}
             </Link>
           </Typography>
           {(detail || !showSourceBadge) && (
@@ -80,7 +83,9 @@ export function MarketplaceWatchAlertItem({
               as="p"
               className={cn('text-xs text-muted-foreground', showSourceBadge ? 'break-words' : 'truncate')}
             >
-              {showSourceBadge ? detail : `${detail ? `${detail} · ` : ''}Watchlist · checked on this device`}
+              {showSourceBadge
+                ? detail
+                : ui('value1WatchlistCheckedOnThisDevice', { value1: String(detail ? `${detail} · ` : '') })}
             </Typography>
           )}
         </Container>
@@ -91,7 +96,7 @@ export function MarketplaceWatchAlertItem({
           variant="outline"
           className="col-start-1 row-start-2 ml-8 w-fit sm:col-start-2 sm:row-start-1 sm:mr-2 sm:ml-0"
         >
-          Detected by device
+          {ui('detectedByDevice')}
         </Badge>
       )}
       <Link

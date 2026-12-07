@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Gavel, HandCoins, type LucideIcon, MessageCircle } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { getProfileRoute, PROFILE_ROUTES } from '@/app/routes';
 import { Container } from '@/atoms/Container/Container';
 import { getSocialHostUrl } from '@/config/social';
@@ -33,6 +34,10 @@ interface MarketplaceNotificationItemProps {
  * a deep link to the marketplace surface that shows the aggregate.
  */
 export function MarketplaceNotificationItem({ notification, isMobile = false }: MarketplaceNotificationItemProps) {
+  const ui = useTranslations('MarketplaceNotificationItem');
+  const action = useTranslations('NotificationActions');
+  const labels = useTranslations('ActivityLabels');
+  const locale = useLocale();
   const router = useRouter();
   const { formatRelativeTime } = useRelativeTime();
   const actorPubky = 'kind' in notification ? '' : notification.actorPubky;
@@ -42,7 +47,7 @@ export function MarketplaceNotificationItem({ notification, isMobile = false }: 
   const { profile } = useUserProfile(actorPubky);
 
   if ('kind' in notification) {
-    const label = marketplaceActivityLabel(notification.type);
+    const label = marketplaceActivityLabel(notification.type, labels);
     if (label && !isIntegrityGapActivityType(notification.type)) {
       return (
         <Container
@@ -65,25 +70,27 @@ export function MarketplaceNotificationItem({ notification, isMobile = false }: 
       >
         <Container overrideDefaults={true} className="size-6 shrink-0 rounded-full bg-amber-500/15" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium">Unrecognized market event</p>
-          <p className="text-sm text-muted-foreground">History may be incomplete.</p>
+          <p className="font-medium">{ui('unrecognizedMarketEvent')}</p>
+          <p className="text-sm text-muted-foreground">{ui('historyMayBeIncomplete')}</p>
         </div>
-        <span className="shrink-0 text-xs font-medium tracking-widest text-muted-foreground">Integrity notice</span>
+        <span className="shrink-0 text-xs font-medium tracking-widest text-muted-foreground">
+          {ui('integrityNotice')}
+        </span>
       </Container>
     );
   }
 
   const userName =
     notification.actorPubky === 'system'
-      ? 'System'
+      ? action('system')
       : notification.actorPubky === 'paypal-ipn'
         ? 'PayPal'
-        : profile?.name || 'User';
+        : profile?.name || action('user');
   const userProfileLink =
     notification.actorPubky === 'system' || notification.actorPubky === 'paypal-ipn'
       ? null
       : getSocialHostUrl(getProfileRoute(PROFILE_ROUTES.PROFILE, notification.actorPubky));
-  const actionText = getMarketplaceNotificationActionText(notification);
+  const actionText = getMarketplaceNotificationActionText(notification, action, locale);
   const timestampDate = new Date(notification.timestamp);
 
   const handleRowClick = (e: React.MouseEvent) => {

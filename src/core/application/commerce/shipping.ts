@@ -30,8 +30,12 @@ type StoredConfig = z.infer<typeof storedConfigSchema>;
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
-function invalid(operation: string, message: string): never {
-  throw Err.validation(ValidationErrorCode.INVALID_INPUT, message, { service: ErrorService.Local, operation });
+function invalid(operation: string, message: string, reason?: string): never {
+  throw Err.validation(ValidationErrorCode.INVALID_INPUT, message, {
+    service: ErrorService.Local,
+    operation,
+    context: reason ? { reason } : undefined,
+  });
 }
 
 async function readJson<T>(owner: string, recordId: string, schema: z.ZodType<T>): Promise<T | null> {
@@ -86,9 +90,12 @@ export class CommerceShippingApplication {
 
   private static async credentials(owner: string, operation: string, needShipFrom: boolean) {
     const config = await loadConfig(owner);
-    if (!config) invalid(operation, 'Configure your Shippo API token and ship-from address first.');
-    if (!config.shippoApiKey) invalid(operation, 'No Shippo API token is configured on this device.');
-    if (needShipFrom && !config.shipFrom) invalid(operation, 'No ship-from address is configured on this device.');
+    if (!config)
+      invalid(operation, 'Configure your Shippo API token and ship-from address first.', 'shippo_setup_required');
+    if (!config.shippoApiKey)
+      invalid(operation, 'No Shippo API token is configured on this device.', 'shippo_token_missing');
+    if (needShipFrom && !config.shipFrom)
+      invalid(operation, 'No ship-from address is configured on this device.', 'shippo_origin_missing');
     return { apiKey: config.shippoApiKey, shipFrom: config.shipFrom };
   }
 
@@ -100,7 +107,8 @@ export class CommerceShippingApplication {
   }): Promise<ShippoRate[]> {
     const operation = 'quoteRates';
     const parcel = shippingParcelSchema.safeParse(input.parcel);
-    if (!parcel.success) invalid(operation, 'The parcel weight or dimensions are out of range.');
+    if (!parcel.success)
+      invalid(operation, 'The parcel weight or dimensions are out of range.', 'shippo_parcel_invalid');
     const { apiKey, shipFrom } = await this.credentials(input.owner, operation, true);
     return await ShippoService.quoteRates({
       apiKey,
@@ -113,7 +121,8 @@ export class CommerceShippingApplication {
   /** Buys the quoted rate on the seller's own Shippo account (real money) and keeps the label. One label per order. */
   static async purchaseLabel(input: { owner: string; orderId: string; rateId: string }): Promise<ShippingLabel> {
     const operation = 'purchaseLabel';
-    if (!input.rateId || input.rateId.length > 100) invalid(operation, 'A rate from a previous quote is required.');
+    if (!input.rateId || input.rateId.length > 100)
+      invalid(operation, 'A rate from a previous quote is required.', 'shippo_rate_required');
     const existing = await this.getLabel(input.owner, input.orderId);
     if (existing) return existing;
     const { apiKey } = await this.credentials(input.owner, operation, false);

@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -31,6 +32,7 @@ export function MarketplaceConnectorImport({
   onVariantMode,
   variantModeBusy = false,
 }: MarketplaceConnectorImportProps) {
+  const ui = useTranslations('MarketplaceConnectorImport');
   const { importer, stage, linkState } = flow;
 
   if (stage === 'loading') {
@@ -38,7 +40,7 @@ export function MarketplaceConnectorImport({
       <Card className="rounded-md p-0" data-testid="connector-import-loading">
         <CardContent className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
           <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-          Reading your chosen products from the store.
+          {ui('readingYourChosenProductsFromTheStore')}
         </CardContent>
       </Card>
     );
@@ -79,7 +81,7 @@ export function MarketplaceConnectorImport({
           {flow.nothingToImport ? (
             <>
               <Typography as="p" className="text-sm" role="alert" data-testid="connector-import-nothing">
-                None of the chosen products could be listed on Pubky. The report below says why for each one.
+                {ui('noneOfTheChosenProductsCouldBeListed')}
               </Typography>
               {importer.lossSummary && (
                 <MarketplaceInventoryImportLossReport
@@ -92,7 +94,7 @@ export function MarketplaceConnectorImport({
             <MarketplaceInventoryImport
               step={importer.step}
               scene={importer.scene}
-              fileName={`${connection.domain}, ${flow.productCount} ${flow.productCount === 1 ? 'product' : 'products'}`}
+              fileName={ui('sourceProducts', { domain: connection.domain, count: flow.productCount })}
               {...(importer.message ? { message: importer.message } : {})}
               {...(importer.counts ? { counts: importer.counts } : {})}
               {...(importer.listingCount === undefined ? {} : { listingCount: importer.listingCount })}
@@ -118,20 +120,15 @@ export function MarketplaceConnectorImport({
             <div className="flex items-start gap-2 text-sm" role="status" data-testid="connector-import-linked">
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
               <Typography as="p">
-                {linkState.products} {linkState.products === 1 ? 'product is' : 'products are'} linked to your store. A
-                Pubky order for {linkState.products === 1 ? 'it' : 'them'} is created in the store, and the store&apos;s
-                stock follows to Pubky.
-                {linkState.skipped > 0
-                  ? ` ${linkState.skipped} ${linkState.skipped === 1 ? 'listing was' : 'listings were'} not published yet, so ${linkState.skipped === 1 ? 'it is' : 'they are'} not linked. Publish again to link ${linkState.skipped === 1 ? 'it' : 'them'}.`
-                  : ''}
+                {ui('linkedProducts', { count: linkState.products })}
+                {linkState.skipped > 0 && <> {ui('skippedListings', { count: linkState.skipped })}</>}
               </Typography>
             </div>
           )}
           {linkState.status === 'failed' && (
             <div className="grid gap-2 text-sm" role="alert" data-testid="connector-import-link-failed">
               <Typography as="p">
-                The listings are published, but they are not linked to your store yet, so orders for them will not reach
-                it. {linkState.message}
+                {ui('theListingsArePublishedButTheyAreNot')} {linkState.message}
               </Typography>
               <Button
                 type="button"
@@ -141,17 +138,17 @@ export function MarketplaceConnectorImport({
                 onClick={() => void flow.link()}
               >
                 <RefreshCw className="size-4" aria-hidden="true" />
-                Link again
+                {ui('linkAgain')}
               </Button>
             </div>
           )}
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={flow.changeSettings}>
-              Change settings
+              {ui('changeSettings')}
             </Button>
             <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={onBack}>
-              Back to products
+              {ui('backToProducts')}
             </Button>
           </div>
         </CardContent>

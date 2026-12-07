@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AwaitingReleaseReview } from '@/application/commerce/commerce';
-import { REVIEW_PENDING_COPY, REVIEW_REMOVAL_COPY } from '@/config/commerce-copy';
+import { REVIEW_REMOVAL_COPY } from '@/config/commerce-copy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import type { CommerceReviewModelSchema } from '@/models/commerce/commerce.schema';
 import { toast } from '@/molecules/Toaster/toast';
@@ -285,7 +285,7 @@ describe('MarketplaceMyReviews', () => {
       expect(card).toHaveAttribute('data-review-state', 'awaiting-release');
       expect(within(card).getByText('Waiting for the seller.')).toBeInTheDocument();
       expect(within(card).getByText('The belt, too.')).toBeInTheDocument();
-      expect(within(card).getAllByText(REVIEW_PENDING_COPY.badge)).toHaveLength(2);
+      expect(within(card).getAllByText('Pending')).toHaveLength(2);
       expect(within(card).getAllByText('View listing')).toHaveLength(2);
       expect(within(card).getByText('Publishes when the seller reviews, or on Nov 1, 2026')).toBeInTheDocument();
     });

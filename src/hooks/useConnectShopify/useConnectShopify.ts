@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { classifyShopifyAddress, type ConnectorConnection, connectorErrorMessage } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -35,10 +36,6 @@ export type UseConnectShopifyResult = {
   startOver: () => void;
 };
 
-const DRAFT_FAILED = 'Could not prepare your links. Check the address and try again.';
-const RESOLVE_FAILED = 'Could not look up that address. Check it, or use your-store.myshopify.com.';
-const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
-
 /**
  * The state of the guided Shopify connection. The merchant's own Dev Dashboard
  * app needs three things from us in order: a draft connection (its URLs), the
@@ -46,16 +43,19 @@ const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
  * install. Each later step stays locked until the earlier one is done.
  */
 export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = {}): UseConnectShopifyResult {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const ui = useTranslations('useConnectShopify');
   const [created, setCreated] = useState<ConnectorConnection | null>(null);
   const [resolvedFrom, setResolvedFrom] = useState<string | null>(null);
   const [isWorking, setIsWorking] = useState(false);
   const domainForm = useForm<ShopifyDomainFormData>({
-    resolver: zodResolver(shopifyDomainFormSchema),
+    resolver: useLocalizedFormResolver(shopifyDomainFormSchema),
     defaultValues: shopifyDomainFormDefaults,
     mode: 'onChange',
   });
   const keysForm = useForm<ShopifyKeysFormData>({
-    resolver: zodResolver(shopifyKeysFormSchema),
+    resolver: useLocalizedFormResolver(shopifyKeysFormSchema),
     defaultValues: shopifyKeysFormDefaults,
     mode: 'onChange',
   });
@@ -101,8 +101,12 @@ export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = 
         if (!stillCurrent()) return;
         toast({
           variant: 'error',
-          title: phase === 'lookup' ? 'Could not find your store' : 'Could not prepare the links',
-          description: connectorErrorMessage(error, phase === 'lookup' ? RESOLVE_FAILED : DRAFT_FAILED),
+          title: phase === 'lookup' ? ui('couldNotFindYourStore') : ui('couldNotPrepareTheLinks'),
+          description: connectorErrorMessage(
+            error,
+            phase === 'lookup' ? errorText('lookup') : errorText('prepareLinks'),
+            refusalText,
+          ),
         });
       } finally {
         if (runRef.current === run) setIsWorking(false);
@@ -124,13 +128,13 @@ export function useConnectShopify({ resume = null }: UseConnectShopifyOptions = 
         keysForm.reset(shopifyKeysFormDefaults);
         setCreated(saved);
         ok = true;
-        toast({ description: 'Keys saved. Pubky stores them encrypted and will not show them again.' });
+        toast({ description: ui('keysSavedPubkyStoresThemEncryptedAndWill') });
       } catch (error) {
         keysForm.reset(shopifyKeysFormDefaults);
         toast({
           variant: 'error',
-          title: 'Could not save the keys',
-          description: connectorErrorMessage(error, KEYS_FAILED),
+          title: ui('couldNotSaveTheKeys'),
+          description: connectorErrorMessage(error, errorText('keys'), refusalText),
         });
       } finally {
         setIsWorking(false);

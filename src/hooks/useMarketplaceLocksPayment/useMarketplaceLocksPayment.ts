@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getCommercePollIntervalMs, isLocksPaykitCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MARKETPLACE_FAILURE_MESSAGES, marketplaceFailureMessage } from '@/libs/commerce/failure-messages';
@@ -81,6 +82,7 @@ export function useMarketplaceLocksPayment({
   isBuyer: boolean;
   onPaymentChanged: () => void | Promise<void>;
 }) {
+  const ui = useTranslations('useMarketplaceLocksPayment');
   const adapterMode = getCommerceAdapterMode();
   const enabled = isLocksPaykitCommerceMode(adapterMode) && isBuyer && Boolean(digitalLock) && payment !== null;
 
@@ -204,7 +206,7 @@ export function useMarketplaceLocksPayment({
           await onPaymentChanged();
           toast({
             variant: 'error',
-            description: 'This payment changed since you loaded it. The latest state was reloaded — retry from there.',
+            description: ui('thisPaymentChangedSinceYouLoadedItThe'),
           });
           return false;
         }

@@ -9,6 +9,11 @@ let mockIsCoreExploreRoute = false;
 let mockIsPublicExploreRoute = false;
 const mockSetShowSignInDialog = vi.fn();
 
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 // Mock the molecules
 vi.mock('@/molecules/Logo/Logo', () => {
   return {
@@ -185,6 +190,13 @@ describe('MobileHeader', () => {
     // Ghost variant has hover:bg-accent/50
     expect(leftButton).toHaveClass('hover:bg-accent/50', 'transition-all');
     expect(rightButton).toHaveClass('hover:bg-accent/50', 'transition-all');
+  });
+
+  it('offers language selection directly to a guest in the marketplace header', () => {
+    mockCurrentUserPubky = null;
+    mockIsPublicExploreRoute = true;
+    render(<MobileHeader showLeftButton={false} />);
+    expect(screen.getByRole('combobox', { name: 'Select language' })).toBeInTheDocument();
   });
 
   it('shows filter and join buttons when unauthenticated on a core explore route', () => {

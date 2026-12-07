@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useWatch } from 'react-hook-form';
 import { getMarketplaceShopRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
@@ -22,6 +23,7 @@ import { ShopProfileCard } from '@/organisms/Marketplace/ShopProfileCard/ShopPro
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export function MarketplaceMyShop() {
+  const ui = useTranslations('MarketplaceMyShop');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const settings = useMarketplaceShopSettings();
   const selling = useSellingAvailability();
@@ -60,17 +62,17 @@ export function MarketplaceMyShop() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              My storefront
+              {ui('myStorefront')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-xl text-muted-foreground">
-              Manage the shop name and details buyers see on your storefront and listings.
+              {ui('manageTheShopNameAndDetailsBuyersSee')}
             </Typography>
           </div>
           <div className="flex flex-wrap gap-2">
             {currentUserPubky && (
               <Button asChild variant="secondary" className="rounded-full">
                 <Link href={getMarketplaceShopRoute(currentUserPubky)} overrideDefaults>
-                  View public storefront
+                  {ui('viewPublicStorefront')}
                   <ExternalLink className="size-4" />
                 </Link>
               </Button>
@@ -80,7 +82,7 @@ export function MarketplaceMyShop() {
 
         <div className="grid gap-2">
           <Typography as="p" className="text-sm text-muted-foreground" data-testid="shop-live-preview-caption">
-            This is a preview of your public storefront. Edit your shop details in the form below.
+            {ui('thisIsAPreviewOfYourPublicStorefront')}
           </Typography>
           <ShopProfileCard
             variant="mini"

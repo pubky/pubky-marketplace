@@ -10,12 +10,12 @@ import {
   DIGITAL_READ_REFUSAL_COPY,
   DIGITAL_RELEASE_REFUSAL_COPY,
   DIGITAL_SELLER_COPY,
-  digitalEvidenceLines,
   digitalOrderManualChannels,
   digitalPaymentTakenBack,
   isDigitalOrderEnded,
   type MarketplaceDigitalDeliveryChannel,
   type MarketplaceOrderDeliveryEmail,
+  type MarketplaceOrderDigitalEvidence,
   sellerDeliveryEmailReadCopy,
 } from '@/libs/commerce/digital';
 import { AppError } from '@/libs/error/error';
@@ -30,7 +30,7 @@ export type SellerDeliveryEmailState =
 export type SellerDeliveryEvidenceState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'ready'; lines: string[] }
+  | { status: 'ready'; record: MarketplaceOrderDigitalEvidence }
   | { status: 'failed' };
 
 const HIDDEN: SellerDeliveryEmailState = { status: 'hidden' };
@@ -80,11 +80,7 @@ export function useSellerDigitalDelivery(order: MarketplaceOrder, onChanged?: ()
     CommerceController.fetchOrderDigitalEvidence(order.id)
       .then((read) => {
         if (!current) return;
-        setEvidence(
-          read.orderId === order.id
-            ? { status: 'ready', lines: digitalEvidenceLines(read, order.lines, order) }
-            : { status: 'failed' },
-        );
+        setEvidence(read.orderId === order.id ? { status: 'ready', record: read } : { status: 'failed' });
       })
       .catch(() => {
         if (current) setEvidence({ status: 'failed' });
@@ -92,8 +88,6 @@ export function useSellerDigitalDelivery(order: MarketplaceOrder, onChanged?: ()
     return () => {
       current = false;
     };
-    // The evidence follows the order's identity and revision, not each new object of the same order.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- order identity is id+revision
   }, [paid, order.id, order.revision, evidenceAttempt]);
 
   const showEmail = async () => {

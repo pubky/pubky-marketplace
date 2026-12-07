@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { AUTH_ROUTES, ROOT_ROUTES } from '@/app/routes';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Card } from '@/atoms/Card/Card';
@@ -14,24 +15,27 @@ export const SIGNED_OUT_COPY =
   'You have signed out of the Shop. If you signed in with Pubky Ring, pubky.app in this browser is signed out too.';
 
 export const LogoutContent = () => {
+  const ui = useTranslations('Logout');
   return (
     <Container size="container" className="mb-6">
       <LogoutHeader />
       <Card data-testid="logout-image-card" className="w-full items-center justify-center rounded-md p-6 lg:p-12">
-        <Image src="/images/tag.webp" alt="Pubky tag" width={192} height={192} className="size-48" priority />
+        <Image src="/images/tag.webp" alt={ui('pubkyTag')} width={192} height={192} className="size-48" priority />
       </Card>
     </Container>
   );
 };
 
 export const LogoutHeader = () => {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('Logout');
   return (
     <PageHeader>
       <PageTitle size="large">
-        {'See you '}
-        <span className="text-brand">{'soon!'}</span>
+        {ui('seeYou') + ' '}
+        <span className="text-brand">{ui('soon')}</span>
       </PageTitle>
-      <PageSubtitle>{SIGNED_OUT_COPY}</PageSubtitle>
+      <PageSubtitle>{productText('youHaveSignedOutOfTheShopIfYou')}</PageSubtitle>
     </PageHeader>
   );
 };

@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, Circle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceAddressSettingsRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
@@ -33,26 +34,27 @@ export function DropReadyCheckPanel({
   returnTo,
   onSessionConnected,
 }: DropReadyCheckPanelProps) {
+  const ui = useTranslations('DropReadyCheckPanel');
   const view = deriveDropReadyCheck({ hasSession, hasAddress, readyCheck });
 
   return (
     <section
-      aria-label="Drop ready check"
+      aria-label={ui('dropReadyCheck')}
       className={cn('flex flex-col gap-6 rounded-md p-6 shadow-lg', view.allReady ? 'bg-brand/10' : 'bg-card')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Heading level={2} size="sm" className="text-base">
-          Ready check
+          {ui('readyCheck')}
         </Heading>
         {view.allReady && (
           <Typography as="p" className="flex items-center gap-1.5 text-sm font-semibold text-brand" role="status">
             <CheckCircle2 className="size-4" />
-            You&rsquo;re ready
+            {ui('youReReady')}
           </Typography>
         )}
       </div>
       <Typography as="p" className="text-sm text-muted-foreground">
-        Stage everything before T-0. Nothing is reserved early — when the drop opens, the claim is one tap.
+        {ui('stageEverythingBeforeT0NothingIsReserved')}
       </Typography>
       <ul className="flex flex-col gap-3">
         {view.items.map((item) => (
@@ -65,7 +67,7 @@ export function DropReadyCheckPanel({
             <div className="flex flex-col gap-1">
               <Typography as="p" className="text-sm font-semibold">
                 {item.label}
-                <span className="sr-only">{item.ready ? ' — ready' : ' — not ready'}</span>
+                <span className="sr-only">{item.ready ? ' ' + ui('ready') : ' ' + ui('notReady')}</span>
               </Typography>
               <Typography as="p" className="text-sm text-muted-foreground">
                 {item.detail}
@@ -76,7 +78,7 @@ export function DropReadyCheckPanel({
               {item.id === 'address' && !item.ready && (
                 <Button asChild variant="secondary" size="sm" className="w-fit rounded-full">
                   <Link href={getMarketplaceAddressSettingsRoute(returnTo)} overrideDefaults>
-                    Add a delivery address
+                    {ui('addADeliveryAddress')}
                   </Link>
                 </Button>
               )}

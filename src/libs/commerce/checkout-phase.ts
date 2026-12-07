@@ -1,5 +1,6 @@
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { formatOrderInstant, UNBOUND_BACK_CANCEL_REASON } from '@/libs/commerce/checkout-hold';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { followsBitcoinFlow } from '@/libs/commerce/paykit-rail';
 import type { PaymentMethodKind } from '@/libs/commerce/payment-methods';
 import { isUsdtPaymentReviewOrder } from '@/libs/commerce/usdt-payment-review';
@@ -187,11 +188,13 @@ export function isSellerSalesOrder(
 }
 
 /** State pill for an order an Activity link opens but no Orders section lists (a seller's unpaid cancel). */
-export function unlistedOrderStateLabel(order: { state: string; receiptId?: string | null }): string {
-  if (order.state === 'cancelled' && !hasReceipt(order)) return 'Cancelled before payment';
-  if (isPendingPaymentState(order.state)) return 'Awaiting payment';
-  const label = order.state.replaceAll('_', ' ');
-  return label.charAt(0).toUpperCase() + label.slice(1);
+export function unlistedOrderStateLabel(
+  copy: CommerceFlowContext,
+  order: { state: string; receiptId?: string | null },
+): string {
+  if (order.state === 'cancelled' && !hasReceipt(order)) return copy.text('unpaidCancel');
+  if (isPendingPaymentState(order.state)) return copy.text('awaitingPayment');
+  return copy.text(order.state);
 }
 
 export function isBuyerCheckoutInProgress(
@@ -241,9 +244,9 @@ export function reservedWhileYouPayCopy(holdExpiresAt: string | null | undefined
   return remaining ? `${RESERVED_WHILE_YOU_PAY_LABEL} · ${remaining}` : RESERVED_WHILE_YOU_PAY_LABEL;
 }
 
-export function sellerReservationCopy(holdExpiresAt: string | null | undefined): string {
-  const restock = formatOrderInstant(holdExpiresAt);
-  return restock ? `Held for a buyer · restocks ${restock}` : 'Held for a buyer.';
+export function sellerReservationCopy(copy: CommerceFlowContext, holdExpiresAt: string | null | undefined): string {
+  const time = formatOrderInstant(holdExpiresAt, copy.locale);
+  return time ? copy.text('heldRestock', { time }) : copy.text('heldForBuyer');
 }
 
 export function extractCheckoutOrderIds(result: unknown): string[] {

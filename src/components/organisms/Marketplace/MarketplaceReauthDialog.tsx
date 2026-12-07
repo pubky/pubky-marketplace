@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Copy, KeyRound, Loader2, type LucideIcon, RefreshCw, Smartphone } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/atoms/Dialog/Dialog';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -81,14 +82,15 @@ function HomeserverStepUpDialog({
   intent,
   onReauthenticated,
 }: Omit<MarketplaceReauthDialogProps, 'refusal'>) {
+  const ui = useTranslations('MarketplaceReauthDialog');
   const [open, setOpen] = useState(false);
   const [signerChoice, setSignerChoice] = useState<MarketplaceSignerChoice | null>(null);
   const reauth = useStepUpReauth({
     signer: signerChoice,
     onReauthenticated: async () => {
       toast({
-        title: 'Signed in again with full permissions',
-        description: 'Permissions updated for this session.',
+        title: ui('signedInAgainWithFullPermissions'),
+        description: ui('permissionsUpdatedForThisSession'),
       });
       setOpen(false);
       await onReauthenticated?.();
@@ -111,10 +113,10 @@ function HomeserverStepUpDialog({
   const copyUrl = async () => {
     try {
       await reauth.copyAuthUrl();
-      toast({ variant: 'info', title: 'Authorization link copied' });
+      toast({ variant: 'info', title: ui('authorizationLinkCopied') });
     } catch (error) {
       Logger.error('Failed to copy the re-authentication link', { error });
-      toast({ variant: 'error', description: 'Could not copy to clipboard' });
+      toast({ variant: 'error', description: ui('couldNotCopyToClipboard') });
     }
   };
 
@@ -129,30 +131,36 @@ function HomeserverStepUpDialog({
       <DialogContent className="border-border bg-popover">
         <DialogHeader>
           <DialogTitle>
-            {intent === 'sync' ? 'Enable device sync' : intent === 'messages' ? 'Enable messages' : 'Sign in again'}
+            {intent === 'sync'
+              ? ui('enableDeviceSync')
+              : intent === 'messages'
+                ? ui('enableMessages')
+                : ui('signInAgain')}
           </DialogTitle>
         </DialogHeader>
 
         <Typography as="p" className="text-sm text-muted-foreground">
           {intent === 'sync'
-            ? 'Authorize with your keychain to sync your watchlist across devices and enable selling and buying.'
+            ? ui('authorizeWithYourKeychainToSyncYourWatchlist')
             : intent === 'messages'
-              ? 'Approve the chat storage scopes with your keychain to send and receive messages on this device.'
-              : 'Sign in again for this device.'}
+              ? ui('approveTheChatStorageScopesWithYourKeychain')
+              : ui('signInAgainForThisDevice')}
         </Typography>
 
         {reauth.status === 'awaiting-host' ? (
           <Typography as="p" role="status" className="text-sm text-muted-foreground">
-            Continue in Pubky App to approve the permissions Shop needs.
+            {ui('continueInPubkyAppToApproveThePermissions')}
           </Typography>
         ) : reauth.requiresSignerChoice ? (
           <div className="grid gap-2">
             <Typography as="p" className="text-sm text-muted-foreground">
-              Choose the signer that holds this pubky.
+              {ui('chooseTheSignerThatHoldsThisPubky')}
             </Typography>
-            <Button onClick={() => setSignerChoice('ring')}>Pubky Ring</Button>
-            <Button onClick={() => setSignerChoice('bitkit')}>Bitkit</Button>
-            {getPassportSignInEnabled() && <Button onClick={() => setSignerChoice('passport')}>Pubky Passport</Button>}
+            <Button onClick={() => setSignerChoice('ring')}>{ui('pubkyRing')}</Button>
+            <Button onClick={() => setSignerChoice('bitkit')}>{ui('bitkit')}</Button>
+            {getPassportSignInEnabled() && (
+              <Button onClick={() => setSignerChoice('passport')}>{ui('pubkyPassport')}</Button>
+            )}
           </div>
         ) : reauth.status === 'error' ? (
           <div className="grid gap-3">
@@ -167,12 +175,12 @@ function HomeserverStepUpDialog({
               }}
             >
               <RefreshCw className="size-4" />
-              Try again
+              {ui('tryAgain')}
             </Button>
           </div>
         ) : reauth.requestsPassport ? (
           <Button onClick={reauth.startPassport} disabled={reauth.status !== 'idle'}>
-            Continue in Pubky Passport
+            {ui('continueInPubkyPassport')}
           </Button>
         ) : (
           <div className="grid justify-items-center gap-4">
@@ -181,7 +189,7 @@ function HomeserverStepUpDialog({
               className="group relative flex size-48 cursor-pointer items-center justify-center rounded-md bg-foreground p-2 [.light_&]:bg-white"
               onClick={() => void copyUrl()}
               disabled={!reauth.authorizationUrl}
-              aria-label="Copy authorization link"
+              aria-label={ui('copyAuthorizationLink')}
             >
               <QrCodeSlot
                 isLoading={reauth.status !== 'awaiting'}
@@ -198,7 +206,7 @@ function HomeserverStepUpDialog({
             {reauth.status === 'awaiting' && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
                 <Loader2 className="size-4 animate-spin" />
-                Waiting for approval on your signer…
+                {ui('waitingForApprovalOnYourSigner')}
               </div>
             )}
 
@@ -212,8 +220,8 @@ function HomeserverStepUpDialog({
               >
                 {reauth.isOpeningRing ? <Loader2 className="size-4 animate-spin" /> : <Smartphone className="size-4" />}
                 {reauth.isOpeningRing
-                  ? `Opening ${reauth.signerName ?? 'Pubky Ring'}...`
-                  : `Open in ${reauth.signerName ?? 'Pubky Ring'}`}
+                  ? ui('openingValue1', { value1: String(reauth.signerName ?? 'Pubky Ring') })
+                  : ui('openInValue1', { value1: String(reauth.signerName ?? 'Pubky Ring') })}
               </Button>
               <Button
                 variant="ghost"
@@ -222,7 +230,7 @@ function HomeserverStepUpDialog({
                 disabled={!reauth.authorizationUrl}
               >
                 <Copy className="size-4" />
-                Copy link
+                {ui('copyLink')}
               </Button>
             </div>
           </div>
@@ -230,7 +238,7 @@ function HomeserverStepUpDialog({
 
         <DialogFooter>
           <Button variant="secondary" className="rounded-full" onClick={() => setOpen(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
         </DialogFooter>
       </DialogContent>

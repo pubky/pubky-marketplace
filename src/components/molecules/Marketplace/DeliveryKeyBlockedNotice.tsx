@@ -1,9 +1,9 @@
 'use client';
 
 import { Truck } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { DeliveryKeyBlock } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
-import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { truncateMiddle } from '@/libs/utils/utils';
 
 /**
@@ -12,6 +12,8 @@ import { truncateMiddle } from '@/libs/utils/utils';
  * never reads as a Pay button that does nothing.
  */
 export function DeliveryKeyBlockedNotice({ block }: { block: DeliveryKeyBlock | null }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('DeliveryKeyBlockedNotice');
   if (!block) return null;
   return (
     <div
@@ -23,14 +25,14 @@ export function DeliveryKeyBlockedNotice({ block }: { block: DeliveryKeyBlock | 
       <Truck className="mt-0.5 size-5 shrink-0 text-warning-foreground" aria-hidden="true" />
       <div className="grid gap-1">
         <Typography as="p" className="text-sm font-semibold">
-          {DELIVERY_KEY_COPY.blockedTitle}
+          {productText('thisOrderCannotBePaidYet')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
           {block.message}
         </Typography>
         {block.sellerPubky && (
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="delivery-key-blocked-seller">
-            Seller {truncateMiddle(block.sellerPubky, 20)}
+            {ui('seller')} {truncateMiddle(block.sellerPubky, 20)}
           </Typography>
         )}
       </div>

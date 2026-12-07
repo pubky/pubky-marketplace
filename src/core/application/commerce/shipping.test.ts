@@ -117,11 +117,17 @@ describe('CommerceShippingApplication quote and purchase', () => {
   it('refuses to quote without a token or a ship-from address, and without calling Shippo', async () => {
     await expect(
       CommerceShippingApplication.quoteRates({ owner: OWNER, destination: DESTINATION, parcel: PARCEL }),
-    ).rejects.toThrow(/Configure your Shippo/);
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Configure your Shippo/),
+      context: { reason: 'shippo_setup_required' },
+    });
     await CommerceShippingApplication.putMyConfig(OWNER, { shippoApiKey: TOKEN, shipFrom: null });
     await expect(
       CommerceShippingApplication.quoteRates({ owner: OWNER, destination: DESTINATION, parcel: PARCEL }),
-    ).rejects.toThrow(/ship-from/);
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/ship-from/),
+      context: { reason: 'shippo_origin_missing' },
+    });
     expect(ShippoService.quoteRates).not.toHaveBeenCalled();
   });
 
@@ -133,7 +139,7 @@ describe('CommerceShippingApplication quote and purchase', () => {
         destination: DESTINATION,
         parcel: { ...PARCEL, weightGrams: 0 },
       }),
-    ).rejects.toThrow(/parcel/);
+    ).rejects.toMatchObject({ message: expect.stringMatching(/parcel/), context: { reason: 'shippo_parcel_invalid' } });
     expect(ShippoService.quoteRates).not.toHaveBeenCalled();
   });
 
@@ -161,7 +167,10 @@ describe('CommerceShippingApplication quote and purchase', () => {
   it('does not buy without a stored token', async () => {
     await expect(
       CommerceShippingApplication.purchaseLabel({ owner: OWNER, orderId: 'order-1', rateId: 'rate_1' }),
-    ).rejects.toThrow(/Configure your Shippo/);
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Configure your Shippo/),
+      context: { reason: 'shippo_setup_required' },
+    });
     expect(ShippoService.purchaseLabel).not.toHaveBeenCalled();
   });
 });

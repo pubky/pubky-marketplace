@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, POST_ROUTES } from '@/app/routes';
 import { withPublicPath } from '@/config/base-path';
 import { useCurrentUserProfile } from '@/hooks/useCurrentUserProfile/useCurrentUserProfile';
@@ -27,6 +28,7 @@ import type { ReportPostStep, ReportReasonType, ReportTarget, UseReportPostRetur
  * @returns Report state and handlers
  */
 export function useReportPost(target: ReportTarget): UseReportPostReturn {
+  const ui = useTranslations('useReportPost');
   const { currentUserPubky, userDetails } = useCurrentUserProfile();
   const reportedUrl = buildReportedUrl(target);
   const targetPayload = buildTargetPayload(target);
@@ -56,7 +58,7 @@ export function useReportPost(target: ReportTarget): UseReportPostReturn {
     if (!canSubmit) return;
 
     if (!currentUserPubky || !reporterName) {
-      toast({ variant: 'error', description: 'Could not load profile' });
+      toast({ variant: 'error', description: ui('couldNotLoadProfile') });
       return;
     }
 
@@ -77,7 +79,7 @@ export function useReportPost(target: ReportTarget): UseReportPostReturn {
       Logger.error('Error submitting report:', err);
       toast({
         variant: 'error',
-        description: err instanceof Error ? err.message : 'Could not submit report. Try again.',
+        description: err instanceof Error ? err.message : ui('couldNotSubmitReportTryAgain'),
       });
     } finally {
       setIsSubmitting(false);

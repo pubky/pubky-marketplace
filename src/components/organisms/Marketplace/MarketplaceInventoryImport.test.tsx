@@ -689,7 +689,7 @@ describe('MarketplaceInventoryImport required choices and publish gates', () => 
           title: 'New and paused listings will be saved as paused. Configure a payment method before publishing',
           body: 'Buyers cannot pay for a published listing until you add at least one payment method.',
           keptLive: {
-            line: 'kept live; fix payment method to keep publishing',
+            line: '4 listings are live: kept live; fix payment method to keep publishing',
             titles: ['Vintage leather boots', 'Wool hat'],
             total: 4,
           },

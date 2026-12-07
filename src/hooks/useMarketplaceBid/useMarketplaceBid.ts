@@ -1,9 +1,10 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import type { MarketplaceListingProjection } from '@/core/services/marketplace/marketplace-projections';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import type { AuctionPhase } from '@/libs/commerce/auction-phase';
 import {
   marketplaceBidFailureMessage,
@@ -45,15 +46,16 @@ export function useMarketplaceBid(
   },
   isOwner = false,
 ): UseMarketplaceBidResult {
+  const ui = useTranslations('useMarketplaceBid');
   const form = useForm<MarketplaceBidData>({
-    resolver: zodResolver(marketplaceBidSchema),
+    resolver: useLocalizedFormResolver(marketplaceBidSchema),
     defaultValues: marketplaceBidDefaults,
     mode: 'onChange',
   });
 
   const submit = async (): Promise<boolean> => {
     if (isOwner) {
-      toast({ variant: 'error', description: 'You cannot bid on your own listing' });
+      toast({ variant: 'error', description: ui('youCannotBidOnYourOwnListing') });
       return false;
     }
     if (expectedRevision === null || auctionPhase === 'ended') return false;
@@ -110,9 +112,9 @@ export function useMarketplaceBid(
           return;
         }
         succeeded = true;
-        toast({ title: 'Bid accepted', description: 'Your private proxy maximum is active.' });
+        toast({ title: ui('bidAccepted'), description: ui('yourPrivateProxyMaximumIsActive') });
       } catch {
-        toast({ variant: 'error', description: 'Could not place this bid.' });
+        toast({ variant: 'error', description: ui('couldNotPlaceThisBid') });
       }
     })();
     return succeeded;
