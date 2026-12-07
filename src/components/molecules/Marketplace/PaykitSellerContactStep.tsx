@@ -12,8 +12,7 @@ import { QR_HOVER_OPACITY } from '@/molecules/QrCodeSlot/QrCodeSlot';
 /** Exported for tests (they advance fake timers by this exact duration). */
 export const PAYKIT_AWAITING_STALL_AFTER_MS = 60 * 1000;
 
-export const PAYKIT_STALL_PROMPT_COPY =
-  'This purchase is still pending. Check Bitkit, or cancel this checkout to try again.';
+export const PAYKIT_STALL_PROMPT_COPY = 'This purchase is still pending. Check Bitkit.';
 
 export type PaykitSellerContactStepProps = {
   sellerPubky: string;

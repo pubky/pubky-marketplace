@@ -357,7 +357,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     renderCard({ order, payment }, true);
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request before the payment window ended. If you find it in Bitkit, don't pay it. This checkout has ended; check out again.",
+      "We couldn't confirm the payment request reached Bitkit in time. If you see it in Bitkit, don't pay it. Start a new checkout.",
     );
   });
 

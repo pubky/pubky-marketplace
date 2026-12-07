@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "The buyer cancelled this checkout before paying.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "Payment window elapsed. The item is available again.",
     "ifAPaymentIsStillPendingInBitkitAnother": "If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again.",
-    "weCouldnTConfirmYourWalletGotThePayment": "We couldn't confirm your wallet got the payment request before the payment window ended. If you find it in Bitkit, don't pay it. This checkout has ended; check out again.",
+    "weCouldnTConfirmYourWalletGotThePayment": "We couldn't confirm the payment request reached Bitkit in time. If you see it in Bitkit, don't pay it. Start a new checkout.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "The payment provider reported an inconsistent payment status. The seller will check their wallet to see whether your payment arrived.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "The payment provider reported an inconsistent state for this USDT payment. Check your wallet and use the review form to record the outcome. No funds are held by this marketplace.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "The payment provider reported an inconsistent payment status. Check your wallet and use the review form to record the outcome. No funds are held by this marketplace.",
@@ -5271,6 +5271,6 @@
     "addContact": "If this seller is not in your Bitkit contacts, add them.",
     "openInBitkit": "Open in Bitkit",
     "copySellerPubky": "Copy seller pubky",
-    "stalled": "This purchase is still pending. Check Bitkit, or cancel this checkout to try again."
+    "stalled": "This purchase is still pending. Check Bitkit."
   }
 }

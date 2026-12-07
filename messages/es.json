@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "El comprador canceló esta compra antes de pagar.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "El plazo de pago ha vencido. El artículo vuelve a estar disponible.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Si tienes un pago pendiente en Bitkit, en otra billetera o en otro dispositivo, espera a que termine o resuélvelo antes de volver a hacer el pedido.",
-    "weCouldnTConfirmYourWalletGotThePayment": "El plazo de pago venció antes de que pudiéramos comprobar si tu billetera había recibido la solicitud. Si la encuentras en Bitkit, no la pagues. Esta compra ha terminado. Inicia una nueva.",
+    "weCouldnTConfirmYourWalletGotThePayment": "No se ha podido confirmar si la solicitud de pago llegó a Bitkit a tiempo. Si la ves en Bitkit, no la pagues. Inicia una nueva compra.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "El proveedor ha comunicado estados de pago contradictorios. El vendedor comprobará en su billetera si ha recibido tu pago.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "El proveedor ha comunicado estados contradictorios para este pago en USDT. Comprueba tu billetera y registra el resultado en el formulario de revisión. El mercado no custodia fondos.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "El proveedor ha comunicado estados de pago contradictorios. Comprueba tu billetera y registra el resultado en el formulario de revisión. El mercado no custodia fondos.",
@@ -5271,6 +5271,6 @@
     "addContact": "Si no tienes al vendedor entre tus contactos de Bitkit, añádelo.",
     "openInBitkit": "Abrir en Bitkit",
     "copySellerPubky": "Copiar pubky del vendedor",
-    "stalled": "Esta compra sigue pendiente. Revisa Bitkit o cancela esta compra para intentarlo de nuevo."
+    "stalled": "Esta compra sigue pendiente. Revisa Bitkit."
   }
 }

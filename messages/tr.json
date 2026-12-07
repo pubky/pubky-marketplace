@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "Alıcı ödeme yapmadan işlemi iptal etti.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "Ödeme süresi doldu. Ürün yeniden satışta.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Bitkit’te, başka bir cüzdanda veya başka bir cihazda bekleyen ödemeniz varsa yeniden sipariş vermeden önce işlemin tamamlanmasını bekleyin veya cüzdanınızda işlem durumunu netleştirin.",
-    "weCouldnTConfirmYourWalletGotThePayment": "Ödeme süresi dolmadan isteğin cüzdanınıza ulaştığını doğrulayamadık. İsteği Bitkit’te görürseniz ödemeyin. Bu işlem kapandı. Satın almak için yeni bir ödeme işlemi başlatın.",
+    "weCouldnTConfirmYourWalletGotThePayment": "Ödeme isteğinin Bitkit’e zamanında ulaştığını doğrulayamadık. Bitkit’te görürseniz ödemeyin. Yeni bir ödeme işlemi başlatın.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "Ödeme sağlayıcısı çelişkili bir ödeme durumu bildirdi. Satıcı, ödemenizin ulaşıp ulaşmadığını cüzdanından kontrol edecek.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "Ödeme sağlayıcısı, bu USDT ödemesi için tutarsız bir durum bildirdi. Cüzdanınızı kontrol edin ve sonucu kaydetmek için inceleme formunu kullanın. Fonlar bu pazar yerinde tutulmamaktadır.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "Ödeme sağlayıcısı çelişkili bir ödeme durumu bildirdi. Cüzdanınızı kontrol edip sonucu inceleme formuna kaydedin. Pazar yeri hiçbir zaman paranızı saklamaz.",
@@ -5271,6 +5271,6 @@
     "addContact": "Bu satıcı Bitkit kişilerinizde yoksa ekleyin.",
     "openInBitkit": "Bitkit’te aç",
     "copySellerPubky": "Satıcı pubky’sini kopyala",
-    "stalled": "Bu satın alma hâlâ beklemede. Bitkit’i kontrol edin veya tekrar denemek için bu ödeme işlemini iptal edin."
+    "stalled": "Bu satın alma hâlâ beklemede. Bitkit’i kontrol edin."
   }
 }

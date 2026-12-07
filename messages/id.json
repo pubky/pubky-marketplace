@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "Pembeli membatalkan checkout ini sebelum membayar.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "Batas waktu pembayaran sudah lewat. Barang tersedia kembali.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Jika pembayaran masih tertunda di Bitkit, dompet lain, atau perangkat lain, tunggu hingga selesai atau selesaikan masalahnya sebelum memesan kembali.",
-    "weCouldnTConfirmYourWalletGotThePayment": "Kami tidak dapat memastikan apakah dompet Anda menerima permintaan pembayaran sebelum batas waktunya. Jika permintaan itu muncul di Bitkit, jangan bayar. Sesi checkout ini sudah berakhir. Mulai checkout kembali.",
+    "weCouldnTConfirmYourWalletGotThePayment": "Kami belum bisa memastikan permintaan pembayaran sampai di Bitkit tepat waktu. Jika muncul di Bitkit, jangan dibayar. Mulai checkout baru.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "Penyedia pembayaran melaporkan status yang tidak konsisten. Penjual akan memeriksa dompet untuk memastikan apakah pembayaran Anda sudah masuk.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "Penyedia pembayaran melaporkan status yang tidak konsisten untuk pembayaran USDT ini. Periksa dompet Anda, lalu catat hasilnya melalui formulir pemeriksaan. Marketplace ini tidak menyimpan dana.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "Penyedia pembayaran melaporkan status yang tidak konsisten. Periksa dompet Anda, lalu catat hasilnya melalui formulir pemeriksaan. Marketplace ini tidak menyimpan dana.",
@@ -5271,6 +5271,6 @@
     "addContact": "Jika penjual ini belum ada di kontak Bitkit Anda, tambahkan ke kontak.",
     "openInBitkit": "Buka di Bitkit",
     "copySellerPubky": "Salin pubky penjual",
-    "stalled": "Pembelian ini masih tertunda. Periksa Bitkit, atau batalkan checkout ini untuk mencoba lagi."
+    "stalled": "Pembelian ini masih tertunda. Periksa Bitkit."
   }
 }
