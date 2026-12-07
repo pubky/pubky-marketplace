@@ -78,8 +78,7 @@ export const BITCOIN_WALLET_SENT_HELP_COPY =
 
 export const BITCOIN_PAYMENT_EXPIRY_COPY = 'If the payment window ends, the item returns to stock.';
 
-export const BITCOIN_WALLET_WAITING_COPY =
-  'Waiting for your wallet. Open Bitkit so it can receive the payment request.';
+export const BITCOIN_WALLET_WAITING_COPY = 'Waiting for Bitkit. Keep Bitkit open to receive the payment request.';
 
 const SEEN_REQUEST_STATES = new Set(['detected', 'awaiting_seller_confirmation', 'confirmed']);
 

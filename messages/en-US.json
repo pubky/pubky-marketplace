@@ -3667,8 +3667,7 @@
     "checkAgain": "Check again",
     "afterYouPayThisPageUpdatesAutomaticallyLetAny": "After you pay, this page updates automatically. Let any pending payment finish, or resolve it in your wallet, before ordering again.",
     "yourPaymentWasSeenSoTheItemIsHeld": "Your payment was seen, so the item is held for you for up to 24 hours while the seller confirms it.",
-    "weCouldnTConfirmYourWalletGotThePayment2": "We couldn't confirm your wallet got the payment request. Check Bitkit for it; if it's not there, add the seller as a contact in Bitkit, cancel this checkout, then check out again.",
-    "makeSureTheSellerIsInYourBitkitContacts": "Make sure the seller is in your Bitkit contacts to receive the request.",
+    "weCouldnTConfirmYourWalletGotThePayment2": "We couldn't confirm the payment request reached Bitkit. Check Bitkit, or cancel this checkout to try again.",
     "ifThePaymentWindowEndsTheItemReturnsTo": "If the payment window ends, the item returns to stock.",
     "payWithABitkitVersionThatSupportsUsdt": "Pay with a Bitkit version that supports USDT.",
     "ifYourWalletCanTCoverTheAmountPlus": "If your wallet can't cover the amount plus network fees, choose another method before the hold ends.",
@@ -4874,7 +4873,7 @@
     "waitSellerChain": "Payment confirmed on-chain. Waiting for the seller to confirm they received it.",
     "waitSeen": "Payment seen — waiting for confirmation. You don't need to do anything else.",
     "sent": "Payment request sent. Open Bitkit to approve and pay.",
-    "walletWait": "Waiting for your wallet. Open Bitkit so it can receive the payment request.",
+    "walletWait": "Waiting for Bitkit. Keep Bitkit open to receive the payment request.",
     "sellerDeadline": "Seller confirms by {time}.",
     "timeLeft": "{time} left",
     "reserved": "Awaiting payment · Item reserved",
@@ -5266,5 +5265,12 @@
     "webhookFailed": "Pubky could not register its updates with {store}, so stock and tracking from the store may not arrive. Install the app again to retry.",
     "problem": "{store} reported a problem with this connection. Install again or replace the keys.",
     "quarantinedOrders": "{count, plural, one {# order needs your attention in Orders.} other {# orders need your attention in Orders.}}"
+  },
+  "PaykitSellerContactStep": {
+    "scanToAdd": "If this seller is not in your Bitkit contacts, scan this code to add them.",
+    "addContact": "If this seller is not in your Bitkit contacts, add them.",
+    "openInBitkit": "Open in Bitkit",
+    "copySellerPubky": "Copy seller pubky",
+    "stalled": "This purchase is still pending. Check Bitkit, or cancel this checkout to try again."
   }
 }

@@ -183,7 +183,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     renderCard(order, payment, true);
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request. Check Bitkit for it; if it's not there, add the seller as a contact in Bitkit, cancel this checkout, then check out again.",
+      "We couldn't confirm the payment request reached Bitkit. Check Bitkit, or cancel this checkout to try again.",
     );
     expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
     expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();

@@ -228,7 +228,7 @@ describe('Marketplace payment status card — visual regression', () => {
       await expect
         .element(screen.getByTestId(name === 'desktop' ? 'paykit-handshake-qr' : 'paykit-bitkit-link'))
         .toBeVisible();
-      await expect.element(screen.getByTestId('paykit-delivery-status')).toHaveTextContent('Waiting for your wallet.');
+      await expect.element(screen.getByTestId('paykit-delivery-status')).toHaveTextContent('Waiting for Bitkit.');
       await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`payment-status-waiting-contact-${name}`);
     });
 
@@ -244,7 +244,7 @@ describe('Marketplace payment status card — visual regression', () => {
       });
       await expect
         .element(screen.getByTestId('paykit-delivery-failed'))
-        .toHaveTextContent("We couldn't confirm your wallet got the payment request.");
+        .toHaveTextContent("We couldn't confirm the payment request reached Bitkit.");
       await expect.element(screen.getByTestId('paykit-seller-contact')).toBeVisible();
       await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
         `payment-status-delivery-unconfirmed-${name}`,
@@ -988,7 +988,7 @@ describe('Marketplace payment status card — USDT orders', () => {
       });
       await expect
         .element(screen.getByTestId('paykit-delivery-failed'))
-        .toHaveTextContent("We couldn't confirm your wallet got the payment request.");
+        .toHaveTextContent("We couldn't confirm the payment request reached Bitkit.");
       await expect
         .element(screen.getByTestId(name === 'desktop' ? 'paykit-handshake-qr' : 'paykit-bitkit-link'))
         .toBeVisible();

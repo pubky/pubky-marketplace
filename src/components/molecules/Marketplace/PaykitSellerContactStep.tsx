@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { QRCodeSVG } from 'qrcode.react';
 import { Button, ButtonVariant } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -11,7 +12,8 @@ import { QR_HOVER_OPACITY } from '@/molecules/QrCodeSlot/QrCodeSlot';
 /** Exported for tests (they advance fake timers by this exact duration). */
 export const PAYKIT_AWAITING_STALL_AFTER_MS = 60 * 1000;
 
-export const PAYKIT_STALL_PROMPT_COPY = 'Added them and still no request? Cancel this checkout and check out again.';
+export const PAYKIT_STALL_PROMPT_COPY =
+  'This purchase is still pending. Check Bitkit, or cancel this checkout to try again.';
 
 export type PaykitSellerContactStepProps = {
   sellerPubky: string;
@@ -24,6 +26,7 @@ export type PaykitSellerContactStepProps = {
  * an Open in Bitkit button linking to `bitkit://contact?pubky=...`.
  */
 export function PaykitSellerContactStep({ sellerPubky, stalled = false }: PaykitSellerContactStepProps) {
+  const ui = useTranslations('PaykitSellerContactStep');
   const { copyToClipboard } = useCopyToClipboard({ kind: 'pubky' });
   const contactPubky = withPubkyPrefix(sellerPubky);
   if (!contactPubky) return null;
@@ -36,10 +39,8 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
     >
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <Typography as="p" className="text-sm text-secondary-foreground">
-          <span className="hidden lg:inline">
-            If this seller is not in your Bitkit contacts, scan this code to add them.
-          </span>
-          <span className="lg:hidden">If this seller is not in your Bitkit contacts, add them.</span>
+          <span className="hidden lg:inline">{ui('scanToAdd')}</span>
+          <span className="lg:hidden">{ui('addContact')}</span>
         </Typography>
         {/* A phone cannot scan its own screen, so mobile hands the same pubky over by deeplink. */}
         <Button
@@ -50,7 +51,7 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
           data-testid="paykit-bitkit-link"
           data-cy="paykit-bitkit-link"
         >
-          <a href={bitkitContactDeeplink(contactPubky)}>Open in Bitkit</a>
+          <a href={bitkitContactDeeplink(contactPubky)}>{ui('openInBitkit')}</a>
         </Button>
         {stalled && (
           <Typography
@@ -60,7 +61,7 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
             data-testid="paykit-awaiting-stalled"
             data-cy="paykit-awaiting-stalled"
           >
-            {PAYKIT_STALL_PROMPT_COPY}
+            {ui('stalled')}
           </Typography>
         )}
       </div>
@@ -70,7 +71,7 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
         overrideDefaults
         type="button"
         onClick={() => void copyToClipboard(contactPubky)}
-        aria-label="Copy seller pubky"
+        aria-label={ui('copySellerPubky')}
         data-testid="paykit-handshake-qr"
         data-cy="paykit-handshake-qr"
         className="group hidden shrink-0 cursor-pointer self-center rounded-md bg-white p-2 lg:block"

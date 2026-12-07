@@ -3667,8 +3667,7 @@
     "checkAgain": "Volver a comprobar",
     "afterYouPayThisPageUpdatesAutomaticallyLetAny": "La página se actualizará cuando pagues. Si tienes un pago pendiente, espera a que termine o resuélvelo en tu billetera antes de volver a hacer el pedido.",
     "yourPaymentWasSeenSoTheItemIsHeld": "Se ha detectado tu pago. El artículo quedará reservado para ti hasta 24 horas mientras el vendedor lo confirma.",
-    "weCouldnTConfirmYourWalletGotThePayment2": "No se ha podido confirmar que tu billetera haya recibido la solicitud de pago. Búscala en Bitkit. Si no aparece, añade al vendedor a tus contactos de Bitkit, cancela esta compra y vuelve a iniciarla.",
-    "makeSureTheSellerIsInYourBitkitContacts": "Para recibir la solicitud, asegúrate de tener al vendedor entre tus contactos de Bitkit.",
+    "weCouldnTConfirmYourWalletGotThePayment2": "No se ha podido confirmar si la solicitud de pago llegó a Bitkit. Revisa Bitkit o cancela esta compra para intentarlo de nuevo.",
     "ifThePaymentWindowEndsTheItemReturnsTo": "Si vence el plazo para pagar, el artículo volverá a estar disponible.",
     "payWithABitkitVersionThatSupportsUsdt": "Paga con una versión de Bitkit compatible con USDT.",
     "ifYourWalletCanTCoverTheAmountPlus": "Si el saldo de tu billetera no cubre el importe y las comisiones de red, elige otro método antes de que venza la reserva.",
@@ -4874,7 +4873,7 @@
     "waitSellerChain": "El pago se confirmó en cadena. Falta que el vendedor confirme que lo ha recibido.",
     "waitSeen": "Pago detectado. Estamos esperando la confirmación. No necesitas hacer nada más.",
     "sent": "Solicitud de pago enviada. Abre Bitkit para aprobarla y pagar.",
-    "walletWait": "Esperando a tu cartera. Abre Bitkit para recibir la solicitud de pago.",
+    "walletWait": "Esperando a Bitkit. Deja Bitkit abierto para recibir la solicitud de pago.",
     "sellerDeadline": "El vendedor tiene hasta {time} para confirmar.",
     "timeLeft": "Tiempo restante: {time}",
     "reserved": "Pendiente de pago · Artículo reservado",
@@ -5266,5 +5265,12 @@
     "webhookFailed": "Pubky no pudo registrar las actualizaciones con {store}. Es posible que no lleguen los cambios de existencias ni los datos de seguimiento de la tienda. Vuelve a instalar la aplicación para intentarlo de nuevo.",
     "problem": "{store} informó de un problema con esta conexión. Vuelve a instalar la aplicación o sustituye las claves.",
     "quarantinedOrders": "{count, plural, one {# pedido requiere tu atención en Pedidos.} other {# pedidos requieren tu atención en Pedidos.}}"
+  },
+  "PaykitSellerContactStep": {
+    "scanToAdd": "Si no tienes al vendedor entre tus contactos de Bitkit, escanea este código para añadirlo.",
+    "addContact": "Si no tienes al vendedor entre tus contactos de Bitkit, añádelo.",
+    "openInBitkit": "Abrir en Bitkit",
+    "copySellerPubky": "Copiar pubky del vendedor",
+    "stalled": "Esta compra sigue pendiente. Revisa Bitkit o cancela esta compra para intentarlo de nuevo."
   }
 }
