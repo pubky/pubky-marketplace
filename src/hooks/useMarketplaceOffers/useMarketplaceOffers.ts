@@ -1,6 +1,6 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import {
@@ -9,7 +9,7 @@ import {
   getCommercePollIntervalMs,
   isTransactionalCommerceMode,
 } from '@/config/commerce';
-import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { readAuthEpoch, subscribeAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -76,8 +76,11 @@ function createEmptyOffersState(scope: OffersScope, isLoading: boolean): ScopedO
   };
 }
 
+const subscribeNoop = () => () => {};
+const getServerAuthEpoch = () => 0;
+
 export function useMarketplaceOffers() {
-  const adapterMode = getCommerceAdapterMode();
+  const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
@@ -85,7 +88,7 @@ export function useMarketplaceOffers() {
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const [authScopeVersion, setAuthScopeVersion] = useState(0);
-  const authEpoch = readAuthEpoch();
+  const authEpoch = useSyncExternalStore(subscribeAuthEpoch, readAuthEpoch, getServerAuthEpoch);
   const enabled = isTransactional && Boolean(currentUserPubky) && !isLoggingOut;
   const currentScope: OffersScope = {
     adapterMode,
@@ -148,20 +151,9 @@ export function useMarketplaceOffers() {
       getCommerceAdapterMode() === adapterMode;
     const bumpScopeVersion = () => setAuthScopeVersion((version) => version + 1);
     authScope.addEventListener('abort', bumpScopeVersion, { once: true });
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_EPOCH_KEY || event.key === null) {
-        bumpScopeVersion();
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', onStorage);
-    }
     const cleanupListeners = () => {
       generationRef.current += 1;
       authScope.removeEventListener('abort', bumpScopeVersion);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('storage', onStorage);
-      }
     };
     activeGuardRef.current = isCurrent;
     activeScopeRef.current = effectScope;

@@ -42,6 +42,7 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
   private modeEpoch = 0;
   private passInFlight = false;
   private modeCheckInFlightEpoch: number | null = null;
+  private lastModeCheckAt = 0;
   private healthRecheckTimer: ReturnType<typeof setTimeout> | null = null;
   private windowFocusHandler: (() => void) | null = null;
   private wasPageVisible = false;
@@ -102,6 +103,7 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
   public stop(): void {
     this.modeEpoch += 1;
     this.paymentConfirmationMode = 'unchecked';
+    this.lastModeCheckAt = 0;
     this.stopHealthWatcher();
     this.unsubscribeSettingSync?.();
     this.unsubscribeSettingSync = null;
@@ -147,13 +149,27 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
     this.passInFlight = true;
     const epoch = this.modeEpoch;
     try {
-      if (this.paymentConfirmationMode === 'unchecked') {
-        const mode = await CommerceController.fetchPaymentConfirmationMode();
-        if (epoch !== this.modeEpoch) return;
-        // Even when the deployment default is `automatic`, earlier orders can
-        // remain frozen in `paymentConfirmation === 'seller'`. Drain any open
-        // seller-confirmed orders before going inactive.
-        this.paymentConfirmationMode = mode === 'seller' ? 'seller' : 'draining';
+      const modeCheckDue =
+        this.paymentConfirmationMode === 'unchecked' ||
+        (this.paymentConfirmationMode === 'seller' &&
+          Date.now() - this.lastModeCheckAt >= SELLER_MODE_RECHECK_INTERVAL_MS);
+      if (modeCheckDue) {
+        try {
+          const mode = await CommerceController.fetchPaymentConfirmationMode();
+          if (epoch !== this.modeEpoch) return;
+          this.lastModeCheckAt = Date.now();
+          // Even when the deployment default is `automatic`, earlier orders can
+          // remain frozen in `paymentConfirmation === 'seller'`. Drain any open
+          // seller-confirmed orders before going inactive.
+          this.paymentConfirmationMode = mode === 'seller' ? 'seller' : 'draining';
+        } catch (error) {
+          if (this.paymentConfirmationMode === 'unchecked') throw error;
+          // Transient /health failure while active in `seller` mode: keep
+          // confirming waiting orders and retry /health on the next bounded
+          // cadence instead of halting confirmations or spamming /health.
+          this.lastModeCheckAt = Date.now();
+          Logger.warn('Failed to recheck payment confirmation mode while active in seller mode', { error });
+        }
       }
       if (epoch !== this.modeEpoch || !CommerceController.hasActiveMarketplaceSession()) return;
       let passSummary: { checkedOrders: boolean; hasRemainingSellerConfirmed: boolean } | undefined;
@@ -186,6 +202,7 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
   private resetModeAndEvaluate(): void {
     this.modeEpoch += 1;
     this.paymentConfirmationMode = 'unchecked';
+    this.lastModeCheckAt = 0;
     this.stopHealthWatcher();
     this.evaluateAndStartPolling();
   }
@@ -268,6 +285,7 @@ export class SellerPaymentConfirmCoordinator extends Coordinator<
       const mode = await CommerceController.fetchPaymentConfirmationMode();
       if (epoch !== this.modeEpoch || !this.canWatchHealthMode()) return;
       if (mode === 'seller') {
+        this.lastModeCheckAt = Date.now();
         this.stopHealthWatcher();
         this.paymentConfirmationMode = 'seller';
         this.evaluateAndStartPolling();

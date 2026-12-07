@@ -1,13 +1,21 @@
 'use client';
 
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   getCommerceAdapterMode,
   getCommercePollIntervalMs,
   isDurableCommerceMode,
   isTransactionalCommerceMode,
 } from '@/config/commerce';
-import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { readAuthEpoch, subscribeAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
@@ -86,6 +94,9 @@ function createEmptyProjectionState(scope: ProjectionScope, isLoading: boolean):
   };
 }
 
+const subscribeNoop = () => () => {};
+const getServerAuthEpoch = () => 0;
+
 /**
  * Polls the listing/inventory projection from whichever transactional backend
  * the mode selects (sandbox or durable transaction service). The projection's
@@ -95,7 +106,7 @@ function createEmptyProjectionState(scope: ProjectionScope, isLoading: boolean):
  * session requirement, which carries its own guidance.
  */
 export function useMarketplaceProjection(sellerPubky: string, listingId: string) {
-  const adapterMode = getCommerceAdapterMode();
+  const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isLoggingOut = useAuthStore((state) => state.isLoggingOut);
@@ -103,7 +114,7 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const [authScopeVersion, setAuthScopeVersion] = useState(0);
-  const authEpoch = readAuthEpoch();
+  const authEpoch = useSyncExternalStore(subscribeAuthEpoch, readAuthEpoch, getServerAuthEpoch);
   const currentScope: ProjectionScope = {
     adapterMode,
     currentUserPubky,
@@ -156,20 +167,9 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
       getCommerceAdapterMode() === adapterMode;
     const bumpScopeVersion = () => setAuthScopeVersion((version) => version + 1);
     authScope.addEventListener('abort', bumpScopeVersion, { once: true });
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_EPOCH_KEY || event.key === null) {
-        bumpScopeVersion();
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', onStorage);
-    }
     const cleanupListeners = () => {
       generationRef.current += 1;
       authScope.removeEventListener('abort', bumpScopeVersion);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('storage', onStorage);
-      }
     };
     syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
     activeGuardRef.current = isCurrent;

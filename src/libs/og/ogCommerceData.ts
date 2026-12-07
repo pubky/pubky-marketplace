@@ -43,7 +43,7 @@ const OG_MEDIA_CACHE_MAX_ENTRIES = 50;
 export const OG_MEDIA_CACHE_MAX_ENTRY_BYTES = 1024 * 1024;
 const OG_MEDIA_CACHE_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
-export interface BoundedTtlCacheOptions {
+interface BoundedTtlCacheOptions {
   maxEntries: number;
   maxTotalBytes: number;
   maxEntryBytes?: number;
@@ -195,7 +195,7 @@ export interface RecordFetchOptions {
   timeoutMs?: number;
 }
 
-export type BoundedTextBody = { text: string } | { overCap: true } | { unreadable: true };
+type BoundedTextBody = { text: string } | { overCap: true } | { unreadable: true };
 
 /**
  * Streams a UTF-8 response body up to `maxBytes`. Fails closed without calling
@@ -592,8 +592,6 @@ function estimateMetadataResultBytes<T>(result: MetadataFetchResult<T>): number 
   if (result.kind !== 'found') return 64;
   return Buffer.byteLength(JSON.stringify(result.record), 'utf8');
 }
-
-export type { OgMediaFetchResult };
 
 /**
  * Fetches marketplace media through the homeserver resolved from the media

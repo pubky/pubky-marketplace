@@ -77,7 +77,7 @@ export type MarketplaceSessionEndedEvent = {
   issuedAt: string;
 };
 
-export type MarketplaceSessionReplacedEvent = {
+type MarketplaceSessionReplacedEvent = {
   previousPubky: string;
   nextPubky: string;
 };

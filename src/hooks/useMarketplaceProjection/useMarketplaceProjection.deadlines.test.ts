@@ -432,6 +432,15 @@ describe('useMarketplaceProjection end-to-end deadlines and fencing', () => {
     expect(calls).toBe(2);
     expect(result.current.isLoading).toBe(false);
     expect(result.current.projection).toMatchObject({ serverRevision: 14 });
+
+    // Manual Retry (refresh) also continues working cleanly under the updated authEpoch.
+    await act(async () => {
+      result.current.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(calls).toBe(3);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.projection).toMatchObject({ serverRevision: 14 });
   });
 
   it('fences an account-only switch (with mode and marketplaceSession constant) from overwriting new account state', async () => {

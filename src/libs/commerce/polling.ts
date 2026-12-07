@@ -42,7 +42,7 @@ export function nextCommercePollDelayMs(
   return Math.max(baseIntervalMs, Math.min(COMMERCE_POLL_MAX_BACKOFF_MS, delay));
 }
 
-export interface CommercePollerOptions {
+interface CommercePollerOptions {
   /** Executes one poll pass and returns how the scheduler should proceed. */
   poll: () => Promise<CommercePollOutcome>;
   /** Base interval (ms) when healthy; re-evaluated after each tick. */

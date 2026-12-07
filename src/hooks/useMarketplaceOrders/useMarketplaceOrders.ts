@@ -8,10 +8,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { type CommerceAdapterMode, getCommerceAdapterMode, isTransactionalCommerceMode } from '@/config/commerce';
 import { REVIEW_PENDING_COPY } from '@/config/commerce-copy';
-import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { readAuthEpoch, subscribeAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { readReviewResultPending } from '@/libs/commerce/attestation';
@@ -144,16 +145,19 @@ const EMPTY_ORDER_LIST: OrderListState = { orders: [], parseErrors: [], error: n
  * `transaction-service` mode a payment can only advance if some other actor
  * (e.g. a test harness) drives it.
  */
+const subscribeNoop = () => () => {};
+const getServerAuthEpoch = () => 0;
+
 export function useMarketplaceOrders() {
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
-  const adapterMode = getCommerceAdapterMode();
+  const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
   const [authScopeVersion, setAuthScopeVersion] = useState(0);
-  const authEpoch = readAuthEpoch();
+  const authEpoch = useSyncExternalStore(subscribeAuthEpoch, readAuthEpoch, getServerAuthEpoch);
   const enabled = isTransactional && Boolean(currentUserPubky) && !isLoggingOut;
   const [scope, setScope] = useState<OrderReadScope>(() =>
     createOrderReadScope(currentUserPubky, isLoggingOut, marketplaceSession, adapterMode, authScopeVersion, authEpoch),
@@ -181,12 +185,7 @@ export function useMarketplaceOrders() {
     setListState(null);
   }
   const activeList =
-    enabled &&
-    scopeMatchesRender &&
-    listState !== null &&
-    listState.scope === scope &&
-    !scope.auth.aborted &&
-    readAuthEpoch() === scope.authEpoch
+    enabled && scopeMatchesRender && listState !== null && listState.scope === scope && !scope.auth.aborted
       ? listState.list
       : null;
   const { orders, parseErrors, error, needsSession } = activeList ?? EMPTY_ORDER_LIST;
@@ -214,19 +213,8 @@ export function useMarketplaceOrders() {
       return;
     }
     scope.auth.addEventListener('abort', bumpScopeVersion, { once: true });
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_EPOCH_KEY || event.key === null) {
-        bumpScopeVersion();
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', onStorage);
-    }
     const cleanupListeners = () => {
       scope.auth.removeEventListener('abort', bumpScopeVersion);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('storage', onStorage);
-      }
     };
     if (!scope.currentUserPubky || scope.isLoggingOut || !isTransactionalCommerceMode(scope.adapterMode)) {
       return cleanupListeners;

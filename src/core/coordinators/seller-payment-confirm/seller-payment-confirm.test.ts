@@ -729,4 +729,175 @@ describe('SellerPaymentConfirmCoordinator', () => {
     await flushPromises();
     expect(pass).toHaveBeenCalledTimes(2);
   });
+
+  it('notices seller -> automatic transition with an empty queue on the bounded recheck cadence, stops order polling, and resumes if seller returns', async () => {
+    const fetchMode = vi
+      .spyOn(CommerceController, 'fetchPaymentConfirmationMode')
+      .mockResolvedValueOnce('seller')
+      .mockResolvedValueOnce('automatic')
+      .mockResolvedValueOnce('automatic')
+      .mockResolvedValue('seller');
+    const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockImplementation(async (options) => {
+      options?.onPassComplete?.({ checkedOrders: true, hasRemainingSellerConfirmed: false });
+      return [];
+    });
+
+    useAuthStore.getState().init({ session: mockSession(), currentUserPubky: 's'.repeat(52), hasProfile: true });
+    const coordinator = SellerPaymentConfirmCoordinator.getInstance();
+    await coordinator.setRoute('/marketplace/orders');
+    await coordinator.start();
+    await flushPromises();
+
+    // t = 0s: initial health check ('seller') + first confirmation pass.
+    expect(fetchMode).toHaveBeenCalledTimes(1);
+    expect(pass).toHaveBeenCalledTimes(1);
+
+    // t = 30s: still within 60s recheck interval -> runs pass #2 with no extra /health call.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(1);
+    expect(pass).toHaveBeenCalledTimes(2);
+
+    // t = 60s: bounded mode recheck sees 'automatic', drains empty queue (pass #3), and stops 30s order polling.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(2);
+    expect(pass).toHaveBeenCalledTimes(3);
+
+    // t = 120s: health watcher rechecks ('automatic'); zero /orders passes run while inactive.
+    await vi.advanceTimersByTimeAsync(SELLER_MODE_RECHECK_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(3);
+    expect(pass).toHaveBeenCalledTimes(3);
+
+    // t = 180s: service switches back to 'seller' -> health watcher detects it and resumes order polling.
+    await vi.advanceTimersByTimeAsync(SELLER_MODE_RECHECK_INTERVAL_MS);
+    await flushPromises();
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(4);
+    expect(pass).toHaveBeenCalledTimes(4);
+
+    // 30s order polling is active again without another immediate health check.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(4);
+    expect(pass).toHaveBeenCalledTimes(5);
+  });
+
+  it('drains queued frozen seller-confirmed orders when an active seller tab sees seller -> automatic, then stops order polling and keeps watching health', async () => {
+    const seller = 's'.repeat(52);
+    const queuedOrder = createOrderFixture('pending_payment', {
+      id: '00000000-0000-4000-8000-000000000961',
+      sellerPubky: seller,
+      paymentMethod: 'paykit',
+      paymentConfirmation: 'seller',
+      paykitRequestState: 'detected',
+    });
+    const queuedReady = {
+      ...queuedOrder,
+      paykitRequestState: 'awaiting_seller_confirmation' as const,
+      paykitObservation: { amountMatched: true, disappeared: false },
+    };
+
+    vi.spyOn(CommerceApplication, 'hasActiveMarketplaceSession').mockReturnValue(true);
+    const fetchMode = vi
+      .spyOn(CommerceController, 'fetchPaymentConfirmationMode')
+      .mockResolvedValueOnce('seller')
+      .mockResolvedValueOnce('automatic')
+      .mockResolvedValueOnce('automatic')
+      .mockResolvedValue('seller');
+    const getOrderList = vi
+      .spyOn(MarketplaceGatewayService, 'getOrderList')
+      .mockResolvedValueOnce({ orders: [queuedOrder], parseErrors: [] }) // t = 0s (seller)
+      .mockResolvedValueOnce({ orders: [queuedOrder], parseErrors: [] }) // t = 30s (seller)
+      .mockResolvedValueOnce({ orders: [queuedOrder], parseErrors: [] }) // t = 60s (switches to draining, still open)
+      .mockResolvedValueOnce({ orders: [queuedReady], parseErrors: [] }) // t = 90s (draining confirms and finishes)
+      .mockResolvedValue({ orders: [], parseErrors: [] });
+    vi.spyOn(MarketplaceGatewayService, 'getOrder').mockResolvedValue(queuedReady);
+    const confirmPaykit = vi
+      .spyOn(MarketplaceGatewayService, 'confirmBitcoinPayment')
+      .mockResolvedValue({ order: null, confirmation: {} as never });
+
+    useAuthStore.getState().init({ session: mockSession(), currentUserPubky: seller, hasProfile: true });
+    const coordinator = SellerPaymentConfirmCoordinator.getInstance();
+    await coordinator.setRoute('/marketplace/orders');
+    await coordinator.start();
+    await flushPromises();
+
+    // t = 0s, 30s: polling in seller mode.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(1);
+    expect(getOrderList).toHaveBeenCalledTimes(2);
+
+    // t = 60s: mode flips to 'automatic' -> transitions to 'draining', sees open order still 'detected', keeps polling.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(2);
+    expect(getOrderList).toHaveBeenCalledTimes(3);
+    expect(confirmPaykit).not.toHaveBeenCalled();
+
+    // t = 90s: queued order reaches awaiting_seller_confirmation -> confirmed, queue drained, transitions to inactive.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(getOrderList).toHaveBeenCalledTimes(4);
+    expect(confirmPaykit).toHaveBeenCalledTimes(1);
+    expect(confirmPaykit).toHaveBeenCalledWith(seller, queuedOrder.id, expect.any(String), false, {
+      signal: expect.any(AbortSignal),
+    });
+
+    // t = 150s: zero /orders polling while inactive; bounded health watcher checks and sees 'automatic'.
+    await vi.advanceTimersByTimeAsync(SELLER_MODE_RECHECK_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(3);
+    expect(getOrderList).toHaveBeenCalledTimes(4);
+
+    // t = 210s: service switches back to 'seller' -> resumes order polling automatically.
+    await vi.advanceTimersByTimeAsync(SELLER_MODE_RECHECK_INTERVAL_MS);
+    await flushPromises();
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(4);
+    expect(getOrderList).toHaveBeenCalledTimes(5);
+  });
+
+  it('keeps confirming orders and backs off health checks on a transient /health failure while active in seller mode', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const fetchMode = vi
+      .spyOn(CommerceController, 'fetchPaymentConfirmationMode')
+      .mockResolvedValueOnce('seller')
+      .mockRejectedValueOnce(new Error('health 503'))
+      .mockResolvedValue('automatic');
+    const pass = vi.spyOn(CommerceController, 'autoConfirmSellerPayments').mockImplementation(async (options) => {
+      options?.onPassComplete?.({ checkedOrders: true, hasRemainingSellerConfirmed: false });
+      return [];
+    });
+
+    useAuthStore.getState().init({ session: mockSession(), currentUserPubky: 's'.repeat(52), hasProfile: true });
+    const coordinator = SellerPaymentConfirmCoordinator.getInstance();
+    await coordinator.setRoute('/marketplace/orders');
+    await coordinator.start();
+    await flushPromises();
+
+    // t = 30s (no health check), t = 60s (health fails transiently; confirmation pass STILL runs!).
+    await vi.advanceTimersByTimeAsync(SELLER_MODE_RECHECK_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(2);
+    expect(pass).toHaveBeenCalledTimes(3);
+
+    // t = 90s: backed off (no immediate health retry on every 30s tick), confirmation pass still runs.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(2);
+    expect(pass).toHaveBeenCalledTimes(4);
+
+    // t = 120s: next bounded recheck succeeds with 'automatic' -> drains and stops order polling.
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(fetchMode).toHaveBeenCalledTimes(3);
+    expect(pass).toHaveBeenCalledTimes(5);
+
+    await vi.advanceTimersByTimeAsync(SELLER_AUTO_CONFIRM_INTERVAL_MS);
+    await flushPromises();
+    expect(pass).toHaveBeenCalledTimes(5);
+  });
 });
