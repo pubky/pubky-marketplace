@@ -1,4 +1,5 @@
 /** Exact Shop copy for exclusive checkout holds (issue #50). */
+import type { BitcoinText } from '@/libs/commerce/bitcoin-buyer-status';
 import { formatDateTime } from '@/libs/utils/dateTime';
 
 export const PAYMENT_WINDOW_ELAPSED_REASON = 'payment window elapsed';
@@ -68,15 +69,15 @@ export const CHECKOUT_HOLD_COPY = {
 } as const;
 
 /** An exact local timestamp including the day. Holds can run 24 hours. */
-export function formatOrderInstant(value: string | null | undefined): string | null {
+export function formatOrderInstant(value: string | null | undefined, locale?: string): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return formatDateTime(date);
+  return formatDateTime(date, { locale });
 }
 
-export function formatHoldDeadline(holdExpiresAt: string | null | undefined): string | null {
-  return formatOrderInstant(holdExpiresAt);
+export function formatHoldDeadline(holdExpiresAt: string | null | undefined, locale?: string): string | null {
+  return formatOrderInstant(holdExpiresAt, locale);
 }
 
 type PayByOrder = {
@@ -143,21 +144,22 @@ export function approveInBitkitDeadline(order: PayByOrder): string | null {
   return new Date(created + (deadline - created) / 2).toISOString();
 }
 
-export function approveInBitkitCopy(order: PayByOrder): string {
-  const deadline = formatOrderInstant(approveInBitkitDeadline(order));
-  return deadline ? `Approve in Bitkit by ${deadline}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
+export function approveInBitkitCopy(order: PayByOrder, t?: BitcoinText, locale?: string): string {
+  const time = formatOrderInstant(approveInBitkitDeadline(order), locale);
+  if (t) return time ? t('approveTimed', { time }) : t('approveSoon');
+  return time ? `Approve in Bitkit by ${time}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
 }
 
-export function holderUnboundCopy(holdExpiresAt: string | null | undefined): string {
-  const deadline = formatHoldDeadline(holdExpiresAt);
-  return deadline ? `The item is held for you until ${deadline}.` : 'The item is held for you once a payment starts.';
+export function holderUnboundCopy(holdExpiresAt: string | null | undefined, t?: BitcoinText, locale?: string): string {
+  const time = formatHoldDeadline(holdExpiresAt, locale);
+  if (t) return time ? t('heldUntil', { time }) : t('heldOnStart');
+  return time ? `The item is held for you until ${time}.` : 'The item is held for you once a payment starts.';
 }
 
-export function holderBoundCopy(holdExpiresAt: string | null | undefined): string {
-  const deadline = formatHoldDeadline(holdExpiresAt);
-  return deadline
-    ? `Pay by ${deadline}. If the window ends, the item restocks.`
-    : 'If the window ends, the item restocks.';
+export function holderBoundCopy(holdExpiresAt: string | null | undefined, t?: BitcoinText, locale?: string): string {
+  const time = formatHoldDeadline(holdExpiresAt, locale);
+  if (t) return time ? t('payRestock', { time }) : t('restock');
+  return time ? `Pay by ${time}. If the window ends, the item restocks.` : 'If the window ends, the item restocks.';
 }
 
 export function isLateCompletionOrder(order: { state: string; cancellationReason?: string | null }): boolean {
@@ -187,7 +189,16 @@ export function refundRequiredSellerCopy(paymentMethod: string | null | undefine
   return CHECKOUT_HOLD_COPY.refundRequiredBitcoinSeller;
 }
 
-export function refundRequiredCopyForRole(isBuyer: boolean, paymentMethod: string | null | undefined): string {
+export function refundRequiredCopyForRole(
+  isBuyer: boolean,
+  paymentMethod: string | null | undefined,
+  t?: BitcoinText,
+): string {
+  if (t) {
+    if (isBuyer) return t('refundBuyer');
+    if (paymentMethod === 'paypal') return t('refundPaypal');
+    return t(paymentMethod === 'usdt' ? 'refundUsdt' : 'refundBitcoin');
+  }
   return isBuyer ? CHECKOUT_HOLD_COPY.refundRequiredBuyer : refundRequiredSellerCopy(paymentMethod);
 }
 

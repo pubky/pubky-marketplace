@@ -92,6 +92,7 @@ const STUDIO_IMPORT =
 // exported for tests
 /** The route handler folders under `src/app`, `/api` included, each with why a store serves it or not. */
 export const STORE_ROUTE_HANDLER_POLICY: Readonly<Record<string, StoreRouteHandlerRow>> = {
+  '/api/language': { policy: BOTH, reason: 'Guests and signed-in users can save a language on this origin.' },
   '/api/build': { policy: BOTH, reason: 'The deployed commit, for release and install checks.' },
   '/api/cli/grant-challenges': { policy: MARKETPLACE_ONLY, reason: CLI_GRANT },
   '/api/cli/grant-challenges/[challengeId]/verify': { policy: MARKETPLACE_ONLY, reason: CLI_GRANT },

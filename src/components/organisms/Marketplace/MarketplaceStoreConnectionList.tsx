@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { KeyRound, LoaderCircle, PackageSearch, Unplug } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { getStoreConnectionCatalogRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -21,14 +22,12 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { useReplaceStoreCredentials } from '@/hooks/useReplaceStoreCredentials/useReplaceStoreCredentials';
 import type { StoreConnectionRow } from '@/hooks/useStoreConnections/useStoreConnections';
 import {
-  CONNECTION_STATE_LABELS,
   type ConnectionState,
   CONNECTOR_PROVIDER_LABELS,
   type ConnectorConnection,
   type VariantMode,
 } from '@/libs/commerce/connectors';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
-import { SHOPIFY_DISCONNECT_DETAIL } from './MarketplaceStoreAccessNotes';
 
 type MarketplaceStoreConnectionListProps = {
   rows: readonly StoreConnectionRow[];
@@ -56,12 +55,12 @@ const CREDENTIAL_LABELS: Readonly<Record<ConnectorConnection['provider'], [strin
   woocommerce: ['Consumer key', 'Consumer secret'],
 };
 
-function formatDate(value: string | null | undefined): string | null {
+function formatDate(value: string | null | undefined, locale: string): string | null {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? null
-    : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
 function ReplaceCredentialsDialog({
@@ -75,6 +74,7 @@ function ReplaceCredentialsDialog({
   onOpenChange: (open: boolean) => void;
   onReplaced: () => void | Promise<void>;
 }) {
+  const ui = useTranslations('MarketplaceStoreConnectionList');
   const replace = useReplaceStoreCredentials(connection, async () => {
     onOpenChange(false);
     await onReplaced();
@@ -91,10 +91,10 @@ function ReplaceCredentialsDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Replace credentials</DialogTitle>
+          <DialogTitle>{ui('replaceCredentials')}</DialogTitle>
           <DialogDescription>
-            Paste the new {firstLabel} and {secondLabel} for {connection.domain}. They are sent securely to Pubky and
-            stored encrypted, and replace the old pair. Pubky never shows them again.
+            {ui('pasteTheNew')} {firstLabel} {ui('and')} {secondLabel} {ui('for')} {connection.domain}
+            {ui('theyAreSentSecurelyToPubkyAndStored')}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -121,11 +121,11 @@ function ReplaceCredentialsDialog({
           />
           <DialogFooter>
             <Button type="button" variant="secondary" className="rounded-full" onClick={() => onOpenChange(false)}>
-              Cancel
+              {ui('cancel')}
             </Button>
             <Button type="submit" className="rounded-full" disabled={replace.isWorking}>
               {replace.isWorking && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-              Replace credentials
+              {ui('replaceCredentials')}
             </Button>
           </DialogFooter>
         </form>
@@ -147,24 +147,27 @@ function DisconnectDialog({
   working: boolean;
   onConfirm: () => Promise<void>;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceStoreConnectionList');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Disconnect {connection.domain}?</DialogTitle>
+          <DialogTitle>
+            {ui('disconnect')} {connection.domain}?
+          </DialogTitle>
           <DialogDescription>
-            Pubky deletes its keys for this store straight away and stops sending orders to it. Your Pubky listings stay
-            as they are, but their stock no longer follows your store. {REVOKE_REMINDER[connection.provider]}
+            {ui('pubkyDeletesItsKeysForThisStoreStraight')} {REVOKE_REMINDER[connection.provider]}
           </DialogDescription>
           {connection.provider === 'shopify' && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="disconnect-dialog-detail">
-              {SHOPIFY_DISCONNECT_DETAIL}
+              {productText('weDeleteYourStoreAccessAndBuyerAddressKey')}
             </Typography>
           )}
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="secondary" className="rounded-full" onClick={() => onOpenChange(false)}>
-            Keep connected
+            {ui('keepConnected')}
           </Button>
           <Button
             type="button"
@@ -174,7 +177,7 @@ function DisconnectDialog({
             onClick={() => void onConfirm()}
           >
             {working && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-            Disconnect
+            {ui('disconnect')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -195,11 +198,14 @@ function ConnectionCard({
   onReplaced: MarketplaceStoreConnectionListProps['onReplaced'];
   onVariantMode: MarketplaceStoreConnectionListProps['onVariantMode'];
 }) {
+  const ui = useTranslations('MarketplaceStoreConnectionList');
+  const locale = useLocale();
+  const healthText = useTranslations('StoreConnectionHealth');
   const { connection, health } = row;
   const [replacing, setReplacing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const store = CONNECTOR_PROVIDER_LABELS[connection.provider];
-  const connectedOn = formatDate(connection.connectedAt);
+  const connectedOn = formatDate(connection.connectedAt, locale);
   const sent = connection.pushes.created;
   const canBrowse = connection.status === 'connected' && health.state !== 'disconnected';
 
@@ -217,12 +223,12 @@ function ConnectionCard({
                 className={STATE_BADGE_CLASSES[health.state]}
                 data-testid="store-connection-state"
               >
-                {CONNECTION_STATE_LABELS[health.state]}
+                {healthText(health.state)}
               </Badge>
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
               {store}
-              {connectedOn ? `, connected ${connectedOn}` : ''}
+              {connectedOn ? ui('connectedConnectedon', { connectedOn }) : ''}
             </Typography>
           </div>
         </div>
@@ -230,8 +236,8 @@ function ConnectionCard({
         {health.state === 'needs_attention' && (
           <ul className="grid gap-1 text-sm" data-testid="store-connection-reasons">
             {health.reasons.map((reason) => (
-              <li key={reason} className="text-destructive">
-                {reason}
+              <li key={reason.code} className="text-destructive">
+                {healthText(reason.code, reason.values)}
               </li>
             ))}
           </ul>
@@ -239,22 +245,22 @@ function ConnectionCard({
 
         {health.state === 'connecting' && (
           <Typography as="p" className="text-sm text-muted-foreground">
-            This connection is not finished. Use the guide below to complete it.
+            {ui('thisConnectionIsNotFinishedUseTheGuide')}
           </Typography>
         )}
 
         {health.state === 'disconnected' && (
           <Typography as="p" className="text-sm text-muted-foreground" data-testid="store-connection-disconnected">
-            Disconnected. Pubky deleted its keys for this store. {REVOKE_REMINDER[connection.provider]}
+            {ui('disconnectedPubkyDeletedItsKeysForThisStore')} {REVOKE_REMINDER[connection.provider]}
           </Typography>
         )}
 
         {(health.state === 'connected' || health.state === 'needs_attention') && (
           <Typography as="p" className="text-sm text-muted-foreground" data-testid="store-connection-counts">
-            {connection.mappingCount} {connection.mappingCount === 1 ? 'product' : 'products'} linked, {sent}{' '}
-            {sent === 1 ? 'order' : 'orders'} sent to your store
+            {connection.mappingCount} {connection.mappingCount === 1 ? ui('product') : ui('products')} {ui('linked')}{' '}
+            {sent} {sent === 1 ? ui('order') : ui('orders')} {ui('sentToYourStore')}
             {connection.pushes.pending + connection.pushes.sending > 0
-              ? `, ${connection.pushes.pending + connection.pushes.sending} on the way`
+              ? ui('value1OnTheWay', { value1: String(connection.pushes.pending + connection.pushes.sending) })
               : ''}
             .
           </Typography>
@@ -267,12 +273,10 @@ function ConnectionCard({
           >
             <div className="grid gap-1">
               <Typography as="label" htmlFor={`variant-mode-${connection.id}`} className="text-sm font-semibold">
-                One listing per size or variant
+                {ui('oneListingPerSizeOrVariant')}
               </Typography>
               <Typography as="p" className="text-xs text-muted-foreground">
-                Off: a product&apos;s sizes and variants stay together as one Pubky listing. On: every size or variant
-                of your store becomes its own Pubky listing, and stock follows each one. It applies to products you
-                publish from now on.
+                {ui('offAProductSSizesAndVariantsStay')}
               </Typography>
             </div>
             <Switch
@@ -280,7 +284,7 @@ function ConnectionCard({
               checked={connection.variantMode === 'split'}
               disabled={working}
               onCheckedChange={(checked) => void onVariantMode(connection, checked ? 'split' : 'native')}
-              aria-label="One listing per size or variant"
+              aria-label={ui('oneListingPerSizeOrVariant')}
             />
           </div>
         )}
@@ -291,7 +295,7 @@ function ConnectionCard({
               <Button asChild size="sm" className="rounded-full">
                 <Link href={getStoreConnectionCatalogRoute(connection.id)} overrideDefaults>
                   <PackageSearch className="size-4" aria-hidden="true" />
-                  Choose products
+                  {ui('chooseProducts')}
                 </Link>
               </Button>
             )}
@@ -303,7 +307,7 @@ function ConnectionCard({
               onClick={() => setReplacing(true)}
             >
               <KeyRound className="size-4" aria-hidden="true" />
-              Replace credentials
+              {ui('replaceCredentials')}
             </Button>
             <Button
               type="button"
@@ -314,7 +318,7 @@ function ConnectionCard({
               onClick={() => setDisconnecting(true)}
             >
               <Unplug className="size-4" aria-hidden="true" />
-              Disconnect
+              {ui('disconnect')}
             </Button>
           </div>
         )}

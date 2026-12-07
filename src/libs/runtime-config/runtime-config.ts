@@ -17,8 +17,8 @@ import {
 /**
  * Server-injected synchronous runtime config.
  *
- * - Server: reads non-inlined `PUBKY_RUNTIME_*` env when the root layout renders (at build for
- *   routes Vercel prerenders, per request everywhere else), validates, and memoizes.
+ * - Server: reads non-inlined `PUBKY_RUNTIME_*` env when the localized root layout renders each
+ *   request, validates, and memoizes.
  *   The same memoized object is serialized into the HTML (see `serializeRuntimeConfig`).
  * - Client: reads the injected `window.__PUBKY_CONFIG__`, validates, and memoizes.
  * - dev/test: reads the same `PUBKY_RUNTIME_*` names leniently (honoring `.env.local` /

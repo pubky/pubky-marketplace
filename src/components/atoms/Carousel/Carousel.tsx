@@ -3,6 +3,7 @@
 import * as React from 'react';
 import useEmblaCarousel, { type UseEmblaCarouselType } from 'embla-carousel-react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/libs/utils/utils';
 import { Button } from '../Button/Button';
 
@@ -48,6 +49,7 @@ function Carousel({
   children,
   ...props
 }: React.ComponentProps<'div'> & CarouselProps) {
+  const ui = useTranslations('Carousel');
   const [carouselRef, api] = useEmblaCarousel(
     {
       ...opts,
@@ -119,7 +121,7 @@ function Carousel({
         onKeyDownCapture={handleKeyDown}
         className={cn('relative outline-none', className)}
         role="region"
-        aria-roledescription="carousel"
+        aria-roledescription={ui('carousel')}
         data-slot="carousel"
         tabIndex={0}
         {...props}
@@ -141,12 +143,13 @@ function CarouselContent({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 function CarouselItem({ className, ...props }: React.ComponentProps<'div'>) {
+  const ui = useTranslations('Carousel');
   const { orientation } = useCarousel();
 
   return (
     <div
       role="group"
-      aria-roledescription="slide"
+      aria-roledescription={ui('slide')}
       data-slot="carousel-item"
       className={cn('min-w-0 shrink-0 grow-0 basis-full', orientation === 'horizontal' ? 'pl-4' : 'pt-4', className)}
       {...props}
@@ -160,6 +163,7 @@ function CarouselPrevious({
   size = 'icon',
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const ui = useTranslations('Carousel');
   const { orientation, scrollPrev, canScrollPrev } = useCarousel();
 
   return (
@@ -179,7 +183,7 @@ function CarouselPrevious({
       {...props}
     >
       <ArrowLeft />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">{ui('previousSlide')}</span>
     </Button>
   );
 }
@@ -190,6 +194,7 @@ function CarouselNext({
   size = 'icon',
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const ui = useTranslations('Carousel');
   const { orientation, scrollNext, canScrollNext } = useCarousel();
 
   return (
@@ -209,7 +214,7 @@ function CarouselNext({
       {...props}
     >
       <ArrowRight />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">{ui('nextSlide')}</span>
     </Button>
   );
 }

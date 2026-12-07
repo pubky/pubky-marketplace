@@ -1,3 +1,4 @@
+import createNextIntlPlugin from 'next-intl/plugin';
 import type { NextConfig } from 'next';
 import withSerwistInit from '@serwist/next';
 import { withSentryConfig } from '@sentry/nextjs';
@@ -141,7 +142,7 @@ const withSerwist = withSerwistInit({
   exclude: SW_PRECACHE_EXCLUDE,
 });
 
-const composedConfig = withSerwist(nextConfig);
+const composedConfig = withSerwist(createNextIntlPlugin()(nextConfig));
 
 export default withSentryConfig(composedConfig, {
   silent: !process.env.CI,

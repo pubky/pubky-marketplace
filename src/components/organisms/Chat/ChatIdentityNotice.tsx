@@ -1,6 +1,7 @@
 'use client';
 
 import { KeyRound, LogOut } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useSignOut } from '@/hooks/useSignOut/useSignOut';
@@ -17,6 +18,7 @@ export function ChatIdentityNotice({
   identityState: ChatStore['identityState'];
   onRetry: () => void | Promise<void>;
 }) {
+  const ui = useTranslations('ChatIdentityNotice');
   const { handleSignOut, isLoading: isSigningOut } = useSignOut();
   if (identityState === 'ready' || identityState === 'unknown') return null;
   const needsReauth = identityState === 'needs_reauth';
@@ -29,9 +31,7 @@ export function ChatIdentityNotice({
       <div className="flex items-start gap-3">
         <KeyRound className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <Typography as="p" size="sm" className="text-muted-foreground">
-          {needsReauth
-            ? 'Messages need a newer sign-in approval. Sign out and sign in again to turn them on.'
-            : 'Messages could not be set up. Check your connection and try again.'}
+          {needsReauth ? ui('messagesNeedANewerSignInApprovalSign') : ui('messagesCouldNotBeSetUpCheckYour')}
         </Typography>
       </div>
       {needsReauth ? (
@@ -44,11 +44,11 @@ export function ChatIdentityNotice({
           onClick={() => void handleSignOut()}
         >
           <LogOut className="size-4" aria-hidden="true" />
-          {isSigningOut ? 'Signing out...' : 'Sign out'}
+          {isSigningOut ? ui('signingOut') : ui('signOut')}
         </Button>
       ) : (
         <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={() => void onRetry()}>
-          Try again
+          {ui('tryAgain')}
         </Button>
       )}
     </div>

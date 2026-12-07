@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   buyerCheckoutStateLabel,
   extractCheckoutOrderIds,
@@ -32,11 +33,15 @@ const SELLER = 's'.repeat(52);
 
 describe('checkout-phase', () => {
   it('names the state of an order no Orders section lists', () => {
-    expect(unlistedOrderStateLabel({ state: 'cancelled', receiptId: null })).toBe('Cancelled before payment');
-    expect(unlistedOrderStateLabel({ state: 'cancelled' })).toBe('Cancelled before payment');
-    expect(unlistedOrderStateLabel({ state: 'cancelled', receiptId: 'receipt-1' })).toBe('Cancelled');
-    expect(unlistedOrderStateLabel({ state: 'pending_payment' })).toBe('Awaiting payment');
-    expect(unlistedOrderStateLabel({ state: 'return_requested' })).toBe('Return requested');
+    expect(unlistedOrderStateLabel(englishCommerceFlow, { state: 'cancelled', receiptId: null })).toBe(
+      'Cancelled before payment',
+    );
+    expect(unlistedOrderStateLabel(englishCommerceFlow, { state: 'cancelled' })).toBe('Cancelled before payment');
+    expect(unlistedOrderStateLabel(englishCommerceFlow, { state: 'cancelled', receiptId: 'receipt-1' })).toBe(
+      'Cancelled',
+    );
+    expect(unlistedOrderStateLabel(englishCommerceFlow, { state: 'pending_payment' })).toBe('Awaiting payment');
+    expect(unlistedOrderStateLabel(englishCommerceFlow, { state: 'return_requested' })).toBe('Return requested');
   });
 
   it('builds the checkout route without minting a second id', () => {
@@ -189,9 +194,11 @@ describe('checkout-phase', () => {
     expect(formatRemainingHMmSs('2026-09-28T12:00:00.000Z', Date.parse('2026-09-28T11:00:00.000Z'))).toBe('1:00:00');
     expect(formatRemainingHMmSs('2026-09-29T10:53:06.000Z', Date.parse('2026-09-28T11:00:00.000Z'))).toBe('23:53:06');
     expect(formatRemainingHMmSs('2026-09-28T10:00:00.000Z', Date.parse('2026-09-28T11:00:00.000Z'))).toBe('0:00:00');
-    expect(sellerReservationCopy('2026-10-02T09:10:00.000Z')).toBe(`Held for a buyer · restocks 2 Oct 2026, 09:10`);
-    expect(sellerReservationCopy(null)).toBe('Held for a buyer.');
-    expect(sellerReservationCopy('not a date')).toBe('Held for a buyer.');
+    expect(sellerReservationCopy(englishCommerceFlow, '2026-10-02T09:10:00.000Z')).toBe(
+      `Held for a buyer · restocks Oct 2, 2026, 9:10 AM`,
+    );
+    expect(sellerReservationCopy(englishCommerceFlow, null)).toBe('Held for a buyer.');
+    expect(sellerReservationCopy(englishCommerceFlow, 'not a date')).toBe('Held for a buyer.');
   });
 
   it('reads order ids from the checkout command passthrough', () => {

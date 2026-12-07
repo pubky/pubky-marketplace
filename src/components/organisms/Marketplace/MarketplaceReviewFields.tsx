@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Controller, type UseFormReturn, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -22,6 +23,7 @@ export function MarketplaceReviewFields({
   showSellerRatings: boolean;
   sellerRatingsNote?: string;
 }) {
+  const ui = useTranslations('MarketplaceReviewFields');
   const { control } = form;
   const items = useWatch({ control, name: 'reviewItems' });
   const sellerShipping = useWatch({ control, name: 'sellerShipping' });
@@ -37,14 +39,14 @@ export function MarketplaceReviewFields({
           data-testid="review-item"
         >
           <legend className="px-1 text-sm font-medium text-foreground">
-            {showItemTitles ? item.title : 'Rate this item'}
+            {showItemTitles ? item.title : ui('rateThisItem')}
           </legend>
           <Controller
             name={`reviewItems.${index}.rating`}
             control={control}
             render={({ field, fieldState }) => (
               <MarketplaceStarRatingInput
-                label={`Rating for ${item.title}`}
+                label={ui('ratingForTitle', { title: String(item.title) })}
                 value={field.value}
                 onChange={field.onChange}
                 error={fieldState.error?.message}
@@ -54,19 +56,19 @@ export function MarketplaceReviewFields({
           <ControlledTextareaField
             name={`reviewItems.${index}.text`}
             control={control}
-            label={`Review of ${item.title} (optional)`}
+            label={ui('reviewOfTitleOptional', { title: String(item.title) })}
             rows={3}
           />
         </fieldset>
       ))}
       {showSellerRatings ? (
         <fieldset className="grid gap-3 rounded-lg border border-border/70 p-3" data-testid="review-seller-ratings">
-          <legend className="px-1 text-sm font-medium text-foreground">How was the seller? (optional)</legend>
+          <legend className="px-1 text-sm font-medium text-foreground">{ui('howWasTheSellerOptional')}</legend>
           <Controller
             name="sellerShipping"
             control={control}
             render={({ field }) => (
-              <MarketplaceStarRatingInput label="Shipping" value={field.value} onChange={field.onChange} />
+              <MarketplaceStarRatingInput label={ui('shipping')} value={field.value} onChange={field.onChange} />
             )}
           />
           <Controller
@@ -74,7 +76,7 @@ export function MarketplaceReviewFields({
             control={control}
             render={({ field, fieldState }) => (
               <MarketplaceStarRatingInput
-                label="Communication"
+                label={ui('communication')}
                 value={field.value}
                 onChange={field.onChange}
                 error={fieldState.error?.message}
@@ -93,7 +95,7 @@ export function MarketplaceReviewFields({
                 form.clearErrors('sellerCommunication');
               }}
             >
-              Clear seller ratings
+              {ui('clearSellerRatings')}
             </Button>
           )}
         </fieldset>

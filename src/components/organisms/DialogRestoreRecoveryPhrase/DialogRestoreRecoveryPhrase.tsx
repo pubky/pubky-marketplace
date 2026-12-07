@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { AlertCircle, FileText, Loader2, RotateCcw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import {
@@ -24,6 +25,7 @@ interface DialogRestoreRecoveryPhraseProps {
   onRestore?: () => void;
 }
 export function DialogRestoreRecoveryPhrase({ onRestore }: DialogRestoreRecoveryPhraseProps) {
+  const ui = useTranslations('DialogRestoreRecoveryPhrase');
   const [userWords, setUserWords] = useState<string[]>(Array(12).fill(''));
   const [isRestoring, setIsRestoring] = useState(false);
   const [errors, setErrors] = useState<boolean[]>(Array(12).fill(false));
@@ -55,7 +57,7 @@ export function DialogRestoreRecoveryPhrase({ onRestore }: DialogRestoreRecovery
         variant: 'error',
         description: isWrongEnvironmentHomeserverError(error)
           ? getWrongEnvironmentHomeserverMessage()
-          : 'Could not sign in. Try again.',
+          : ui('couldNotSignInTryAgain'),
       });
       setIsRestoring(false);
     }
@@ -77,7 +79,7 @@ export function DialogRestoreRecoveryPhrase({ onRestore }: DialogRestoreRecovery
           className="w-full rounded-full sm:w-auto md:flex-none"
         >
           <FileText className="mr-2 h-4 w-4" />
-          {'Use recovery phrase'}
+          {ui('useRecoveryPhrase')}
         </Button>
       </DialogTrigger>
       <DialogContent className="gap-6 p-8" hiddenTitle={'Restore with recovery phrase'}>
@@ -114,6 +116,7 @@ function RestoreForm({
   onTouchedChange: (touched: boolean[]) => void;
   onRestore: () => void;
 }) {
+  const ui = useTranslations('DialogRestoreRecoveryPhrase');
   const handleWordChange = useCallback(
     (index: number, value: string) => {
       // Check if the value contains multiple words (e.g. pasted from clipboard or inserted from Android keyboard suggestions)
@@ -190,9 +193,9 @@ function RestoreForm({
   return (
     <>
       <DialogHeader className="space-y-1.5 pr-6">
-        <DialogTitle className="text-2xl font-bold sm:text-[24px]">{'Restore with recovery phrase'}</DialogTitle>
+        <DialogTitle className="text-2xl font-bold sm:text-[24px]">{ui('restoreWithRecoveryPhrase')}</DialogTitle>
         <DialogDescription className="text-sm text-muted-foreground">
-          {'Use your 12 words (recovery phrase) to restore your account and sign in.'}
+          {ui('useYour12WordsRecoveryPhraseToRestore')}
         </DialogDescription>
       </DialogHeader>
 
@@ -222,10 +225,10 @@ function RestoreForm({
           <Container className="rounded-lg border border-red-500/20 bg-red-500/10 p-4">
             <div className="flex items-center gap-2 text-error-foreground">
               <AlertCircle className="h-4 w-4" />
-              <span className="text-sm font-medium">{'Invalid words detected'}</span>
+              <span className="text-sm font-medium">{ui('invalidWordsDetected')}</span>
             </div>
             <p className="mt-1 text-sm text-red-500/80 [.light_&]:text-error-foreground">
-              {'Please check that all words are valid and contain only lowercase letters.'}
+              {ui('pleaseCheckThatAllWordsAreValidAnd')}
             </p>
           </Container>
         )}
@@ -234,7 +237,7 @@ function RestoreForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button variant="outline" size="lg" className="order-2 sm:order-1">
-            {'Cancel'}
+            {ui('cancel')}
           </Button>
         </DialogClose>
         <Button
@@ -247,12 +250,12 @@ function RestoreForm({
           {isRestoring ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              {'Restoring...'}
+              {ui('restoring')}
             </>
           ) : (
             <>
               <RotateCcw className="mr-2 h-4 w-4 rotate-180" />
-              {'Restore'}
+              {ui('restore')}
             </>
           )}
         </Button>

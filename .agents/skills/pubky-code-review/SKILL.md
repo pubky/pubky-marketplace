@@ -75,8 +75,7 @@ Record each applicable item for the report and PR template:
   order transitions, runtime configuration, service-worker output, network/error
   boundaries, generated files and CI workflows. Report the affected invariant
   and the checks that address it.
-- **Copy/i18n:** reintroducing removed translation infrastructure or a parallel
-  message registry; verify against the current copy convention.
+- **Localization:** Keep user-facing product copy in the next-intl catalogs. Use the same message keys and interpolation arguments in every supported language. Preserve user-authored content.
 - **Browser coverage:** affected Cypress specs, synthetic launch-critical flows,
   chat E2E or live release proof. Distinguish fixture tests from live service proof.
 - **Documentation/changelog:** changes to a convention or API need updated docs;

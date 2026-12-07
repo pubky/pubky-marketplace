@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, SlidersHorizontal } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { readMarketplaceListingComposerReturnTo } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -37,6 +38,7 @@ function ownViewLooksBuyerPayable(config: SellerPaymentConfigOwnView): boolean {
 }
 
 export function MarketplacePaymentSettings() {
+  const ui = useTranslations('MarketplacePaymentSettings');
   const router = useRouter();
   const searchParams = useSearchParams();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -93,24 +95,24 @@ export function MarketplacePaymentSettings() {
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Payment settings
+              {ui('paymentSettings')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
-              Manage your payment methods and preferences.
+              {ui('manageYourPaymentMethodsAndPreferences')}
             </Typography>
           </div>
           {returnPath && (
             <div data-testid="listing-composer-return" className="shrink-0">
               {canContinue ? (
                 <Button onClick={resumeComposer}>
-                  Continue listing
+                  {ui('continueListing')}
                   <ArrowRight className="size-4" />
                 </Button>
               ) : (
                 <Button asChild variant="secondary" className="w-fit">
                   <Link href={returnPath} overrideDefaults>
                     <ArrowLeft className="size-4" />
-                    Back to listing
+                    {ui('backToListing')}
                   </Link>
                 </Button>
               )}
@@ -127,10 +129,10 @@ export function MarketplacePaymentSettings() {
             <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3">
               <SlidersHorizontal className="size-6 shrink-0 text-brand" />
               <Heading level={2} size="md">
-                Display preferences
+                {ui('displayPreferences')}
               </Heading>
               <Typography as="p" className="col-start-2 text-sm text-muted-foreground">
-                Saved on this device.
+                {ui('savedOnThisDevice')}
               </Typography>
             </div>
 
@@ -138,17 +140,17 @@ export function MarketplacePaymentSettings() {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <Typography as="label" htmlFor="marketplace-fx-estimate" className="block text-sm font-semibold">
-                    Approximate price conversions
+                    {ui('approximatePriceConversions')}
                   </Typography>
                   <Typography as="p" className="text-sm text-muted-foreground">
-                    Show estimated conversions. Your payment currency stays the same.
+                    {ui('showEstimatedConversionsYourPaymentCurrencyStaysThe')}
                   </Typography>
                 </div>
                 <Switch
                   id="marketplace-fx-estimate"
                   checked={showFxEstimate}
                   onCheckedChange={setShowFxEstimate}
-                  aria-label="Show approximate price conversions"
+                  aria-label={ui('showApproximatePriceConversions')}
                 />
               </div>
 
@@ -159,10 +161,10 @@ export function MarketplacePaymentSettings() {
                     htmlFor="marketplace-measurement-system"
                     className="block text-sm font-semibold"
                   >
-                    Measurement system
+                    {ui('measurementSystem')}
                   </Typography>
                   <Typography as="p" className="text-sm text-muted-foreground">
-                    Units for package size and weight.
+                    {ui('unitsForPackageSizeAndWeight')}
                   </Typography>
                 </div>
                 <Select
@@ -175,14 +177,14 @@ export function MarketplacePaymentSettings() {
                     theme="secondary"
                     id="marketplace-measurement-system"
                     className="w-full shrink-0 sm:w-56"
-                    aria-label="Measurement system"
+                    aria-label={ui('measurementSystem')}
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="auto">Automatic</SelectItem>
-                    <SelectItem value="metric">Metric (cm, g)</SelectItem>
-                    <SelectItem value="imperial">Imperial (in, oz)</SelectItem>
+                    <SelectItem value="auto">{ui('automatic')}</SelectItem>
+                    <SelectItem value="metric">{ui('metricCmG')}</SelectItem>
+                    <SelectItem value="imperial">{ui('imperialInOz')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

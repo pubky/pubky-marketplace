@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildMarketplaceCatalogItems,
@@ -11,6 +12,7 @@ import type { CommerceReputationBucket } from '@/models/commerce/commerce.schema
 import { createCommerceCatalogEntryFixture } from '@/test/fixtures/commerce/commerce';
 import { toCommerceListingModel } from '@/test/fixtures/commerce/listing-models';
 import { TEST_TRUSTED_ATTESTOR } from '@/test/fixtures/commerce/trusted-attestors';
+import portuguese from '../../../../messages/pt-BR.json';
 import { MarketplaceListingCard } from './MarketplaceListingCard';
 
 function trustBucket(overrides: Partial<CommerceReputationBucket> = {}): CommerceReputationBucket {
@@ -246,6 +248,29 @@ describe('MarketplaceListingCard', () => {
     render(<MarketplaceListingCard listing={catalogItem()} layout="list" />);
 
     expect(screen.getByTestId('card')).toHaveClass('flex-row');
+  });
+
+  it('uses the selected locale for both the auction price and the Buy now price', async () => {
+    const actual = await vi.importActual<typeof import('next-intl')>('next-intl');
+    const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    const locale = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+    try {
+      const listing = catalogItem(2);
+      expect(listing.auction).toBeDefined();
+      if (!listing.auction) return;
+      listing.auction = { ...listing.auction, buyNowPrice: { currency: 'BTC', exponent: 8, amountMinor: 150000 } };
+      liveBid.bid = { currentPrice: { currency: 'BTC', exponent: 8, amountMinor: 100000 }, bidCount: 2 };
+      render(
+        <intl.NextIntlClientProvider locale="pt-BR" messages={portuguese} timeZone="UTC">
+          <MarketplaceListingCard listing={listing} />
+        </intl.NextIntlClientProvider>,
+      );
+      expect(screen.getByText('₿100.000')).toBeInTheDocument();
+      expect(screen.getByText('Comprar agora ₿150.000')).toBeInTheDocument();
+    } finally {
+      translations.mockRestore();
+      locale.mockRestore();
+    }
   });
 
   it('shows the live current bid and bid count once the transaction service answered with bids', () => {

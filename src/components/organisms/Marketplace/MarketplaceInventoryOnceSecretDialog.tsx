@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
 import { Input } from '@/atoms/Input/Input';
@@ -20,6 +21,7 @@ export function MarketplaceInventoryOnceSecretDialog({
   message?: string;
   onClose: () => void;
 }) {
+  const ui = useTranslations('MarketplaceInventoryOnceSecretDialog');
   const [copied, setCopied] = useState(false);
 
   return (
@@ -35,12 +37,19 @@ export function MarketplaceInventoryOnceSecretDialog({
         data-testid="inventory-once-secret"
       >
         <DialogHeader>
-          <DialogTitle>Webhook secret</DialogTitle>
+          <DialogTitle>{ui('webhookSecret')}</DialogTitle>
         </DialogHeader>
         <Typography as="p" className="text-sm text-muted-foreground">
           {message}
         </Typography>
-        <Input theme="dashed" type="password" readOnly value={secret} aria-label="Webhook secret" autoComplete="off" />
+        <Input
+          theme="dashed"
+          type="password"
+          readOnly
+          value={secret}
+          aria-label={ui('webhookSecret')}
+          autoComplete="off"
+        />
         <DialogFooter>
           <Button
             variant="secondary"
@@ -50,10 +59,10 @@ export function MarketplaceInventoryOnceSecretDialog({
               setCopied(true);
             }}
           >
-            {copied ? 'Copied' : 'Copy secret'}
+            {copied ? ui('copied') : ui('copySecret')}
           </Button>
           <Button className="rounded-full" onClick={onClose}>
-            Done
+            {ui('done')}
           </Button>
         </DialogFooter>
       </DialogContent>

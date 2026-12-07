@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
@@ -91,6 +92,7 @@ export function groupMarketplaceCartItems(items: MarketplaceCartItem[]): Marketp
 }
 
 export function useMarketplaceCart() {
+  const ui = useTranslations('useMarketplaceCart');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const { requireAuth } = useRequireAuth();
   const router = useRouter();
@@ -137,21 +139,21 @@ export function useMarketplaceCart() {
   const add = async (listingId: string, variantId: string, quantity = 1) => {
     const mutation = requireAuth(async () => {
       if (currentUserPubky && listingId.startsWith(`${currentUserPubky}:`)) {
-        toast({ variant: 'error', description: 'You cannot buy your own listing' });
+        toast({ variant: 'error', description: ui('youCannotBuyYourOwnListing') });
         return;
       }
       try {
         await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
         toast({
-          title: 'Added to cart',
+          title: ui('addedToCart'),
           action: {
-            label: 'View cart',
-            altText: 'View cart',
+            label: ui('viewCart'),
+            altText: ui('viewCart'),
             onClick: () => router.push(MARKETPLACE_ROUTES.CART),
           },
         });
       } catch {
-        toast({ variant: 'error', description: 'Could not add this item to the cart.' });
+        toast({ variant: 'error', description: ui('couldNotAddThisItemToTheCart') });
       }
     });
     await mutation;
@@ -172,7 +174,7 @@ export function useMarketplaceCart() {
       await CommerceController.commitUpsertAwardCartItem(listingId, variantId, quantity, awardId, offerRevision);
       return true;
     } catch {
-      toast({ variant: 'error', description: 'Could not start checkout for this offer.' });
+      toast({ variant: 'error', description: ui('couldNotStartCheckoutForThisOffer') });
       return false;
     }
   };
@@ -184,7 +186,7 @@ export function useMarketplaceCart() {
     try {
       await CommerceController.commitDeleteCartItem(listingId, variantId, awardId);
     } catch {
-      toast({ variant: 'error', description: 'Could not remove this item.' });
+      toast({ variant: 'error', description: ui('couldNotRemoveThisItem') });
       return;
     }
     if (!showUndo || !removedItem || useAuthStore.getState().currentUserPubky !== currentUserPubky) return;
@@ -210,16 +212,16 @@ export function useMarketplaceCart() {
           await CommerceController.commitUpsertCartItem(listingId, variantId, removedItem.quantity);
         }
       } catch {
-        toast({ variant: 'error', description: 'Could not restore this item. Please add it again.' });
+        toast({ variant: 'error', description: ui('couldNotRestoreThisItemPleaseAddIt') });
       }
     };
 
     toast({
-      title: 'Item removed',
+      title: ui('itemRemoved'),
       durationMs: 5_000,
       action: {
-        label: 'Undo',
-        altText: `Restore ${removedItem.listing.record.title} to cart`,
+        label: ui('undo'),
+        altText: ui('restoreTitleToCart', { title: String(removedItem.listing.record.title) }),
         onClick: () => void undo(),
       },
     });

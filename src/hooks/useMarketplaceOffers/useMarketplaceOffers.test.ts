@@ -1,4 +1,6 @@
+import { createElement } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { AppError } from '@/libs/error/error';
@@ -8,6 +10,8 @@ import { toast } from '@/molecules/Toaster/toast';
 import type { MarketplaceOffer } from '@/services/marketplace/marketplace';
 import { parseContractFaithfulOffer } from '@/test/fixtures/commerce/offer-award';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import english from '../../../messages/en-US.json';
+import spanish from '../../../messages/es.json';
 import { useMarketplaceOffers } from './useMarketplaceOffers';
 
 setupFixedDateLocale();
@@ -102,15 +106,59 @@ describe('useMarketplaceOffers', () => {
       await acceptAndReload([accepted]);
 
       expect(toast).toHaveBeenCalledWith({
-        title: "Offer accepted. The buyer's checkout window closes 15 Sept 2026, 09:58.",
+        title: "Offer accepted. The buyer's checkout window closes Sep 15, 2026, 9:58 AM.",
       });
+    });
+
+    it('uses the current language when an accepted offer refresh settles and when no deadline is available', async () => {
+      const actual = await vi.importActual<typeof intl>('next-intl');
+      const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+      const selected = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+      let language: 'en-US' | 'es' = 'en-US';
+      function Wrapper(props: { children: React.ReactNode }) {
+        return createElement(actual.NextIntlClientProvider, {
+          ...props,
+          locale: language,
+          messages: language === 'es' ? spanish : english,
+          timeZone: 'UTC',
+        });
+      }
+      try {
+        const refresh = Promise.withResolvers<MarketplaceOffer[]>();
+        vi.mocked(CommerceController.getMarketplaceOffers)
+          .mockResolvedValueOnce([pending])
+          .mockReturnValueOnce(refresh.promise);
+        const { result, rerender } = renderHook(() => useMarketplaceOffers(), { wrapper: Wrapper });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        const acting = result.current.act(pending, 'offer.accept');
+        await waitFor(() => expect(CommerceController.getMarketplaceOffers).toHaveBeenCalledTimes(2));
+        language = 'es';
+        rerender();
+        await act(async () => {
+          refresh.resolve([accepted]);
+          await acting;
+        });
+        const date = new Date(accepted.award!.convertBy).toLocaleString('es', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        });
+        expect(toast).toHaveBeenLastCalledWith({
+          title: `Oferta aceptada. El comprador tiene hasta el ${date} para completar la compra.`,
+        });
+        vi.mocked(CommerceController.getMarketplaceOffers).mockResolvedValue([pending]);
+        await act(() => result.current.act(pending, 'offer.accept'));
+        expect(toast).toHaveBeenLastCalledWith({ title: 'Oferta aceptada.' });
+      } finally {
+        translations.mockRestore();
+        selected.mockRestore();
+      }
     });
 
     it('follows a longer window instead of a fixed one', async () => {
       await acceptAndReload([{ ...accepted, award: { ...accepted.award!, convertBy: '2026-09-15T10:28:42.884Z' } }]);
 
       expect(toast).toHaveBeenCalledWith({
-        title: "Offer accepted. The buyer's checkout window closes 15 Sept 2026, 10:28.",
+        title: "Offer accepted. The buyer's checkout window closes Sep 15, 2026, 10:28 AM.",
       });
     });
 

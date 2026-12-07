@@ -1,16 +1,11 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { CommerceAvailability } from '@/libs/commerce/commerce-availability';
-import {
-  COMMERCE_BLOCKED_INFO_LABEL,
-  SELLING_MOVED_LINK_LABEL,
-  SELLING_MOVED_ON_SHOP_SETTINGS,
-  SELLING_MOVED_PREFIX,
-  SELLING_PAUSED_NOTE,
-} from '@/libs/commerce/region-modes';
+import { SELLING_MOVED_ON_SHOP_SETTINGS, SELLING_PAUSED_NOTE } from '@/libs/commerce/region-modes';
 import { cn } from '@/libs/utils/utils';
 import { InfoHint } from '@/molecules/InfoHint/InfoHint';
 
@@ -34,6 +29,7 @@ export function SellingUnavailableHint({
   countryLocked?: boolean;
   className?: string;
 }) {
+  const productText = useTranslations('ProductCopy');
   let hint: React.ReactNode = null;
   if (selling.source === 'declared') {
     hint = onShopSettings ? (
@@ -42,9 +38,9 @@ export function SellingUnavailableHint({
       )
     ) : countryLocked || selling.shopCountryLocked ? null : (
       <>
-        {SELLING_MOVED_PREFIX}
+        {productText('ifThatIsnTWhereYouSellFrom')}
         <Link href={SHOP_COUNTRY_FIELD_ROUTE} overrideDefaults className="font-medium underline underline-offset-2">
-          {SELLING_MOVED_LINK_LABEL}
+          {productText('updateYourShopCountry')}
         </Link>
         .
       </>
@@ -79,6 +75,7 @@ export function SellingUnavailableNotice({
   onShopSettings?: boolean;
   countryLocked?: boolean;
 }) {
+  const productText = useTranslations('ProductCopy');
   if (!selling.blocked || !selling.sellingMessage || !selling.info) return null;
   return (
     <div role="status" className="grid gap-1 rounded-md border bg-card/40 px-4 py-3" data-testid={testId}>
@@ -86,7 +83,7 @@ export function SellingUnavailableNotice({
         <Typography as="p" className="text-sm font-medium">
           {selling.sellingMessage}
         </Typography>
-        <InfoHint label={COMMERCE_BLOCKED_INFO_LABEL}>{selling.info}</InfoHint>
+        <InfoHint label={productText('aboutThisLimit')}>{selling.info}</InfoHint>
       </div>
       <SellingUnavailableHint selling={selling} onShopSettings={onShopSettings} countryLocked={countryLocked} />
     </div>

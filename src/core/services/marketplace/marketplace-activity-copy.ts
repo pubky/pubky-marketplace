@@ -205,9 +205,9 @@ export const DIGITAL_DELIVERED_COPY = {
   },
 } as const satisfies Record<DigitalDeliveryNotice, { label: string; action: string }>;
 
-export function marketplaceActivityLabel(type: string): string | null {
+export function marketplaceActivityLabel(type: string, translate?: (key: string) => string): string | null {
   if (Object.hasOwn(MARKETPLACE_ACTIVITY_LABELS, type)) {
-    return MARKETPLACE_ACTIVITY_LABELS[type as MarketplaceNotification['type']];
+    return translate ? translate(type) : MARKETPLACE_ACTIVITY_LABELS[type as MarketplaceNotification['type']];
   }
   return null;
 }
@@ -219,4 +219,15 @@ export function marketplaceActivityLabel(type: string): string | null {
  */
 export function isIntegrityGapActivityType(type: string): boolean {
   return marketplaceActivityLabel(type) === null;
+}
+
+/** Identifies the message for notices with extra payment or delivery context. */
+export function marketplaceNotificationKey(
+  type: string,
+  digital?: DigitalDeliveryNotice | null,
+  reviewReason?: string | null,
+): string {
+  if (type === 'order_delivered' && digital) return type + '_' + digital;
+  const reason = type === 'bitcoin_manual_review' ? bitcoinReviewReason(reviewReason) : null;
+  return reason ? type + '_' + reason : type;
 }

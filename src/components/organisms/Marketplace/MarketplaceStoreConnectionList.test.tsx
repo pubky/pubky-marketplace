@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getStoreConnectionCatalogRoute } from '@/app/routes';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -65,6 +66,18 @@ describe('MarketplaceStoreConnectionList', () => {
       'href',
       getStoreConnectionCatalogRoute('c1'),
     );
+  });
+
+  it('formats the UTC connection date for the selected locale and omits a missing date', () => {
+    const selected = vi.spyOn(intl, 'useLocale').mockReturnValue('pt-BR');
+    try {
+      renderList([row({ connectedAt: '2026-10-15T23:58:00Z' }), row({ id: 'other', connectedAt: null })]);
+      const cards = screen.getAllByTestId('store-connection');
+      expect(cards[0]).toHaveTextContent('15 de out. de 2026');
+      expect(cards[1]).not.toHaveTextContent('WooCommerce, connected');
+    } finally {
+      selected.mockRestore();
+    }
   });
 
   it('shows Needs attention with every reason', () => {

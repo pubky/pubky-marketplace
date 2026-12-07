@@ -68,6 +68,36 @@ describe('useMarketplaceOrderAction return request', () => {
     ],
   ];
 
+  it.each([
+    ['12.345', eur(2_000)],
+    ['20.01', eur(2_000)],
+    ['1.5', sats(100)],
+    ['1e1', eur(2_000)],
+    ['0', eur(2_000)],
+    ['', eur(2_000)],
+  ] as const)('refuses invalid or excessive return amount %j before submitting', async (amount, total) => {
+    const order = createOrderFixture('delivered', { total, merchandiseTotal: total });
+    const actOnOrder = vi.fn(async () => true);
+    const { result } = renderHook(() => useMarketplaceOrderAction(order, actOnOrder));
+    act(() => result.current.setAction('return', { reason: 'Damaged', amount }));
+    await act(async () => {
+      expect(await result.current.submit()).toBe(false);
+    });
+    expect(result.current.form.getFieldState('amount').invalid).toBe(true);
+    expect(actOnOrder).not.toHaveBeenCalled();
+  });
+
+  it('submits the exact minor units for a partial return', async () => {
+    const order = createOrderFixture('delivered', { total: eur(2_000), merchandiseTotal: eur(2_000) });
+    const actOnOrder = vi.fn(async () => true);
+    const { result } = renderHook(() => useMarketplaceOrderAction(order, actOnOrder));
+    act(() => result.current.setAction('return', { reason: 'Damaged', amount: '12.34' }));
+    await act(async () => {
+      expect(await result.current.submit()).toBe(true);
+    });
+    expect(actOnOrder).toHaveBeenCalledWith(order, 'return.request', { reason: 'Damaged', requestedAmountMinor: 1234 });
+  });
+
   it.each(cases)('asks for %s in the order units', async (_name, order, prefill, requestedAmountMinor) => {
     const actOnOrder = vi.fn(async () => true);
     const { result } = renderHook(() => useMarketplaceOrderAction(order, actOnOrder));

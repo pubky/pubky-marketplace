@@ -1,8 +1,8 @@
 'use client';
 
 import { LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
-import { PAYKIT_OUTAGE_COPY } from '@/libs/commerce/paykit-rail';
 
 /**
  * The calm state for a Paykit outage: it says what is happening, that nothing
@@ -20,6 +20,7 @@ export function PaykitOutageNotice({
   id?: string;
   className?: string;
 }) {
+  const productText = useTranslations('ProductCopy');
   return (
     <div
       role="status"
@@ -35,10 +36,12 @@ export function PaykitOutageNotice({
       />
       <div>
         <Typography as="p" className="font-semibold">
-          {PAYKIT_OUTAGE_COPY.title}
+          {productText('paykitIsTemporarilyUnreachableRetrying')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
-          {audience === 'seller' ? PAYKIT_OUTAGE_COPY.sellerBody : PAYKIT_OUTAGE_COPY.buyerBody}
+          {audience === 'seller'
+            ? productText('yourPaymentSettingsAreUnchangedYouCanKeepPreparing')
+            : productText('payingWithPaykitWillUnlockOnItsOwnAs')}
         </Typography>
       </div>
     </div>

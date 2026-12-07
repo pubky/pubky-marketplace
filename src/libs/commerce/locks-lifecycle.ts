@@ -134,21 +134,10 @@ export function locksAdmissionView(
   return { kind: 'settled' };
 }
 
-export function locksAdmissionFailureCopy(failure: LocksAdmissionFailure): string {
-  switch (failure) {
-    case 'reader_not_payable':
-      return LOCKS_ADMISSION_COPY.readerNotPayable;
-    case 'admission_deadline_exceeded':
-      return LOCKS_ADMISSION_COPY.admissionDeadlineExceeded;
-    case 'invoice_conflict':
-      return LOCKS_ADMISSION_COPY.invoiceConflict;
-    case 'admission_failed':
-      return LOCKS_ADMISSION_COPY.admissionFailed;
-    case 'failed':
-      return LOCKS_ADMISSION_COPY.failed;
-  }
+export function locksAdmissionFailureCopy(failure: LocksAdmissionFailure, text: (key: string) => string): string {
+  return text(`PaymentDetails.locksFailure_${failure}`);
 }
 
-export function locksTerminalReasonCopy(reason: LocksTerminalReason): string {
-  return LOCKS_TERMINAL_REASON_COPY[reason];
+export function locksTerminalReasonCopy(reason: LocksTerminalReason, text: (key: string) => string): string {
+  return text(`PaymentDetails.locksTerminal_${reason}`);
 }

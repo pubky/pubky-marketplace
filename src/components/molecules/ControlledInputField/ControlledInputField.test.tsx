@@ -15,6 +15,17 @@ function TestWrapper({ children }: { children: (form: ReturnType<typeof useForm<
 }
 
 describe('ControlledInputField', () => {
+  it('keeps the full text keyboard available for localized decimal amounts', () => {
+    render(
+      <TestWrapper>
+        {(form) => <ControlledInputField name="testField" label="Amount" control={form.control} decimal />}
+      </TestWrapper>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Amount' });
+    expect(input).toHaveAttribute('type', 'text');
+    expect(input).not.toHaveAttribute('inputmode');
+  });
+
   it('renders with label', () => {
     render(
       <TestWrapper>

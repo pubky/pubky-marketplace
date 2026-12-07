@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useTranslations } from 'next-intl';
 import { copyToClipboard } from '@/libs/utils/utils';
 import { toast } from '@/molecules/Toaster/toast';
 
@@ -11,10 +12,11 @@ interface UseCopyToClipboardOptions {
 }
 
 export function useCopyToClipboard(options: UseCopyToClipboardOptions = {}) {
+  const ui = useTranslations('useCopyToClipboard');
   const { kind = 'text', onSuccess, onError, successTitle, errorDescription } = options;
 
-  const resolvedSuccessTitle = successTitle ?? 'Pubky copied to clipboard';
-  const resolvedErrorDescription = errorDescription ?? 'Could not copy to clipboard';
+  const resolvedSuccessTitle = successTitle ?? ui('pubkyCopiedToClipboard');
+  const resolvedErrorDescription = errorDescription ?? ui('couldNotCopyToClipboard');
 
   const copyToClipboardHandler = useCallback(
     async (text: string) => {

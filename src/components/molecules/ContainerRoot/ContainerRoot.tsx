@@ -19,18 +19,24 @@ const interTight = Inter_Tight({
 
 interface RootContainerProps {
   children: React.ReactNode;
+  locale?: string;
   storeStateScript?: string | null;
   showPlausible?: boolean;
 }
 
-export function RootContainer({ children, storeStateScript, showPlausible = true }: RootContainerProps) {
+export function RootContainer({
+  children,
+  locale = 'en-US',
+  storeStateScript,
+  showPlausible = true,
+}: RootContainerProps) {
   const plausibleDomain = getPlausibleDomain();
   const plausibleScriptUrl = getPlausibleScriptUrl();
 
   return (
     <Container
       as="html"
-      lang="en-US"
+      lang={locale}
       dir="ltr"
       suppressHydrationWarning
       {...(getEmbeddedFlag() && { 'data-shop-embedded': 'true' })}
@@ -64,9 +70,8 @@ export function RootContainer({ children, storeStateScript, showPlausible = true
               src={plausibleScriptUrl}
               strategy="afterInteractive"
               // Plausible's pageview-props script extension reads `event-*` attributes off the
-              // script tag and attaches them as custom properties to every pageview. The app is
-              // US-English only; the constant keeps dashboard continuity for the locale prop.
-              {...{ 'event-locale': 'en-US' }}
+              // script tag and attaches them as custom properties to every pageview.
+              {...{ 'event-locale': locale }}
             />
           </>
         )}

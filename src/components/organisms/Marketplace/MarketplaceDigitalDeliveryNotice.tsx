@@ -1,6 +1,7 @@
 'use client';
 
 import { KeyRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
 import { type CommerceAdapterMode, isLocksPaykitCommerceMode } from '@/config/commerce';
@@ -12,6 +13,7 @@ import { type CommerceAdapterMode, isLocksPaykitCommerceMode } from '@/config/co
  * independently verifies the Locks entitlement before the order advances.
  */
 export function MarketplaceDigitalDeliveryNotice({ adapterMode }: { adapterMode: CommerceAdapterMode }) {
+  const ui = useTranslations('MarketplaceDigitalDeliveryNotice');
   return (
     <Card className="gap-4 rounded-md p-0">
       <CardContent className="flex items-start gap-3 p-6">
@@ -20,12 +22,12 @@ export function MarketplaceDigitalDeliveryNotice({ adapterMode }: { adapterMode:
         </div>
         <div>
           <Typography as="h2" className="font-semibold">
-            Locks-protected digital delivery
+            {ui('locksProtectedDigitalDelivery')}
           </Typography>
           <Typography as="p" className="text-sm text-muted-foreground">
             {isLocksPaykitCommerceMode(adapterMode)
-              ? 'After checkout, approve the Bitcoin payment in your wallet. Your content unlocks once payment is confirmed. Your wallet keys stay private.'
-              : 'Purchases of this digital item are unavailable here.'}
+              ? ui('afterCheckoutApproveTheBitcoinPaymentInYour')
+              : ui('purchasesOfThisDigitalItemAreUnavailableHere')}
           </Typography>
         </div>
       </CardContent>

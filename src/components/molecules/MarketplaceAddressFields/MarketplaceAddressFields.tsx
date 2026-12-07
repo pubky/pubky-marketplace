@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Controller, type FieldValues, type Path, useWatch } from 'react-hook-form';
 import { Container } from '@/atoms/Container/Container';
 import { Label } from '@/atoms/Label/Label';
@@ -100,6 +101,8 @@ export function MarketplaceAddressFields<T extends FieldValues>({
   autocompleteProvider,
   allowedCountries,
 }: MarketplaceAddressFieldsProps<T>) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceAddressFields');
   const countryCode = String(useWatch({ control, name: 'countryCode' as Path<T> }) ?? '');
   const line1 = String(useWatch({ control, name: 'line1' as Path<T> }) ?? '');
   const regionValue = String(useWatch({ control, name: 'region' as Path<T> }) ?? '');
@@ -237,7 +240,7 @@ export function MarketplaceAddressFields<T extends FieldValues>({
           render={({ field, fieldState }) => (
             <Container className="gap-2">
               <Label htmlFor="countryCode" className={FORM_LABEL_CLASSES}>
-                Country
+                {ui('country')}
               </Label>
               {allowedCountries?.length ? (
                 <>
@@ -256,7 +259,7 @@ export function MarketplaceAddressFields<T extends FieldValues>({
                       aria-invalid={fieldState.error ? true : undefined}
                       data-testid="marketplace-address-country-select"
                     >
-                      <SelectValue placeholder="Choose a country" />
+                      <SelectValue placeholder={ui('chooseACountry')} />
                     </SelectTrigger>
                     <SelectContent>
                       {allowedCountries.map((code) => (
@@ -304,7 +307,7 @@ export function MarketplaceAddressFields<T extends FieldValues>({
         render={({ field, fieldState }) => (
           <Container className="relative gap-2">
             <Label htmlFor="line1" className={FORM_LABEL_CLASSES}>
-              Address line 1
+              {ui('addressLine1')}
             </Label>
             <InputField
               id="line1"
@@ -351,20 +354,20 @@ export function MarketplaceAddressFields<T extends FieldValues>({
             />
             {autocompleteEnabled ? (
               <p className="text-xs text-muted-foreground" data-testid="marketplace-address-attribution">
-                Address suggestions{' '}
+                {ui('addressSuggestions')}{' '}
                 <a
                   href={ADDRESS_ATTRIBUTION.href}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline underline-offset-2"
                 >
-                  {ADDRESS_ATTRIBUTION.text}
+                  {productText('openstreetmapContributors')}
                 </a>
               </p>
             ) : null}
             {autocompleteEnabled && suggestionsUnavailable ? (
               <p role="status" className="text-xs text-muted-foreground" data-testid="marketplace-address-unavailable">
-                Address suggestions are unavailable. Enter the address manually.
+                {ui('addressSuggestionsAreUnavailableEnterTheAddressManually')}
               </p>
             ) : null}
             {suggestOpen && suggestions.length > 0 ? (
@@ -385,9 +388,14 @@ export function MarketplaceAddressFields<T extends FieldValues>({
           </Container>
         )}
       />
-      <ControlledInputField name={'line2' as Path<T>} control={control} label="Address line 2" disabled={disabled} />
+      <ControlledInputField
+        name={'line2' as Path<T>}
+        control={control}
+        label={ui('addressLine2')}
+        disabled={disabled}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
-        <ControlledInputField name={'city' as Path<T>} control={control} label="City" disabled={disabled} />
+        <ControlledInputField name={'city' as Path<T>} control={control} label={ui('city')} disabled={disabled} />
         <Controller
           name={'region' as Path<T>}
           control={control}
@@ -418,7 +426,9 @@ export function MarketplaceAddressFields<T extends FieldValues>({
                 variant="dashed"
                 size="lg"
                 className="mb-0"
-                placeholder={closedList ? `Select or type a ${regionLabel.toLowerCase()}` : undefined}
+                placeholder={
+                  closedList ? ui('selectOrTypeAValue1', { value1: String(regionLabel.toLowerCase()) }) : undefined
+                }
                 status={fieldState.error ? 'error' : 'default'}
                 message={fieldState.error?.message}
                 messageType={fieldState.error ? 'error' : 'default'}

@@ -25,6 +25,8 @@ import {
   Truck,
   Wallet,
 } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingEditRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -47,11 +49,7 @@ import { useMarketplaceSellerDashboard } from '@/hooks/useMarketplaceSellerDashb
 import { useNowMs } from '@/hooks/useNowMs/useNowMs';
 import { useSellerPaymentMethodGate } from '@/hooks/useSellerPaymentMethodGate/useSellerPaymentMethodGate';
 import { useSellingAvailability } from '@/hooks/useSellingAvailability/useSellingAvailability';
-import {
-  AUCTION_UNLIST_BLOCKED_NOTE,
-  AUCTION_UNLIST_SKIPPED_TITLE,
-  isLiveAuction,
-} from '@/libs/commerce/auction-removal';
+import { isLiveAuction } from '@/libs/commerce/auction-removal';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { listingPublishNeedsMarketplaceSession } from '@/libs/commerce/listing-publish-guards';
 import {
@@ -78,6 +76,10 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 export function MarketplaceDashboard() {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const labels = useTranslations('MarketplaceUiLabels');
+  const ui = useTranslations('MarketplaceDashboard');
   const dashboard = useMarketplaceSellerDashboard();
   const isMobile = useIsMobile({ breakpoint: 'md' });
   const router = useRouter();
@@ -212,7 +214,11 @@ export function MarketplaceDashboard() {
         : [];
     const listingIds = requestedIds.filter((id) => !liveAuctionIds.includes(id));
     if (liveAuctionIds.length > 0) {
-      toast({ variant: 'warning', title: AUCTION_UNLIST_SKIPPED_TITLE, description: AUCTION_UNLIST_BLOCKED_NOTE });
+      toast({
+        variant: 'warning',
+        title: productText('auctionsStayLive'),
+        description: productText('auctionsCannotBeUnlistedPublishedAuctionTermsStayLive'),
+      });
     }
     if (listingIds.length === 0) return;
     const needsSession = dashboard.listings.some(
@@ -254,14 +260,14 @@ export function MarketplaceDashboard() {
         <MarketplaceSectionNav />
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            My shop
+            {ui('myShop')}
           </Heading>
           <Typography as="p" className="mt-2 text-muted-foreground">
-            Manage your listings, shop, orders, and offers.
+            {ui('manageYourListingsShopOrdersAndOffers')}
           </Typography>
         </div>
         <SellingUnavailableNotice selling={selling} testId="dashboard-selling-unavailable" />
-        <nav aria-label="Shop actions" className="flex flex-wrap items-center gap-2">
+        <nav aria-label={ui('shopActions')} className="flex flex-wrap items-center gap-2">
           <SellAnItemControl
             size="sm"
             needsApproval={needsSellingApproval}
@@ -272,36 +278,36 @@ export function MarketplaceDashboard() {
           <Button asChild variant="secondary" size="sm" className="rounded-full text-xs font-bold">
             <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
               <Store className="size-4" />
-              Storefront
+              {ui('storefront')}
             </Link>
           </Button>
           {sellingHeld && (
             <Button asChild variant="secondary" size="sm" className="rounded-full text-xs font-bold">
               <Link href={MARKETPLACE_ROUTES.ORDERS} overrideDefaults>
                 <ReceiptText className="size-4" aria-hidden="true" />
-                Orders
+                {ui('orders')}
               </Link>
             </Button>
           )}
           <SellingNavLink held={sellingHeld} href={MARKETPLACE_ROUTES.INVENTORY}>
             <Package className="size-4" />
-            Inventory
+            {ui('inventory')}
           </SellingNavLink>
           <Button asChild variant="secondary" size="sm" className="rounded-full text-xs font-bold">
             <Link href={MARKETPLACE_ROUTES.SETTINGS_SHIPPING} overrideDefaults>
               <Truck className="size-4" aria-hidden="true" />
-              Shipping presets
+              {ui('shippingPresets')}
             </Link>
           </Button>
           <Button asChild variant="secondary" size="sm" className="rounded-full text-xs font-bold">
             <Link href={MARKETPLACE_ROUTES.SETTINGS} overrideDefaults>
               <Wallet className="size-4" aria-hidden="true" />
-              Shop settings
+              {ui('shopSettings')}
             </Link>
           </Button>
           <SellingNavLink held={sellingHeld} href={MARKETPLACE_ROUTES.SETTINGS_STORE_CONNECTIONS}>
             <Plug className="size-4" aria-hidden="true" />
-            Store connections
+            {ui('storeConnections')}
           </SellingNavLink>
         </nav>
         <MarketplaceFinishSetupPanel catalogEmpty={!dashboard.isLoading && dashboard.listings.length === 0} />
@@ -319,20 +325,18 @@ export function MarketplaceDashboard() {
                 <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <Typography as="h2" className="font-semibold">
-                      {shopSetup === 'create'
-                        ? 'Your storefront is not set up'
-                        : 'Add your shipping and return policies'}
+                      {shopSetup === 'create' ? ui('yourStorefrontIsNotSetUp') : ui('addYourShippingAndReturnPolicies')}
                     </Typography>
                     <Typography as="p" className="text-sm text-muted-foreground">
                       {shopSetup === 'create'
-                        ? 'Add a shop name, bio, and policies.'
-                        : 'Tell buyers how you ship and handle returns.'}
+                        ? ui('addAShopNameBioAndPolicies')
+                        : ui('tellBuyersHowYouShipAndHandleReturns')}
                     </Typography>
                   </div>
                   <Button asChild className="shrink-0 rounded-full">
                     <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
                       <Store className="size-4" />
-                      {shopSetup === 'create' ? 'Set up your storefront' : 'Add policies'}
+                      {shopSetup === 'create' ? ui('setUpYourStorefront') : ui('addPolicies')}
                     </Link>
                   </Button>
                 </CardContent>
@@ -343,17 +347,16 @@ export function MarketplaceDashboard() {
                 <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <Typography as="h2" className="font-semibold">
-                      Tell buyers how you sell
+                      {ui('tellBuyersHowYouSell')}
                     </Typography>
                     <Typography as="p" className="text-sm text-muted-foreground">
-                      Say whether you sell as a private individual or as a business. Buyers see it next to your
-                      listings.
+                      {ui('sayWhetherYouSellAsAPrivateIndividual')}
                     </Typography>
                   </div>
                   <Button asChild className="shrink-0 rounded-full">
                     <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
                       <Store className="size-4" />
-                      Choose how you sell
+                      {ui('chooseHowYouSell')}
                     </Link>
                   </Button>
                 </CardContent>
@@ -366,10 +369,10 @@ export function MarketplaceDashboard() {
                     <History className="mt-1 size-5 shrink-0 text-brand" />
                     <div>
                       <Typography as="h2" className="font-semibold">
-                        Unfinished drafts
+                        {ui('unfinishedDrafts')}
                       </Typography>
                       <Typography as="p" className="text-sm text-muted-foreground">
-                        Listings saved on this device. Resume one or discard it.
+                        {ui('listingsSavedOnThisDeviceResumeOneOr')}
                       </Typography>
                     </div>
                   </div>
@@ -398,7 +401,7 @@ export function MarketplaceDashboard() {
                                 router.push(MARKETPLACE_ROUTES.SELL);
                               }}
                             >
-                              Resume
+                              {ui('resume')}
                             </Button>
                             <Button
                               size="sm"
@@ -408,7 +411,7 @@ export function MarketplaceDashboard() {
                                 void dashboard.discardListingDraft(draft.listingId);
                               }}
                             >
-                              Discard
+                              {ui('discard')}
                             </Button>
                           </div>
                         </li>
@@ -425,7 +428,7 @@ export function MarketplaceDashboard() {
                     <AlertTriangle className="mt-1 size-5 shrink-0 text-brand" />
                     <div>
                       <Typography as="h2" className="font-semibold">
-                        Action needed
+                        {ui('actionNeeded')}
                       </Typography>
                       <Typography as="p" className="text-sm text-muted-foreground">
                         {[
@@ -448,21 +451,21 @@ export function MarketplaceDashboard() {
                     {dashboard.actionNeeded.ordersToShip > 0 && (
                       <Button asChild variant="secondary" className="rounded-full">
                         <Link href={MARKETPLACE_ROUTES.ORDERS} overrideDefaults>
-                          Ship orders
+                          {ui('shipOrders')}
                         </Link>
                       </Button>
                     )}
                     {dashboard.actionNeeded.offersAwaitingReply > 0 && (
                       <Button asChild variant="secondary" className="rounded-full">
                         <Link href={MARKETPLACE_ROUTES.OFFERS} overrideDefaults>
-                          Review offers
+                          {ui('reviewOffers')}
                         </Link>
                       </Button>
                     )}
                     {dashboard.actionNeeded.expiringAuctions > 0 && (
                       <Button asChild variant="secondary" className="rounded-full">
                         <Link href={MARKETPLACE_ROUTES.OFFERS} overrideDefaults>
-                          Check auctions
+                          {ui('checkAuctions')}
                         </Link>
                       </Button>
                     )}
@@ -476,22 +479,22 @@ export function MarketplaceDashboard() {
                 data-testid="marketplace-dashboard-kpi-chips"
                 tabIndex={0}
                 role="region"
-                aria-label="Dashboard metrics"
+                aria-label={ui('dashboardMetrics')}
               >
-                {dashboardKpis(dashboard.metrics).map(({ label, value }) => (
+                {dashboardKpis(dashboard.metrics, displayLocale).map(({ label, value }) => (
                   <div key={label} className="shrink-0 rounded-md bg-card p-6">
                     <Typography as="p" className="text-sm font-semibold">
                       {value}
                     </Typography>
                     <Typography as="p" className="text-xs text-muted-foreground">
-                      {label}
+                      {labels(label)}
                     </Typography>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-                {dashboardKpis(dashboard.metrics).map(({ label, value, icon: Icon }) => (
+                {dashboardKpis(dashboard.metrics, displayLocale).map(({ label, value, icon: Icon }) => (
                   <Card key={label} className="gap-3 rounded-md p-0">
                     <CardContent className="flex items-start justify-between gap-4 p-6">
                       <div className="min-w-0">
@@ -499,7 +502,7 @@ export function MarketplaceDashboard() {
                           {value}
                         </Typography>
                         <Typography as="p" className="text-sm text-muted-foreground">
-                          {label}
+                          {labels(label)}
                         </Typography>
                       </div>
                       <Icon className="size-6 shrink-0 text-brand" />
@@ -513,7 +516,7 @@ export function MarketplaceDashboard() {
               {dashboard.error ? (
                 <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-6">
                   <Heading level={3} size="md">
-                    Listings could not be loaded
+                    {ui('listingsCouldNotBeLoaded')}
                   </Heading>
                   <Typography as="p" className="mt-2 text-muted-foreground">
                     {dashboard.error}
@@ -524,10 +527,10 @@ export function MarketplaceDashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <Typography as="h2" className="text-xl font-semibold">
-                        My listings
+                        {ui('myListings')}
                       </Typography>
                       <Typography as="p" className="text-sm text-muted-foreground">
-                        {dashboard.metrics.openOffers} open offers need attention.
+                        {dashboard.metrics.openOffers} {ui('openOffersNeedAttention')}
                       </Typography>
                     </div>
                     <div className="flex flex-nowrap gap-1.5 sm:gap-2" data-testid="marketplace-listing-actions">
@@ -535,40 +538,40 @@ export function MarketplaceDashboard() {
                         size="sm"
                         variant="secondary"
                         className="rounded-full max-sm:has-[>svg]:px-3"
-                        title="Pause"
+                        title={ui('pause')}
                         disabled={!selected.length}
                         onClick={() => updateListingState(selected, 'paused')}
                       >
                         <Pause className="size-4" />
-                        <span className="max-sm:sr-only">Pause</span>
+                        <span className="max-sm:sr-only">{ui('pause')}</span>
                       </Button>
                       <Button
                         size="sm"
                         variant="secondary"
                         className="rounded-full max-sm:has-[>svg]:px-3"
-                        title="Activate"
+                        title={ui('activate')}
                         disabled={!selected.length || sellingHeld}
                         onClick={() => updateListingState(selected, 'active')}
                       >
                         <Play className="size-4" />
-                        <span className="max-sm:sr-only">Activate</span>
+                        <span className="max-sm:sr-only">{ui('activate')}</span>
                       </Button>
                       <Button
                         size="sm"
                         variant="secondary"
                         className="rounded-full max-sm:has-[>svg]:px-3"
-                        title="Export"
+                        title={ui('export')}
                         onClick={exportCsv}
                       >
                         <Download className="size-4" />
-                        <span className="max-sm:sr-only">Export</span>
+                        <span className="max-sm:sr-only">{ui('export')}</span>
                       </Button>
                       {anyNeedsRegistration && (
                         <Button
                           size="sm"
                           variant="secondary"
                           className="rounded-full max-sm:has-[>svg]:px-3"
-                          title="Register for checkout"
+                          title={ui('registerForCheckout')}
                           disabled={
                             selectedNeedingRegistration.length === 0 || sellingHeld || dashboard.registering !== null
                           }
@@ -577,8 +580,11 @@ export function MarketplaceDashboard() {
                           <BadgeCheck className="size-4" />
                           <span className="max-sm:sr-only">
                             {dashboard.registering
-                              ? `Registering ${dashboard.registering.done}/${dashboard.registering.total}`
-                              : 'Register selected'}
+                              ? ui('registeringDoneTotal', {
+                                  done: String(dashboard.registering.done),
+                                  total: String(dashboard.registering.total),
+                                })
+                              : ui('registerSelected')}
                           </span>
                         </Button>
                       )}
@@ -590,7 +596,7 @@ export function MarketplaceDashboard() {
                         onClick={() => void requestDelete(selected)}
                       >
                         <Trash2 className="size-4" />
-                        <span className="max-sm:sr-only">Delete</span>
+                        <span className="max-sm:sr-only">{ui('delete')}</span>
                       </Button>
                     </div>
                   </div>
@@ -602,14 +608,14 @@ export function MarketplaceDashboard() {
                       <div className="flex min-h-48 flex-col items-center justify-center rounded-md bg-card/40 p-6 text-center">
                         <ShoppingBag className="mb-4 size-10 text-muted-foreground" />
                         <Heading level={3} size="md">
-                          No listings yet
+                          {ui('noListingsYet')}
                         </Heading>
                         <Typography as="p" className="mt-2 text-muted-foreground">
-                          Let&apos;s create a listing to sell your first item.
+                          {ui('letSCreateAListingToSellYour')}
                         </Typography>
                         <div className="mt-6">
                           <SellAnItemControl
-                            label="Create a listing"
+                            label={ui('createAListing')}
                             variant="secondary"
                             needsApproval={needsSellingApproval}
                             approvalVisible={showSellingApproval}
@@ -641,10 +647,10 @@ export function MarketplaceDashboard() {
                             data-testid="listing-filter-empty"
                           >
                             <Typography as="p" className="text-muted-foreground">
-                              No listings match these filters.
+                              {ui('noListingsMatchTheseFilters')}
                             </Typography>
                             <Button size="sm" variant="secondary" className="rounded-full" onClick={table.clearFilters}>
-                              Clear filters
+                              {ui('clearFilters')}
                             </Button>
                           </div>
                         ) : (
@@ -668,7 +674,7 @@ export function MarketplaceDashboard() {
                                             : current.filter((id) => !pageIds.includes(id)),
                                         )
                                       }
-                                      aria-label="Select all listings on this page"
+                                      aria-label={ui('selectAllListingsOnThisPage')}
                                     />
                                   </th>
                                   <SortableHeader
@@ -677,7 +683,7 @@ export function MarketplaceDashboard() {
                                     dir={table.query.dir}
                                     onSort={(sort, dir) => table.update({ sort, dir })}
                                   >
-                                    Listing
+                                    {ui('listing')}
                                   </SortableHeader>
                                   <SortableHeader
                                     sortKey="state"
@@ -685,16 +691,16 @@ export function MarketplaceDashboard() {
                                     dir={table.query.dir}
                                     onSort={(sort, dir) => table.update({ sort, dir })}
                                   >
-                                    State
+                                    {ui('state')}
                                   </SortableHeader>
-                                  <th className="p-3">Format</th>
+                                  <th className="p-3">{ui('format')}</th>
                                   <SortableHeader
                                     sortKey="inventory"
                                     active={table.query.sort}
                                     dir={table.query.dir}
                                     onSort={(sort, dir) => table.update({ sort, dir })}
                                   >
-                                    Inventory
+                                    {ui('inventory')}
                                   </SortableHeader>
                                   <SortableHeader
                                     sortKey="price"
@@ -702,10 +708,10 @@ export function MarketplaceDashboard() {
                                     dir={table.query.dir}
                                     onSort={(sort, dir) => table.update({ sort, dir })}
                                   >
-                                    Price
+                                    {ui('price')}
                                   </SortableHeader>
                                   <th className="p-3">
-                                    <span className="sr-only">Actions</span>
+                                    <span className="sr-only">{ui('actions')}</span>
                                   </th>
                                 </tr>
                               </thead>
@@ -726,7 +732,7 @@ export function MarketplaceDashboard() {
                                                 : current.filter((id) => id !== listing.id),
                                             )
                                           }
-                                          aria-label={`Select ${listing.record.title}`}
+                                          aria-label={ui('selectTitle', { title: String(listing.record.title) })}
                                         />
                                       </td>
                                       <td className="p-3">
@@ -759,6 +765,7 @@ export function MarketplaceDashboard() {
                                           listing.record.sale.format === 'fixed_price'
                                             ? listing.record.sale.unitPrice
                                             : listing.record.sale.startingPrice,
+                                          displayLocale,
                                         )}
                                       </td>
                                       <td className="p-3">
@@ -766,7 +773,7 @@ export function MarketplaceDashboard() {
                                           {sellingHeld ? (
                                             <Button size="sm" variant="ghost" className="rounded-full" disabled>
                                               <PencilLine className="size-4" />
-                                              Edit
+                                              {ui('edit')}
                                             </Button>
                                           ) : (
                                             <Button asChild size="sm" variant="ghost" className="rounded-full">
@@ -778,7 +785,7 @@ export function MarketplaceDashboard() {
                                                 overrideDefaults
                                               >
                                                 <PencilLine className="size-4" />
-                                                Edit
+                                                {ui('edit')}
                                               </Link>
                                             </Button>
                                           )}
@@ -792,17 +799,17 @@ export function MarketplaceDashboard() {
                                             }}
                                           >
                                             <Copy className="size-4" />
-                                            Duplicate
+                                            {ui('duplicate')}
                                           </Button>
                                           <Button
                                             size="sm"
                                             variant="ghost"
                                             className="rounded-full text-destructive"
-                                            aria-label={`Delete ${listing.record.title}`}
+                                            aria-label={ui('deleteTitle', { title: String(listing.record.title) })}
                                             onClick={() => void requestDelete([listing.id])}
                                           >
                                             <Trash2 className="size-4" />
-                                            Delete
+                                            {ui('delete')}
                                           </Button>
                                           {dashboard.needsRegistration(listing) && (
                                             <Button
@@ -814,7 +821,7 @@ export function MarketplaceDashboard() {
                                                 void dashboard.retryListingRegistration(listing.listing_id)
                                               }
                                             >
-                                              Register for checkout
+                                              {ui('registerForCheckout')}
                                             </Button>
                                           )}
                                         </div>
@@ -866,10 +873,10 @@ export function MarketplaceDashboard() {
       >
         <DialogContent className="w-xl" hiddenTitle="Replace your unsaved draft?">
           <DialogHeader>
-            <DialogTitle>Replace your unsaved draft?</DialogTitle>
+            <DialogTitle>{ui('replaceYourUnsavedDraft')}</DialogTitle>
           </DialogHeader>
           <Typography className="text-base tracking-wide text-foreground-strong/80">
-            Duplicating this listing will replace the unsaved draft currently in the sell studio.
+            {ui('duplicatingThisListingWillReplaceTheUnsavedDraft')}
           </Typography>
           <DialogFooter>
             <Button
@@ -880,7 +887,7 @@ export function MarketplaceDashboard() {
                 setPendingUnsavedDraftId(null);
               }}
             >
-              Keep
+              {ui('keep')}
             </Button>
             <Button
               variant="destructive"
@@ -893,7 +900,7 @@ export function MarketplaceDashboard() {
                 if (listingId) void runDuplicate(listingId, true, unsavedDraftId ?? undefined);
               }}
             >
-              Replace
+              {ui('replace')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -980,25 +987,26 @@ function SellAnItemControl({
 
 type DashboardMetrics = ReturnType<typeof useMarketplaceSellerDashboard>['metrics'];
 
-function dashboardKpis(metrics: DashboardMetrics) {
+function dashboardKpis(metrics: DashboardMetrics, locale: string) {
   return [
-    { label: 'Active listings', value: metrics.activeListings, icon: ShoppingBag },
-    { label: 'Inventory', value: metrics.totalInventory, icon: Package },
-    { label: 'Low stock', value: metrics.lowStock, icon: Package },
-    { label: 'Paid orders', value: metrics.paidOrders, icon: Banknote },
+    { label: 'activeListings', value: metrics.activeListings, icon: ShoppingBag },
+    { label: 'inventory', value: metrics.totalInventory, icon: Package },
+    { label: 'lowStock', value: metrics.lowStock, icon: Package },
+    { label: 'paidOrders', value: metrics.paidOrders, icon: Banknote },
     {
       // In sandbox mode this number is simulated and must say so; in the
       // durable modes it reflects real orders. One figure per pricing asset.
-      label: getCommerceAdapterMode() === 'sandbox' ? 'Sandbox revenue' : 'Revenue',
+      label: getCommerceAdapterMode() === 'sandbox' ? 'sandboxRevenue' : 'revenue',
       value: metrics.revenue.length
-        ? metrics.revenue.map(formatCommerceMoney).join(' + ')
-        : formatCommerceMoney({ amountMinor: 0, currency: 'USD', exponent: 2 }),
+        ? metrics.revenue.map((money) => formatCommerceMoney(money, locale)).join(' + ')
+        : formatCommerceMoney({ amountMinor: 0, currency: 'USD', exponent: 2 }, locale),
       icon: TrendingUp,
     },
   ];
 }
 
 function ListingThumbnail({ mediaUrls, title }: { mediaUrls: readonly string[]; title: string }) {
+  const ui = useTranslations('MarketplaceDashboard');
   const [failed, setFailed] = useState(false);
   const mediaUrl = useMarketplaceFirstMediaUrl(mediaUrls);
 
@@ -1007,7 +1015,7 @@ function ListingThumbnail({ mediaUrls, title }: { mediaUrls: readonly string[]; 
       <div className="relative size-10 shrink-0 overflow-hidden rounded-lg border bg-card">
         <Image
           src={mediaUrl}
-          alt={`${title} thumbnail`}
+          alt={ui('titleThumbnail', { title: String(title) })}
           fill
           sizes="40px"
           className="absolute inset-0 object-cover object-center"
@@ -1020,7 +1028,7 @@ function ListingThumbnail({ mediaUrls, title }: { mediaUrls: readonly string[]; 
   return (
     <div
       className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground"
-      aria-label={`No thumbnail for ${title}`}
+      aria-label={ui('noThumbnailForTitle', { title: String(title) })}
     >
       <ImageIcon className="size-4" />
     </div>

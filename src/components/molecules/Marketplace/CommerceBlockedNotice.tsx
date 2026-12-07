@@ -1,9 +1,9 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { CommerceBlockSource } from '@/libs/commerce/commerce-availability';
-import { COMMERCE_BLOCKED_INFO_LABEL } from '@/libs/commerce/region-modes';
 import { cn } from '@/libs/utils/utils';
 import { InfoHint } from '@/molecules/InfoHint/InfoHint';
 import { DeclaredCountryChange } from './DeclaredCountryChange';
@@ -29,6 +29,7 @@ export function CommerceBlockedNotice({
   source?: CommerceBlockSource | null;
   children?: ReactNode;
 }) {
+  const productText = useTranslations('ProductCopy');
   return (
     <div
       role="status"
@@ -38,7 +39,7 @@ export function CommerceBlockedNotice({
       <Typography as="p" className="text-sm font-medium">
         {message}
       </Typography>
-      <InfoHint label={COMMERCE_BLOCKED_INFO_LABEL}>{info}</InfoHint>
+      <InfoHint label={productText('aboutThisLimit')}>{info}</InfoHint>
       {source === 'declared' && <DeclaredCountryChange testId={`${testId}-country`} />}
       {children}
     </div>
