@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreState } from '@/config/store-mode';
-import SetupPage, { metadata } from './page';
+import SetupPage, { generateMetadata } from './page';
 
 const runtime = vi.hoisted(() => ({ state: { kind: 'off' } as StoreState }));
 vi.mock('@/libs/store-state/store-state.server', () => ({ resolveStoreState: async () => runtime.state }));
@@ -40,6 +40,7 @@ describe('SetupPage gating', () => {
     runtime.state = state;
     render(await SetupPage());
     expect(screen.getByTestId('store-setup')).toBeInTheDocument();
+    const metadata = await generateMetadata();
     expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(metadata.referrer).toBe('no-referrer');
   });

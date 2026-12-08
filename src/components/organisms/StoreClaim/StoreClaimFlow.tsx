@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -15,6 +16,8 @@ import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFal
 import { SignInContent } from '@/organisms/SignIn/SignIn';
 
 export function StoreClaimFlow() {
+  const ui = useTranslations('StoreClaim');
+  const productText = useTranslations('ProductCopy');
   const flow = useStoreClaim();
   const [copied, setCopied] = useState(false);
 
@@ -33,9 +36,9 @@ export function StoreClaimFlow() {
     try {
       await copyToClipboard({ text: flow.pubky });
       setCopied(true);
-      toast({ variant: 'info', description: 'Identity copied.' });
+      toast({ variant: 'info', description: ui('identityCopied') });
     } catch {
-      toast({ variant: 'error', description: 'Could not copy the identity.' });
+      toast({ variant: 'error', description: ui('identityCopyFailed') });
     }
   };
 
@@ -47,10 +50,10 @@ export function StoreClaimFlow() {
     >
       <div>
         <Typography as="h1" size="lg" className="text-3xl font-bold">
-          Claim this shop
+          {ui('title')}
         </Typography>
         <Typography as="p" className="mt-2 text-muted-foreground">
-          Sign in with the identity that will permanently own this shop.
+          {ui('intro')}
         </Typography>
       </div>
 
@@ -61,7 +64,7 @@ export function StoreClaimFlow() {
               <ControlledInputField
                 name={STORE_CLAIM_FORM_FIELDS.CODE}
                 control={flow.form.control}
-                label="Setup code"
+                label={ui('setupCode')}
                 autoComplete="off"
                 spellCheck={false}
                 variant="default"
@@ -71,12 +74,12 @@ export function StoreClaimFlow() {
             </div>
             <div className="text-sm text-muted-foreground">
               <Typography as="p" className="font-medium text-foreground">
-                Where to find the code
+                {ui('findCode')}
               </Typography>
               <ul className="mt-2 list-disc space-y-1 pl-5">
-                <li>Check the deployment&apos;s STORE_CLAIM_TOKEN variable or its setup link.</li>
-                <li>For a self-hosted bundle, run ./solo claim-link.</li>
-                <li>On Umbrel, use the app password.</li>
+                <li>{ui('deploymentCode', { variable: 'STORE_CLAIM_TOKEN' })}</li>
+                <li>{ui('selfHostedCode', { command: './solo claim-link' })}</li>
+                <li>{ui('umbrelCode')}</li>
               </ul>
             </div>
           </CardContent>
@@ -87,7 +90,7 @@ export function StoreClaimFlow() {
             <Typography as="p">{flow.notice.message}</Typography>
             {flow.notice.capability && (
               <Typography as="p" className="mt-2 text-sm text-muted-foreground">
-                Operator hint: grant sessions must be enabled for this Shop client.
+                {ui('capabilityHint')}
               </Typography>
             )}
             {flow.notice.retry && (
@@ -98,7 +101,7 @@ export function StoreClaimFlow() {
                 disabled={flow.retryDisabled || flow.busy || (flow.notice.retry === 'claim' && !flow.validCode)}
                 onClick={() => void (flow.notice?.retry === 'mint' ? flow.retryMint() : flow.submit())}
               >
-                Try again
+                {ui('tryAgain')}
               </Button>
             )}
           </div>
@@ -108,11 +111,11 @@ export function StoreClaimFlow() {
           <Card className="rounded-md p-0">
             <CardContent className="flex flex-col gap-4 p-6" role="status">
               <Typography as="h2" className="text-xl font-semibold">
-                {flow.pollFinished ? 'The shop is claimed. It may take a moment to appear.' : 'The shop is claimed.'}
+                {ui(flow.pollFinished ? 'claimedPending' : 'claimed')}
               </Typography>
               {flow.pollFinished && (
                 <Button type="button" onClick={flow.continueToStudio}>
-                  Continue
+                  {ui('continue')}
                 </Button>
               )}
             </CardContent>
@@ -125,7 +128,7 @@ export function StoreClaimFlow() {
                   avatarUrl={flow.profileImage ?? undefined}
                   name={flow.profileName ?? flow.pubky}
                   fallbackSeed={flow.pubky}
-                  alt="Your profile"
+                  alt={ui('profile')}
                 />
                 <div className="min-w-0">
                   {flow.profileName && (
@@ -138,17 +141,20 @@ export function StoreClaimFlow() {
                   </code>
                 </div>
                 <Button type="button" variant="ghost" size="sm" onClick={() => void copyIdentity()}>
-                  {copied ? 'Copied' : 'Copy'}
+                  {productText(copied ? 'copied' : 'copy')}
                 </Button>
               </div>
               <Typography as="p">
-                Claim this shop as {flow.profileName ? <b>{flow.profileName}</b> : <b>{groupPubky(flow.pubky)}</b>}
-                {flow.profileName ? ` (${groupPubky(flow.pubky)})` : ''}? Once claimed, this shop permanently serves
-                only this identity.
+                {ui.rich('confirmOwner', {
+                  name: flow.profileName || groupPubky(flow.pubky),
+                  hasName: flow.profileName ? 'yes' : 'no',
+                  pubky: groupPubky(flow.pubky),
+                  identity: (chunks) => <b>{chunks}</b>,
+                })}
               </Typography>
               <div className="flex flex-wrap gap-3">
                 <Button type="button" disabled={claimDisabled} onClick={() => void flow.submit()}>
-                  {flow.busy ? 'Please wait' : 'Claim this shop'}
+                  {ui(flow.busy ? 'wait' : 'title')}
                 </Button>
                 <Button
                   type="button"
@@ -156,7 +162,7 @@ export function StoreClaimFlow() {
                   disabled={flow.busy}
                   onClick={() => void flow.useDifferentIdentity()}
                 >
-                  Use a different identity
+                  {ui('switchIdentity')}
                 </Button>
               </div>
             </CardContent>
@@ -170,7 +176,7 @@ export function StoreClaimFlow() {
           <Card className="rounded-md p-0">
             <CardContent className="p-6" role="status">
               <Typography as="p" className="text-muted-foreground">
-                Checking your sign-in...
+                {ui('restoring')}
               </Typography>
             </CardContent>
           </Card>

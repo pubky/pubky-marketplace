@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORE_CLAIM_CODE_ERROR_MESSAGES } from '@/hooks/useStoreClaim/useStoreClaim.types';
 import { AppError } from '@/libs/error/error';
@@ -12,6 +13,11 @@ import {
   STORE_CLAIM_CODE_SESSION_KEY,
 } from '@/libs/store-claim/store-claim-code';
 import { navigateToClaimedStudio } from '@/libs/store-claim/store-claim-navigation';
+import spanish from '../../../../messages/es.json';
+import indonesian from '../../../../messages/id.json';
+import brazilian from '../../../../messages/pt-BR.json';
+import portuguese from '../../../../messages/pt-PT.json';
+import turkish from '../../../../messages/tr.json';
 import { StoreClaimFlow } from './StoreClaimFlow';
 
 const PUBKY = 'o'.repeat(52);
@@ -129,6 +135,40 @@ describe('StoreClaimFlow', () => {
     vi.useRealTimers();
     window.localStorage.clear();
   });
+
+  it.each([
+    { language: 'es', catalog: spanish, ownership: /de forma permanente y exclusiva/ },
+    { language: 'pt-BR', catalog: brazilian, ownership: /de forma permanente e exclusiva/ },
+    { language: 'pt-PT', catalog: portuguese, ownership: /permanentemente associada/ },
+    { language: 'tr', catalog: turkish, ownership: /kalıcı olarak yalnızca bu kimliğe/ },
+    { language: 'id', catalog: indonesian, ownership: /identitas tersebut secara permanen/ },
+  ])(
+    'renders permanent ownership, claim notices and validation in $language',
+    async ({ language, catalog, ownership }) => {
+      const actual = await vi.importActual<typeof intl>('next-intl');
+      const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+      const locale = vi.spyOn(intl, 'useLocale').mockImplementation(actual.useLocale);
+      try {
+        mocks.claim.mockResolvedValue({ kind: 'invalid-code' });
+        render(
+          <intl.NextIntlClientProvider locale={language} messages={catalog} timeZone="UTC">
+            <StoreClaimFlow />
+          </intl.NextIntlClientProvider>,
+        );
+        expect(screen.getByRole('heading', { name: catalog.StoreClaim.title })).toBeInTheDocument();
+        expect(screen.getByText(ownership)).toHaveTextContent(groupPubky(PUBKY));
+        const submit = await screen.findByRole('button', { name: catalog.StoreClaim.title });
+        await waitFor(() => expect(submit).toBeEnabled());
+        fireEvent.click(submit);
+        expect(await screen.findByText(catalog.StoreClaim.invalidCode)).toBeVisible();
+        fireEvent.change(screen.getByLabelText(catalog.StoreClaim.setupCode), { target: { value: 'short' } });
+        expect(await screen.findByText(catalog.Validation.storeCodeLength)).toBeVisible();
+      } finally {
+        translations.mockRestore();
+        locale.mockRestore();
+      }
+    },
+  );
 
   it('renders the secure-context screen over an insecure connection', () => {
     runtime.insecure = true;

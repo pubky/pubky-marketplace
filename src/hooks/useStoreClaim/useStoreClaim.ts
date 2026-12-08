@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, useWatch } from 'react-hook-form';
 import { isStoreModeInsecureContext } from '@/config/store-mode';
 import { AuthController } from '@/controllers/auth/auth';
@@ -9,6 +9,7 @@ import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { StoreClaimController } from '@/controllers/store-claim/store-claim';
 import { useUserDetails } from '@/hooks/useUserDetails/useUserDetails';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { isAppError } from '@/libs/error/error';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { getRetryAfter, hasHttpStatus } from '@/libs/error/error.utils';
@@ -26,6 +27,7 @@ import { markStoreClaimNavigation, navigateToClaimedStudio } from '@/libs/store-
 import { readPersistedAuthIdentity, readPersistedGrantSessionRecordId } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import type { AuthState } from '@/stores/auth/auth.types';
+import type messages from '../../../messages/en-US.json';
 import {
   STORE_CLAIM_FORM_FIELDS,
   type StoreClaimFormData,
@@ -34,7 +36,9 @@ import {
 } from './useStoreClaim.types';
 
 type StoreClaimNotice = {
-  message: string;
+  key: keyof typeof messages.StoreClaim;
+  values?: { seller: string; command: string };
+  showRetryTime?: boolean;
   retryAfterSeconds?: number;
   refusal?: boolean;
   capability?: boolean;
@@ -58,9 +62,6 @@ type AuthScopeSnapshot = {
 };
 
 type ClaimOwnerStatus = 'active' | 'restoring' | 'unadopted' | 'lost';
-
-const CROSS_TAB_AUTH_CHANGED_MESSAGE =
-  'Your sign-in changed in another tab. Reload this page or use a different identity to continue.';
 
 function captureClaimAuthScope(
   pubky: string,
@@ -136,16 +137,10 @@ const isHydratedServer = () => false;
 
 const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-function retryMessage(seconds: number | undefined): string {
-  return seconds === undefined
-    ? 'Try again shortly.'
-    : `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
-}
-
 function grantRefusal(reason: string): StoreClaimNotice {
   Logger.error('Shop claim sign-in was refused', { reason });
   return {
-    message: 'This shop is not set up to sign in. Use a different identity or ask whoever runs it to check the setup.',
+    key: 'grantRefused',
     refusal: true,
   };
 }
@@ -154,7 +149,8 @@ function transientMintFailure(error: unknown): StoreClaimNotice | null {
   if (hasHttpStatus(error, 429)) {
     const retryAfterSeconds = isAppError(error) ? getRetryAfter(error) : undefined;
     return {
-      message: `The order service is busy. ${retryMessage(retryAfterSeconds)}`,
+      key: 'serviceBusy',
+      showRetryTime: true,
       retryAfterSeconds,
       retry: 'mint',
     };
@@ -165,7 +161,8 @@ function transientMintFailure(error: unknown): StoreClaimNotice | null {
   if (isTransientServerStatus && !isHomeserverError) {
     const retryAfterSeconds = isAppError(error) ? getRetryAfter(error) : undefined;
     return {
-      message: `The order service is temporarily unavailable. ${retryMessage(retryAfterSeconds)}`,
+      key: 'serviceUnavailable',
+      showRetryTime: true,
       retryAfterSeconds,
       retry: 'mint',
     };
@@ -175,10 +172,10 @@ function transientMintFailure(error: unknown): StoreClaimNotice | null {
     (isAppError(error) && (error.category === ErrorCategory.Network || error.category === ErrorCategory.Timeout))
   ) {
     const retryAfterSeconds = isAppError(error) ? getRetryAfter(error) : undefined;
-    const target =
-      isAppError(error) && error.service === ErrorService.Marketplace ? 'The order service' : 'Your homeserver';
+    const marketplace = isAppError(error) && error.service === ErrorService.Marketplace;
     return {
-      message: `${target} could not be reached. ${retryMessage(retryAfterSeconds)}`,
+      key: marketplace ? 'serviceUnreachable' : 'homeserverUnreachable',
+      showRetryTime: true,
       retryAfterSeconds,
       retry: 'mint',
     };
@@ -191,6 +188,7 @@ function mintFailure(error: unknown): StoreClaimNotice {
 }
 
 export function useStoreClaim() {
+  const ui = useTranslations('StoreClaim');
   const hydrated = useSyncExternalStore(subscribeHydration, isHydratedClient, isHydratedServer);
   const pubky = useAuthStore((state) => state.currentUserPubky);
   const session = useAuthStore((state) => state.session);
@@ -198,7 +196,7 @@ export function useStoreClaim() {
   const { userDetails } = useUserDetails(pubky);
   const [initialCode] = useState(() => normalizeStoreClaimCode(readStoreClaimCode()));
   const form = useForm<StoreClaimFormData>({
-    resolver: zodResolver(storeClaimFormSchema),
+    resolver: useLocalizedFormResolver(storeClaimFormSchema),
     defaultValues: {
       ...storeClaimFormDefaults,
       [STORE_CLAIM_FORM_FIELDS.CODE]: initialCode,
@@ -233,7 +231,7 @@ export function useStoreClaim() {
 
   const notifyIfForeignDurableSwitch = (scope: ClaimAuthScope): void => {
     if (mountedRef.current && authEpochRef.current === scope.epoch && isForeignDurableSwitch(scope)) {
-      setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+      setNotice({ key: 'authChanged' });
     }
   };
 
@@ -451,7 +449,7 @@ export function useStoreClaim() {
     if (!matchesAuthStoreScope(scope)) {
       setMinting(false);
       if (isLocalAuthMatching(scope)) {
-        setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+        setNotice({ key: 'authChanged' });
       }
       return;
     }
@@ -464,7 +462,7 @@ export function useStoreClaim() {
       .then((mintedSession) => {
         if (!isCurrent()) {
           if (active && mountedRef.current && authEpochRef.current === scope.epoch && isForeignDurableSwitch(scope)) {
-            setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+            setNotice({ key: 'authChanged' });
           }
           return;
         }
@@ -473,7 +471,7 @@ export function useStoreClaim() {
       .catch((error: unknown) => {
         if (!isCurrent()) {
           if (active && mountedRef.current && authEpochRef.current === scope.epoch && isForeignDurableSwitch(scope)) {
-            setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+            setNotice({ key: 'authChanged' });
           }
           return;
         }
@@ -522,12 +520,12 @@ export function useStoreClaim() {
     if (!isScopeCurrent(scope)) return;
     if (CommerceController.adoptNewerMarketplaceBearer(scope.pubky, usedToken)) {
       setNotice({
-        message: 'Your session was updated. Try again with the same setup code.',
+        key: 'sessionUpdated',
         retry: 'claim',
       });
       return;
     }
-    setNotice({ message: 'Your sign-in expired. Sign in again to claim this shop.' });
+    setNotice({ key: 'sessionExpired' });
     clearCodeField();
     await AuthController.logout();
   };
@@ -608,7 +606,7 @@ export function useStoreClaim() {
     await form.handleSubmit(async (data) => {
       if (!isScopeCurrent(scope)) {
         if (mountedRef.current && authEpochRef.current === scope.epoch && isLocalAuthMatching(scope)) {
-          setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+          setNotice({ key: 'authChanged' });
         }
         return;
       }
@@ -639,12 +637,12 @@ export function useStoreClaim() {
             return;
           }
           if (result.kind === 'invalid-code') {
-            setNotice({ message: 'That setup code is not right. Check it and try again.' });
+            setNotice({ key: 'invalidCode' });
             return;
           }
           if (result.kind === 'session-capability') {
             setNotice({
-              message: 'This sign-in cannot claim the shop. Sign in again with Pubky Ring.',
+              key: 'capabilityRequired',
               capability: true,
             });
             return;
@@ -661,13 +659,13 @@ export function useStoreClaim() {
                 continue;
               }
               setNotice({
-                message: 'Your session was updated. Try again with the same setup code.',
+                key: 'sessionUpdated',
                 retry: 'claim',
               });
               return;
             }
             if (result.kind === 'stale-session') {
-              setNotice({ message: 'For safety, sign in again to confirm.' });
+              setNotice({ key: 'confirmSignIn' });
               clearCodeField();
               await AuthController.logout();
               return;
@@ -678,7 +676,7 @@ export function useStoreClaim() {
             }
             if (freshMint) {
               Logger.error('Shop claim sign-in was refused', { reason: 'claim_session_source' });
-              setNotice({ message: 'This shop is not set up to sign in.', refusal: true });
+              setNotice({ key: 'signInUnavailable', refusal: true });
               return;
             }
             freshMint = true;
@@ -695,7 +693,7 @@ export function useStoreClaim() {
                   continue;
                 }
                 setNotice({
-                  message: 'Your session was updated. Try again with the same setup code.',
+                  key: 'sessionUpdated',
                   retry: 'claim',
                 });
                 return;
@@ -740,25 +738,25 @@ export function useStoreClaim() {
             const confirmedSeller = state?.kind === 'claimed' ? state.seller : result.seller;
             if (confirmedSeller) {
               setNotice({
-                message: `This shop has already been claimed by ${groupPubky(confirmedSeller)}. If that was not you, ask whoever runs this shop to release the claim (./solo claim-release, or redeploy with a fresh database if nothing has been sold).`,
+                key: 'ownerKnown',
+                values: { seller: groupPubky(confirmedSeller), command: './solo claim-release' },
               });
               return;
             }
             if (state?.kind === 'unclaimed') {
               setNotice({
-                message:
-                  'This shop cannot be claimed on first boot because its database already contains existing seller data. Inspect the existing database data or pin the existing seller in your deployment configuration.',
+                key: 'existingSeller',
               });
               return;
             }
             setNotice({
-              message:
-                'This shop could not be claimed because the order service refused the claim without confirming an owner. Inspect the existing database data and store status before pinning a seller.',
+              key: 'ownerUnknown',
             });
             return;
           }
           setNotice({
-            message: `The order service could not complete the claim. ${retryMessage(result.retryAfterSeconds)}`,
+            key: 'claimFailed',
+            showRetryTime: true,
             retryAfterSeconds: result.retryAfterSeconds,
             retry: 'claim',
           });
@@ -786,7 +784,7 @@ export function useStoreClaim() {
           if (failure.retryAfterSeconds !== undefined) setRetryAt(Date.now() + failure.retryAfterSeconds * 1_000);
         } else {
           setNotice({
-            message: 'The order service could not be reached. Try again with the same setup code.',
+            key: 'connectionFailed',
             retry: 'claim',
           });
         }
@@ -799,6 +797,14 @@ export function useStoreClaim() {
     return succeeded;
   };
 
+  // Keep notices in state by key so changing language also updates an outstanding notice.
+  const message = notice ? ui(notice.key, notice.values) : '';
+  const retryHint = notice?.showRetryTime
+    ? notice.retryAfterSeconds === undefined
+      ? ui('retrySoon')
+      : ui('retryAfter', { seconds: notice.retryAfterSeconds })
+    : '';
+
   return {
     form,
     hydrated,
@@ -808,7 +814,7 @@ export function useStoreClaim() {
     profileName: userDetails?.name ?? null,
     profileImage: userDetails?.image ?? null,
     insecureContext,
-    notice,
+    notice: notice && { ...notice, message: retryHint ? `${message} ${retryHint}` : message },
     busy: minting || submitting,
     submitting,
     claimed,
@@ -827,7 +833,7 @@ export function useStoreClaim() {
         pendingFinishAfterRestoreRef.current = null;
         setClaimedPubky(null);
         setPollFinished(false);
-        if (status === 'unadopted') setNotice({ message: CROSS_TAB_AUTH_CHANGED_MESSAGE });
+        if (status === 'unadopted') setNotice({ key: 'authChanged' });
         return;
       }
       markStoreClaimNavigation();
