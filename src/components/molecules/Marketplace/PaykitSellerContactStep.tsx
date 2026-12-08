@@ -14,7 +14,7 @@ export const PAYKIT_AWAITING_STALL_AFTER_MS = 60 * 1000;
 
 export const PAYKIT_STALL_PROMPT_COPY = 'This purchase is still pending. Check Bitkit.';
 
-export type PaykitSellerContactStepProps = {
+type PaykitSellerContactStepProps = {
   sellerPubky: string;
   stalled?: boolean;
 };
