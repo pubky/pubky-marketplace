@@ -3,6 +3,8 @@
 // @vitest/browser. Do not let `eslint --fix` reorder these imports.
 /* eslint-disable simple-import-sort/imports */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import spanish from '../../../../messages/es.json';
 import { expectVrtSurface, preloadImages, renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { createZustandLikeHook } from '@/test-utils/stores';
@@ -152,6 +154,22 @@ describe('Solo store claim setup — visual regression', () => {
     const screen = await renderForVRT(<StoreClaimedView seller={SELLER_PUBKY} />, { viewport, disableHover: true });
     await expect(screen.getByRole('link', { name: 'Open the shop' })).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`store-claimed-view-${name}`);
+  });
+
+  it('fits the translated account switch on a narrow screen', async () => {
+    authState.pubky = 'o'.repeat(52);
+    authState.session = {};
+    const viewport = { width: 320, height: 800 };
+    const screen = await renderForVRT(
+      <NextIntlClientProvider locale="es" messages={spanish} timeZone="UTC">
+        <StoreClaimedView seller={SELLER_PUBKY} />
+      </NextIntlClientProvider>,
+      { viewport },
+    );
+    const button = screen.getByRole('button', { name: spanish.StoreClaim.switchStudio }).element();
+    expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(viewport.width);
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    expect(button.scrollHeight).toBeLessThanOrEqual(button.clientHeight + 1);
   });
 
   it.each([

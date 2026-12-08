@@ -62,7 +62,13 @@ export function StoreClaimedView({ seller }: { seller: string }) {
             <Link href={MARKETPLACE_ROUTES.DASHBOARD}>{ui('openStudio')}</Link>
           </Button>
         ) : isAuthenticated ? (
-          <Button type="button" variant="secondary" disabled={switching} onClick={() => void switchAccount()}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-auto min-h-10 max-w-full whitespace-normal"
+            disabled={switching}
+            onClick={() => void switchAccount()}
+          >
             {ui('switchStudio')}
           </Button>
         ) : (
