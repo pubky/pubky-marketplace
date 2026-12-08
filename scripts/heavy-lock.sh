@@ -1046,10 +1046,28 @@ heavy_signal_once() {
   # Record existing children before signaling pid so non-forwarding parents
   # that exit immediately still have their surviving children promoted, while
   # forwarding parents (such as npm) keep sole delivery to pre-existing children.
-  heavy_snapshot_subtree "$pid"
+  if [ "${3:-}" != snapshotted ]; then
+    heavy_snapshot_subtree "$pid"
+  fi
   HEAVY_SIGNALED_PIDS="${HEAVY_SIGNALED_PIDS:- }${pid} "
   HEAVY_SIGNALED_LIST+=("$pid")
   kill -s "$sig" "$pid" 2>/dev/null || true
+}
+
+heavy_signal_payload() {
+  local sig="$1" pid="$2" idx=0 count
+  heavy_signal_once "$sig" "$pid"
+  if [ "${heavy_shell_waits_for_child:-0}" -eq 1 ]; then
+    # signal_once captured these children before notifying the shell, even
+    # if it has since exited. Each command owns delivery to its own children.
+    count="${#HEAVY_TRACK_PIDS[@]}"
+    while [ "$idx" -lt "$count" ]; do
+      if [ "${HEAVY_TRACK_PPIDS[$idx]}" -eq "$pid" ]; then
+        heavy_signal_once "$sig" "${HEAVY_TRACK_PIDS[$idx]}"
+      fi
+      idx=$((idx + 1))
+    done
+  fi
 }
 
 heavy_signal_frontier_start() {
@@ -1059,17 +1077,26 @@ heavy_signal_frontier_start() {
   fi
   holder="$((10#$holder))"
   heavy_snapshot_subtree "$holder"
+  if [ "${heavy_shell_waits_for_child:-0}" -eq 1 ] && [ "${#HEAVY_TRACK_PIDS[@]}" -eq 0 ]; then
+    # A payload can start while we inspect the holder. Choose the recipients
+    # from the final snapshot; a later scan must not mark an unsignaled task seen.
+    heavy_snapshot_subtree "$holder"
+  fi
   while [ "$k" -lt "${#HEAVY_TRACK_PIDS[@]}" ]; do
     pid="${HEAVY_TRACK_PIDS[$k]}"
     ppid="${HEAVY_TRACK_PPIDS[$k]}"
     k=$((k + 1))
     if [ "$ppid" -eq "$holder" ]; then
-      heavy_signal_once "$sig" "$pid"
+      heavy_signal_payload "$sig" "$pid"
       signaled_child=1
     fi
   done
   if [ "$signaled_child" -eq 0 ]; then
-    heavy_signal_once "$sig" "$holder"
+    if [ "${heavy_shell_waits_for_child:-0}" -eq 1 ]; then
+      heavy_signal_once "$sig" "$holder" snapshotted
+    else
+      heavy_signal_once "$sig" "$holder"
+    fi
   fi
 }
 
@@ -1127,7 +1154,11 @@ heavy_signal_new_descendants() {
       HEAVY_TRACK_SEEN="${HEAVY_TRACK_SEEN:- }${child} "
       HEAVY_TRACK_PIDS+=("$child")
       HEAVY_TRACK_PPIDS+=("$parent")
-      heavy_signal_once "$sig" "$child"
+      if [ "$parent" = "$holder" ]; then
+        heavy_signal_payload "$sig" "$child"
+      else
+        heavy_signal_once "$sig" "$child"
+      fi
     done
   done
 }
@@ -1439,7 +1470,16 @@ heavy_run_in_slot() {
   return "$slot_status"
 }
 
+# run_heavy [--shell-waits-for-child] CLASS COMMAND [ARG...]
+# Use the flag for a wrapper shell that never forwards cancellation itself.
+# The lock wrapper then signals the shell and its direct child commands. Otherwise
+# leave delivery to the task so its child can finish a slow shutdown.
 run_heavy() {
+  local heavy_shell_waits_for_child=0
+  if [ "${1:-}" = --shell-waits-for-child ]; then
+    heavy_shell_waits_for_child=1
+    shift
+  fi
   local class="$1"
   shift
   local slots seq ahead last i st

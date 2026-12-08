@@ -38,7 +38,7 @@ if [ "${VRT_LOCK_HELD:-}" != 1 ]; then
   # shellcheck source=heavy-lock.sh
   source "$ROOT/scripts/heavy-lock.sh"
   export VRT_LOCK_HELD=1
-  run_heavy vrt bash "$ROOT/scripts/vrt-linux.sh" "$@"
+  run_heavy --shell-waits-for-child vrt bash "$ROOT/scripts/vrt-linux.sh" "$@"
   exit 0
 fi
 

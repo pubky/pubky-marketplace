@@ -3609,12 +3609,111 @@ EOF
   echo "forwarding-parent-and-npm-single-term ($backend) ok"
 }
 
+# Place the payload between the empty first snapshot and the holder fallback.
+# Stub process discovery and delivery so this interleaving is deterministic.
+late_shell_payload() (
+  local heavy_shell_waits_for_child=1 snapshots=0 delivered=""
+  local HEAVY_TRACK_SEEN=" " HEAVY_SIGNALED_PIDS=" "
+  local -a HEAVY_SIGNALED_LIST=() HEAVY_TRACK_PIDS=() HEAVY_TRACK_PPIDS=()
+  heavy_snapshot_subtree() {
+    if [ "$1" = 901 ]; then
+      snapshots=$((snapshots + 1))
+      if [ "$snapshots" = 2 ]; then
+        HEAVY_TRACK_PIDS=(902 903)
+        HEAVY_TRACK_PPIDS=(901 902)
+      fi
+    fi
+  }
+  kill() { delivered="$delivered $3"; }
+  heavy_signal_frontier_start TERM 901
+  [ "$delivered" = " 902 903" ] || fail "late shell payload: signaled$delivered"
+)
+
+echo "test: a shell discovered before the holder fallback owns its foreground command"
+late_shell_payload
+
+# A shell defers its TERM trap while waiting for a foreground command.
+# The command must stop, the trap must run and the next statement must not.
+deferred_foreground_trap() {
+  local backend="$1" logdir wrapper_pid shell_pid worker_pid st=0
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  mkdir -p "$logdir"
+  cat > "$logdir/guard.sh" <<'GUARD'
+trap 'echo stopped > "$1/trap"; exit 143' TERM
+echo "$$" > "$1/shell"
+sh -c 'echo "$$" > "$1/worker"; exec sleep 60' _ "$1"
+echo unexpected > "$1/continued"
+GUARD
+  HEAVY_LOCK_BACKEND="$backend" "${BASH:-bash}" -c '
+    source "$1"
+    run_heavy --shell-waits-for-child vrt "${BASH:-bash}" "$2/guard.sh" "$2"
+  ' _ "$DIR/heavy-lock.sh" "$logdir" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+  wait_for "$logdir/worker" "[0-9]" || fail "deferred trap ($backend): foreground command did not start"
+  shell_pid=$(cat "$logdir/shell")
+  worker_pid=$(cat "$logdir/worker")
+  trial_child_pids="$shell_pid $worker_pid"
+  kill -s TERM "$wrapper_pid"
+  wait "$wrapper_pid" || st=$?
+  trial_pid=""
+  [ "$st" -eq 143 ] || fail "deferred trap ($backend): wrapper exited $st"
+  wait_for "$logdir/trap" stopped || fail "deferred trap ($backend): cleanup never ran"
+  process_gone "$worker_pid" || fail "deferred trap ($backend): foreground command is still running"
+  [ ! -e "$logdir/continued" ] || fail "deferred trap ($backend): canceled payload continued"
+  trial_child_pids=""
+}
+
+# The worker holds its cleanup until after the outer wrapper returns. A
+# timeout-based guess about whether its parent forwarded TERM would send two.
+explicit_shell_forwarder() {
+  local backend="$1" logdir wrapper_pid st=0
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  mkdir -p "$logdir"
+  cat > "$logdir/worker.sh" <<'WORKER'
+trap 'echo term >> "$1/count"' TERM
+echo "$$" > "$1/worker"
+while [ ! -e "$1/release" ]; do sleep 0.05; done
+echo done > "$1/cleaned"
+WORKER
+  cat > "$logdir/forward.sh" <<'FORWARD'
+trap 'kill -TERM "$worker"; wait "$worker"; exit 143' TERM
+echo "$$" > "$1/shell"
+bash "$1/worker.sh" "$1" &
+worker=$!
+wait "$worker"
+FORWARD
+  HEAVY_LOCK_BACKEND="$backend" "${BASH:-bash}" -c '
+    source "$1"
+    run_heavy vrt bash "$2/forward.sh" "$2"
+  ' _ "$DIR/heavy-lock.sh" "$logdir" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+  wait_for "$logdir/worker" "[0-9]" || fail "explicit forwarder ($backend): worker did not start"
+  trial_child_pids="$(cat "$logdir/shell") $(cat "$logdir/worker")"
+  kill -s TERM "$wrapper_pid"
+  wait "$wrapper_pid" || st=$?
+  trial_pid=""
+  [ "$st" -eq 143 ] || fail "explicit forwarder ($backend): wrapper exited $st"
+  wait_for "$logdir/count" term || fail "explicit forwarder ($backend): no signal"
+  touch "$logdir/release"
+  wait_for "$logdir/cleaned" done || fail "explicit forwarder ($backend): cleanup did not finish"
+  [ "$(cat "$logdir/count")" = term ] || fail "explicit forwarder ($backend): worker received multiple signals"
+  trial_child_pids=""
+}
+
 echo "test: forwarding parents and real npm tasks receive a single SIGTERM and finish delayed cleanup"
 if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   forwarding_parent_and_npm_single_term flock
+  deferred_foreground_trap flock
+  explicit_shell_forwarder flock
 fi
 if command -v python3 >/dev/null 2>&1; then
   forwarding_parent_and_npm_single_term python3
+  deferred_foreground_trap python3
+  explicit_shell_forwarder python3
 fi
 
 echo "ALL OK"
