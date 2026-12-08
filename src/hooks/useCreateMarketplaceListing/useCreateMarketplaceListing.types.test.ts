@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { COMMERCE_LISTING_MAX_QUANTITY } from '@/config/commerce';
 import { LISTING_CURRENCY_CODES } from '@/config/currencies';
 import { UNLIMITED_STOCK_RESERVED_MESSAGE } from '@/libs/commerce/unlimited-stock';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import {
   CREATE_MARKETPLACE_LISTING_SCHEMA_KEYS,
   type CreateMarketplaceListingData,
@@ -623,5 +624,85 @@ describe('delivery options record encoding (digital delivery design §2)', () =>
       packageWeight: '',
     });
     expect(parsed.success).toBe(true);
+  });
+
+  describe('Solo shop mode', () => {
+    const SOLO_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+
+    afterEach(() => {
+      setStoreSeller(undefined);
+    });
+
+    it('allows publishing without a category or sized-apparel size attribute in Solo shop mode', () => {
+      setStoreSeller(SOLO_SELLER);
+
+      const uncategorized = {
+        ...createMarketplaceListingDefaults,
+        title: 'Solo roast coffee',
+        description: 'Fresh roasted whole beans.',
+        countryCode: 'US',
+        price: '18.00',
+        fulfillment: 'pickup' as const,
+      };
+      expect(createMarketplaceListingSchema.safeParse(uncategorized).success).toBe(true);
+      expect(createMarketplaceListingPublishChecklist(uncategorized, 1)).toEqual([]);
+
+      const apparelWithoutSize = {
+        ...uncategorized,
+        categoryId: 'fashion-men-bottoms-jeans',
+        attrSize: '',
+      };
+      expect(createMarketplaceListingSchema.safeParse(apparelWithoutSize).success).toBe(true);
+      expect(createMarketplaceListingPublishChecklist(apparelWithoutSize, 1)).toEqual([]);
+    });
+
+    it('still requires category and sized-apparel size attribute in Marketplace mode', () => {
+      setStoreSeller(undefined);
+
+      const uncategorized = {
+        ...createMarketplaceListingDefaults,
+        title: 'Solo roast coffee',
+        description: 'Fresh roasted whole beans.',
+        countryCode: 'US',
+        price: '18.00',
+        fulfillment: 'pickup' as const,
+      };
+      expect(createMarketplaceListingSchema.safeParse(uncategorized).success).toBe(false);
+      expect(createMarketplaceListingPublishChecklist(uncategorized, 1)).toContain('Category');
+
+      const apparelWithoutSize = {
+        ...uncategorized,
+        categoryId: 'fashion-men-bottoms-jeans',
+        attrSize: '',
+      };
+      expect(createMarketplaceListingSchema.safeParse(apparelWithoutSize).success).toBe(false);
+      expect(createMarketplaceListingPublishChecklist(apparelWithoutSize, 1)).toContain('Required item specifics');
+    });
+
+    it('still validates invalid non-empty categories and feature-required shipping fields in Solo shop mode', () => {
+      setStoreSeller(SOLO_SELLER);
+
+      const invalidCategory = {
+        ...createMarketplaceListingDefaults,
+        title: 'Solo roast coffee',
+        description: 'Fresh roasted whole beans.',
+        countryCode: 'US',
+        categoryId: 'does-not-exist',
+        price: '18.00',
+        fulfillment: 'pickup' as const,
+      };
+      expect(createMarketplaceListingSchema.safeParse(invalidCategory).success).toBe(false);
+
+      const shippedWithoutPackage = {
+        ...createMarketplaceListingDefaults,
+        title: 'Solo roast coffee',
+        description: 'Fresh roasted whole beans.',
+        countryCode: 'US',
+        price: '18.00',
+        fulfillment: 'shipping' as const,
+        shippingPrice: '5.00',
+      };
+      expect(createMarketplaceListingSchema.safeParse(shippedWithoutPackage).success).toBe(false);
+    });
   });
 });

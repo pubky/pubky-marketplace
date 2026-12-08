@@ -1,13 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { buildShop } from 'pubky-market-specs';
 import type { ChangeEvent } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMAGE_MAX_RAW_SIZE } from '@/config/images';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import type { CommerceShopRecord } from '@/libs/commerce/marketplace-records';
+import { type CommerceShopRecord, commerceShopRecordSchema } from '@/libs/commerce/marketplace-records';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { Logger } from '@/libs/logger/logger';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { asInvalid, asOpaque } from '@/test-utils/type-assertions';
 import { sellerStatusConfirmedAtToPublish, useMarketplaceShopSettings } from './useMarketplaceShopSettings';
 import { marketplaceShopSettingsSchema } from './useMarketplaceShopSettings.types';
@@ -729,5 +731,77 @@ describe('useMarketplaceShopSettings', () => {
     const { result } = renderHook(() => useMarketplaceShopSettings());
     await waitFor(() => expect(result.current.hasShop).toBe(true));
     expect(result.current.form.getValues('confirmBitcoinPayments')).toBe(false);
+  });
+
+  describe('Solo shop mode', () => {
+    afterEach(() => {
+      setStoreSeller(undefined);
+    });
+
+    it('saves a new shop with no seller declaration or policies and omits sellerStatus from the published record', async () => {
+      setStoreSeller(OWNER);
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      act(() => {
+        result.current.form.setValue('name', 'Solo Shop');
+        result.current.form.setValue('countryCode', 'US');
+      });
+
+      const succeeded = await act(() => result.current.submit());
+
+      expect(succeeded).toBe(true);
+      expect(CommerceController.commitUpsertShop).toHaveBeenCalledOnce();
+      const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
+      expect(published.sellerStatus).toBeUndefined();
+      expect(published.sellerStatusConfirmedAt).toBeUndefined();
+      expect(published.shippingPolicy).toBe('');
+      expect(published.returnPolicy).toBe('');
+      expect(JSON.parse(JSON.stringify(published))).not.toHaveProperty('sellerStatus');
+      expect(commerceShopRecordSchema.safeParse(published).success).toBe(true);
+      expect(() => buildShop(OWNER, JSON.parse(JSON.stringify(published)))).not.toThrow();
+    });
+
+    it('saves an existing solo shop without sellerStatus instead of defaulting it to private', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue({
+        ...publishedShop,
+        shippingPolicy: '',
+        returnPolicy: '',
+        sellerStatus: undefined,
+        sellerStatusConfirmedAt: undefined,
+      });
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('name', 'Updated Solo Shop'));
+      const succeeded = await act(() => result.current.submit());
+
+      expect(succeeded).toBe(true);
+      const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
+      expect(published.name).toBe('Updated Solo Shop');
+      expect(published.sellerStatus).toBeUndefined();
+      expect(published.sellerStatusConfirmedAt).toBeUndefined();
+    });
+
+    it('still publishes an explicit seller declaration when a solo shop chooses one', async () => {
+      setStoreSeller(OWNER);
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      act(() => {
+        result.current.form.setValue('name', 'Solo Shop');
+        result.current.form.setValue('countryCode', 'CH');
+        result.current.form.setValue('sellerStatus', 'trader');
+      });
+
+      const succeeded = await act(() => result.current.submit());
+
+      expect(succeeded).toBe(true);
+      const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
+      expect(published.sellerStatus).toBe('trader');
+      expect(published.sellerStatusConfirmedAt).toBeUndefined();
+    });
   });
 });

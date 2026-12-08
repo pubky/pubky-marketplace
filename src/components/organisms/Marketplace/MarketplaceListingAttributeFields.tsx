@@ -9,6 +9,7 @@ import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES, FORM_REQUIRED_LABEL_CLASSES } from '@/config/forms';
+import { isStoreMode } from '@/config/store-mode';
 import {
   COMMERCE_BRAND_SUGGESTIONS,
   type CommerceAttributeField,
@@ -105,16 +106,17 @@ interface AttributeInputProps {
 function AttributeSelect({ field, form, formField, isPublishing }: AttributeInputProps) {
   const ui = useTranslations('MarketplaceListingAttributeFields');
   const inputId = `marketplace-attribute-${field.key}`;
+  const required = field.required && !isStoreMode();
   return (
     <Container className="gap-2">
       <Label
         htmlFor={inputId}
         // A required item specific (Size on sized apparel) blocks publishing like the fields marked in the form.
-        className={cn(FORM_LABEL_CLASSES, field.required && FORM_REQUIRED_LABEL_CLASSES)}
-        data-required={field.required || undefined}
+        className={cn(FORM_LABEL_CLASSES, required && FORM_REQUIRED_LABEL_CLASSES)}
+        data-required={required || undefined}
       >
         {field.label}
-        {!field.required && ` ${ui('optional')}`}
+        {!required && ` ${ui('optional')}`}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_SIZE}
@@ -131,18 +133,16 @@ function AttributeSelect({ field, form, formField, isPublishing }: AttributeInpu
                 id={inputId}
                 className="w-full"
                 aria-invalid={!!fieldState.error}
-                aria-required={field.required || undefined}
+                aria-required={required || undefined}
               >
                 <SelectValue
                   placeholder={
-                    field.required
-                      ? ui('chooseAValue1', { value1: String(field.label.toLowerCase()) })
-                      : ui('notSpecified')
+                    required ? ui('chooseAValue1', { value1: String(field.label.toLowerCase()) }) : ui('notSpecified')
                   }
                 />
               </SelectTrigger>
               <SelectContent>
-                {!field.required && <SelectItem value={NOT_SPECIFIED}>{ui('notSpecified')}</SelectItem>}
+                {!required && <SelectItem value={NOT_SPECIFIED}>{ui('notSpecified')}</SelectItem>}
                 {(field.options ?? []).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}

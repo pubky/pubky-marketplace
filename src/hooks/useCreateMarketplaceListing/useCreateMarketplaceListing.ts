@@ -75,6 +75,7 @@ import {
   fulfillmentMethodsFromForm,
   fulfillmentRequiresShipping,
   listingAttributeFormField,
+  SOLO_SHOP_DEFAULT_CATEGORY_ID,
 } from './useCreateMarketplaceListing.types';
 
 /** Publishing a listing that ships needs the seller's delivery key published; other fulfilments never read it. */
@@ -771,7 +772,7 @@ function buildListingRecord(
     title: data.title,
     description: data.description,
     taxonomyVersion: COMMERCE_TAXONOMY_VERSION,
-    categoryId: data.categoryId,
+    categoryId: data.categoryId || SOLO_SHOP_DEFAULT_CATEGORY_ID,
     attributes: listingAttributesFromFormData(data),
     condition: data.condition,
     tags: deriveTags(data.title),

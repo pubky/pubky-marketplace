@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { marketplaceShopSettingsDefaults, marketplaceShopSettingsSchema } from './useMarketplaceShopSettings.types';
+
+const SOLO_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
 
 function issueMessages(input: Record<string, unknown>) {
   const result = marketplaceShopSettingsSchema.safeParse(input);
@@ -84,5 +87,53 @@ describe('marketplaceShopSettingsDefaults', () => {
     });
 
     expect(messages.countryCode).toBeUndefined();
+  });
+});
+
+describe('marketplaceShopSettingsSchema in Solo shop mode', () => {
+  afterEach(() => {
+    setStoreSeller(undefined);
+  });
+
+  it('allows saving with no seller declaration and no shipping or return policies', () => {
+    setStoreSeller(SOLO_SELLER);
+
+    const result = marketplaceShopSettingsSchema.safeParse({
+      ...marketplaceShopSettingsDefaults,
+      name: 'Solo Shop',
+      countryCode: 'US',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('still accepts optional seller declaration and policies when provided in Solo shop mode', () => {
+    setStoreSeller(SOLO_SELLER);
+
+    const result = marketplaceShopSettingsSchema.safeParse({
+      ...marketplaceShopSettingsDefaults,
+      name: 'Solo Shop',
+      countryCode: 'CH',
+      shippingPolicy: 'Ships weekly.',
+      returnPolicy: '14-day returns.',
+      sellerStatus: 'trader',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('still rejects invalid sellerStatus values and missing name or country in Solo shop mode', () => {
+    setStoreSeller(SOLO_SELLER);
+
+    const messages = issueMessages({
+      ...marketplaceShopSettingsDefaults,
+      sellerStatus: 'business',
+    });
+
+    expect(messages.name?.[0]).toBe('Shop name is required.');
+    expect(messages.countryCode?.[0]).toBe('Country is required.');
+    expect(messages.sellerStatus?.[0]).toMatch(/Choose whether you sell/);
+    expect(messages.shippingPolicy).toBeUndefined();
+    expect(messages.returnPolicy).toBeUndefined();
   });
 });

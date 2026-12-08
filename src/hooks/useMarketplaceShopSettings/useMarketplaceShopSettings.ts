@@ -323,6 +323,8 @@ export function useMarketplaceShopSettings() {
       }
 
       try {
+        const sellerStatus: CommerceShopRecord['sellerStatus'] =
+          data.sellerStatus === 'trader' ? 'trader' : data.sellerStatus === 'private' ? 'private' : undefined;
         await CommerceController.commitUpsertShop({
           // Unedited members of the fetched record survive the save verbatim.
           ...(existingRecord ?? {}),
@@ -345,7 +347,7 @@ export function useMarketplaceShopSettings() {
           autoCompleteDays: termDaysFromField(data.autoCompleteDays),
           // Cleared is published absent: the shop ships anywhere again.
           shipsToCountries: shipsToCountriesFromField(data.shipsToCountries),
-          sellerStatus: data.sellerStatus === 'trader' ? 'trader' : 'private',
+          sellerStatus,
           sellerStatusConfirmedAt: sellerStatusConfirmedAtToPublish({
             status: data.sellerStatus,
             confirmed: data.confirmPrivateStatus,
