@@ -3,23 +3,41 @@ import { buildShop } from 'pubky-market-specs';
 import type { ChangeEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMAGE_MAX_RAW_SIZE } from '@/config/images';
+import { bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { endAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { type CommerceShopRecord, commerceShopRecordSchema } from '@/libs/commerce/marketplace-records';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { stripImageMetadata } from '@/libs/image/stripImageMetadata';
 import { Logger } from '@/libs/logger/logger';
+import { toast } from '@/molecules/Toaster/toast';
 import { setStoreSeller } from '@/test-utils/store-mode';
 import { asInvalid, asOpaque } from '@/test-utils/type-assertions';
 import { sellerStatusConfirmedAtToPublish, useMarketplaceShopSettings } from './useMarketplaceShopSettings';
 import { marketplaceShopSettingsSchema } from './useMarketplaceShopSettings.types';
 
 const OWNER = 'y'.repeat(52);
+const OTHER_OWNER = 'b'.repeat(52);
 const AVATAR_MEDIA_URL = `pubky://${OWNER}/pub/pubky.app/marketplace/v1/media/avatar_media_id`;
 const BANNER_MEDIA_URL = `pubky://${OWNER}/pub/pubky.app/marketplace/v1/media/banner_media_id`;
 
+const defaultSession = { id: 'session-owner-a' };
+
+const authState = vi.hoisted(() => ({
+  currentUserPubky: 'y'.repeat(52) as string | null,
+  isLoggingOut: false,
+  isRestoringSession: false,
+  session: { id: 'session-owner-a' } as { id: string } | null,
+  grantSessionRecordId: 'grant-a' as string | null,
+  hostGeneration: null as string | null,
+}));
+
 vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) => selector({ currentUserPubky: OWNER }),
+  useAuthStore: Object.assign((selector: (state: typeof authState) => unknown) => selector(authState), {
+    getState: () => authState,
+  }),
 }));
 
 vi.mock('@/controllers/commerce/commerce', () => ({
@@ -78,6 +96,13 @@ function imageFile(name: string, bytes: number[] = [1, 2, 3]): File {
 describe('useMarketplaceShopSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.currentUserPubky = OWNER;
+    authState.isLoggingOut = false;
+    authState.isRestoringSession = false;
+    authState.session = defaultSession;
+    authState.grantSessionRecordId = 'grant-a';
+    authState.hostGeneration = null;
+    vi.mocked(stripImageMetadata).mockImplementation(async (file: File) => file);
     const missing = new AppError({
       category: ErrorCategory.Client,
       code: ClientErrorCode.NOT_FOUND,
@@ -445,8 +470,12 @@ describe('useMarketplaceShopSettings', () => {
     await act(() => result.current.submit());
 
     expect(CommerceController.commitCreateMedia).toHaveBeenCalledTimes(2);
-    expect(CommerceController.commitCreateMedia).toHaveBeenCalledWith(expect.any(String), new Uint8Array([1, 2, 3]));
-    expect(CommerceController.commitCreateMedia).toHaveBeenCalledWith(expect.any(String), new Uint8Array([4, 5, 6]));
+    expect(CommerceController.commitCreateMedia).toHaveBeenCalledWith(expect.any(String), new Uint8Array([1, 2, 3]), {
+      expectedOwner: OWNER,
+    });
+    expect(CommerceController.commitCreateMedia).toHaveBeenCalledWith(expect.any(String), new Uint8Array([4, 5, 6]), {
+      expectedOwner: OWNER,
+    });
     expect(CommerceController.commitUpsertShop).toHaveBeenCalledWith(
       expect.objectContaining({ avatarUrl: AVATAR_MEDIA_URL, bannerUrl: BANNER_MEDIA_URL }),
     );
@@ -802,6 +831,812 @@ describe('useMarketplaceShopSettings', () => {
       const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
       expect(published.sellerStatus).toBe('trader');
       expect(published.sellerStatusConfirmedAt).toBeUndefined();
+    });
+
+    it.each(['private', 'trader'] as const)(
+      'clears a saved %s seller declaration, omits it on save, and reopens undeclared',
+      async (initialStatus) => {
+        setStoreSeller(OWNER);
+        const existing: CommerceShopRecord = {
+          ...publishedShop,
+          sellerStatus: initialStatus,
+          sellerStatusConfirmedAt: initialStatus === 'private' ? publishedShop.sellerStatusConfirmedAt : undefined,
+        };
+        vi.mocked(CommerceController.refreshShop).mockResolvedValue(existing);
+
+        const { result, unmount } = renderHook(() => useMarketplaceShopSettings());
+        await waitFor(() => expect(result.current.hasShop).toBe(true));
+        expect(result.current.form.getValues('sellerStatus')).toBe(initialStatus);
+
+        act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+        expect(result.current.isDirty).toBe(true);
+
+        const succeeded = await act(() => result.current.submit());
+        expect(succeeded).toBe(true);
+        expect(result.current.isDirty).toBe(false);
+
+        const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
+        const wire = JSON.parse(JSON.stringify(published)) as CommerceShopRecord;
+        expect(published.sellerStatus).toBeUndefined();
+        expect(published.sellerStatusConfirmedAt).toBeUndefined();
+        expect(wire).not.toHaveProperty('sellerStatus');
+        expect(wire).not.toHaveProperty('sellerStatusConfirmedAt');
+        expect(commerceShopRecordSchema.safeParse(wire).success).toBe(true);
+        expect(() => buildShop(OWNER, wire)).not.toThrow();
+
+        unmount();
+        vi.mocked(CommerceController.refreshShop).mockResolvedValue(wire);
+        const reopened = renderHook(() => useMarketplaceShopSettings());
+        await waitFor(() => expect(reopened.result.current.hasShop).toBe(true));
+        expect(reopened.result.current.form.getValues('sellerStatus')).toBe('');
+        expect(reopened.result.current.isDirty).toBe(false);
+      },
+    );
+
+    it('stamps a fresh confirmation if a solo seller clears private, saves, and later re-selects private in the same session', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      expect(await act(() => result.current.submit())).toBe(true);
+
+      act(() => result.current.form.setValue('sellerStatus', 'private', { shouldDirty: true }));
+      expect(await act(() => result.current.submit())).toBe(true);
+
+      const second = vi.mocked(CommerceController.commitUpsertShop).mock.calls[1]?.[0] as CommerceShopRecord;
+      expect(second.sellerStatus).toBe('private');
+      expect(second.sellerStatusConfirmedAt).not.toBe(publishedShop.sellerStatusConfirmedAt);
+      expect(Date.parse(second.sellerStatusConfirmedAt ?? '')).toBeGreaterThan(
+        Date.parse(publishedShop.sellerStatusConfirmedAt),
+      );
+      expect(result.current.isDirty).toBe(false);
+
+      // Re-saving without changing sellerStatus keeps the newly stamped confirmation.
+      act(() => result.current.form.setValue('bio', 'Updated bio', { shouldDirty: true }));
+      expect(await act(() => result.current.submit())).toBe(true);
+      const third = vi.mocked(CommerceController.commitUpsertShop).mock.calls[2]?.[0] as CommerceShopRecord;
+      expect(third.sellerStatus).toBe('private');
+      expect(third.sellerStatusConfirmedAt).toBe(second.sellerStatusConfirmedAt);
+    });
+
+    it('re-declares after reload from a cleared solo record and clears confirmPrivateStatus on subsequent saves', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      const first = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(first.result.current.hasShop).toBe(true));
+
+      act(() => first.result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      expect(await act(() => first.result.current.submit())).toBe(true);
+      const clearedWire = JSON.parse(
+        JSON.stringify(vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0]),
+      ) as CommerceShopRecord;
+      expect(clearedWire).not.toHaveProperty('sellerStatus');
+      expect(clearedWire).not.toHaveProperty('sellerStatusConfirmedAt');
+      first.unmount();
+
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(clearedWire);
+      const reloaded = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(reloaded.result.current.hasShop).toBe(true));
+      expect(reloaded.result.current.form.getValues('sellerStatus')).toBe('');
+
+      act(() => {
+        reloaded.result.current.form.setValue('sellerStatus', 'private', { shouldDirty: true });
+        reloaded.result.current.form.setValue('confirmPrivateStatus', true, { shouldDirty: true });
+      });
+      expect(await act(() => reloaded.result.current.submit())).toBe(true);
+      expect(reloaded.result.current.form.getValues('confirmPrivateStatus')).toBe(false);
+      expect(reloaded.result.current.isDirty).toBe(false);
+
+      const redeclared = vi.mocked(CommerceController.commitUpsertShop).mock.calls[1]?.[0] as CommerceShopRecord;
+      expect(redeclared.sellerStatus).toBe('private');
+      expect(redeclared.sellerStatusConfirmedAt).toBeTruthy();
+
+      act(() => reloaded.result.current.form.setValue('bio', 'After re-declare', { shouldDirty: true }));
+      expect(await act(() => reloaded.result.current.submit())).toBe(true);
+      const followUp = vi.mocked(CommerceController.commitUpsertShop).mock.calls[2]?.[0] as CommerceShopRecord;
+      expect(followUp.sellerStatusConfirmedAt).toBe(redeclared.sellerStatusConfirmedAt);
+    });
+  });
+
+  describe('Market mode requirements with existing records', () => {
+    afterEach(() => {
+      setStoreSeller(undefined);
+    });
+
+    it('rejects saving an existing undeclared shop with blank policies until all Market fields are filled', async () => {
+      setStoreSeller(undefined);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue({
+        ...publishedShop,
+        shippingPolicy: '',
+        returnPolicy: '',
+        sellerStatus: undefined,
+        sellerStatusConfirmedAt: undefined,
+      });
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      const blocked = await act(() => result.current.submit());
+      expect(blocked).toBe(false);
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(result.current.form.getFieldState('shippingPolicy').error?.message).toBe('Shipping policy is required.');
+      expect(result.current.form.getFieldState('returnPolicy').error?.message).toBe('Return policy is required.');
+      expect(result.current.form.getFieldState('sellerStatus').error?.message).toMatch(/Choose whether you sell/);
+
+      act(() => {
+        result.current.form.setValue('shippingPolicy', 'Ships in 3 days.');
+        result.current.form.setValue('returnPolicy', 'Returns in 14 days.');
+        result.current.form.setValue('sellerStatus', 'private');
+      });
+      const succeeded = await act(() => result.current.submit());
+      expect(succeeded).toBe(true);
+      expect(CommerceController.commitUpsertShop).toHaveBeenCalledOnce();
+      const published = vi.mocked(CommerceController.commitUpsertShop).mock.calls[0]?.[0] as CommerceShopRecord;
+      expect(published.sellerStatus).toBe('private');
+      expect(published.sellerStatusConfirmedAt).toBeTruthy();
+    });
+
+    it('rejects clearing sellerStatus or policies on an existing declared shop in Market mode', async () => {
+      setStoreSeller(undefined);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => {
+        result.current.form.setValue('sellerStatus', '', { shouldDirty: true });
+        result.current.form.setValue('shippingPolicy', '', { shouldDirty: true });
+        result.current.form.setValue('returnPolicy', '', { shouldDirty: true });
+      });
+
+      const blocked = await act(() => result.current.submit());
+      expect(blocked).toBe(false);
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(result.current.form.getFieldState('sellerStatus').error?.message).toMatch(/Choose whether you sell/);
+      expect(result.current.form.getFieldState('shippingPolicy').error?.message).toBe('Shipping policy is required.');
+      expect(result.current.form.getFieldState('returnPolicy').error?.message).toBe('Return policy is required.');
+    });
+  });
+
+  describe('post-save ownership and navigation guards', () => {
+    afterEach(() => {
+      setStoreSeller(undefined);
+    });
+
+    it('drops stale post-save state updates and toasts when the active account switches mid-save', async () => {
+      setStoreSeller(OWNER);
+      const ownerRecord = { ...publishedShop, futureField: 'owner-a-only' } as CommerceShopRecord & {
+        futureField: string;
+      };
+      const missing = new AppError({
+        category: ErrorCategory.Client,
+        code: ClientErrorCode.NOT_FOUND,
+        message: 'No shop',
+        service: ErrorService.Homeserver,
+        operation: 'getOwnedResponse',
+        context: { statusCode: 404 },
+      });
+      vi.mocked(CommerceController.refreshShop).mockImplementation(async (pubky) => {
+        if (pubky === OWNER) return ownerRecord;
+        throw missing;
+      });
+
+      let resolveSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          }),
+      );
+
+      const { result, rerender } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+
+      // Switch to OTHER_OWNER (who has no shop) while OWNER's save is still in flight.
+      authState.currentUserPubky = OTHER_OWNER;
+      rerender();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.hasShop).toBe(false);
+      expect(result.current.revision).toBe(0);
+      expect(result.current.form.getValues('name')).toBe('');
+
+      let submitResult = true;
+      await act(async () => {
+        resolveSave();
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+      expect(result.current.hasShop).toBe(false);
+      expect(result.current.revision).toBe(0);
+      expect(result.current.form.getValues('name')).toBe('');
+
+      // OTHER_OWNER saving their own shop must not inherit OWNER's open-world fields or revision.
+      vi.mocked(CommerceController.commitUpsertShop).mockResolvedValueOnce(undefined);
+      act(() => {
+        result.current.form.setValue('name', 'Owner B Shop');
+        result.current.form.setValue('countryCode', 'CH');
+      });
+      expect(await act(() => result.current.submit())).toBe(true);
+      const secondCall = vi.mocked(CommerceController.commitUpsertShop).mock.calls[1]?.[0] as CommerceShopRecord & {
+        futureField?: string;
+      };
+      expect(secondCall.ownerPubky).toBe(OTHER_OWNER);
+      expect(secondCall.revision).toBe(1);
+      expect(secondCall.futureField).toBeUndefined();
+      expect(secondCall.createdAt).not.toBe(publishedShop.createdAt);
+    });
+
+    it('clears previous owner shop state on account switch to a 404 account even without an in-flight save', async () => {
+      const ownerRecord = { ...publishedShop, futureField: 'owner-a-only' } as CommerceShopRecord & {
+        futureField: string;
+      };
+      const missing = new AppError({
+        category: ErrorCategory.Client,
+        code: ClientErrorCode.NOT_FOUND,
+        message: 'No shop',
+        service: ErrorService.Homeserver,
+        operation: 'getOwnedResponse',
+        context: { statusCode: 404 },
+      });
+      vi.mocked(CommerceController.refreshShop).mockImplementation(async (pubky) => {
+        if (pubky === OWNER) return ownerRecord;
+        throw missing;
+      });
+
+      const { result, rerender } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+      expect(result.current.form.getValues('name')).toBe('Satoshi Vintage');
+
+      authState.currentUserPubky = OTHER_OWNER;
+      rerender();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      expect(result.current.hasShop).toBe(false);
+      expect(result.current.revision).toBe(0);
+      expect(result.current.form.getValues('name')).toBe('');
+      expect(result.current.isDirty).toBe(false);
+    });
+
+    it('drops stale post-save state updates and toasts when logging out mid-save', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      let resolveSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          }),
+      );
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+
+      authState.isLoggingOut = true;
+      let submitResult = true;
+      await act(async () => {
+        resolveSave();
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('does not toast or report success if the hook unmounts (navigation away) mid-save', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      let resolveSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          }),
+      );
+
+      const { result, unmount } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+
+      unmount();
+
+      let submitResult = true;
+      await act(async () => {
+        resolveSave();
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('drops stale post-save state updates if reload() runs while a save is in flight', async () => {
+      setStoreSeller(OWNER);
+      const newerServerShop: CommerceShopRecord = {
+        ...publishedShop,
+        revision: 7,
+        name: 'Server Newer Name',
+        sellerStatus: 'trader',
+        sellerStatusConfirmedAt: undefined,
+      };
+      vi.mocked(CommerceController.refreshShop)
+        .mockResolvedValueOnce(publishedShop)
+        .mockResolvedValueOnce(newerServerShop);
+
+      let resolveSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          }),
+      );
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('sellerStatus', '', { shouldDirty: true }));
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+
+      act(() => result.current.reload());
+      await waitFor(() => expect(result.current.revision).toBe(7));
+
+      let submitResult = true;
+      await act(async () => {
+        resolveSave();
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+      expect(result.current.isSaving).toBe(false);
+      expect(result.current.revision).toBe(7);
+      expect(result.current.form.getValues('name')).toBe('Server Newer Name');
+      expect(result.current.form.getValues('sellerStatus')).toBe('trader');
+
+      // Same-owner reload must permit a subsequent save.
+      vi.mocked(CommerceController.commitUpsertShop).mockResolvedValueOnce(undefined);
+      act(() => result.current.form.setValue('bio', 'Saved after reload', { shouldDirty: true }));
+      expect(await act(() => result.current.submit())).toBe(true);
+      expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(2);
+      expect(result.current.revision).toBe(8);
+      expect(result.current.isSaving).toBe(false);
+    });
+
+    it('permits a newer save after same-owner reload without stale save completion unlocking the newer save', async () => {
+      setStoreSeller(OWNER);
+      const newerServerShop: CommerceShopRecord = {
+        ...publishedShop,
+        revision: 7,
+        name: 'Reloaded Shop',
+      };
+      vi.mocked(CommerceController.refreshShop)
+        .mockResolvedValueOnce(publishedShop)
+        .mockResolvedValueOnce(newerServerShop);
+
+      let resolveFirstSave!: () => void;
+      let resolveSecondSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop)
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveFirstSave = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveSecondSave = resolve;
+            }),
+        );
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      // Start Save #1.
+      act(() => result.current.form.setValue('bio', 'First save', { shouldDirty: true }));
+      let firstSavePromise!: Promise<boolean>;
+      act(() => {
+        firstSavePromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+      expect(result.current.isSaving).toBe(true);
+
+      // Same-owner reload mid-save clears isSaving and loads revision 7.
+      act(() => result.current.reload());
+      await waitFor(() => expect(result.current.revision).toBe(7));
+      expect(result.current.isSaving).toBe(false);
+
+      // Start Save #2 BEFORE stale Save #1 settles.
+      act(() => result.current.form.setValue('bio', 'Second save', { shouldDirty: true }));
+      let secondSavePromise!: Promise<boolean>;
+      act(() => {
+        secondSavePromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(2));
+      expect(result.current.isSaving).toBe(true);
+
+      // Stale Save #1 settles now: it MUST NOT unlock Save #2 or clobber Save #2's state.
+      let firstResult = true;
+      await act(async () => {
+        resolveFirstSave();
+        firstResult = await firstSavePromise;
+      });
+      expect(firstResult).toBe(false);
+      expect(result.current.isSaving).toBe(true);
+      expect(toast).not.toHaveBeenCalled();
+      expect(result.current.revision).toBe(7);
+
+      // A concurrent third save while Save #2 is still in flight must remain blocked.
+      expect(await act(() => result.current.submit())).toBe(false);
+      expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(2);
+
+      // Save #2 finishes cleanly and unlocks isSaving.
+      let secondResult = false;
+      await act(async () => {
+        resolveSecondSave();
+        secondResult = await secondSavePromise;
+      });
+      expect(secondResult).toBe(true);
+      expect(result.current.isSaving).toBe(false);
+      expect(result.current.revision).toBe(8);
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a newer save locked and suppresses stale error toasts when a superseded save rejects after same-owner reload', async () => {
+      setStoreSeller(OWNER);
+      const newerServerShop: CommerceShopRecord = {
+        ...publishedShop,
+        revision: 9,
+        name: 'Reloaded Shop',
+      };
+      vi.mocked(CommerceController.refreshShop)
+        .mockResolvedValueOnce(publishedShop)
+        .mockResolvedValueOnce(newerServerShop);
+
+      let rejectFirstSave!: (error: Error) => void;
+      let resolveSecondSave!: () => void;
+      vi.mocked(CommerceController.commitUpsertShop)
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              rejectFirstSave = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveSecondSave = resolve;
+            }),
+        );
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      act(() => result.current.form.setValue('bio', 'First save', { shouldDirty: true }));
+      let firstSavePromise!: Promise<boolean>;
+      act(() => {
+        firstSavePromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(1));
+
+      act(() => result.current.reload());
+      await waitFor(() => expect(result.current.revision).toBe(9));
+      expect(result.current.isSaving).toBe(false);
+
+      act(() => result.current.form.setValue('bio', 'Second save', { shouldDirty: true }));
+      let secondSavePromise!: Promise<boolean>;
+      act(() => {
+        secondSavePromise = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitUpsertShop).toHaveBeenCalledTimes(2));
+      expect(result.current.isSaving).toBe(true);
+
+      let firstResult = true;
+      await act(async () => {
+        rejectFirstSave(new Error('stale failure'));
+        firstResult = await firstSavePromise;
+      });
+      expect(firstResult).toBe(false);
+      expect(result.current.isSaving).toBe(true);
+      expect(toast).not.toHaveBeenCalled();
+
+      let secondResult = false;
+      await act(async () => {
+        resolveSecondSave();
+        secondResult = await secondSavePromise;
+      });
+      expect(secondResult).toBe(true);
+      expect(result.current.isSaving).toBe(false);
+      expect(result.current.revision).toBe(10);
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it('aborts pending media upload before commitCreateMedia when the account switches during stripImageMetadata', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      let resolveSanitize!: (file: File) => void;
+      vi.mocked(stripImageMetadata).mockImplementationOnce(
+        () =>
+          new Promise<File>((resolve) => {
+            resolveSanitize = resolve;
+          }),
+      );
+
+      const { result, rerender } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      const avatarFile = imageFile('owner-a-avatar.png', [9, 8, 7]);
+      act(() => result.current.avatar.onInputChange(changeEvent(avatarFile)));
+
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(stripImageMetadata).toHaveBeenCalledTimes(1));
+
+      // Account switches to OTHER_OWNER while stripImageMetadata is still pending.
+      authState.currentUserPubky = OTHER_OWNER;
+      authState.session = { id: 'session-owner-b' };
+      rerender();
+
+      let submitResult = true;
+      await act(async () => {
+        resolveSanitize(avatarFile);
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(CommerceController.commitCreateMedia).not.toHaveBeenCalled();
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('aborts pending media upload before commitCreateMedia when unmounted during stripImageMetadata', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      let resolveSanitize!: (file: File) => void;
+      vi.mocked(stripImageMetadata).mockImplementationOnce(
+        () =>
+          new Promise<File>((resolve) => {
+            resolveSanitize = resolve;
+          }),
+      );
+
+      const { result, unmount } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      const avatarFile = imageFile('avatar.png', [1, 2, 3]);
+      act(() => result.current.avatar.onInputChange(changeEvent(avatarFile)));
+
+      let submitPromise!: Promise<boolean>;
+      act(() => {
+        submitPromise = result.current.submit();
+      });
+      await waitFor(() => expect(stripImageMetadata).toHaveBeenCalledTimes(1));
+
+      unmount();
+
+      let submitResult = true;
+      await act(async () => {
+        resolveSanitize(avatarFile);
+        submitResult = await submitPromise;
+      });
+
+      expect(submitResult).toBe(false);
+      expect(CommerceController.commitCreateMedia).not.toHaveBeenCalled();
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('synchronously invalidates a same-owner removed image slot during sanitization and upload in claimed Solo mode', async () => {
+      setStoreSeller(OWNER);
+      vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+      // Case 1: removing the pending slot while stripImageMetadata is in flight aborts before commitCreateMedia.
+      let resolveSanitize!: (file: File) => void;
+      vi.mocked(stripImageMetadata).mockImplementationOnce(
+        () =>
+          new Promise<File>((resolve) => {
+            resolveSanitize = resolve;
+          }),
+      );
+
+      const { result } = renderHook(() => useMarketplaceShopSettings());
+      await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+      const discardedFile = imageFile('discarded.png', [3, 3, 3]);
+      act(() => result.current.avatar.onInputChange(changeEvent(discardedFile)));
+
+      let firstSubmit!: Promise<boolean>;
+      act(() => {
+        firstSubmit = result.current.submit();
+      });
+      await waitFor(() => expect(stripImageMetadata).toHaveBeenCalledTimes(1));
+
+      act(() => result.current.avatar.remove());
+      expect(result.current.avatar.hasImage).toBe(false);
+
+      let firstResult = true;
+      await act(async () => {
+        resolveSanitize(discardedFile);
+        firstResult = await firstSubmit;
+      });
+      expect(firstResult).toBe(false);
+      expect(CommerceController.commitCreateMedia).not.toHaveBeenCalled();
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(result.current.avatar.hasImage).toBe(false);
+      expect(result.current.isSaving).toBe(false);
+
+      // Case 2: removing the slot while commitCreateMedia is in flight prevents stale setExisting(url) from resurrecting it.
+      let resolveUpload!: (url: string) => void;
+      vi.mocked(CommerceController.commitCreateMedia).mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      );
+
+      const secondFile = imageFile('removed-mid-upload.png', [4, 4, 4]);
+      act(() => result.current.avatar.onInputChange(changeEvent(secondFile)));
+
+      let secondSubmit!: Promise<boolean>;
+      act(() => {
+        secondSubmit = result.current.submit();
+      });
+      await waitFor(() => expect(CommerceController.commitCreateMedia).toHaveBeenCalledTimes(1));
+
+      // Remove and immediately resolve in the same tick (before passive effects flush) to prove synchronous slotGenerationRef fence.
+      let secondResult = true;
+      await act(async () => {
+        result.current.avatar.remove();
+        resolveUpload(AVATAR_MEDIA_URL);
+        secondResult = await secondSubmit;
+      });
+
+      expect(secondResult).toBe(false);
+      expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+      expect(result.current.avatar.hasImage).toBe(false);
+      expect(result.current.avatar.previewUrl).toBeNull();
+    });
+
+    it.each(['auth-scope', 'auth-epoch', 'session-rotation'] as const)(
+      'aborts pending media and shop writes when captured authority changes via %s before publish',
+      async (reason) => {
+        setStoreSeller(OWNER);
+        vi.mocked(CommerceController.refreshShop).mockResolvedValue(publishedShop);
+
+        let resolveSanitize!: (file: File) => void;
+        vi.mocked(stripImageMetadata).mockImplementationOnce(
+          () =>
+            new Promise<File>((resolve) => {
+              resolveSanitize = resolve;
+            }),
+        );
+
+        const { result } = renderHook(() => useMarketplaceShopSettings());
+        await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+        const avatarFile = imageFile('avatar.png', [5, 6, 7]);
+        act(() => result.current.avatar.onInputChange(changeEvent(avatarFile)));
+
+        let submitPromise!: Promise<boolean>;
+        act(() => {
+          submitPromise = result.current.submit();
+        });
+        await waitFor(() => expect(stripImageMetadata).toHaveBeenCalledTimes(1));
+
+        if (reason === 'auth-scope') endAuthScope();
+        if (reason === 'auth-epoch') bumpAuthEpoch();
+        if (reason === 'session-rotation') authState.session = { id: 'rotated-session' };
+
+        let submitResult = true;
+        await act(async () => {
+          resolveSanitize(avatarFile);
+          submitResult = await submitPromise;
+        });
+
+        expect(submitResult).toBe(false);
+        expect(CommerceController.commitCreateMedia).not.toHaveBeenCalled();
+        expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+        expect(toast).not.toHaveBeenCalled();
+        expect(result.current.isSaving).toBe(false);
+      },
+    );
+
+    it('aborts pending media/shop writes and stale loads after route navigation before unmount', async () => {
+      const originalPathname = window.location.pathname;
+      try {
+        window.history.replaceState({}, '', '/marketplace/my-shop');
+        setStoreSeller(OWNER);
+        vi.mocked(CommerceController.refreshShop).mockResolvedValueOnce(publishedShop);
+
+        let resolveSanitize!: (file: File) => void;
+        vi.mocked(stripImageMetadata).mockImplementationOnce(
+          () =>
+            new Promise<File>((resolve) => {
+              resolveSanitize = resolve;
+            }),
+        );
+
+        const { result } = renderHook(() => useMarketplaceShopSettings());
+        await waitFor(() => expect(result.current.hasShop).toBe(true));
+
+        const avatarFile = imageFile('avatar.png', [2, 4, 6]);
+        act(() => result.current.avatar.onInputChange(changeEvent(avatarFile)));
+
+        let submitPromise!: Promise<boolean>;
+        act(() => {
+          submitPromise = result.current.submit();
+        });
+        await waitFor(() => expect(stripImageMetadata).toHaveBeenCalledTimes(1));
+
+        // Client-side navigation changes pathname before unmount runs.
+        window.history.pushState({}, '', '/marketplace/dashboard');
+
+        let submitResult = true;
+        await act(async () => {
+          resolveSanitize(avatarFile);
+          submitResult = await submitPromise;
+        });
+
+        expect(submitResult).toBe(false);
+        expect(CommerceController.commitCreateMedia).not.toHaveBeenCalled();
+        expect(CommerceController.commitUpsertShop).not.toHaveBeenCalled();
+        expect(toast).not.toHaveBeenCalled();
+
+        // Stale refreshShop resolution after route navigation does not hydrate new state.
+        window.history.replaceState({}, '', '/marketplace/my-shop');
+        let resolveRefresh!: (record: CommerceShopRecord) => void;
+        vi.mocked(CommerceController.refreshShop).mockImplementationOnce(
+          () =>
+            new Promise<CommerceShopRecord>((resolve) => {
+              resolveRefresh = resolve;
+            }),
+        );
+        act(() => result.current.reload());
+        window.history.pushState({}, '', '/marketplace/orders');
+        await act(async () => {
+          resolveRefresh({ ...publishedShop, revision: 99, name: 'Stale Navigated Shop' });
+          await Promise.resolve();
+        });
+        expect(result.current.revision).toBe(3);
+        expect(result.current.form.getValues('name')).toBe('Satoshi Vintage');
+      } finally {
+        window.history.replaceState({}, '', originalPathname);
+      }
     });
   });
 });
