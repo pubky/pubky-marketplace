@@ -200,6 +200,13 @@ describe('Button - Attributes and refs', () => {
     expect(button).toHaveClass('focus-visible:border-brand', 'focus-visible:ring-ring');
   });
 
+  it('retains a visible light-mode focus border on enabled destructive buttons', () => {
+    render(<Button variant={ButtonVariant.DESTRUCTIVE}>Delete listing</Button>);
+    const button = screen.getByRole('button', { name: 'Delete listing' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveClass('[.light_&]:border-transparent', '[.light_&]:focus-visible:border-ring');
+  });
+
   it('handles hover states correctly', () => {
     render(<Button variant="default">Hover Button</Button>);
     const button = screen.getByRole('button');
