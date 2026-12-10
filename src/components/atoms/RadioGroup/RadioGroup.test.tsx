@@ -66,7 +66,14 @@ describe('RadioGroup - Rendering', () => {
 
   it('applies the item base classes', () => {
     renderRadioGroup();
-    expect(screen.getAllByRole('radio')[0]).toHaveClass('peer', 'size-4', 'rounded-full', 'border', 'border-border');
+    expect(screen.getAllByRole('radio')[0]).toHaveClass(
+      'peer',
+      'size-4',
+      'rounded-full',
+      'border',
+      'border-border',
+      'data-[state=unchecked]:border-ring',
+    );
   });
 
   it('sets data-state from the checked state', () => {
