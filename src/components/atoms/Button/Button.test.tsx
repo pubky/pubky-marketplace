@@ -207,6 +207,12 @@ describe('Button - Attributes and refs', () => {
     expect(button).toHaveClass('[.light_&]:border-transparent', '[.light_&]:focus-visible:border-ring');
   });
 
+  it('uses a full-strength focus ring in light mode for borderless ghost buttons', () => {
+    render(<Button variant={ButtonVariant.GHOST}>Menu</Button>);
+    const button = screen.getByRole('button', { name: 'Menu' });
+    expect(button).toHaveClass('border-none', 'focus-visible:ring-ring/50', '[.light_&]:focus-visible:ring-ring');
+  });
+
   it('handles hover states correctly', () => {
     render(<Button variant="default">Hover Button</Button>);
     const button = screen.getByRole('button');
