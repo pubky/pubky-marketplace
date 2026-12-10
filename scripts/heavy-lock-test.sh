@@ -3681,7 +3681,12 @@ d_missing_tmp="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/mis
 
 # Actually run a command when HOME and XDG_RUNTIME_DIR are missing (writable parent);
 # must fall through to existing TMPDIR without creating missing-home or missing-xdg.
-env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/missing-home" \
+# Apple CPython writes its bytecode cache under HOME, which would create this
+# synthetic directory even though heavy-lock declined it. Suppress that cache
+# for this invocation only. The lock-dir mode and missing-base checks below
+# stay in place, and the variable is not exported to the rest of the suite.
+env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME PYTHONDONTWRITEBYTECODE=1 \
+  HOME="$default_root/missing-home" \
   XDG_RUNTIME_DIR="$default_root/missing-xdg" TMPDIR="$default_root/tmp2" \
   "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
   >"$default_root/fb.out" 2>"$default_root/fb.err" \
