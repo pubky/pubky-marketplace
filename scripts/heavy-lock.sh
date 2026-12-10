@@ -23,23 +23,103 @@
 # if a mounted volume has less than HEAVY_DISK_FLOOR_GIB free. Disabled by
 # default. A volume that is not mounted is skipped. node is not checked.
 #
-# HEAVY_LOCK_DIR overrides the directory (defaults to a private 0700 per-UID
-# path under XDG_RUNTIME_DIR, TMPDIR, or /tmp).
-
-if [ -z "${HEAVY_LOCK_DIR:-}" ]; then
-  _heavy_base="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
-  _heavy_base="${_heavy_base%/}"
-  [ -n "$_heavy_base" ] || _heavy_base="/"
-  HEAVY_LOCK_DIR="${_heavy_base}/pubky-marketplace-locks-$(id -u)"
-  unset _heavy_base
-fi
-HEAVY_DISK_FLOOR_GIB="${HEAVY_DISK_FLOOR_GIB:-0}"
-HEAVY_DISK_VOLUMES="${HEAVY_DISK_VOLUMES:-}"
+# HEAVY_LOCK_DIR overrides the directory (defaults to a private 0700 per-user
+# path under XDG_STATE_HOME or HOME/.local/state, falling back to an existing
+# XDG_RUNTIME_DIR, TMPDIR, or /tmp when an earlier base is unset or unusable).
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   echo "source scripts/heavy-lock.sh" >&2
   exit 1
 fi
+
+heavy_strip_trailing_slashes() {
+  local p="$1"
+  while [ "$p" != "/" ] && [ "${p%/}" != "$p" ]; do
+    p="${p%/}"
+  done
+  printf '%s\n' "$p"
+}
+
+heavy_default_base_usable() {
+  local base="$1" cand="$2" require_owner="$3" require_base_exists="$4" anc parent
+  case "$base" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  [ "$base" != "/" ] || return 1
+  if [ "$require_base_exists" = 1 ]; then
+    [ -d "$base" ] && [ -x "$base" ] || return 1
+    if [ "$require_owner" = 1 ] && [ ! -O "$base" ]; then
+      return 1
+    fi
+  elif [ -e "$base" ] || [ -L "$base" ]; then
+    [ -d "$base" ] && [ -x "$base" ] || return 1
+    if [ "$require_owner" = 1 ] && [ ! -O "$base" ]; then
+      return 1
+    fi
+  fi
+  if [ -e "$cand" ] || [ -L "$cand" ]; then
+    return 0
+  fi
+  anc="$(dirname "$cand")"
+  while [ ! -e "$anc" ] && [ ! -L "$anc" ]; do
+    parent="$(dirname "$anc")"
+    [ "$parent" != "$anc" ] || break
+    anc="$parent"
+  done
+  [ -d "$anc" ] && [ -w "$anc" ] && [ -x "$anc" ] || return 1
+  if [ "$require_owner" = 1 ]; then
+    [ -O "$anc" ] || return 1
+    if [ "$require_base_exists" = 0 ] && [ ! -e "$base" ] && [ ! -L "$base" ]; then
+      [ "$anc" != "/" ] && [ ! -k "$anc" ] || return 1
+    fi
+  fi
+  return 0
+}
+
+heavy_default_lock_dir() {
+  local uid base cand
+  uid="$(id -u)"
+  if [ -n "${XDG_STATE_HOME:-}" ]; then
+    base="$(heavy_strip_trailing_slashes "$XDG_STATE_HOME")"
+    cand="${base}/pubky-marketplace/locks"
+    if heavy_default_base_usable "$base" "$cand" 1 0; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  fi
+  if [ -n "${HOME:-}" ]; then
+    base="$(heavy_strip_trailing_slashes "$HOME")"
+    cand="${base}/.local/state/pubky-marketplace/locks"
+    if heavy_default_base_usable "$base" "$cand" 1 1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  fi
+  if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    base="$(heavy_strip_trailing_slashes "$XDG_RUNTIME_DIR")"
+    cand="${base}/pubky-marketplace-locks-${uid}"
+    if heavy_default_base_usable "$base" "$cand" 1 1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  fi
+  if [ -n "${TMPDIR:-}" ]; then
+    base="$(heavy_strip_trailing_slashes "$TMPDIR")"
+    cand="${base}/pubky-marketplace-locks-${uid}"
+    if heavy_default_base_usable "$base" "$cand" 0 1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  fi
+  printf '/tmp/pubky-marketplace-locks-%s\n' "$uid"
+}
+
+if [ -z "${HEAVY_LOCK_DIR:-}" ]; then
+  HEAVY_LOCK_DIR="$(heavy_default_lock_dir)"
+fi
+HEAVY_DISK_FLOOR_GIB="${HEAVY_DISK_FLOOR_GIB:-0}"
+HEAVY_DISK_VOLUMES="${HEAVY_DISK_VOLUMES:-}"
 
 heavy_slots() {
   case "$1" in
@@ -755,13 +835,18 @@ etime_to_seconds() {
 heavy_release() {
   local ticket="${HEAVY_TICKET:-}"
   local marker="${HEAVY_MARKER:-}"
+  local wait_err="${HEAVY_WAIT_ERR:-}"
   HEAVY_TICKET=""
   HEAVY_MARKER=""
+  HEAVY_WAIT_ERR=""
   if [ -n "$ticket" ]; then
     rm -f "$ticket"
   fi
   if [ -n "$marker" ]; then
     rm -f "$marker"
+  fi
+  if [ -n "$wait_err" ]; then
+    rm -f "$wait_err"
   fi
 }
 
@@ -1379,7 +1464,8 @@ heavy_ahead() {
 # ELOOP) so run_heavy fails closed instead of retrying indefinitely.
 heavy_run_in_slot() {
   local slotfile="$1"
-  local marker hold_msg slot_status=0 had_m=0 holder_pid
+  local marker hold_msg slot_status=0 had_m=0 holder_pid self_pid
+  local wait_err="" retry_status=0
   shift
   hold_msg="$1"
   shift
@@ -1420,8 +1506,37 @@ heavy_run_in_slot() {
   HEAVY_HOLDER_PID="$holder_pid"
   # `||` keeps a non-zero status under set -e. A bare assignment from $? after
   # `if` is wrong on bash 3.2: a failed if with no else reports status 0.
-  wait "$holder_pid" || slot_status=$?
+  # Retry wait if an unrelated caller-trapped signal (e.g. USR1, HUP, WINCH,
+  # CHLD) interrupts wait. If holder_pid exited while the trap ran, Bash may
+  # have reaped it into its internal bgpids table before kill -0 runs, so run
+  # a non-blocking confirmation wait capturing stderr; "not a child" writes to
+  # stderr with status 127, whereas an actual child exit 127 writes nothing.
+  self_pid="${HEAVY_SELF:-${BASHPID:-$$}}"
+  while :; do
+    slot_status=0
+    wait "$holder_pid" || slot_status=$?
+    if [ "$slot_status" -le 128 ]; then
+      break
+    fi
+    if kill -0 "$holder_pid" 2>/dev/null \
+      && [ "$(ps -o ppid= -p "$holder_pid" 2>/dev/null | tr -cd '0-9')" = "$self_pid" ]; then
+      continue
+    fi
+    wait_err="$(umask 077 && mktemp "${HEAVY_LOCK_DIR}/werr.XXXXXX")"
+    HEAVY_WAIT_ERR="$wait_err"
+    retry_status=0
+    : >| "$wait_err"
+    wait "$holder_pid" 2>"$wait_err" || retry_status=$?
+    if [ "$retry_status" -ne 127 ] || [ ! -s "$wait_err" ]; then
+      slot_status="$retry_status"
+    fi
+    break
+  done
   HEAVY_HOLDER_PID=""
+  if [ -n "$wait_err" ]; then
+    rm -f "$wait_err"
+    HEAVY_WAIT_ERR=""
+  fi
   if [ -s "$marker" ]; then
     HEAVY_SLOT_RAN=1
     rm -f "$marker"
