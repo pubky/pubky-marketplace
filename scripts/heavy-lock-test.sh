@@ -3617,4 +3617,271 @@ if command -v python3 >/dev/null 2>&1; then
   forwarding_parent_and_npm_single_term python3
 fi
 
+echo "test: default HEAVY_LOCK_DIR is stable, declines nonexistent bases, and validates umask 0002 examples"
+reset_lock_dir
+default_root="$HEAVY_LOCK_DIR/default-home-test"
+(umask 077 && mkdir -p "$default_root/home" "$default_root/state" "$default_root/xdg-rt" "$default_root/tmp1" "$default_root/tmp2" "$default_root/ro")
+chmod 500 "$default_root/ro"
+uid_now="$(id -u)"
+
+# Stable across differing XDG_RUNTIME_DIR and TMPDIR when HOME exists.
+d_home_a="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/home" XDG_RUNTIME_DIR="$default_root/xdg-rt" TMPDIR="$default_root/tmp1" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+d_home_b="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME -u XDG_RUNTIME_DIR HOME="$default_root/home" TMPDIR="$default_root/tmp2" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_home_a" = "$default_root/home/.local/state/pubky-marketplace/locks" ] \
+  || fail "default-dir: expected HOME/.local/state path, got '$d_home_a'"
+[ "$d_home_a" = "$d_home_b" ] \
+  || fail "default-dir: XDG_RUNTIME_DIR/TMPDIR changed default ('$d_home_a' vs '$d_home_b')"
+[ ! -e "$d_home_a" ] \
+  || fail "default-dir: sourcing heavy-lock.sh mutated filesystem before run_heavy"
+
+# XDG_STATE_HOME takes precedence when existing or under an existing user-owned parent,
+# but declines paths whose nearest existing ancestor is /.
+d_state="$(env -u HEAVY_LOCK_DIR XDG_STATE_HOME="$default_root/state" HOME="$default_root/home" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_state" = "$default_root/state/pubky-marketplace/locks" ] \
+  || fail "default-dir: expected XDG_STATE_HOME path, got '$d_state'"
+
+d_state_new="$(env -u HEAVY_LOCK_DIR XDG_STATE_HOME="$default_root/home/custom-state" HOME="$default_root/home" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_state_new" = "$default_root/home/custom-state/pubky-marketplace/locks" ] \
+  || fail "default-dir: expected new XDG_STATE_HOME under owned parent, got '$d_state_new'"
+
+d_state_root="$(env -u HEAVY_LOCK_DIR XDG_STATE_HOME="/nonexistent-heavy-state-$$/sub" HOME="$default_root/home" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_state_root" = "$default_root/home/.local/state/pubky-marketplace/locks" ] \
+  || fail "default-dir: root-anchored nonexistent XDG_STATE_HOME did not fall back: '$d_state_root'"
+
+# Unusable read-only XDG_STATE_HOME falls back to HOME.
+d_fb_home="$(env -u HEAVY_LOCK_DIR XDG_STATE_HOME="$default_root/ro/sub" HOME="$default_root/home" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_fb_home" = "$default_root/home/.local/state/pubky-marketplace/locks" ] \
+  || fail "default-dir: read-only XDG_STATE_HOME did not fall back to HOME: '$d_fb_home'"
+
+# Nonexistent HOME, XDG_RUNTIME_DIR, and TMPDIR are declined even when their parent
+# is writable and user-owned; heavy-lock must fall through rather than creating them.
+d_missing_home="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/missing-home" \
+  XDG_RUNTIME_DIR="$default_root/xdg-rt" TMPDIR="$default_root/tmp1" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_missing_home" = "$default_root/xdg-rt/pubky-marketplace-locks-${uid_now}" ] \
+  || fail "default-dir: nonexistent HOME was not declined: '$d_missing_home'"
+
+d_missing_xdg="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/missing-home" \
+  XDG_RUNTIME_DIR="$default_root/missing-xdg" TMPDIR="$default_root/tmp1" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_missing_xdg" = "$default_root/tmp1/pubky-marketplace-locks-${uid_now}" ] \
+  || fail "default-dir: nonexistent XDG_RUNTIME_DIR was not declined: '$d_missing_xdg'"
+
+d_missing_tmp="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/missing-home" \
+  XDG_RUNTIME_DIR="$default_root/missing-xdg" TMPDIR="$default_root/missing-tmp" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_missing_tmp" = "/tmp/pubky-marketplace-locks-${uid_now}" ] \
+  || fail "default-dir: nonexistent TMPDIR was not declined: '$d_missing_tmp'"
+
+# Actually run a command when HOME and XDG_RUNTIME_DIR are missing (writable parent);
+# must fall through to existing TMPDIR without creating missing-home or missing-xdg.
+env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/missing-home" \
+  XDG_RUNTIME_DIR="$default_root/missing-xdg" TMPDIR="$default_root/tmp2" \
+  "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
+  >"$default_root/fb.out" 2>"$default_root/fb.err" \
+  || fail "default-dir: run_heavy failed on fallback: $(cat "$default_root/fb.err")"
+[ "$(heavy_dir_mode "$default_root/tmp2/pubky-marketplace-locks-${uid_now}")" = "700" ] \
+  || fail "default-dir: fallback lock dir mode was not 700"
+[ ! -e "$default_root/missing-home" ] || fail "default-dir: nonexistent HOME was created"
+[ ! -e "$default_root/missing-xdg" ] || fail "default-dir: nonexistent XDG_RUNTIME_DIR was created"
+[ ! -e "$default_root/missing-tmp" ] || fail "default-dir: nonexistent TMPDIR was created"
+
+# Read-only HOME and XDG_RUNTIME_DIR fall back cleanly too.
+d_ro_fb="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/ro" \
+  XDG_RUNTIME_DIR="$default_root/ro" TMPDIR="$default_root/ro" \
+  "${BASH:-bash}" -c 'source "$1"; printf "%s" "$HEAVY_LOCK_DIR"' _ "$DIR/heavy-lock.sh")"
+[ "$d_ro_fb" = "/tmp/pubky-marketplace-locks-${uid_now}" ] \
+  || fail "default-dir: read-only bases did not fall back to /tmp: '$d_ro_fb'"
+
+# Tampered existing leaf under valid HOME must fail closed instead of relocating.
+mkdir -p "$default_root/home/.local/state/pubky-marketplace/locks"
+chmod 775 "$default_root/home/.local/state/pubky-marketplace/locks"
+set +e
+env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/home" TMPDIR="$default_root/tmp1" \
+  "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
+  >"$default_root/tampered.out" 2>"$default_root/tampered.err"
+st=$?
+set -e
+[ "$st" != 0 ] || fail "default-dir: group-writable existing leaf was not refused"
+grep -q "group- or world-writable" "$default_root/tampered.err" \
+  || fail "default-dir: unexpected error on tampered leaf: $(cat "$default_root/tampered.err")"
+
+# Benign custom HEAVY_LOCK_DIR examples under umask 0002.
+(
+  umask 0002
+  auto_dir="$default_root/umask0002/auto/locks"
+  HEAVY_LOCK_DIR="$auto_dir" run_heavy node true
+  [ "$(heavy_dir_mode "$auto_dir")" = "700" ] || fail "umask0002 auto: mode=$(heavy_dir_mode "$auto_dir")"
+
+  m700_dir="$default_root/umask0002/precreated/locks"
+  mkdir -p -m 700 "$m700_dir"
+  HEAVY_LOCK_DIR="$m700_dir" run_heavy node true
+  [ "$(heavy_dir_mode "$m700_dir")" = "700" ] || fail "umask0002 -m 700: mode=$(heavy_dir_mode "$m700_dir")"
+
+  plain_dir="$default_root/umask0002/plain-mkdir"
+  mkdir -p "$plain_dir"
+  set +e
+  HEAVY_LOCK_DIR="$plain_dir" run_heavy node true 2>"$default_root/plain.err"
+  pst=$?
+  set -e
+  [ "$pst" != 0 ] || fail "umask0002 plain mkdir -p was not refused"
+  grep -q "group- or world-writable" "$default_root/plain.err" \
+    || fail "umask0002 plain mkdir -p wrong error: $(cat "$default_root/plain.err")"
+  chmod 700 "$plain_dir"
+  HEAVY_LOCK_DIR="$plain_dir" run_heavy node true
+)
+chmod 700 "$default_root/ro"
+echo "default HEAVY_LOCK_DIR stability, missing-base decline, and umask 0002 examples ok"
+
+unrelated_trapped_signal_preserves_exit_codes() {
+  local backend="$1"
+  local logdir donef st code usr1_num usr1_code holder_ready holder_pid
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  (umask 077 && mkdir -p "$logdir")
+
+  # 1. Child outlives a fast trapped USR1; run_heavy waits and returns exact exit 0 and 127.
+  donef="$logdir/usr1-done"
+  rm -f "$donef"
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      got=0
+      trap "got=\$((got + 1))" USR1
+      (sleep 0.1; kill -s USR1 "$$") &
+      run_heavy node "${BASH:-bash}" -c "sleep 0.35; printf done > \"\$1\"" _ "$2"
+      rc=$?
+      [ "$got" -ge 1 ] || exit 91
+      exit "$rc"
+    ' _ "$DIR/heavy-lock.sh" "$donef" \
+    >"$logdir/usr1-after-0.out" 2>"$logdir/usr1-after-0.err"
+  st=$?
+  set -e
+  [ "$st" = 0 ] || fail "trapped-usr1-after-0 ($backend): expected 0, got $st ($(cat "$logdir/usr1-after-0.err"))"
+  [ "$(cat "$donef" 2>/dev/null || true)" = "done" ] \
+    || fail "trapped-usr1-after-0 ($backend): run_heavy returned before task finished"
+
+  # 2. Child finishes WITH exit 0, 42, 75, and 127 DURING a slow USR1 trap handler
+  #    (which also writes to stderr); Bash reaps child into bgpids before wait returns,
+  #    and run_heavy must retrieve the real exit status rather than returning 128+USR1.
+  for code in 0 42 75 127; do
+    set +e
+    HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+      "${BASH:-bash}" -c '
+        source "$1"
+        got=0
+        trap "got=\$((got + 1)); echo trap-msg >&2; sleep 0.35" USR1
+        (sleep 0.05; kill -s USR1 "$$") &
+        run_heavy node "${BASH:-bash}" -c "sleep 0.15; exit $2"
+        rc=$?
+        [ "$got" -ge 1 ] || exit 91
+        exit "$rc"
+      ' _ "$DIR/heavy-lock.sh" "$code" \
+      >"$logdir/usr1-during-${code}.out" 2>"$logdir/usr1-during-${code}.err"
+    st=$?
+    set -e
+    [ "$st" = "$code" ] \
+      || fail "trapped-usr1-during-${code} ($backend): expected $code, got $st ($(cat "$logdir/usr1-during-${code}.err"))"
+  done
+
+  # 3. Contended slot attempt (internal exit 75) finishes during a slow USR1 trap:
+  #    75 must not be clobbered to 128+USR1; run_heavy must retry and succeed once free.
+  holder_ready="$logdir/contend-holder.ready"
+  rm -f "$holder_ready" "$donef" "$logdir/contend-fired"
+  trap - EXIT
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      heavy_with_lock try "$HEAVY_LOCK_DIR/node.1.lock" \
+        "${BASH:-bash}" -c "printf ready > \"\$1\"; sleep 0.5" _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$holder_ready" \
+    >"$logdir/contend-holder.out" 2>"$logdir/contend-holder.err" &
+  holder_pid=$!
+  trap cleanup EXIT
+  trial_pid="$holder_pid"
+  wait_for "$holder_ready" ready || fail "trapped-usr1-75 ($backend): lock holder did not start"
+
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      _orig_hwl="$(declare -f heavy_with_lock)"
+      eval "${_orig_hwl/heavy_with_lock/orig_heavy_with_lock}"
+      FIRED_FLAG="$3"
+      heavy_with_lock() {
+        if [ "${1:-}" = "--exec" ] && [ "${2:-}" = "try" ] && [ ! -e "$FIRED_FLAG" ]; then
+          : > "$FIRED_FLAG"
+          kill -s USR1 "$HEAVY_SELF"
+          sleep 0.15
+        fi
+        orig_heavy_with_lock "$@"
+      }
+      got=0
+      trap "got=\$((got + 1)); sleep 0.35" USR1
+      run_heavy node "${BASH:-bash}" -c "printf retried > \"\$1\"" _ "$2"
+      rc=$?
+      [ "$got" -ge 1 ] || exit 91
+      exit "$rc"
+    ' _ "$DIR/heavy-lock.sh" "$donef" "$logdir/contend-fired" \
+    >"$logdir/usr1-75.out" 2>"$logdir/usr1-75.err"
+  st=$?
+  set -e
+  wait "$holder_pid" || true
+  trial_pid=""
+  [ "$st" = 0 ] \
+    || fail "trapped-usr1-75 ($backend): contended 75 was clobbered, got $st ($(cat "$logdir/usr1-75.err"))"
+  [ "$(cat "$donef" 2>/dev/null || true)" = "retried" ] \
+    || fail "trapped-usr1-75 ($backend): retried command did not run"
+
+  # 4. Child killed by SIGTERM (143) during a slow USR1 trap still returns 143.
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      trap "sleep 0.35" USR1
+      (sleep 0.05; kill -s USR1 "$$") &
+      run_heavy node "${BASH:-bash}" -c "sleep 0.15; kill -s TERM \"\$\$\""
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/usr1-during-143.out" 2>"$logdir/usr1-during-143.err"
+  st=$?
+  set -e
+  [ "$st" = 143 ] || fail "trapped-usr1-during-143 ($backend): expected 143, got $st"
+
+  # 5. Child genuinely killed by USR1 (no parent trap) still returns 128+SIGUSR1.
+  usr1_num="$(kill -l USR1)"
+  usr1_code=$((128 + usr1_num))
+  set +e
+  HEAVY_LOCK_BACKEND="$backend" HEAVY_LOCK_DIR="$HEAVY_LOCK_DIR" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy node "${BASH:-bash}" -c "kill -s USR1 \"\$\$\""
+    ' _ "$DIR/heavy-lock.sh" \
+    >"$logdir/usr1-killed.out" 2>"$logdir/usr1-killed.err"
+  st=$?
+  set -e
+  [ "$st" = "$usr1_code" ] || fail "killed-usr1 ($backend): expected exit $usr1_code, got $st"
+
+  ls "$HEAVY_LOCK_DIR/node.q"/*.ticket >/dev/null 2>&1 \
+    && fail "trapped-usr1 ($backend): leftover ticket"
+  ls "$HEAVY_LOCK_DIR"/werr.* >/dev/null 2>&1 \
+    && fail "trapped-usr1 ($backend): leftover werr temp file"
+
+  echo "unrelated-trapped-signal ($backend) ok"
+}
+
+echo "test: unrelated caller-trapped signal preserves child exit codes including during trap"
+if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
+  unrelated_trapped_signal_preserves_exit_codes flock
+fi
+if command -v python3 >/dev/null 2>&1; then
+  unrelated_trapped_signal_preserves_exit_codes python3
+fi
+
 echo "ALL OK"

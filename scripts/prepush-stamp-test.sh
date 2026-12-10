@@ -256,7 +256,8 @@ echo '{}' > "$missing/@testing-library/jest-dom/package.json"
 
 app_gate() {
   local st=0
-  PREPUSH_SHARED_SEED="$WORK/seed" bash scripts/prepush.sh </dev/null >"$WORK/app.out" 2>&1 || st=$?
+  PREPUSH_SHARED_SEED="$WORK/seed" HEAVY_LOCK_DIR="$WORK/locks" \
+    bash scripts/prepush.sh </dev/null >"$WORK/app.out" 2>&1 || st=$?
   printf '%s\n' "$st"
 }
 

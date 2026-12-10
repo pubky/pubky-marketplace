@@ -72,16 +72,32 @@ a local Pubky testnet, drops, and real Locks/Paykit payments.
 | Linux visual regression         | `bash scripts/vrt-linux.sh [spec...]` (Docker; the CI merge gate)       |
 | Launch-critical browser journey | `LAUNCH_E2E_MODE=synthetic bash scripts/ci-launch-e2e.sh`               |
 
-The pre-push scheduler uses `flock` (or Python's `fcntl.flock` on macOS) and defaults its
-private (`0700`) lock directory to `${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/pubky-marketplace-locks-$(id -u)`
-(`scripts/heavy-lock.sh`). Set `HEAVY_LOCK_DIR` if you want a custom location shared across
-multiple worktrees:
+The pre-push scheduler uses `flock` (or Python's `fcntl.flock` on macOS and hosts without compatible `flock`) and
+defaults its private (`0700`) lock directory to `${XDG_STATE_HOME:-$HOME/.local/state}/pubky-marketplace/locks` (falling
+back to an existing `XDG_RUNTIME_DIR`, `TMPDIR`, or `/tmp/pubky-marketplace-locks-$(id -u)` if an earlier base is unset
+or unusable; `scripts/heavy-lock.sh`). Set `HEAVY_LOCK_DIR` to override the location—for example, to share one custom
+directory across worktrees or shells:
 
 ```bash
-export HEAVY_LOCK_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/pubky-marketplace-locks-$(id -u)"
+export HEAVY_LOCK_DIR="$HOME/.cache/pubky-marketplace/locks"
+# Optional if pre-creating (otherwise scripts/heavy-lock.sh creates it with mode 0700):
+mkdir -p -m 700 "$HEAVY_LOCK_DIR"
 ```
 
-This changes only where the existing scheduler stores its locks; it does not skip any checks.
+`scripts/heavy-lock.sh` requires `HEAVY_LOCK_DIR` to be a user-owned, non-symlink directory that is not group- or
+world-writable (`0700` or `0755`; modes such as `0775` or `0777` are refused). If the path does not exist yet, the
+scheduler creates it with mode `0700` even under `umask 0002`. When pre-creating it manually, pass `-m 700` rather than
+running plain `mkdir -p` (which creates `0775` under `umask 0002` and fails verification); for an existing directory,
+tighten permissions with `chmod 700 "$HEAVY_LOCK_DIR"`. This changes only where the existing scheduler stores its locks;
+it does not skip any checks.
+
+Optional host guards default to disabled unless exported (export them in your shell environment on shared hosts that
+rely on them):
+
+- `HEAVY_DISK_FLOOR_GIB` (default `0`, disabled) and `HEAVY_DISK_VOLUMES` (default empty, space-separated mount paths)
+  refuse `vrt` and `cargo` slots when a mounted volume has less free space than the floor.
+- `PREPUSH_SHARED_SEED` (default empty, disabled) makes `scripts/prepush.sh` refuse a `node_modules` tree resolving
+  inside that shared read-only seed directory.
 
 Additional integration/live suites and their service, local-testnet or staging-token requirements are listed in
 [`RUNNING.md`](RUNNING.md#running-the-tests). Run those on demand with the required environment. The separate
