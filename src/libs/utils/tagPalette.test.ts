@@ -73,19 +73,23 @@ describe('getTagDayPalette', () => {
         })
         .join('')}`;
       expect(contrast(background, countHex), colour).toBeGreaterThanOrEqual(4.5);
-      // The featured tag fades as a whole on hover, over the light page.
-      const fade = (hex: string) =>
-        `#${[1, 3, 5]
-          .map((offset) =>
-            Math.round(
-              parseInt(hex.slice(offset, offset + 2), 16) * 0.9 +
-                parseInt('#eeeef6'.slice(offset, offset + 2), 16) * 0.1,
+      // The featured tag fades as a whole on hover, over the light page (`#ffffff`) and cards (`#f8f8fc`).
+      for (const surface of ['#ffffff', '#f8f8fc']) {
+        const fade = (hex: string) =>
+          `#${[1, 3, 5]
+            .map((offset) =>
+              Math.round(
+                parseInt(hex.slice(offset, offset + 2), 16) * 0.9 +
+                  parseInt(surface.slice(offset, offset + 2), 16) * 0.1,
+              )
+                .toString(16)
+                .padStart(2, '0'),
             )
-              .toString(16)
-              .padStart(2, '0'),
-          )
-          .join('')}`;
-      expect(contrast(fade(background), fade(countHex)), `${colour} hovered`).toBeGreaterThanOrEqual(4.5);
+            .join('')}`;
+        expect(contrast(fade(background), fade(countHex)), `${colour} hovered on ${surface}`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
     }
   });
 
