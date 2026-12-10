@@ -102,6 +102,7 @@ describe('MobileHeader', () => {
       'lg:hidden',
       'bg-background',
       'shadow-xs',
+      '[.light_&]:shadow-none',
     );
     expect(outerContainer).not.toHaveClass('bg-linear-to-b');
   });
