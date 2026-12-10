@@ -66,7 +66,6 @@ body {
     color-mix(in oklab, var(--background) 10%, transparent),
     color-mix(in oklab, var(--background) 10%, transparent)
   );
-  --color-embed: var(--embed);
   --color-warning-foreground: var(--warning-foreground);
   --color-notice-foreground: var(--notice-foreground);
   --color-toast-success: var(--toast-success);
@@ -149,9 +148,6 @@ body {
    * Light mode uses the page surface (`#ffffff`).
    */
   --button-outline: color-mix(in oklab, var(--color-white) 4.5%, transparent);
-  /** Surface of the post action pills (tag / reply / repost / save / more): secondary in dark, page in light. */
-  /** Surface of a post or link embedded in a post (repost preview, link preview): muted in both themes. */
-  --embed: var(--muted);
   /**
    * Shop status text. `warning` is inline alert and form error text; `notice` is the body of
    * an amber notice panel (`border-amber-500/30 bg-amber-500/10`). Both keep the pale amber
