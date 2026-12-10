@@ -2,10 +2,14 @@
 
 import { useTranslations } from 'next-intl';
 import { QRCodeSVG } from 'qrcode.react';
+import type { MouseEvent } from 'react';
 import { Button, ButtonVariant } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
+import { isShopEmbedded } from '@/config/embedded';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard/useCopyToClipboard';
+import { useIsTouchDevice } from '@/hooks/useIsTouchDevice/useIsTouchDevice';
 import { bitkitContactDeeplink } from '@/libs/navigation/bitkit-contact-deeplink';
+import { navigateTop } from '@/libs/navigation/navigate-top';
 import { withPubkyPrefix } from '@/libs/utils/utils';
 import { QR_HOVER_OPACITY } from '@/molecules/QrCodeSlot/QrCodeSlot';
 
@@ -21,14 +25,24 @@ type PaykitSellerContactStepProps = {
 
 /**
  * Add-contact handoff for a Paykit checkout, mirroring pubky-app's Pay to Unlock flow:
- * desktop (`lg` and up) shows a click-to-copy QR encoding `pubky<z32>`; below `lg` shows
- * an Open in Bitkit button linking to `bitkit://contact?pubky=...`.
+ * keeps the click-to-copy QR encoding `pubky<z32>` available at every width, and shows
+ * the Open in Bitkit deeplink button on touch devices (routing through `navigateTop`
+ * when embedded so iOS Safari honours the custom-scheme navigation within the tap).
  */
 export function PaykitSellerContactStep({ sellerPubky, stalled = false }: PaykitSellerContactStepProps) {
   const ui = useTranslations('PaykitSellerContactStep');
   const { copyToClipboard } = useCopyToClipboard({ kind: 'pubky' });
+  const isTouchDevice = useIsTouchDevice();
   const contactPubky = withPubkyPrefix(sellerPubky);
   if (!contactPubky) return null;
+
+  const deeplink = bitkitContactDeeplink(contactPubky);
+
+  const handleOpenInBitkit = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!isShopEmbedded()) return;
+    event.preventDefault();
+    navigateTop(deeplink);
+  };
 
   return (
     <div
@@ -38,31 +52,31 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
     >
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <Typography as="p" className="text-sm text-secondary-foreground">
-          <span className="hidden lg:inline">{ui('scanToAdd')}</span>
-          <span className="lg:hidden">{ui('addContact')}</span>
+          {isTouchDevice ? ui('addContact') : ui('scanToAdd')}
         </Typography>
-        {/* A phone cannot scan its own screen, so mobile hands the same pubky over by deeplink. */}
-        <Button
-          asChild
-          variant={ButtonVariant.DEFAULT}
-          size="lg"
-          className="w-full lg:hidden"
-          data-testid="paykit-bitkit-link"
-          data-cy="paykit-bitkit-link"
-        >
-          <a href={bitkitContactDeeplink(contactPubky)}>{ui('openInBitkit')}</a>
-        </Button>
-        {stalled && (
-          <Typography
-            as="p"
-            role="status"
-            className="text-sm text-muted-foreground"
-            data-testid="paykit-awaiting-stalled"
-            data-cy="paykit-awaiting-stalled"
+        {isTouchDevice && (
+          <Button
+            asChild
+            variant={ButtonVariant.DEFAULT}
+            size="lg"
+            className="w-full"
+            data-testid="paykit-bitkit-link"
+            data-cy="paykit-bitkit-link"
           >
-            {ui('stalled')}
-          </Typography>
+            <a href={deeplink} onClick={handleOpenInBitkit}>
+              {ui('openInBitkit')}
+            </a>
+          </Button>
         )}
+        <Typography
+          as="p"
+          role="status"
+          className={stalled ? 'text-sm text-muted-foreground' : 'sr-only'}
+          data-testid="paykit-awaiting-stalled"
+          data-cy="paykit-awaiting-stalled"
+        >
+          {stalled ? ui('stalled') : ''}
+        </Typography>
       </div>
 
       {/* Same affordance as the session-upgrade QR: a wallet on a device without a camera needs the value itself. */}
@@ -73,7 +87,7 @@ export function PaykitSellerContactStep({ sellerPubky, stalled = false }: Paykit
         aria-label={ui('copySellerPubky')}
         data-testid="paykit-handshake-qr"
         data-cy="paykit-handshake-qr"
-        className="group hidden shrink-0 cursor-pointer self-center rounded-md bg-white p-2 lg:block"
+        className="group shrink-0 cursor-pointer self-center rounded-md bg-white p-2"
       >
         <QRCodeSVG value={contactPubky} size={112} className={QR_HOVER_OPACITY} />
       </Button>

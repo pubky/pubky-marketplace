@@ -225,9 +225,7 @@ describe('Marketplace payment status card — visual regression', () => {
         .element(screen.getByRole('button', { name: 'Need help?' }))
         .toHaveAttribute('aria-expanded', 'false');
       await expect.element(screen.getByTestId('paykit-seller-contact')).toBeVisible();
-      await expect
-        .element(screen.getByTestId(name === 'desktop' ? 'paykit-handshake-qr' : 'paykit-bitkit-link'))
-        .toBeVisible();
+      await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
       await expect.element(screen.getByTestId('paykit-delivery-status')).toHaveTextContent('Waiting for Bitkit.');
       await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`payment-status-waiting-contact-${name}`);
     });
@@ -971,7 +969,7 @@ describe('Marketplace payment status card — USDT orders', () => {
       orderOverrides: paykit({ paykitRequestState: 'pending' }),
     });
     await expect.element(screen.getByText('Pay in Bitkit (Bitcoin or USDT)')).toBeInTheDocument();
-    await expect.element(screen.getByTestId('paykit-bitkit-link')).toBeVisible();
+    await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-awaiting-mobile');
   });
 
@@ -989,9 +987,7 @@ describe('Marketplace payment status card — USDT orders', () => {
       await expect
         .element(screen.getByTestId('paykit-delivery-failed'))
         .toHaveTextContent("We couldn't confirm the payment request reached Bitkit.");
-      await expect
-        .element(screen.getByTestId(name === 'desktop' ? 'paykit-handshake-qr' : 'paykit-bitkit-link'))
-        .toBeVisible();
+      await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
       await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
         `payment-status-paykit-delivery-unconfirmed-${name}`,
       );
