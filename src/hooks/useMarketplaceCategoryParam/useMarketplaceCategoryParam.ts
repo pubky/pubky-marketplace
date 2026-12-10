@@ -17,12 +17,18 @@ export function resolveMarketplaceCategoryParam(value: string | null): string | 
   return resolveCommerceCategory(value) ? value : null;
 }
 
-/** The URL with its category parameter set to `categoryId`, or removed for all categories. */
+/**
+ * The URL's path, query and hash with its category parameter set to `categoryId`,
+ * or removed for all categories. Other parameters keep their original encoding.
+ */
 export function withMarketplaceCategoryParam(href: string, categoryId: string | null): string {
   const url = new URL(href);
-  if (categoryId) url.searchParams.set(MARKETPLACE_CATEGORY_PARAM, categoryId);
-  else url.searchParams.delete(MARKETPLACE_CATEGORY_PARAM);
-  return `${url.pathname}${url.search}${url.hash}`;
+  const kept = url.search
+    .slice(1)
+    .split('&')
+    .filter((part) => part !== '' && !new URLSearchParams(part).has(MARKETPLACE_CATEGORY_PARAM));
+  if (categoryId) kept.push(`${MARKETPLACE_CATEGORY_PARAM}=${encodeURIComponent(categoryId)}`);
+  return `${url.pathname}${kept.length > 0 ? `?${kept.join('&')}` : ''}${url.hash}`;
 }
 
 /**
@@ -47,12 +53,23 @@ export function useMarketplaceCategoryParam(): void {
   }, [param]);
 
   useEffect(() => {
-    // The store, not the render's value: the layout effect above may have just
-    // applied the URL's category in this same commit.
-    const selected = useCommerceStore.getState().categoryId;
-    if ((param ?? null) === selected) return;
-    // The pathname already carries the mount path. Inside pubky.app the App
-    // mirrors this replace onto its own `/shop` URL.
-    window.history.replaceState(null, '', withMarketplaceCategoryParam(window.location.href, selected));
+    let cancelled = false;
+    // After this commit's effects: on hydration the router installs its
+    // history.replaceState patch in a parent effect, which runs after this one.
+    // An unpatched replace would drop Next's history state for this entry, and
+    // Back to it would no longer render the catalog.
+    queueMicrotask(() => {
+      if (cancelled) return;
+      // The store, not the render's value: the layout effect above may have
+      // just applied the URL's category in this same commit.
+      const selected = useCommerceStore.getState().categoryId;
+      if (new URLSearchParams(window.location.search).get(MARKETPLACE_CATEGORY_PARAM) === selected) return;
+      // The pathname already carries the mount path. Inside pubky.app the App
+      // mirrors this replace onto its own `/shop` URL.
+      window.history.replaceState(null, '', withMarketplaceCategoryParam(window.location.href, selected));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [param, categoryId]);
 }
