@@ -1557,7 +1557,7 @@ describe('MarketplacePaymentStatusCard', () => {
     expect(screen.getByTestId('paykit-delivery-status')).not.toHaveTextContent(/contact/);
     fireEvent.click(screen.getByRole('button', { name: 'Need help?' }));
     expect(screen.getByText(/After you pay/)).not.toHaveTextContent(/contact/);
-    expect(screen.queryByTestId('paykit-seller-contact')).not.toBeInTheDocument();
+    expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
     expect(screen.queryByText(/Delivered/)).not.toBeInTheDocument();
     unmount();
   });
@@ -1690,15 +1690,18 @@ describe('MarketplacePaymentStatusCard', () => {
       isBuyer = true,
       confirmations = 0,
       sats = 1_303,
+      createdAt,
     }: {
       requestState: 'pending' | 'detected' | 'awaiting_seller_confirmation';
       isBuyer?: boolean;
       confirmations?: number;
       sats?: number;
+      createdAt?: string;
     }) =>
       render(
         <MarketplacePaymentStatusCard
           order={createOrderFixture('pending_payment', {
+            ...(createdAt ? { createdAt } : {}),
             holdExpiresAt: DEADLINE,
             holdSource: 'bind',
             paymentMethod: 'bitcoin',
@@ -1757,10 +1760,26 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByText(/After you pay/)).toHaveTextContent(
         'After you pay, this page updates automatically. Let any pending payment finish, or resolve it in your wallet, before ordering again.',
       );
-      expect(screen.queryByTestId('paykit-seller-contact')).not.toBeInTheDocument();
+      expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
       fireEvent.click(help);
       expect(help).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(/After you pay/)).not.toBeInTheDocument();
+    });
+
+    it('shows the 60s stall prompt derived from order creation time on awaiting Bitcoin orders', () => {
+      const createdAt = '2026-09-28T11:00:00.000Z';
+      vi.setSystemTime(new Date(createdAt));
+      renderBitcoin({ requestState: 'pending', sats: 1_255, createdAt });
+
+      expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(
+        'This purchase is still pending. Check Bitkit.',
+      );
     });
 
     it('states the 24-hour hold and counts it down as H:MM:SS', () => {

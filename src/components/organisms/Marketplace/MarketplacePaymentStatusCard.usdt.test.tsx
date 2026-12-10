@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
@@ -188,6 +188,31 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
     expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
   });
+
+  it.each(['pending', 'delivered'] as const)(
+    'shows the seller add-contact step and 60s stall prompt when USDT delivery is %s',
+    (paykitDeliveryState) => {
+      vi.useFakeTimers();
+      try {
+        const createdAt = '2026-08-20T20:46:00.000Z';
+        vi.setSystemTime(new Date(createdAt));
+        const { order, payment } = createUsdtOrderFixture('awaiting', { createdAt, paykitDeliveryState });
+        renderCard(order, payment, true);
+
+        expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+        expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+        act(() => {
+          vi.advanceTimersByTime(60_000);
+        });
+        expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(
+          'This purchase is still pending. Check Bitkit.',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each(['received', 'final', 'rechecking'] as const)(
     'shows no unconfirmed-delivery copy once the USDT payment is seen (%s), even when delivery reads failed',

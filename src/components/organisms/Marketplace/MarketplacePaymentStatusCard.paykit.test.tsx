@@ -197,20 +197,16 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
       renderCard({ order, payment }, true);
 
       expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
-      expect(
-        screen.getByText('If this seller is not in your Bitkit contacts, scan this code to add them.'),
-      ).toHaveClass('hidden', 'lg:inline');
-      expect(screen.getByText('If this seller is not in your Bitkit contacts, add them.')).toHaveClass('lg:hidden');
 
       const qrButton = screen.getByTestId('paykit-handshake-qr');
       expect(qrButton).toHaveAttribute('data-cy', 'paykit-handshake-qr');
-      expect(qrButton).toHaveClass('hidden', 'lg:block');
+      expect(qrButton).not.toHaveClass('hidden');
       expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', expectedPubky);
       expect(screen.getByTestId('qr-code')).toHaveAttribute('data-size', '112');
 
       const bitkitLink = screen.getByTestId('paykit-bitkit-link');
       expect(bitkitLink).toHaveAttribute('data-cy', 'paykit-bitkit-link');
-      expect(bitkitLink).toHaveClass('lg:hidden');
+      expect(bitkitLink).not.toHaveClass('lg:hidden');
       expect(bitkitLink).toHaveAttribute('href', `bitkit://contact?pubky=${expectedPubky}`);
 
       fireEvent.click(qrButton);
@@ -225,13 +221,19 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
   );
 
   describe('stall prompt while awaiting payment', () => {
+    const CREATED_AT = '2026-08-20T20:46:00.000Z';
+
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it('shows the retry guidance after the stall timeout and hides it once a payment is seen', () => {
+    it('shows the retry guidance 60s after order creation and hides it once a payment is seen', () => {
       vi.useFakeTimers();
-      const { order, payment } = createPaykitOrderFixture('unpaid', { paykitDeliveryState: 'delivered' });
+      vi.setSystemTime(new Date(CREATED_AT));
+      const { order, payment } = createPaykitOrderFixture('unpaid', {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
       auth.currentUserPubky = order.buyerPubky;
       const { rerender } = render(
         <MarketplacePaymentStatusCard
@@ -245,15 +247,15 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
         />,
       );
 
-      expect(screen.queryByTestId('paykit-awaiting-stalled')).not.toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
 
       act(() => {
-        vi.advanceTimersByTime(PAYKIT_AWAITING_STALL_AFTER_MS - 1);
+        vi.advanceTimersByTime(PAYKIT_AWAITING_STALL_AFTER_MS - 1_000);
       });
-      expect(screen.queryByTestId('paykit-awaiting-stalled')).not.toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
 
       act(() => {
-        vi.advanceTimersByTime(1);
+        vi.advanceTimersByTime(1_000);
       });
       expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
       expect(screen.getByRole('button', { name: 'Cancel checkout' })).toBeInTheDocument();
@@ -275,14 +277,41 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
       expect(screen.queryByTestId('paykit-awaiting-stalled')).not.toBeInTheDocument();
     });
 
+    it('derives the stall prompt from order creation time across reloads and remounts', () => {
+      vi.useFakeTimers();
+      const createdMs = Date.parse(CREATED_AT);
+      // Mounting 55s after creation should reveal the prompt after 5s, not a fresh 60s.
+      vi.setSystemTime(new Date(createdMs + 55_000));
+      const { unmount } = renderPhase('unpaid', true, {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
+      unmount();
+
+      // Returning 10 minutes after creation shows the prompt immediately on mount.
+      vi.setSystemTime(new Date(createdMs + 10 * 60 * 1_000));
+      renderPhase('unpaid', true, {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
+    });
+
     it('does not show the stall prompt when delivery already failed', () => {
       vi.useFakeTimers();
-      renderPhase('unpaid', true, { paykitDeliveryState: 'failed' });
+      vi.setSystemTime(new Date(CREATED_AT));
+      renderPhase('unpaid', true, { createdAt: CREATED_AT, paykitDeliveryState: 'failed' });
 
       act(() => {
         vi.advanceTimersByTime(PAYKIT_AWAITING_STALL_AFTER_MS * 2);
       });
-      expect(screen.queryByTestId('paykit-awaiting-stalled')).not.toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
       expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
     });
   });
