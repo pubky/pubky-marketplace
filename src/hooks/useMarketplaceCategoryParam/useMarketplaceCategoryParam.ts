@@ -54,12 +54,14 @@ export function useMarketplaceCategoryParam(): void {
 
   useEffect(() => {
     let cancelled = false;
+    const pathname = window.location.pathname;
     // After this commit's effects: on hydration the router installs its
     // history.replaceState patch in a parent effect, which runs after this one.
     // An unpatched replace would drop Next's history state for this entry, and
     // Back to it would no longer render the catalog.
     queueMicrotask(() => {
-      if (cancelled) return;
+      // Not on a page that has left the catalog in the meantime.
+      if (cancelled || window.location.pathname !== pathname) return;
       // The store, not the render's value: the layout effect above may have
       // just applied the URL's category in this same commit.
       const selected = useCommerceStore.getState().categoryId;

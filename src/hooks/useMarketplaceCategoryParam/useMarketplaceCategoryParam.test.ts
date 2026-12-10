@@ -1,3 +1,4 @@
+import { createElement, type ReactNode, useEffect } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
@@ -29,6 +30,21 @@ async function renderAt(path: string) {
   const hook = renderHook(() => useMarketplaceCategoryParam());
   await settle(hook.rerender);
   return { ...hook, replaceState };
+}
+
+// Next's router patches history.replaceState in a parent effect, which runs after
+// the page's effects, and the patch keeps its own state on the entry.
+function PatchingRouter({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const original = window.history.replaceState;
+    window.history.replaceState = function patched(data: unknown, unused: string, url?: string | URL | null) {
+      original.call(window.history, data ?? { __NA: true }, unused, url);
+    };
+    return () => {
+      window.history.replaceState = original;
+    };
+  }, []);
+  return createElement('div', null, children);
 }
 
 describe('resolveMarketplaceCategoryParam', () => {
@@ -82,7 +98,7 @@ describe('useMarketplaceCategoryParam', () => {
     expect(currentPath()).toBe('/marketplace?category=electronics&utm_source=bitkit%20shop');
   });
 
-  it('writes the URL after the commit, once the router has patched history', async () => {
+  it('writes the URL after the commit, not during it', async () => {
     window.history.replaceState(null, '', '/marketplace?category=not-a-category');
     const replaceState = vi.spyOn(window.history, 'replaceState');
 
@@ -92,6 +108,38 @@ describe('useMarketplaceCategoryParam', () => {
     await act(async () => {});
     expect(replaceState).toHaveBeenCalledTimes(1);
     expect(currentPath()).toBe('/marketplace');
+  });
+
+  it('writes the URL through the history patch a parent router installs', async () => {
+    window.history.replaceState(null, '', '/marketplace?category=not-a-category');
+
+    renderHook(() => useMarketplaceCategoryParam(), { wrapper: PatchingRouter });
+    await act(async () => {});
+
+    expect(currentPath()).toBe('/marketplace');
+    expect(window.history.state).toEqual({ __NA: true });
+  });
+
+  it('does not write the URL after the catalog unmounts', async () => {
+    window.history.replaceState(null, '', '/marketplace?category=not-a-category');
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+
+    const { unmount } = renderHook(() => useMarketplaceCategoryParam());
+    unmount();
+    await act(async () => {});
+
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it('does not write the URL of a page navigated to before the write ran', async () => {
+    useCommerceStore.getState().setCategoryId('art');
+    window.history.replaceState(null, '', '/marketplace');
+
+    renderHook(() => useMarketplaceCategoryParam());
+    window.history.replaceState(null, '', '/marketplace/orders');
+    await act(async () => {});
+
+    expect(currentPath()).toBe('/marketplace/orders');
   });
 
   it('keeps the mount path when it writes the URL', async () => {
