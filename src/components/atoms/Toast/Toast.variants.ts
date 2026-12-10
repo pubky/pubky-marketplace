@@ -58,7 +58,7 @@ export const toastActionVariants = cva('', {
       // The tinted toast needs a stronger focus ring in both themes (`--ring` sits under 3:1 against the light toast tint) and the hover wash to keep OK readable.
       brand: [
         buttonVariants({ variant: 'default', size: 'sm' }),
-        'px-3.5 text-xs focus:bg-brand/32 focus:ring-[3px] focus:ring-ring forced-colors:focus:outline-2 forced-colors:focus:outline-solid [.light_&]:text-brand-foreground [.light_&]:focus:ring-muted-foreground [html:not(.light)_&]:focus:bg-button-hover [html:not(.light)_&]:focus:ring-primary',
+        'px-3.5 text-xs focus:bg-brand/32 focus:ring-[3px] focus:ring-ring forced-colors:focus:outline-2 forced-colors:focus:outline-solid [.light_&]:text-brand-foreground [.light_&]:focus:ring-muted-foreground [.light_&]:focus-visible:ring-muted-foreground [html:not(.light)_&]:focus:bg-button-hover [html:not(.light)_&]:focus:ring-primary',
       ],
       muted:
         'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-full border bg-toast-action-muted px-3 text-xs font-bold text-foreground shadow-xs transition-all hover:border-toast-action-muted-hover-border focus:-outline-offset-2 focus:outline-2 focus:outline-foreground disabled:pointer-events-none disabled:opacity-50',
