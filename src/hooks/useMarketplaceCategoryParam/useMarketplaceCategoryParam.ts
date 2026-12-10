@@ -6,7 +6,7 @@ import { resolveCommerceCategory } from '@/config/taxonomy/taxonomy';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 /** The query parameter that carries the catalog's category filter, e.g. `/marketplace?category=electronics`. */
-export const MARKETPLACE_CATEGORY_PARAM = 'category';
+const MARKETPLACE_CATEGORY_PARAM = 'category';
 
 /**
  * The category a parameter value asks for: a known taxonomy id, `null` for an
