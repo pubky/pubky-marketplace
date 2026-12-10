@@ -62,8 +62,7 @@ export function useMarketplaceCategoryParam(): void {
     queueMicrotask(() => {
       // Not on a page that has left the catalog in the meantime.
       if (cancelled || window.location.pathname !== pathname) return;
-      // The store, not the render's value: the layout effect above may have
-      // just applied the URL's category in this same commit.
+      // The selection as it stands when the write runs, not as it was rendered.
       const selected = useCommerceStore.getState().categoryId;
       if (new URLSearchParams(window.location.search).get(MARKETPLACE_CATEGORY_PARAM) === selected) return;
       // The pathname already carries the mount path. Inside pubky.app the App
