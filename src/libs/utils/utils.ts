@@ -15,10 +15,13 @@ export function cn(...inputs: ClassValue[]) {
 
 const PUBKY_PREFIX = 'pubky';
 const LEGACY_PUBKY_PREFIX = 'pk:';
+const PUBKY_Z32_PATTERN = /^[ybndrfg8ejkmcpqxot1uwisza345h769]{52}$/;
 
 export function withPubkyPrefix(key: string): string {
   if (!key) return '';
-  if (key.startsWith(PUBKY_PREFIX)) return key;
+  if (key.startsWith(PUBKY_PREFIX) && PUBKY_Z32_PATTERN.test(key.slice(PUBKY_PREFIX.length))) {
+    return key;
+  }
   if (key.startsWith(LEGACY_PUBKY_PREFIX)) {
     return `${PUBKY_PREFIX}${key.slice(LEGACY_PUBKY_PREFIX.length)}`;
   }

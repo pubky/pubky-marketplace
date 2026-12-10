@@ -1,0 +1,1 @@
+`withPubkyPrefix` now treats a key as already prefixed only when `pubky` is followed by an exact 52-character z-base-32 key, so raw public keys whose z-base-32 encoding happens to start with `pubky` are still prefixed properly.
