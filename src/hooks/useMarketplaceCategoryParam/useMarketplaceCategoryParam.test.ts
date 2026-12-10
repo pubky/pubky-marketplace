@@ -1,26 +1,42 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import {
-  readMarketplaceCategoryParam,
+  resolveMarketplaceCategoryParam,
   useMarketplaceCategoryParam,
   withMarketplaceCategoryParam,
 } from './useMarketplaceCategoryParam';
 
+// Next's useSearchParams follows the URL, history.replaceState included.
+// Here it reads the URL on each render; `rerender` stands in for Next's update.
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+
 const currentPath = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
-describe('readMarketplaceCategoryParam', () => {
-  it('returns a known taxonomy id', () => {
-    expect(readMarketplaceCategoryParam('?category=electronics')).toBe('electronics');
+function renderAt(path: string) {
+  window.history.replaceState(null, '', path);
+  const replaceState = vi.spyOn(window.history, 'replaceState');
+  const hook = renderHook(() => useMarketplaceCategoryParam());
+  // The hook's own replace re-renders through Next; repeat that here.
+  hook.rerender();
+  return { ...hook, replaceState };
+}
+
+describe('resolveMarketplaceCategoryParam', () => {
+  it('returns a known top-level or child taxonomy id', () => {
+    expect(resolveMarketplaceCategoryParam('electronics')).toBe('electronics');
+    expect(resolveMarketplaceCategoryParam('music-vinyl')).toBe('music-vinyl');
   });
 
   it('falls back to all categories for an unknown or empty id', () => {
-    expect(readMarketplaceCategoryParam('?category=not-a-category')).toBeNull();
-    expect(readMarketplaceCategoryParam('?category=')).toBeNull();
+    expect(resolveMarketplaceCategoryParam('not-a-category')).toBeNull();
+    expect(resolveMarketplaceCategoryParam('')).toBeNull();
   });
 
   it('reports a URL without the parameter', () => {
-    expect(readMarketplaceCategoryParam('?q=lamp')).toBeUndefined();
+    expect(resolveMarketplaceCategoryParam(null)).toBeUndefined();
   });
 });
 
@@ -41,46 +57,77 @@ describe('useMarketplaceCategoryParam', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     window.history.replaceState(null, '', '/');
   });
 
-  it('opens the catalog filtered to the linked category', () => {
-    window.history.replaceState(null, '', '/marketplace?category=electronics');
-
-    renderHook(() => useMarketplaceCategoryParam());
+  it('opens the catalog filtered to the linked category without touching the URL', () => {
+    const { replaceState } = renderAt('/marketplace?category=electronics&utm_source=bitkit%20shop');
 
     expect(useCommerceStore.getState().categoryId).toBe('electronics');
-    expect(currentPath()).toBe('/marketplace?category=electronics');
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(currentPath()).toBe('/marketplace?category=electronics&utm_source=bitkit%20shop');
+  });
+
+  it('keeps the mount path when it writes the URL', () => {
+    useCommerceStore.getState().setCategoryId('art');
+    renderAt('/shop-embed/marketplace');
+
+    expect(currentPath()).toBe('/shop-embed/marketplace?category=art');
   });
 
   it('shows all categories and drops an unknown id from the URL', () => {
     useCommerceStore.getState().setCategoryId('books-media');
-    window.history.replaceState(null, '', '/marketplace?category=not-a-category');
-
-    renderHook(() => useMarketplaceCategoryParam());
+    renderAt('/marketplace?category=not-a-category');
 
     expect(useCommerceStore.getState().categoryId).toBeNull();
     expect(currentPath()).toBe('/marketplace');
   });
 
+  it('leaves a URL without a category alone when none is selected', () => {
+    const { replaceState } = renderAt('/marketplace?q=a%20b&flag');
+
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
   it('keeps a category chosen earlier in the session and writes it to the URL', () => {
     useCommerceStore.getState().setCategoryId('art');
-    window.history.replaceState(null, '', '/marketplace');
-
-    renderHook(() => useMarketplaceCategoryParam());
+    renderAt('/marketplace');
 
     expect(useCommerceStore.getState().categoryId).toBe('art');
     expect(currentPath()).toBe('/marketplace?category=art');
   });
 
   it('updates the URL when the user changes the category', () => {
-    window.history.replaceState(null, '', '/marketplace?q=lamp&category=home');
-    renderHook(() => useMarketplaceCategoryParam());
+    const { rerender } = renderAt('/marketplace?q=lamp&category=home');
 
-    act(() => useCommerceStore.getState().setCategoryId('music'));
-    expect(currentPath()).toBe('/marketplace?q=lamp&category=music');
+    act(() => useCommerceStore.getState().setCategoryId('music-vinyl'));
+    rerender();
+    expect(currentPath()).toBe('/marketplace?q=lamp&category=music-vinyl');
+    expect(useCommerceStore.getState().categoryId).toBe('music-vinyl');
 
     act(() => useCommerceStore.getState().setCategoryId(null));
+    rerender();
     expect(currentPath()).toBe('/marketplace?q=lamp');
+    expect(useCommerceStore.getState().categoryId).toBeNull();
+  });
+
+  it('follows a URL change while the catalog stays mounted', () => {
+    const { rerender } = renderAt('/marketplace?category=music');
+
+    // Back/Forward or a link to another category: Next keeps the page mounted.
+    act(() => {
+      window.history.replaceState(null, '', '/marketplace?category=art');
+      rerender();
+    });
+    expect(useCommerceStore.getState().categoryId).toBe('art');
+
+    // A link to the bare catalog keeps the selected category and puts it back in the URL.
+    act(() => {
+      window.history.replaceState(null, '', '/marketplace');
+      rerender();
+    });
+    expect(useCommerceStore.getState().categoryId).toBe('art');
+    expect(currentPath()).toBe('/marketplace?category=art');
   });
 });
