@@ -171,6 +171,26 @@ describe('useMarketplaceCategoryParam', () => {
     expect(currentPath()).toBe('/marketplace?category=art');
   });
 
+  it('keeps a category the taxonomy does not know and leaves it out of the URL', async () => {
+    // A listing from another client links its own category from its specifics.
+    useCommerceStore.getState().setCategoryId('foreign-category');
+    const { replaceState, rerender } = await renderAt('/marketplace?q=lamp');
+    await settle(rerender);
+
+    expect(useCommerceStore.getState().categoryId).toBe('foreign-category');
+    expect(currentPath()).toBe('/marketplace?q=lamp');
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it('drops a linked category from the URL when the user picks one the taxonomy does not know', async () => {
+    const { rerender } = await renderAt('/marketplace?category=art');
+
+    act(() => useCommerceStore.getState().setCategoryId('foreign-category'));
+    await settle(rerender);
+    expect(currentPath()).toBe('/marketplace');
+    expect(useCommerceStore.getState().categoryId).toBe('foreign-category');
+  });
+
   it('updates the URL when the user changes the category', async () => {
     const { rerender } = await renderAt('/marketplace?q=lamp&category=home');
 

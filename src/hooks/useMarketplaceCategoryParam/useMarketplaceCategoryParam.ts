@@ -37,7 +37,8 @@ export function withMarketplaceCategoryParam(href: string, categoryId: string | 
  * A URL that names a category (a link, a reload, Back/Forward) sets the filter;
  * an unknown id shows all categories. A URL without one keeps the category
  * already chosen in this session (a listing's specifics, a saved search) and
- * gets it written in. Changing the filter replaces the URL, so it can be shared.
+ * gets it written in when the taxonomy knows it. Changing the filter replaces
+ * the URL, so it can be shared.
  */
 export function useMarketplaceCategoryParam(): void {
   const param = useSearchParams().get(MARKETPLACE_CATEGORY_PARAM);
@@ -63,11 +64,14 @@ export function useMarketplaceCategoryParam(): void {
       // Not on a page that has left the catalog in the meantime.
       if (cancelled || window.location.pathname !== pathname) return;
       // The selection as it stands when the write runs, not as it was rendered.
-      const selected = useCommerceStore.getState().categoryId;
-      if (new URLSearchParams(window.location.search).get(MARKETPLACE_CATEGORY_PARAM) === selected) return;
+      const { categoryId: selected } = useCommerceStore.getState();
+      // A category the taxonomy does not know (a listing from another client) stays
+      // out of the URL: read back, it would reset the filter to all categories.
+      const linkable = selected && resolveCommerceCategory(selected) ? selected : null;
+      if (new URLSearchParams(window.location.search).get(MARKETPLACE_CATEGORY_PARAM) === linkable) return;
       // The pathname already carries the mount path. Inside pubky.app the App
       // mirrors this replace onto its own `/shop` URL.
-      window.history.replaceState(null, '', withMarketplaceCategoryParam(window.location.href, selected));
+      window.history.replaceState(null, '', withMarketplaceCategoryParam(window.location.href, linkable));
     });
     return () => {
       cancelled = true;
