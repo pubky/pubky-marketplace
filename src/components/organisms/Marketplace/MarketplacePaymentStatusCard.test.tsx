@@ -1503,7 +1503,7 @@ describe('MarketplacePaymentStatusCard', () => {
     );
 
     expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
-      `Waiting for your wallet. Open Bitkit so it can receive the payment request. Pay by ${formatOrderInstant(holdExpiresAt)}.`,
+      `Waiting for Bitkit. Keep Bitkit open to receive the payment request. Pay by ${formatOrderInstant(holdExpiresAt)}.`,
     );
     expect(screen.queryByText(`Pay by ${formatOrderInstant(holdExpiresAt)}.`)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel checkout' })).not.toBeInTheDocument();
@@ -1530,14 +1530,21 @@ describe('MarketplacePaymentStatusCard', () => {
     for (const state of [null, 'pending']) {
       const { unmount } = renderBound(state);
       expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
-        'Waiting for your wallet. Open Bitkit so it can receive the payment request.',
+        'Waiting for Bitkit. Keep Bitkit open to receive the payment request.',
       );
       expect(screen.queryByText(/delivered privately/)).not.toBeInTheDocument();
       const help = screen.getByRole('button', { name: 'Need help?' });
       expect(help).toHaveAttribute('aria-expanded', 'false');
       expect(help.closest('[data-surface="marketplace-payment-status-card"]')).toBeNull();
-      expect(screen.getByTestId('bitcoin-wallet-contact-hint')).toBeVisible();
-      expect(screen.getByTestId('bitcoin-wallet-contact-hint')).toHaveTextContent('seller is in your Bitkit contacts');
+      expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
+      expect(screen.getByTestId('paykit-seller-contact')).toHaveTextContent(
+        'If this seller is not in your Bitkit contacts',
+      );
+      expect(screen.getByTestId('paykit-handshake-qr')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-bitkit-link')).toHaveAttribute(
+        'href',
+        expect.stringMatching(/^bitkit:\/\/contact\?pubky=pubky/),
+      );
       expect(screen.getByText('If the payment window ends, the item returns to stock.')).toBeVisible();
       fireEvent.click(help);
       expect(screen.getByText(/After you pay/)).toBeVisible();
@@ -1550,7 +1557,7 @@ describe('MarketplacePaymentStatusCard', () => {
     expect(screen.getByTestId('paykit-delivery-status')).not.toHaveTextContent(/contact/);
     fireEvent.click(screen.getByRole('button', { name: 'Need help?' }));
     expect(screen.getByText(/After you pay/)).not.toHaveTextContent(/contact/);
-    expect(screen.queryByTestId('bitcoin-wallet-contact-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
     expect(screen.queryByText(/Delivered/)).not.toBeInTheDocument();
     unmount();
   });
@@ -1578,12 +1585,12 @@ describe('MarketplacePaymentStatusCard', () => {
       translateTextNodes(screen.getByTestId('paykit-delivery-status'));
       rerender(card('delivered'));
       expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(/Payment request sent/);
-      expect(container).not.toHaveTextContent(/Waiting for your wallet/);
+      expect(container).not.toHaveTextContent(/Waiting for Bitkit/);
 
       translateTextNodes(screen.getByTestId('paykit-delivery-status'));
       rerender(card('failed'));
       expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(/couldn.t confirm/i);
-      expect(container).not.toHaveTextContent(/Payment request sent|Waiting for your wallet/);
+      expect(container).not.toHaveTextContent(/Payment request sent|Waiting for Bitkit/);
     } finally {
       uninstallTranslatorDomGuard();
     }
@@ -1683,15 +1690,18 @@ describe('MarketplacePaymentStatusCard', () => {
       isBuyer = true,
       confirmations = 0,
       sats = 1_303,
+      createdAt,
     }: {
       requestState: 'pending' | 'detected' | 'awaiting_seller_confirmation';
       isBuyer?: boolean;
       confirmations?: number;
       sats?: number;
+      createdAt?: string;
     }) =>
       render(
         <MarketplacePaymentStatusCard
           order={createOrderFixture('pending_payment', {
+            ...(createdAt ? { createdAt } : {}),
             holdExpiresAt: DEADLINE,
             holdSource: 'bind',
             paymentMethod: 'bitcoin',
@@ -1750,10 +1760,26 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByText(/After you pay/)).toHaveTextContent(
         'After you pay, this page updates automatically. Let any pending payment finish, or resolve it in your wallet, before ordering again.',
       );
-      expect(screen.queryByTestId('bitcoin-wallet-contact-hint')).not.toBeInTheDocument();
+      expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
       fireEvent.click(help);
       expect(help).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(/After you pay/)).not.toBeInTheDocument();
+    });
+
+    it('shows the 60s stall prompt derived from order creation time on awaiting Bitcoin orders', () => {
+      const createdAt = '2026-09-28T11:00:00.000Z';
+      vi.setSystemTime(new Date(createdAt));
+      renderBitcoin({ requestState: 'pending', sats: 1_255, createdAt });
+
+      expect(screen.getByTestId('paykit-seller-contact')).toBeVisible();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(
+        'This purchase is still pending. Check Bitkit.',
+      );
     });
 
     it('states the 24-hour hold and counts it down as H:MM:SS', () => {
@@ -1906,8 +1932,9 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request. Check Bitkit for it; if it's not there, add the seller as a contact in Bitkit, cancel this checkout, then check out again.",
+      "We couldn't confirm the payment request reached Bitkit. Check Bitkit, or cancel this checkout to try again.",
     );
+    expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
     expect(screen.getByTestId('paykit-delivery-failed')).not.toHaveTextContent(
       /didn.t receive|did not receive|never (reached|arrived|delivered)/i,
     );
@@ -1937,7 +1964,7 @@ describe('MarketplacePaymentStatusCard', () => {
 
     const { unmount } = renderBound('failed');
     const failed = screen.getByTestId('paykit-delivery-failed');
-    expect(failed).toHaveTextContent('cancel this checkout, then check out again.');
+    expect(failed).toHaveTextContent('cancel this checkout to try again.');
     expect(failed.parentElement).toContainElement(screen.getByRole('button', { name: 'Cancel checkout' }));
     unmount();
 
@@ -2104,7 +2131,7 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request before the payment window ended. If you find it in Bitkit, don't pay it. This checkout has ended; check out again.",
+      "We couldn't confirm the payment request reached Bitkit in time. If you see it in Bitkit, don't pay it. Start a new checkout.",
     );
     expect(screen.getByTestId('paykit-delivery-failed')).not.toHaveTextContent(/try again|check Bitkit for it/i);
     unmount();

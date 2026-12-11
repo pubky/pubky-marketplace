@@ -6,7 +6,6 @@ import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import {
   BITCOIN_BUYER_STATUS_TABLE,
-  BITCOIN_WALLET_CONTACT_COPY,
   BITCOIN_WALLET_SENT_COPY,
   BITCOIN_WALLET_SENT_HELP_COPY,
   BITCOIN_WALLET_WAITING_COPY,
@@ -178,7 +177,7 @@ describe('bitcoin buyer status', () => {
     expect(wallet.text).not.toMatch(/[Dd]elivered/);
   });
 
-  it('keeps the contact hint separate from help and leaves it out once the request is sent', () => {
+  it('keeps the sent copy separate from help and uses the waiting copy before delivery', () => {
     const delivered = { ...seenOrder, paykitRequestState: 'pending' as const, paykitDeliveryState: 'delivered' };
     expect(buyerBitcoinWalletCopy(delivered, { state: 'awaiting_entitlement' })).toEqual({
       kind: 'pay',
@@ -192,7 +191,6 @@ describe('bitcoin buyer status', () => {
         text: BITCOIN_WALLET_WAITING_COPY,
       });
     }
-    expect(BITCOIN_WALLET_CONTACT_COPY).toContain('Make sure the seller is in your Bitkit contacts');
   });
 
   it('keeps guidance to settle a pending payment before ordering again in the help copy', () => {

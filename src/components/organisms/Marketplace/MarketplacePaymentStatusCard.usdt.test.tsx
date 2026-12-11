@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
@@ -183,10 +183,36 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     renderCard(order, payment, true);
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request. Check Bitkit for it; if it's not there, add the seller as a contact in Bitkit, cancel this checkout, then check out again.",
+      "We couldn't confirm the payment request reached Bitkit. Check Bitkit, or cancel this checkout to try again.",
     );
+    expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
     expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
   });
+
+  it.each(['pending', 'delivered'] as const)(
+    'shows the seller add-contact step and 60s stall prompt when USDT delivery is %s',
+    (paykitDeliveryState) => {
+      vi.useFakeTimers();
+      try {
+        const createdAt = '2026-08-20T20:46:00.000Z';
+        vi.setSystemTime(new Date(createdAt));
+        const { order, payment } = createUsdtOrderFixture('awaiting', { createdAt, paykitDeliveryState });
+        renderCard(order, payment, true);
+
+        expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+        expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+        act(() => {
+          vi.advanceTimersByTime(60_000);
+        });
+        expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(
+          'This purchase is still pending. Check Bitkit.',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each(['received', 'final', 'rechecking'] as const)(
     'shows no unconfirmed-delivery copy once the USDT payment is seen (%s), even when delivery reads failed',
@@ -217,7 +243,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     renderCard(order, payment, true);
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request before the payment window ended. If you find it in Bitkit, don't pay it. This checkout has ended; check out again.",
+      "We couldn't confirm the payment request reached Bitkit in time. If you see it in Bitkit, don't pay it. Start a new checkout.",
     );
   });
 

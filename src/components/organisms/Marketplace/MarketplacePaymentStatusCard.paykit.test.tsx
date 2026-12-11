@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
 import { PAYMENT_RECEIVED_REVIEW_COPY, PAYMENT_SEEN_HOLD_COPY } from '@/libs/commerce/bitcoin-buyer-status';
 import { APPROVE_IN_BITKIT_FALLBACK_COPY } from '@/libs/commerce/checkout-hold';
@@ -10,6 +10,10 @@ import {
   USDT_SELLER_PHASE_COPY,
   USDT_WALLET_HINT,
 } from '@/libs/commerce/usdt-buyer-status';
+import {
+  PAYKIT_AWAITING_STALL_AFTER_MS,
+  PAYKIT_STALL_PROMPT_COPY,
+} from '@/molecules/Marketplace/PaykitSellerContactStep';
 import { createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture, type PaykitOrderPhase } from '@/test/fixtures/commerce/paykit-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
@@ -18,6 +22,25 @@ import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 setupFixedDateLocale('en-US');
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 'b'.repeat(52) }));
+const clipboardMocks = vi.hoisted(() => ({
+  copyToClipboard: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock('@/libs/utils/utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/libs/utils/utils')>();
+  return { ...actual, copyToClipboard: (args: { text: string }) => clipboardMocks.copyToClipboard(args) };
+});
+
+vi.mock('@/molecules/Toaster/toast', () => ({
+  toast: (args: unknown) => clipboardMocks.toast(args),
+}));
+
+vi.mock('qrcode.react', () => ({
+  QRCodeSVG: ({ value, size }: { value: string; size: number }) => (
+    <div data-testid="qr-code" data-value={value} data-size={size} />
+  ),
+}));
 
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
@@ -82,6 +105,8 @@ function renderPhase(phase: PaykitOrderPhase, isBuyer: boolean, overrides = {}) 
 }
 
 beforeEach(() => {
+  clipboardMocks.copyToClipboard.mockReset();
+  clipboardMocks.toast.mockReset();
   vi.mocked(useMarketplaceOrderPayment).mockImplementation(() => ({
     availableMethods: null,
     paykitAssets: [],
@@ -148,14 +173,147 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
   });
 
   it('does not claim non-delivery when the request could not be confirmed', () => {
-    const { container } = renderPhase('unpaid', true, { paykitDeliveryState: 'failed' });
+    const { order, payment } = createPaykitOrderFixture('unpaid', { paykitDeliveryState: 'failed' });
+    const { container } = renderCard({ order, payment }, true);
+    const expectedPubky = `pubky${order.sellerPubky}`;
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request. Check Bitkit for it; if it's not there, add the seller as a contact in Bitkit, cancel this checkout, then check out again.",
+      "We couldn't confirm the payment request reached Bitkit. Check Bitkit, or cancel this checkout to try again.",
     );
+    expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+    expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', expectedPubky);
+    expect(screen.getByTestId('paykit-bitkit-link')).toHaveAttribute('href', `bitkit://contact?pubky=${expectedPubky}`);
     expect(container).not.toHaveTextContent(/didn.t receive/);
     expect(container).not.toHaveTextContent(/Payment request sent/);
     expect(screen.queryByTestId('paykit-awaiting-status')).not.toBeInTheDocument();
+  });
+
+  it.each(['pending', 'delivered'] as const)(
+    'shows the seller add-contact QR and Open in Bitkit link up front when delivery is %s',
+    async (paykitDeliveryState) => {
+      clipboardMocks.copyToClipboard.mockResolvedValue(undefined);
+      const { order, payment } = createPaykitOrderFixture('unpaid', { paykitDeliveryState });
+      const expectedPubky = `pubky${order.sellerPubky}`;
+      renderCard({ order, payment }, true);
+
+      expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+
+      const qrButton = screen.getByTestId('paykit-handshake-qr');
+      expect(qrButton).toHaveAttribute('data-cy', 'paykit-handshake-qr');
+      expect(qrButton).not.toHaveClass('hidden');
+      expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', expectedPubky);
+      expect(screen.getByTestId('qr-code')).toHaveAttribute('data-size', '112');
+
+      const bitkitLink = screen.getByTestId('paykit-bitkit-link');
+      expect(bitkitLink).toHaveAttribute('data-cy', 'paykit-bitkit-link');
+      expect(bitkitLink).not.toHaveClass('lg:hidden');
+      expect(bitkitLink).toHaveAttribute('href', `bitkit://contact?pubky=${expectedPubky}`);
+
+      fireEvent.click(qrButton);
+      await vi.waitFor(() =>
+        expect(clipboardMocks.toast).toHaveBeenCalledWith({
+          title: 'Pubky copied to clipboard',
+          description: expectedPubky,
+        }),
+      );
+      expect(clipboardMocks.copyToClipboard).toHaveBeenCalledWith({ text: expectedPubky });
+    },
+  );
+
+  describe('stall prompt while awaiting payment', () => {
+    const CREATED_AT = '2026-08-20T20:46:00.000Z';
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('shows the retry guidance 60s after order creation and hides it once a payment is seen', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(CREATED_AT));
+      const { order, payment } = createPaykitOrderFixture('unpaid', {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
+      auth.currentUserPubky = order.buyerPubky;
+      const { rerender } = render(
+        <MarketplacePaymentStatusCard
+          order={order}
+          payment={payment}
+          isBuyer
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+          checkoutActions={<button type="button">Cancel checkout</button>}
+        />,
+      );
+
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(PAYKIT_AWAITING_STALL_AFTER_MS - 1_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
+      expect(screen.getByRole('button', { name: 'Cancel checkout' })).toBeInTheDocument();
+
+      rerender(
+        <MarketplacePaymentStatusCard
+          order={{ ...order, paykitRequestState: 'detected' }}
+          payment={payment}
+          isBuyer
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+          checkoutActions={<button type="button">Cancel checkout</button>}
+        />,
+      );
+      expect(screen.queryByTestId('paykit-seller-contact')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('paykit-handshake-qr')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('paykit-bitkit-link')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('paykit-awaiting-stalled')).not.toBeInTheDocument();
+    });
+
+    it('derives the stall prompt from order creation time across reloads and remounts', () => {
+      vi.useFakeTimers();
+      const createdMs = Date.parse(CREATED_AT);
+      // Mounting 55s after creation should reveal the prompt after 5s, not a fresh 60s.
+      vi.setSystemTime(new Date(createdMs + 55_000));
+      const { unmount } = renderPhase('unpaid', true, {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
+      unmount();
+
+      // Returning 10 minutes after creation shows the prompt immediately on mount.
+      vi.setSystemTime(new Date(createdMs + 10 * 60 * 1_000));
+      renderPhase('unpaid', true, {
+        createdAt: CREATED_AT,
+        paykitDeliveryState: 'delivered',
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toHaveTextContent(PAYKIT_STALL_PROMPT_COPY);
+    });
+
+    it('does not show the stall prompt when delivery already failed', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(CREATED_AT));
+      renderPhase('unpaid', true, { createdAt: CREATED_AT, paykitDeliveryState: 'failed' });
+
+      act(() => {
+        vi.advanceTimersByTime(PAYKIT_AWAITING_STALL_AFTER_MS * 2);
+      });
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+    });
   });
 
   it('puts the checkout action next to the unconfirmed-delivery copy, else under the awaiting status', () => {
@@ -228,7 +386,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     renderCard({ order, payment }, true);
 
     expect(screen.getByTestId('paykit-delivery-failed')).toHaveTextContent(
-      "We couldn't confirm your wallet got the payment request before the payment window ended. If you find it in Bitkit, don't pay it. This checkout has ended; check out again.",
+      "We couldn't confirm the payment request reached Bitkit in time. If you see it in Bitkit, don't pay it. Start a new checkout.",
     );
   });
 
@@ -237,6 +395,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
 
     expect(screen.getByText(PAYMENT_RAIL_BADGE.paykit)).toBeInTheDocument();
     expect(screen.queryByTestId('paykit-payment-awaiting')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('paykit-seller-contact')).not.toBeInTheDocument();
   });
 
   it('switches to the Bitcoin tables once the service sees a Bitcoin payment', () => {
@@ -244,6 +403,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
 
     expect(screen.getByTestId('bitcoin-payment-seen')).toBeInTheDocument();
     expect(screen.queryByTestId('paykit-payment-awaiting')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('paykit-seller-contact')).not.toBeInTheDocument();
   });
 });
 

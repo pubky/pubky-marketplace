@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "Alıcı ödeme yapmadan işlemi iptal etti.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "Ödeme süresi doldu. Ürün yeniden satışta.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Bitkit’te, başka bir cüzdanda veya başka bir cihazda bekleyen ödemeniz varsa yeniden sipariş vermeden önce işlemin tamamlanmasını bekleyin veya cüzdanınızda işlem durumunu netleştirin.",
-    "weCouldnTConfirmYourWalletGotThePayment": "Ödeme süresi dolmadan isteğin cüzdanınıza ulaştığını doğrulayamadık. İsteği Bitkit’te görürseniz ödemeyin. Bu işlem kapandı. Satın almak için yeni bir ödeme işlemi başlatın.",
+    "weCouldnTConfirmYourWalletGotThePayment": "Ödeme isteğinin Bitkit’e zamanında ulaştığını doğrulayamadık. Bitkit’te görürseniz ödemeyin. Yeni bir ödeme işlemi başlatın.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "Ödeme sağlayıcısı çelişkili bir ödeme durumu bildirdi. Satıcı, ödemenizin ulaşıp ulaşmadığını cüzdanından kontrol edecek.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "Ödeme sağlayıcısı, bu USDT ödemesi için tutarsız bir durum bildirdi. Cüzdanınızı kontrol edin ve sonucu kaydetmek için inceleme formunu kullanın. Fonlar bu pazar yerinde tutulmamaktadır.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "Ödeme sağlayıcısı çelişkili bir ödeme durumu bildirdi. Cüzdanınızı kontrol edip sonucu inceleme formuna kaydedin. Pazar yeri hiçbir zaman paranızı saklamaz.",
@@ -3667,8 +3667,7 @@
     "checkAgain": "Tekrar kontrol et",
     "afterYouPayThisPageUpdatesAutomaticallyLetAny": "Ödeme yaptığınızda bu sayfa otomatik olarak güncellenir. Yeniden sipariş vermeden önce bekleyen ödemenin tamamlanmasını bekleyin veya durumunu cüzdanınızda netleştirin.",
     "yourPaymentWasSeenSoTheItemIsHeld": "Ödemeniz tespit edildi. Satıcının onayı beklenirken ürün en fazla 24 saat sizin için ayrılır.",
-    "weCouldnTConfirmYourWalletGotThePayment2": "Ödeme isteğinin cüzdanınıza ulaştığını doğrulayamadık. Bitkit’i kontrol edin. İstek yoksa satıcıyı Bitkit kişilerinize ekleyin, bu işlemi iptal edin ve satın almak için yeni bir ödeme işlemi başlatın.",
-    "makeSureTheSellerIsInYourBitkitContacts": "İsteği alabilmek için satıcının Bitkit kişileriniz arasında olduğundan emin olun.",
+    "weCouldnTConfirmYourWalletGotThePayment2": "Ödeme isteğinin Bitkit’e ulaştığını doğrulayamadık. Bitkit’i kontrol edin veya tekrar denemek için bu ödeme işlemini iptal edin.",
     "ifThePaymentWindowEndsTheItemReturnsTo": "Ödeme süresi dolarsa ürün yeniden stoğa girer.",
     "payWithABitkitVersionThatSupportsUsdt": "USDT’yi destekleyen bir Bitkit sürümüyle ödeme yapın.",
     "ifYourWalletCanTCoverTheAmountPlus": "Cüzdan bakiyeniz tutarı ve ağ ücretlerini karşılamıyorsa ayırma süresi dolmadan başka bir ödeme yöntemi seçin.",
@@ -4874,7 +4873,7 @@
     "waitSellerChain": "Ödeme blokzincirde onaylandı. Satıcının ödemeyi aldığını onaylaması bekleniyor.",
     "waitSeen": "Ödeme algılandı. Onay bekleniyor. Başka bir işlem yapmanız gerekmiyor.",
     "sent": "Ödeme isteği gönderildi. Onaylayıp ödeme yapmak için Bitkit’i açın.",
-    "walletWait": "Cüzdanınız bekleniyor. Ödeme isteğini almak için Bitkit’i açın.",
+    "walletWait": "Bitkit bekleniyor. Ödeme isteğini almak için Bitkit’i açık tutun.",
     "sellerDeadline": "Satıcının onaylaması için son tarih: {time}.",
     "timeLeft": "Kalan süre: {time}",
     "reserved": "Ödeme bekleniyor · Ürün ayrıldı",
@@ -5266,5 +5265,12 @@
     "webhookFailed": "Pubky, {store} mağazasından güncelleme almak için gereken kaydı oluşturamadı. Stok ve kargo takibi bilgileri ulaşmayabilir. Tekrar denemek için uygulamayı yeniden yükleyin.",
     "problem": "{store} bu bağlantıyla ilgili bir sorun bildirdi. Uygulamayı yeniden yükleyin veya anahtarları değiştirin.",
     "quarantinedOrders": "{count, plural, other {Siparişler bölümünde # siparişle ilgilenmeniz gerekiyor.}}"
+  },
+  "PaykitSellerContactStep": {
+    "scanToAdd": "Bu satıcı Bitkit kişilerinizde yoksa eklemek için bu kodu tarayın.",
+    "addContact": "Bu satıcı Bitkit kişilerinizde yoksa ekleyin.",
+    "openInBitkit": "Bitkit’te aç",
+    "copySellerPubky": "Satıcı pubky’sini kopyala",
+    "stalled": "Bu satın alma hâlâ beklemede. Bitkit’i kontrol edin."
   }
 }

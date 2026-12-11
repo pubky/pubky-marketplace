@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "Pembeli membatalkan checkout ini sebelum membayar.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "Batas waktu pembayaran sudah lewat. Barang tersedia kembali.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Jika pembayaran masih tertunda di Bitkit, dompet lain, atau perangkat lain, tunggu hingga selesai atau selesaikan masalahnya sebelum memesan kembali.",
-    "weCouldnTConfirmYourWalletGotThePayment": "Kami tidak dapat memastikan apakah dompet Anda menerima permintaan pembayaran sebelum batas waktunya. Jika permintaan itu muncul di Bitkit, jangan bayar. Sesi checkout ini sudah berakhir. Mulai checkout kembali.",
+    "weCouldnTConfirmYourWalletGotThePayment": "Kami belum bisa memastikan permintaan pembayaran sampai di Bitkit tepat waktu. Jika muncul di Bitkit, jangan dibayar. Mulai checkout baru.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "Penyedia pembayaran melaporkan status yang tidak konsisten. Penjual akan memeriksa dompet untuk memastikan apakah pembayaran Anda sudah masuk.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "Penyedia pembayaran melaporkan status yang tidak konsisten untuk pembayaran USDT ini. Periksa dompet Anda, lalu catat hasilnya melalui formulir pemeriksaan. Marketplace ini tidak menyimpan dana.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "Penyedia pembayaran melaporkan status yang tidak konsisten. Periksa dompet Anda, lalu catat hasilnya melalui formulir pemeriksaan. Marketplace ini tidak menyimpan dana.",
@@ -3667,8 +3667,7 @@
     "checkAgain": "Periksa lagi",
     "afterYouPayThisPageUpdatesAutomaticallyLetAny": "Setelah Anda membayar, halaman ini diperbarui secara otomatis. Tunggu hingga pembayaran yang tertunda selesai atau tangani masalahnya di dompet Anda sebelum memesan kembali.",
     "yourPaymentWasSeenSoTheItemIsHeld": "Pembayaran Anda sudah terdeteksi. Barang akan dicadangkan untuk Anda hingga 24 jam sementara penjual mengonfirmasi pembayaran.",
-    "weCouldnTConfirmYourWalletGotThePayment2": "Kami belum dapat memastikan apakah dompet Anda menerima permintaan pembayaran. Periksa Bitkit. Jika permintaan belum muncul, tambahkan penjual sebagai kontak di Bitkit, batalkan checkout ini, lalu mulai checkout kembali.",
-    "makeSureTheSellerIsInYourBitkitContacts": "Pastikan penjual ada dalam daftar kontak Bitkit Anda agar permintaan dapat diterima.",
+    "weCouldnTConfirmYourWalletGotThePayment2": "Kami belum bisa memastikan permintaan pembayaran sudah sampai di Bitkit. Periksa Bitkit, atau batalkan checkout ini untuk mencoba lagi.",
     "ifThePaymentWindowEndsTheItemReturnsTo": "Jika batas waktu pembayaran terlewati, barang akan kembali tersedia.",
     "payWithABitkitVersionThatSupportsUsdt": "Bayar dengan versi Bitkit yang mendukung USDT.",
     "ifYourWalletCanTCoverTheAmountPlus": "Jika saldo dompet tidak cukup untuk membayar jumlah pesanan dan biaya jaringan, pilih metode lain sebelum masa pencadangan berakhir.",
@@ -4874,7 +4873,7 @@
     "waitSellerChain": "Pembayaran telah dikonfirmasi di blockchain. Menunggu penjual mengonfirmasi bahwa pembayaran sudah diterima.",
     "waitSeen": "Pembayaran terdeteksi dan menunggu konfirmasi. Anda tidak perlu melakukan apa pun lagi.",
     "sent": "Permintaan pembayaran terkirim. Buka Bitkit untuk menyetujui permintaan dan membayar.",
-    "walletWait": "Menunggu dompet Anda. Buka Bitkit agar dompet dapat menerima permintaan pembayaran.",
+    "walletWait": "Menunggu Bitkit. Biarkan Bitkit tetap terbuka untuk menerima permintaan pembayaran.",
     "sellerDeadline": "Batas waktu konfirmasi penjual: {time}.",
     "timeLeft": "Sisa waktu: {time}",
     "reserved": "Menunggu pembayaran · Barang direservasi",
@@ -5266,5 +5265,12 @@
     "webhookFailed": "Pubky tidak dapat mendaftar untuk menerima pembaruan dari {store}. Pembaruan stok dan informasi pelacakan dari toko mungkin tidak masuk. Pasang ulang aplikasi untuk mencoba lagi.",
     "problem": "{store} melaporkan masalah pada koneksi ini. Pasang ulang aplikasi atau ganti kuncinya.",
     "quarantinedOrders": "{count, plural, other {Ada # pesanan yang perlu Anda tinjau di bagian Pesanan.}}"
+  },
+  "PaykitSellerContactStep": {
+    "scanToAdd": "Jika penjual ini belum ada di kontak Bitkit Anda, pindai kode ini untuk menambahkannya.",
+    "addContact": "Jika penjual ini belum ada di kontak Bitkit Anda, tambahkan ke kontak.",
+    "openInBitkit": "Buka di Bitkit",
+    "copySellerPubky": "Salin pubky penjual",
+    "stalled": "Pembelian ini masih tertunda. Periksa Bitkit."
   }
 }

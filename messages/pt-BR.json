@@ -3649,7 +3649,7 @@
     "theBuyerCancelledThisCheckoutBeforePaying": "O comprador cancelou a compra antes de pagar.",
     "paymentWindowElapsedTheItemIsAvailableAgain": "O prazo de pagamento terminou. O produto voltou a ficar disponível.",
     "ifAPaymentIsStillPendingInBitkitAnother": "Se houver um pagamento pendente no Bitkit, em outra carteira ou em outro dispositivo, aguarde a conclusão ou resolva-o antes de voltar a comprar.",
-    "weCouldnTConfirmYourWalletGotThePayment": "Não foi possível confirmar que a sua carteira recebeu o pedido de pagamento antes do fim do prazo. Se o encontrar no Bitkit, não o pague. Esta compra terminou. Inicie uma nova compra.",
+    "weCouldnTConfirmYourWalletGotThePayment": "Não foi possível confirmar se o pedido de pagamento chegou ao Bitkit a tempo. Se você o vir no Bitkit, não pague. Inicie uma nova compra.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusThe": "O serviço de pagamentos comunicou informações inconsistentes. O vendedor verificará na própria carteira se recebeu o seu pagamento.",
     "thePaymentProviderReportedAnInconsistentStateForThis": "O serviço de pagamentos comunicou informações inconsistentes sobre este pagamento em USDT. Consulte a sua carteira e registre o resultado no formulário de análise. O mercado não retém dinheiro.",
     "thePaymentProviderReportedAnInconsistentPaymentStatusCheck": "O serviço de pagamentos comunicou informações inconsistentes. Consulte a sua carteira e registre o resultado no formulário de análise. O mercado não retém dinheiro.",
@@ -3667,8 +3667,7 @@
     "checkAgain": "Verificar novamente",
     "afterYouPayThisPageUpdatesAutomaticallyLetAny": "Esta página é atualizada automaticamente após o pagamento. Antes de voltar a comprar, aguarde que o pagamento pendente termine ou resolva-o na sua carteira.",
     "yourPaymentWasSeenSoTheItemIsHeld": "O seu pagamento foi detectado. O produto fica reservado por até 24 horas enquanto o vendedor confirma o pagamento.",
-    "weCouldnTConfirmYourWalletGotThePayment2": "Não foi possível confirmar que a sua carteira recebeu o pedido de pagamento. Procure-o no Bitkit. Se não o encontrar, adicione o vendedor aos seus contatos no Bitkit, cancele esta compra e inicie uma nova.",
-    "makeSureTheSellerIsInYourBitkitContacts": "Para receber o pedido, confirme que o vendedor está nos seus contatos do Bitkit.",
+    "weCouldnTConfirmYourWalletGotThePayment2": "Não foi possível confirmar se o pedido de pagamento chegou ao Bitkit. Verifique o Bitkit ou cancele esta compra para tentar novamente.",
     "ifThePaymentWindowEndsTheItemReturnsTo": "Se a janela de pagamento terminar, o item retorna ao estoque.",
     "payWithABitkitVersionThatSupportsUsdt": "Pague com uma versão do Bitkit que suporta o USDT.",
     "ifYourWalletCanTCoverTheAmountPlus": "Se o saldo da carteira não cobrir o valor e as taxas de rede, escolha outro método antes de a reserva expirar.",
@@ -4874,7 +4873,7 @@
     "waitSellerChain": "O pagamento foi confirmado na blockchain. Aguardando o vendedor confirmar o recebimento.",
     "waitSeen": "Pagamento detectado. Aguardando confirmação. Você não precisa fazer mais nada.",
     "sent": "Solicitação de pagamento enviada. Abra o Bitkit para aprovar e pagar.",
-    "walletWait": "Aguardando a sua carteira. Abra o Bitkit para receber a solicitação de pagamento.",
+    "walletWait": "Aguardando o Bitkit. Mantenha o Bitkit aberto para receber a solicitação de pagamento.",
     "sellerDeadline": "O vendedor tem até {time} para confirmar.",
     "timeLeft": "Tempo restante: {time}",
     "reserved": "Aguardando pagamento · Item reservado",
@@ -5266,5 +5265,12 @@
     "webhookFailed": "O Pubky não conseguiu registrar o recebimento de atualizações da loja ({store}). Por isso, as atualizações de estoque e rastreamento podem não chegar. Reinstale o aplicativo para tentar novamente.",
     "problem": "A loja ({store}) informou um problema com a conexão. Reinstale o aplicativo ou substitua as chaves.",
     "quarantinedOrders": "{count, plural, one {# pedido precisa de atenção em Pedidos.} other {# pedidos precisam de atenção em Pedidos.}}"
+  },
+  "PaykitSellerContactStep": {
+    "scanToAdd": "Se este vendedor não estiver nos seus contatos do Bitkit, escaneie este código para adicioná-lo.",
+    "addContact": "Se este vendedor não estiver nos seus contatos do Bitkit, adicione-o.",
+    "openInBitkit": "Abrir no Bitkit",
+    "copySellerPubky": "Copiar pubky do vendedor",
+    "stalled": "Esta compra ainda está pendente. Verifique o Bitkit."
   }
 }
