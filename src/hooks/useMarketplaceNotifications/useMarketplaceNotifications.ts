@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslations } from 'next-intl';
-import { getCommerceAdapterMode, getCommercePollIntervalMs } from '@/config/commerce';
+import { getCommerceAdapterMode, getCommercePollIntervalMs, isTransactionalCommerceMode } from '@/config/commerce';
+import { readAuthEpoch, subscribeAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
   marketplaceErrorCode,
   marketplaceFailureMessage,
 } from '@/libs/commerce/failure-messages';
+import { classifyCommercePollError, type CommercePollOutcome, startCommercePoller } from '@/libs/commerce/polling';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
 import type {
@@ -18,6 +21,53 @@ import type {
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+
+type MarketplaceSessionValue = ReturnType<typeof useCommerceStore.getState>['marketplaceSession'];
+
+interface NotificationsScope {
+  readonly adapterMode: string;
+  readonly currentUserPubky: string | null;
+  readonly isLoggingOut: boolean;
+  readonly marketplaceSession: MarketplaceSessionValue;
+  readonly authScopeVersion: number;
+  readonly authEpoch: number;
+}
+
+interface ScopedNotificationsState {
+  readonly scope: NotificationsScope;
+  readonly notifications: MarketplaceNotificationEntry[];
+  readonly preferences: MarketplaceNotificationPreferences | null;
+  readonly isLoading: boolean;
+  readonly error: string | null;
+  readonly needsSession: boolean;
+}
+
+const EMPTY_NOTIFICATIONS: MarketplaceNotificationEntry[] = [];
+
+function sameNotificationsScope(left: NotificationsScope, right: NotificationsScope): boolean {
+  return (
+    left.adapterMode === right.adapterMode &&
+    left.currentUserPubky === right.currentUserPubky &&
+    left.isLoggingOut === right.isLoggingOut &&
+    left.marketplaceSession === right.marketplaceSession &&
+    left.authScopeVersion === right.authScopeVersion &&
+    left.authEpoch === right.authEpoch
+  );
+}
+
+function createEmptyNotificationsState(scope: NotificationsScope, isLoading: boolean): ScopedNotificationsState {
+  return {
+    scope,
+    notifications: EMPTY_NOTIFICATIONS,
+    preferences: null,
+    isLoading,
+    error: null,
+    needsSession: false,
+  };
+}
+
+const subscribeNoop = () => () => {};
+const getServerAuthEpoch = () => 0;
 
 /**
  * Commerce notifications from whichever transactional backend the mode
@@ -30,59 +80,148 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
  */
 export function useMarketplaceNotifications() {
   const productText = useTranslations('ProductCopy');
+  const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
+  const isTransactional = isTransactionalCommerceMode(adapterMode);
+  const canMarkRead = adapterMode === 'sandbox';
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
-  const adapterMode = getCommerceAdapterMode();
-  const canMarkRead = adapterMode === 'sandbox';
-  const [notifications, setNotifications] = useState<MarketplaceNotificationEntry[]>([]);
-  const [preferences, setPreferences] = useState<MarketplaceNotificationPreferences | null>(null);
-  const [isLoading, setIsLoading] = useState(Boolean(currentUserPubky));
-  const [error, setError] = useState<string | null>(null);
-  const [needsSession, setNeedsSession] = useState(false);
+  const [authScopeVersion, setAuthScopeVersion] = useState(0);
+  const authEpoch = useSyncExternalStore(subscribeAuthEpoch, readAuthEpoch, getServerAuthEpoch);
+  const enabled = isTransactional && Boolean(currentUserPubky) && !isLoggingOut;
+  const currentScope: NotificationsScope = {
+    adapterMode,
+    currentUserPubky,
+    isLoggingOut,
+    marketplaceSession,
+    authScopeVersion,
+    authEpoch,
+  };
+  const [state, setState] = useState<ScopedNotificationsState>(() =>
+    createEmptyNotificationsState(currentScope, enabled),
+  );
+  const generationRef = useRef(0);
+  const activeGuardRef = useRef<() => boolean>(() => false);
+  const activeScopeRef = useRef<NotificationsScope>(currentScope);
 
   useEffect(() => {
-    if (!currentUserPubky) {
-      setIsLoading(false);
-      return;
+    const generation = ++generationRef.current;
+    const authScope = captureAuthScope();
+    const effectScope: NotificationsScope = {
+      adapterMode,
+      currentUserPubky,
+      isLoggingOut,
+      marketplaceSession,
+      authScopeVersion,
+      authEpoch,
+    };
+    const isCurrent = () =>
+      generationRef.current === generation &&
+      !authScope.aborted &&
+      readAuthEpoch() === authEpoch &&
+      !useAuthStore.getState().isLoggingOut &&
+      useAuthStore.getState().currentUserPubky === currentUserPubky &&
+      useCommerceStore.getState().marketplaceSession === marketplaceSession &&
+      getCommerceAdapterMode() === adapterMode;
+    const bumpScopeVersion = () => setAuthScopeVersion((version) => version + 1);
+    authScope.addEventListener('abort', bumpScopeVersion, { once: true });
+    const cleanupListeners = () => {
+      generationRef.current += 1;
+      authScope.removeEventListener('abort', bumpScopeVersion);
+    };
+    activeGuardRef.current = isCurrent;
+    activeScopeRef.current = effectScope;
+    setState((previous) =>
+      sameNotificationsScope(previous.scope, effectScope) &&
+      previous.notifications.length === 0 &&
+      previous.preferences === null &&
+      previous.error === null &&
+      !previous.needsSession &&
+      previous.isLoading === enabled
+        ? previous
+        : createEmptyNotificationsState(effectScope, enabled),
+    );
+    if (!enabled) {
+      return cleanupListeners;
     }
-    let active = true;
-    const refresh = async () => {
+    const refresh = async (): Promise<CommercePollOutcome> => {
+      if (!isCurrent()) return 'stop';
       try {
         const [next, nextPreferences] = await Promise.all([
           CommerceController.getMarketplaceNotifications(),
           canMarkRead ? CommerceController.getMarketplaceNotificationPreferences() : Promise.resolve(null),
         ]);
-        if (active) {
-          setNotifications(next);
-          setPreferences(nextPreferences);
-          setError(null);
-          setNeedsSession(false);
-        }
+        if (!isCurrent()) return 'stop';
+        setState({
+          scope: effectScope,
+          notifications: next,
+          preferences: nextPreferences,
+          isLoading: false,
+          error: null,
+          needsSession: false,
+        });
+        return 'ok';
       } catch (loadError) {
-        if (active) {
-          // A missing/expired marketplace session is not a dead end: flag it
-          // so the surface renders the session-connect affordance.
-          setNeedsSession(isMarketplaceSessionRequiredError(loadError));
-          setError(
-            marketplaceFailureMessage(
-              marketplaceErrorCode(loadError),
-              MARKETPLACE_FAILURE_MESSAGES.notificationsUnavailable,
-            ),
+        if (!isCurrent()) return 'stop';
+        // A missing/expired marketplace session is not a dead end: flag it
+        // so the surface renders the session-connect affordance.
+        const needsSession = isMarketplaceSessionRequiredError(loadError);
+        const error = marketplaceFailureMessage(
+          marketplaceErrorCode(loadError),
+          MARKETPLACE_FAILURE_MESSAGES.notificationsUnavailable,
+        );
+        setState((previous) => {
+          const base = sameNotificationsScope(previous.scope, effectScope)
+            ? previous
+            : createEmptyNotificationsState(effectScope, false);
+          return {
+            ...base,
+            scope: effectScope,
+            isLoading: false,
+            needsSession,
+            error,
+          };
+        });
+        return classifyCommercePollError(loadError);
+      } finally {
+        if (isCurrent()) {
+          setState((previous) =>
+            sameNotificationsScope(previous.scope, effectScope)
+              ? previous.isLoading
+                ? { ...previous, isLoading: false }
+                : previous
+              : createEmptyNotificationsState(effectScope, false),
           );
         }
-      } finally {
-        if (active) setIsLoading(false);
       }
     };
-    void refresh();
-    const timer = window.setInterval(refresh, getCommercePollIntervalMs());
+    const poller = startCommercePoller({
+      poll: refresh,
+      getIntervalMs: getCommercePollIntervalMs,
+    });
     return () => {
-      active = false;
-      window.clearInterval(timer);
+      cleanupListeners();
+      poller.stop();
     };
-  }, [canMarkRead, currentUserPubky, marketplaceSession]);
+  }, [
+    adapterMode,
+    authEpoch,
+    authScopeVersion,
+    canMarkRead,
+    currentUserPubky,
+    enabled,
+    isLoggingOut,
+    marketplaceSession,
+  ]);
+
+  const isScopeCurrent = enabled && sameNotificationsScope(state.scope, currentScope);
+  const notifications = isScopeCurrent ? state.notifications : EMPTY_NOTIFICATIONS;
+  const preferences = isScopeCurrent ? state.preferences : null;
+  const isLoading = isScopeCurrent ? state.isLoading : enabled;
+  const error = isScopeCurrent ? state.error : null;
+  const needsSession = isScopeCurrent ? state.needsSession : false;
 
   const markAllRead = async () => {
     // Re-checked at call time: `notification.mark_read` does not exist on the
@@ -91,6 +230,8 @@ export function useMarketplaceNotifications() {
       toast({ variant: 'error', description: productText('theDurableMarketplaceServiceDoesNotStoreReadState') });
       return;
     }
+    const scope = activeScopeRef.current;
+    const isCurrent = activeGuardRef.current;
     const unread = notifications.filter(isRecognizedMarketplaceNotification).filter(({ readAt }) => !readAt);
     try {
       const results = await Promise.all(
@@ -114,17 +255,22 @@ export function useMarketplaceNotifications() {
         });
         return;
       }
-      setNotifications((current) =>
-        current.map((notification) =>
-          !isRecognizedMarketplaceNotification(notification) || notification.readAt
-            ? notification
-            : {
-                ...notification,
-                ...(notification.revision === undefined ? {} : { revision: notification.revision + 1 }),
-                readAt: new Date().toISOString(),
-              },
-        ),
-      );
+      if (!isCurrent()) return;
+      setState((previous) => {
+        if (!sameNotificationsScope(previous.scope, scope)) return previous;
+        return {
+          ...previous,
+          notifications: previous.notifications.map((notification) =>
+            !isRecognizedMarketplaceNotification(notification) || notification.readAt
+              ? notification
+              : {
+                  ...notification,
+                  ...(notification.revision === undefined ? {} : { revision: notification.revision + 1 }),
+                  readAt: new Date().toISOString(),
+                },
+          ),
+        };
+      });
     } catch {
       toast({ variant: 'error', description: productText('couldNotMarkCommerceNotificationsRead') });
     }
@@ -133,7 +279,7 @@ export function useMarketplaceNotifications() {
   const updatePreferences = async (
     changes: Pick<MarketplaceNotificationPreferences, 'messages' | 'offers' | 'bids' | 'auctions'>,
   ) => {
-    if (!currentUserPubky || !preferences) return false;
+    if (!enabled || !currentUserPubky || !preferences) return false;
     // Re-checked at call time: `notification.preferences.update` has no
     // durable counterpart — preference tables do not exist on the service.
     if (getCommerceAdapterMode() !== 'sandbox') {
@@ -143,12 +289,15 @@ export function useMarketplaceNotifications() {
       });
       return false;
     }
+    const scope = activeScopeRef.current;
+    const isCurrent = activeGuardRef.current;
+    const currentPreferences = preferences;
     try {
       const response = await CommerceController.executeMarketplaceCommand({
         version: 1,
         commandId: crypto.randomUUID(),
         aggregateId: `notification_preferences:${currentUserPubky}`,
-        expectedRevision: preferences.revision,
+        expectedRevision: currentPreferences.revision,
         issuedAt: new Date().toISOString(),
         kind: 'notification.preferences.update',
         payload: changes,
@@ -160,11 +309,18 @@ export function useMarketplaceNotifications() {
         });
         return false;
       }
-      setPreferences({
-        ...preferences,
-        ...changes,
-        revision: preferences.revision + 1,
-        updatedAt: new Date().toISOString(),
+      if (!isCurrent()) return false;
+      setState((previous) => {
+        if (!sameNotificationsScope(previous.scope, scope)) return previous;
+        return {
+          ...previous,
+          preferences: {
+            ...currentPreferences,
+            ...changes,
+            revision: currentPreferences.revision + 1,
+            updatedAt: new Date().toISOString(),
+          },
+        };
       });
       return true;
     } catch {

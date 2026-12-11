@@ -4,6 +4,7 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import type { LocksAdmissionView } from '@/libs/commerce/locks-lifecycle';
 import { LOCKS_SUBMIT_RATE_LIMITED_COPY, LOCKS_SUBMIT_REFUSAL_COPY } from '@/libs/commerce/locks-submit-refusal';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
+import { COMMERCE_ACTIVE_CHECKOUT_POLL_INTERVAL_MS } from '@/libs/commerce/polling';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode, RateLimitErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
@@ -12,14 +13,14 @@ import { useMarketplaceLocksPayment } from './useMarketplaceLocksPayment';
 
 const SELLER = 's'.repeat(52);
 
-const config = vi.hoisted(() => ({ mode: 'locks-paykit' as string }));
+const config = vi.hoisted(() => ({ mode: 'locks-paykit' as string, pollIntervalMs: 50 }));
 
 vi.mock('@/config/commerce', async () => {
   const actual = await vi.importActual<typeof import('@/config/commerce')>('@/config/commerce');
   return {
     ...actual,
     getCommerceAdapterMode: () => config.mode,
-    getCommercePollIntervalMs: () => 50,
+    getCommercePollIntervalMs: () => config.pollIntervalMs,
   };
 });
 
@@ -73,6 +74,7 @@ describe('useMarketplaceLocksPayment', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     config.mode = 'locks-paykit';
+    config.pollIntervalMs = 50;
     vi.mocked(CommerceController.getMarketplaceLocksCorrelation).mockResolvedValue(null);
     vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockResolvedValue(null);
   });
@@ -493,6 +495,62 @@ describe('useMarketplaceLocksPayment', () => {
       expect(reads()).toBe(6);
       expect(onPaymentChanged).not.toHaveBeenCalled();
       expect(CommerceController.beginMarketplaceLocksPayment).not.toHaveBeenCalled();
+    });
+
+    it('keeps active Locks admission polling at 2s under the 5s default and honors lower or >10s overrides', async () => {
+      const windowExpiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
+      vi.mocked(CommerceController.getMarketplaceLocksCorrelation).mockResolvedValue(
+        makeCorrelation(true, windowExpiresAt),
+      );
+      vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockResolvedValue({
+        kind: 'in_flight',
+        readerWalletSetupNeeded: false,
+        stalled: false,
+      });
+      const reads = () => vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mock.calls.length;
+
+      // Default 5s runtime poll interval still polls active Locks admission every 2s.
+      config.pollIntervalMs = 5_000;
+      const defaultHook = renderHook(() =>
+        useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
+      );
+      await act(async () => {});
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(COMMERCE_ACTIVE_CHECKOUT_POLL_INTERVAL_MS - 1));
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(reads()).toBe(2);
+      await act(async () => vi.advanceTimersByTimeAsync(COMMERCE_ACTIVE_CHECKOUT_POLL_INTERVAL_MS));
+      expect(reads()).toBe(3);
+      defaultHook.unmount();
+
+      // Explicit lower override (< 2s) is honored directly.
+      vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockClear();
+      config.pollIntervalMs = 750;
+      const fasterHook = renderHook(() =>
+        useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
+      );
+      await act(async () => {});
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(749));
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(reads()).toBe(2);
+      fasterHook.unmount();
+
+      // Explicit slow override (> 10s) stays unchanged.
+      vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockClear();
+      config.pollIntervalMs = 15_000;
+      const slowHook = renderHook(() =>
+        useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
+      );
+      await act(async () => {});
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(14_999));
+      expect(reads()).toBe(1);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(reads()).toBe(2);
+      slowHook.unmount();
     });
   });
 });

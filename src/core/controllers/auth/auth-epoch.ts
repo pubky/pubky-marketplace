@@ -25,6 +25,15 @@ export function readAuthEpoch(): number {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+export function subscribeAuthEpoch(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === AUTH_EPOCH_KEY || event.key === null) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
 /** Call only inside the auth finalization lock. */
 export function bumpAuthEpoch(): number {
   const next = readAuthEpoch() + 1;
