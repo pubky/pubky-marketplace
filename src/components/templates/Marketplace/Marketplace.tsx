@@ -21,6 +21,7 @@ import {
   type MarketplaceCatalogItem,
   orderNewestFirst,
 } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
+import { useMarketplaceCategoryParam } from '@/hooks/useMarketplaceCategoryParam/useMarketplaceCategoryParam';
 import { useMarketplaceDrops } from '@/hooks/useMarketplaceDrops/useMarketplaceDrops';
 import { useMarketplacePaymentFilterOptions } from '@/hooks/useMarketplacePaymentFilterOptions/useMarketplacePaymentFilterOptions';
 import { useMarketplacePromoDismissal } from '@/hooks/useMarketplacePromoDismissal/useMarketplacePromoDismissal';
@@ -63,6 +64,7 @@ export function Marketplace({
   const setQuery = useCommerceStore((state) => state.setQuery);
   const saleFormat = useCommerceStore((state) => state.saleFormat);
   const categoryId = useCommerceStore((state) => state.categoryId);
+  useMarketplaceCategoryParam();
   const countryCode = useCommerceStore((state) => state.countryCode);
   const drops = useMarketplaceDrops();
   // The drop index has no category or location fields: exclude unknown matches.

@@ -1,0 +1,1 @@
+The catalog opens filtered to a category from the URL: `/marketplace?category=<id>` (and `https://pubky.app/shop?category=<id>`, which the App passes into the frame) applies a taxonomy id such as `electronics` as the category filter. An unknown id shows all categories. The URL follows the selected category, so the link can be shared and survives a reload.

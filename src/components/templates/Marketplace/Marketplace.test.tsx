@@ -145,6 +145,11 @@ vi.mock('@/hooks/useMarketplaceActivityUnread/useMarketplaceActivityUnread', () 
   useMarketplaceActivityUnread: () => navCounts.activity,
 }));
 
+// Covered by its own tests; here it would need the real store and router.
+vi.mock('@/hooks/useMarketplaceCategoryParam/useMarketplaceCategoryParam', () => ({
+  useMarketplaceCategoryParam: () => undefined,
+}));
+
 vi.mock('@/stores/commerce/commerce.store', () => ({
   useCommerceStore: (selector: (state: typeof commerceState) => unknown) => selector(commerceState),
 }));
