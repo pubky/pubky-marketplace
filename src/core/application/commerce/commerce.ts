@@ -252,6 +252,7 @@ import {
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import {
   type MarketplaceSessionEndedEvent,
+  type MarketplaceSessionInfo,
   MarketplaceSessionService,
 } from '@/services/marketplace/marketplace-session';
 import { type MarketplaceTagPage, NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
@@ -1821,6 +1822,37 @@ export class CommerceApplication {
   }
 
   /**
+   * Returns a newer in-memory bearer for `pubky`, or adopts a newer valid
+   * persisted bearer from `localStorage` without wiping it or logging out.
+   */
+  static adoptNewerMarketplaceBearer(pubky: string, usedToken: string | null): MarketplaceSessionInfo | null {
+    const active = MarketplaceSessionService.getActiveSession();
+    if (active && active.pubky === pubky && active.token !== usedToken) {
+      return {
+        pubky: active.pubky,
+        capabilities: active.capabilities,
+        expiresAt: active.expiresAt,
+        issuedAt: active.issuedAt,
+      };
+    }
+    const adopted = MarketplaceSessionService.adoptPersistedNewerBearer(pubky, usedToken);
+    if (adopted) this.clearSessionScopedCaches();
+    return adopted;
+  }
+
+  /**
+   * Drops the in-memory marketplace bearer only when it still matches `token`.
+   * Returns true when a matching bearer was cleared.
+   */
+  static clearMarketplaceSessionIfBearer(token: string): boolean {
+    const active = MarketplaceSessionService.getActiveSession();
+    if (active?.token !== token) return false;
+    MarketplaceSessionService.clearSessionIfBearer(token, 'cleared');
+    this.clearSessionScopedState();
+    return true;
+  }
+
+  /**
    * Sign-out and account switch: also removes the purchase bearer and Lock
    * Server creator session another tab persisted, because none may outlive
    * the user who is leaving.
@@ -1844,7 +1876,7 @@ export class CommerceApplication {
     this.clearSessionScopedState();
   }
 
-  private static clearSessionScopedState(): void {
+  private static clearSessionScopedCaches(): void {
     this.publishedReceiptUrls.clear();
     this.plaintextSellerReceiptUrls.clear();
     this.receiptMigrationCursors.clear();
@@ -1852,6 +1884,10 @@ export class CommerceApplication {
     this.receiptMigrationRuns.clear();
     this.ownReviewHomeserverMisses.clear();
     this.deletedOwnReviews.clear();
+  }
+
+  private static clearSessionScopedState(): void {
+    this.clearSessionScopedCaches();
     CommercePrivKeyringApplication.clear();
   }
 

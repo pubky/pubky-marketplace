@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { Typography } from '@/atoms/Typography/Typography';
+import { getStoreState } from '@/config/store-mode';
 import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { SignInContent, SignInFooter } from '@/organisms/SignIn/SignIn';
 import { SignInNavigation } from '@/organisms/SignInNavigation/SignInNavigation';
@@ -29,7 +30,7 @@ export function SignInPage() {
   if (hosted) return <HostedSignIn />;
   return (
     <Container size="container" className="max-w-screen-xl px-6 lg:px-10">
-      <SignInContent />
+      <SignInContent showPassport={getStoreState().kind !== 'unclaimed'} />
       <SignInFooter />
       <SignInNavigation />
     </Container>

@@ -45,6 +45,7 @@ import {
   withShopHostCleanupLock,
   writeAppliedHostCleanupEpoch,
 } from '@/libs/shop-session/cleanup';
+import { clearStoreClaimCode } from '@/libs/store-claim/store-claim-code';
 import type { Pubky } from '@/models/models.types';
 import { PubkySpecsSingleton } from '@/pipes/pipes.builder';
 import { clearRouteGuardReturnTo } from '@/providers/RouteGuardProvider/RouteGuardProvider.returnPath';
@@ -971,6 +972,7 @@ export class AuthController {
           useNotificationStore.getState().reset();
           useCommerceStore.getState().reset();
           resetBuyerCountry();
+          clearStoreClaimCode();
           for (const departed of new Set([captured?.pubky, currentPubky, persistedPubky])) {
             if (departed && departed !== newPubky) clearPubkyLocalStorage(departed);
           }
@@ -1073,6 +1075,7 @@ export class AuthController {
     clearMuteSyncCursorSessionStorage();
     // A stored post-sign-in return path belongs to the signed-out identity.
     clearRouteGuardReturnTo();
+    clearStoreClaimCode();
 
     // Reset singletons
     PubkySpecsSingleton.reset();
@@ -1534,25 +1537,34 @@ export class AuthController {
   private static async refreshCrossTabSession(): Promise<void> {
     if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
     const live = useAuthStore.getState();
-    const recordId = readPersistedGrantSessionRecordId();
-    if (
-      !recordId ||
-      recordId === live.grantSessionRecordId ||
-      readPersistedAuthIdentity().pubky !== live.currentUserPubky
-    )
+    const persistedPubky = readPersistedAuthIdentity().pubky;
+    if (persistedPubky && persistedPubky !== live.currentUserPubky) {
+      clearStoreClaimCode();
       return;
+    }
+    const recordId = readPersistedGrantSessionRecordId();
+    if (!recordId || recordId === live.grantSessionRecordId || persistedPubky !== live.currentUserPubky) return;
     this.logoutGeneration++;
     this.cancelAllAuthFlows();
     BootstrapApplication.cancelModerationFollow();
     // The owner-guarded storage rejects this stale pointer's write. Rehydrate
     // then adopts the winning pointer before any SDK restore or request runs.
-    live.setSession(null);
-    await useAuthStore.persist.rehydrate();
-    if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
-    await this.restorePersistedSession();
+    live.setIsRestoringSession(true);
+    let restoreStarted = false;
+    try {
+      live.setSession(null);
+      await useAuthStore.persist.rehydrate();
+      if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
+      restoreStarted = true;
+      await this.restorePersistedSession();
+    } finally {
+      if (!restoreStarted && !this.hostMode) useAuthStore.getState().setIsRestoringSession(false);
+    }
   }
 
   static async handleCrossTabSignOut(): Promise<void> {
+    // A setup code pasted in this tab while it was signed out goes with the other tab's sign-out too.
+    clearStoreClaimCode();
     if (this.hostMode) return;
     this.logoutGeneration++;
     this.cancelAllAuthFlows();

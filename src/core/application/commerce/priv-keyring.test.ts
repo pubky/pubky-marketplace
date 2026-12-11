@@ -250,4 +250,44 @@ describe('CommercePrivKeyringApplication', () => {
     expect(await CommercePrivKeyringApplication.get(OWNER)).toEqual({ kind: 'unavailable' });
     expect(read).not.toHaveBeenCalled();
   });
+
+  it('retries cleanly instead of returning needs_reauth when CommerceApplication adopts a newer persisted bearer mid-fetch', async () => {
+    const { CommerceApplication } = await import('@/application/commerce/commerce');
+    const { MARKETPLACE_SESSION_STORAGE_KEY } = await import('@/services/marketplace/marketplace-session');
+    const fetches: Array<(value: MarketplacePrivKeysResult) => void> = [];
+    vi.spyOn(MarketplaceGatewayService, 'getPrivKeys').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          fetches.push(resolve);
+        }),
+    );
+    vi.mocked(MarketplaceSessionService.getActiveSession).mockRestore();
+    const tokenA = 'A'.repeat(43);
+    const tokenB = 'B'.repeat(43);
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    try {
+      MarketplaceSessionService.establishClaimedGrantSession(
+        { token: tokenA, pubky: OWNER, capabilities: MARKETPLACE_SESSION_GRANT, expiresAt },
+        OWNER,
+      );
+      const pending = CommercePrivKeyringApplication.get(OWNER);
+      window.localStorage.setItem(
+        MARKETPLACE_SESSION_STORAGE_KEY,
+        JSON.stringify({ token: tokenB, pubky: OWNER, capabilities: MARKETPLACE_SESSION_GRANT, expiresAt }),
+      );
+
+      expect(CommerceApplication.adoptNewerMarketplaceBearer(OWNER, tokenA)).not.toBeNull();
+      const staleKeys = keyring();
+      const freshKeys = keyring();
+      fetches[0]({ kind: 'keys', keyring: staleKeys });
+      await vi.waitFor(() => expect(fetches).toHaveLength(2));
+      fetches[1]({ kind: 'keys', keyring: freshKeys });
+
+      expect(await pending).toEqual({ kind: 'keys', keyring: freshKeys });
+      expect(privKeyringRefusal(refusalOf(staleKeys))).toBe('revoked');
+    } finally {
+      MarketplaceSessionService.clearSession('cleared');
+      window.localStorage.removeItem(MARKETPLACE_SESSION_STORAGE_KEY);
+    }
+  });
 });

@@ -248,6 +248,64 @@ export class MarketplaceSessionService {
     this.clearSession(reason);
   }
 
+  private static parsePersistedNewerBearer(
+    pubky: string,
+    usedToken: string | null,
+  ): (z.infer<typeof sessionResponseSchema> & { expiresAtMs: number }) | null {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
+    const raw = this.readStorage();
+    if (raw === null) return null;
+    const parsed = sessionResponseSchema.safeParse(this.parseJson(raw));
+    if (!parsed.success) return null;
+    if (parsed.data.pubky !== pubky || parsed.data.token === usedToken) return null;
+    const expiresAtMs = Date.parse(parsed.data.expiresAt);
+    if (Number.isNaN(expiresAtMs) || Date.now() >= expiresAtMs - SESSION_EXPIRY_MARGIN_MS) return null;
+    if (
+      sessionReplacementRejection(
+        parsed.data.capabilities,
+        MARKETPLACE_RESTORABLE_GRANTS,
+        this.getActiveSession(),
+        pubky,
+      ) !== null
+    ) {
+      return null;
+    }
+    return { ...parsed.data, expiresAtMs };
+  }
+
+  /**
+   * Adopts a valid, unexpired, restorable persisted bearer for `pubky` whose
+   * token differs from `usedToken`, installing it directly into memory so
+   * `onSessionReplaced` fires without emitting `onSessionEnded`, without
+   * touching `localStorage`, and without issuing BFF unpair/pair or remote
+   * revocation requests.
+   */
+  static adoptPersistedNewerBearer(pubky: string, usedToken: string | null): MarketplaceSessionInfo | null {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
+    const ended = this.getActiveSession();
+    if (ended && ended.pubky === pubky && ended.token !== usedToken) {
+      return this.toPublicInfo(ended);
+    }
+    const candidate = this.parsePersistedNewerBearer(pubky, usedToken);
+    if (!candidate) return null;
+    const nowMs = Date.now();
+    const endedMs = ended ? Date.parse(ended.issuedAt) : Number.NaN;
+    const issuedAt = new Date(!Number.isNaN(endedMs) && nowMs <= endedMs ? endedMs + 1 : nowMs).toISOString();
+    const installed = this.installSession({
+      token: candidate.token,
+      sessionId: candidate.sessionId,
+      pubky: candidate.pubky,
+      capabilities: candidate.capabilities,
+      expiresAt: candidate.expiresAt,
+      expiresAtMs: candidate.expiresAtMs,
+      issuedAt,
+    });
+    resetMarketplaceNotificationDiagnostics();
+    resetMarketplaceOrderDiagnostics();
+    Logger.info('Adopted newer persisted marketplace transaction session', { pubky, expiresAt: candidate.expiresAt });
+    return this.toPublicInfo(installed);
+  }
+
   /**
    * Sign-out and account switch: the user leaves, so no purchase bearer may
    * stay at rest for this browser, whichever tab persisted it, and none may

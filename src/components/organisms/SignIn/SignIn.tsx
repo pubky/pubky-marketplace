@@ -108,10 +108,12 @@ const SignInBothSigners = ({
   auth,
   withoutKeys,
   onWithoutKeys,
+  showPassport,
 }: {
   auth: TSignerAuth;
   withoutKeys: boolean;
   onWithoutKeys: () => void;
+  showPassport: boolean;
 }) => {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('SignIn');
@@ -119,7 +121,7 @@ const SignInBothSigners = ({
   return (
     <Container size="container">
       <SignInHeader signer="both" />
-      <div className="grid w-full gap-6 md:grid-cols-2">
+      <div className={cn('grid w-full gap-6', showPassport && 'md:grid-cols-2')}>
         <IllustratedCard
           data-testid="sign-in-qr-card"
           className="rounded-md"
@@ -173,27 +175,29 @@ const SignInBothSigners = ({
             )}
           </div>
         </IllustratedCard>
-        <IllustratedCard
-          className="rounded-md"
-          visualClassName="lg:hidden xl:flex"
-          visual={<Image src="/images/sign-in/cloud.webp" alt="" width={192} height={192} className="size-48" />}
-        >
-          <div className="flex flex-col gap-3">
-            <Typography as="h2" size="lg">
-              {ui('quickEasy')}
-            </Typography>
-            <Typography className="text-secondary-foreground opacity-80">
-              {ui('useYourExistingSignInMethods')}
-            </Typography>
-          </div>
-          <PassportSignInButton />
-        </IllustratedCard>
+        {showPassport && (
+          <IllustratedCard
+            className="rounded-md"
+            visualClassName="lg:hidden xl:flex"
+            visual={<Image src="/images/sign-in/cloud.webp" alt="" width={192} height={192} className="size-48" />}
+          >
+            <div className="flex flex-col gap-3">
+              <Typography as="h2" size="lg">
+                {ui('quickEasy')}
+              </Typography>
+              <Typography className="text-secondary-foreground opacity-80">
+                {ui('useYourExistingSignInMethods')}
+              </Typography>
+            </div>
+            <PassportSignInButton />
+          </IllustratedCard>
+        )}
       </div>
     </Container>
   );
 };
 
-export const SignInContent = () => {
+export const SignInContent = ({ showPassport = true }: { showPassport?: boolean } = {}) => {
   const ui = useTranslations('SignIn');
   const [withoutKeys, setWithoutKeys] = useState(false);
   const auth = useMobileAuth(withoutKeys ? { withPrivKeys: false } : {});
@@ -255,7 +259,14 @@ export const SignInContent = () => {
     );
   }
   if (isGrantSignInAvailable) {
-    return <SignInBothSigners auth={auth} withoutKeys={withoutKeys} onWithoutKeys={() => setWithoutKeys(true)} />;
+    return (
+      <SignInBothSigners
+        auth={auth}
+        withoutKeys={withoutKeys}
+        onWithoutKeys={() => setWithoutKeys(true)}
+        showPassport={showPassport}
+      />
+    );
   }
   return (
     <>
