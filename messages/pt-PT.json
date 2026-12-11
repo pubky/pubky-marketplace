@@ -2296,6 +2296,8 @@
     "eGReturnsAcceptedWithin30DaysUnless": "Ex.: aceitam-se devoluções no prazo de 30 dias, exceto em produtos assinalados como venda sem devolução.",
     "howDoYouSell": "Como vende?",
     "buyersSeeThisNextToYourListingsIt": "Esta é a sua declaração, publicada no registo da loja. Os compradores veem-na junto aos seus anúncios.",
+    "notSpecified": "Não especificado",
+    "leaveThisUnsetToOmitASellerDeclaration": "Deixe sem seleção para não apresentar uma declaração de vendedor na sua loja.",
     "iConfirmIStillSellAsAPrivate": "Confirmo que continuo a vender como particular",
     "savingWithThisTickedLetsBuyersInThe": "Ao guardar com esta opção selecionada, os compradores da UE voltam a poder fazer encomendas na sua loja.",
     "afterPurchase": "Após a compra",

@@ -40,6 +40,7 @@ import { Link } from '@/atoms/Link/Link';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
+import { isStoreMode } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useDeleteMarketplaceListings } from '@/hooks/useDeleteMarketplaceListings/useDeleteMarketplaceListings';
 import { useIsMobile } from '@/hooks/useIsMobile/useIsMobile';
@@ -164,11 +165,12 @@ export function MarketplaceDashboard() {
     [currentUserPubky],
   );
   const [shopFetchSettled, setShopFetchSettled] = useState(false);
-  // No shop yet, or an untouched default storefront (both policies empty).
+  const soloShop = isStoreMode();
+  // No shop yet, or (in Marketplace mode) an untouched default storefront (both policies empty).
   const shopSetup =
     shop === null
       ? 'create'
-      : shop && !shop.record.shippingPolicy?.trim() && !shop.record.returnPolicy?.trim()
+      : !soloShop && shop && !shop.record.shippingPolicy?.trim() && !shop.record.returnPolicy?.trim()
         ? 'policies'
         : null;
 
@@ -340,26 +342,31 @@ export function MarketplaceDashboard() {
                 </CardContent>
               </Card>
             )}
-            {shopFetchSettled && shop && !shopSetup && !shop.record.sellerStatus && dashboard.listings.length > 0 && (
-              <Card className="rounded-md bg-card p-0" data-testid="seller-status-prompt">
-                <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <Typography as="h2" className="font-semibold">
-                      {ui('tellBuyersHowYouSell')}
-                    </Typography>
-                    <Typography as="p" className="text-sm text-muted-foreground">
-                      {ui('sayWhetherYouSellAsAPrivateIndividual')}
-                    </Typography>
-                  </div>
-                  <Button asChild className="shrink-0 rounded-full">
-                    <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
-                      <Store className="size-4" />
-                      {ui('chooseHowYouSell')}
-                    </Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            )}
+            {!soloShop &&
+              shopFetchSettled &&
+              shop &&
+              !shopSetup &&
+              !shop.record.sellerStatus &&
+              dashboard.listings.length > 0 && (
+                <Card className="rounded-md bg-card p-0" data-testid="seller-status-prompt">
+                  <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <Typography as="h2" className="font-semibold">
+                        {ui('tellBuyersHowYouSell')}
+                      </Typography>
+                      <Typography as="p" className="text-sm text-muted-foreground">
+                        {ui('sayWhetherYouSellAsAPrivateIndividual')}
+                      </Typography>
+                    </div>
+                    <Button asChild className="shrink-0 rounded-full">
+                      <Link href={MARKETPLACE_ROUTES.MY_SHOP} overrideDefaults>
+                        <Store className="size-4" />
+                        {ui('chooseHowYouSell')}
+                      </Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
             {dashboard.unfinishedDrafts.length > 1 && (
               <Card data-surface="listing-drafts-list" className="rounded-md bg-brand/5 p-0 shadow-lg">
                 <CardContent className="grid gap-6 p-6">

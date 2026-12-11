@@ -6,6 +6,7 @@ import {
   COMMERCE_LISTING_TITLE_MIN_CHARS,
 } from '@/config/commerce';
 import { LISTING_CURRENCY_CODES } from '@/config/currencies';
+import { isStoreMode } from '@/config/store-mode';
 import {
   COMMERCE_ATTRIBUTE_VALUE_MAX_CHARS,
   commerceAttributeFieldsFor,
@@ -99,6 +100,9 @@ const attributeMultiSchema = z.array(z.string().trim().min(1).max(COMMERCE_ATTRI
 
 export const UNLIMITED_STOCK_FORM_MESSAGE = 'Unlimited stock is for digital-only listings. Enter a number of copies.';
 
+/** Protocol-valid fallback category when a Solo shop seller publishes without picking one. */
+export const SOLO_SHOP_DEFAULT_CATEGORY_ID = 'other';
+
 const listingVariantSchema = z
   .object({
     sku: z.string().trim().max(64, 'SKU must be 64 characters or fewer.'),
@@ -153,6 +157,17 @@ function validateCategoryAndAttributes(
   },
   context: z.RefinementCtx,
 ): void {
+  const soloShop = isStoreMode();
+  if (data.categoryId === '') {
+    if (!soloShop) {
+      context.addIssue({
+        code: 'custom',
+        path: [CREATE_MARKETPLACE_LISTING_FIELDS.CATEGORY],
+        message: 'Choose a category.',
+      });
+    }
+    return;
+  }
   if (!resolveCommerceCategory(data.categoryId)) {
     context.addIssue({
       code: 'custom',
@@ -184,7 +199,7 @@ function validateCategoryAndAttributes(
       continue;
     }
     if (typeof value !== 'string') continue;
-    if (field.required && value === '') {
+    if (!soloShop && field.required && value === '') {
       context.addIssue({
         code: 'custom',
         path: [formField],
@@ -304,7 +319,7 @@ export const createMarketplaceListingSchema = z
       .trim()
       .min(1, 'Description is required.')
       .max(COMMERCE_LISTING_DESCRIPTION_MAX_CHARS, 'Description is too long.'),
-    categoryId: z.string().min(1, 'Choose a category.'),
+    categoryId: z.string(),
     attrSize: attributeTextSchema,
     attrBrand: attributeTextSchema,
     attrColors: attributeMultiSchema.max(2, 'Choose at most 2 colors.'),

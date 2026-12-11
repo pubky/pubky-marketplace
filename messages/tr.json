@@ -2296,6 +2296,8 @@
     "eGReturnsAcceptedWithin30DaysUnless": "Örn. İade kabul edilmediği belirtilen ürünler dışında 30 gün içinde iade kabul edilir.",
     "howDoYouSell": "Hangi sıfatla satış yapıyorsunuz?",
     "buyersSeeThisNextToYourListingsIt": "Alıcılar bu bilgiyi ilanlarınızın yanında görür. Mağaza kaydınızda yayımlanan kendi beyanınızdır.",
+    "notSpecified": "Belirtilmedi",
+    "leaveThisUnsetToOmitASellerDeclaration": "Mağaza vitrininizde satıcı beyanı göstermemek için bunu boş bırakın.",
     "iConfirmIStillSellAsAPrivate": "Hâlâ bireysel satıcı olarak satış yaptığımı onaylıyorum",
     "savingWithThisTickedLetsBuyersInThe": "Bu kutuyu işaretleyip kaydettiğinizde AB’deki alıcılar sizden yeniden sipariş verebilir.",
     "afterPurchase": "Satın aldıktan sonra",

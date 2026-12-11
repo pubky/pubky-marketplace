@@ -2528,7 +2528,11 @@ export class CommerceController {
     await this.withPending(`${owner}:${id}`, () => CommerceApplication.commitDeleteListing(owner, id));
   }
 
-  static async commitCreateMedia(mediaId: unknown, bytes: Uint8Array): Promise<string> {
+  static async commitCreateMedia(
+    mediaId: unknown,
+    bytes: Uint8Array,
+    options?: { expectedOwner?: unknown },
+  ): Promise<string> {
     this.assertSellsHere();
     const id = CommerceRecordNormalizer.entityId(mediaId);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > IMAGE_MAX_UPLOAD_SIZE) {
@@ -2538,7 +2542,12 @@ export class CommerceController {
         context: { byteLength: bytes?.byteLength ?? 0 },
       });
     }
-    return await CommerceApplication.commitCreateMedia(this.getCurrentUserPubky(), id, bytes);
+    const owner =
+      options?.expectedOwner === undefined
+        ? this.getCurrentUserPubky()
+        : CommerceRecordNormalizer.pubky(options.expectedOwner);
+    if (options?.expectedOwner !== undefined) this.assertCurrentUserOwns(owner);
+    return await CommerceApplication.commitCreateMedia(owner, id, bytes);
   }
 
   static async getMarketplaceMediaOwnerHomeserver(ownerPubky: unknown): Promise<string | null> {

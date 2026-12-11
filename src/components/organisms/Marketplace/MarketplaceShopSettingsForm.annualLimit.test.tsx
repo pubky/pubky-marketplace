@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => ({
   getSellerAnnualLimit: vi.fn(),
 }));
 
-vi.mock('@/libs/runtime-config/runtime-config', () => ({
+vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>()),
   getEuFenceEnabled: () => true,
 }));
 
