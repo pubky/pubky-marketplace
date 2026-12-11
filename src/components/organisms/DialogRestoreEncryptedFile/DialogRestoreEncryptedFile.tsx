@@ -188,7 +188,7 @@ export function DialogRestoreEncryptedFile({ onRestore }: { onRestore: () => voi
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="bg-opacity-90 h-14 rounded-md border border-dashed p-4 shadow-sm"
+              className="bg-opacity-90 h-14 rounded-md border border-dashed p-4 shadow-sm [.light_&]:shadow-none"
               placeholder={ui('enterYourPassword')}
               autoComplete="current-password"
               disabled={isRestoring}

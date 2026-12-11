@@ -42,6 +42,7 @@ describe('Textarea - Variants', () => {
     expect(textarea.className).toContain('border');
     expect(textarea.className).toContain('shadow-xs');
     expect(textarea.className).toContain('min-h-16');
+    expect(textarea.className).toContain('[.light_&]:focus-visible:ring-ring');
   });
 
   it('renders inline variant without border or shadow', () => {

@@ -1137,7 +1137,7 @@ function MarketplaceCartCheckout() {
 
               {region.needsCountryField && (
                 <section
-                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label={ui('yourCountry')}
                   inert={checkout.checkoutBusy}
                 >
@@ -1151,7 +1151,7 @@ function MarketplaceCartCheckout() {
 
               {checkout.requiresDeliveryAddress && (
                 <section
-                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label={ui('deliveryAddress')}
                   inert={checkout.checkoutBusy}
                 >
@@ -1234,7 +1234,7 @@ function MarketplaceCartCheckout() {
 
               {checkout.zoneShipping.hasZonedGroups && (
                 <section
-                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-4 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label={ui('shippingRates')}
                 >
                   <Heading level={2} size="sm" className="text-xl font-semibold">
@@ -1250,7 +1250,7 @@ function MarketplaceCartCheckout() {
 
               {checkout.requiresDeliveryEmail && (
                 <section
-                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
+                  className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
                   aria-label={productText('emailForDelivery')}
                   data-surface="checkout-delivery-email"
                 >

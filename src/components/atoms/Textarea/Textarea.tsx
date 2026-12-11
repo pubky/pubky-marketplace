@@ -8,7 +8,7 @@ const textareaVariants = cva(
     variants: {
       variant: {
         default:
-          'min-h-16 border border-input bg-background/20 px-3 py-2 shadow-xs focus-visible:border-ring focus-visible:ring-ring/50',
+          'min-h-16 border border-input bg-background/20 px-3 py-2 shadow-xs focus-visible:border-ring focus-visible:ring-ring/50 [.light_&]:focus-visible:ring-ring [.light_&]:shadow-none',
         dashed:
           'min-h-25 border border-dashed border-input bg-background/20 px-5 py-4 font-medium shadow-none focus-visible:border-ring',
         inline:

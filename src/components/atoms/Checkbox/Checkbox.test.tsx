@@ -33,7 +33,15 @@ describe('Checkbox', () => {
 describe('Checkbox - Rendering', () => {
   it('applies the base classes', () => {
     render(<Checkbox />);
-    expect(screen.getByRole('checkbox')).toHaveClass('peer', 'h-4', 'w-4', 'rounded', 'border', 'border-input');
+    expect(screen.getByRole('checkbox')).toHaveClass(
+      'peer',
+      'h-4',
+      'w-4',
+      'rounded',
+      'border',
+      'border-input',
+      'data-[state=unchecked]:border-ring',
+    );
   });
 
   it('is unchecked by default', () => {

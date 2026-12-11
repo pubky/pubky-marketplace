@@ -95,7 +95,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         });
       }}
     >
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('announce')}
         </Typography>
@@ -122,7 +122,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
       <section
         id={DROP_STUDIO_FIELDS.LISTING_IDS}
         tabIndex={-1}
-        className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg"
+        className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none"
       >
         <Typography as="h2" className="text-xl font-semibold">
           {ui('listingsInThisDrop')}
@@ -214,7 +214,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </SettingsSectionContent>
       </section>
 
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('schedule')}
         </Typography>
@@ -241,7 +241,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </SettingsSectionContent>
       </section>
 
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('caps')}
         </Typography>
@@ -270,7 +270,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </SettingsSectionContent>
       </section>
 
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('stockDisplay')}
         </Typography>
@@ -307,7 +307,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </SettingsSectionContent>
       </section>
 
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('format')}
         </Typography>
@@ -324,7 +324,7 @@ export function DropStudioComposer({ studio }: DropStudioComposerProps) {
         </SettingsSectionContent>
       </section>
 
-      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg">
+      <section className="grid min-w-0 gap-6 rounded-md bg-card p-6 shadow-lg [.light_&]:shadow-none">
         <Typography as="h2" className="text-xl font-semibold">
           {ui('previewAsShopper')}
         </Typography>

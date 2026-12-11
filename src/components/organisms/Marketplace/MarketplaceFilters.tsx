@@ -379,7 +379,7 @@ export function MarketplaceFilters({
           <Button
             variant="dark-outline"
             size="icon"
-            className="size-8 shrink-0 rounded-full border-border bg-glass text-foreground"
+            className="size-8 shrink-0 rounded-full border-border bg-glass text-foreground [.light_&]:shadow-none"
             aria-label={ui('resetSearchAndFilters')}
             title={ui('resetSearchAndFilters')}
             onClick={resetFilters}

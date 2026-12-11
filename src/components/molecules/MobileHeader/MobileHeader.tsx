@@ -62,7 +62,7 @@ export function MobileHeader({
         collapsed && '-translate-y-full',
         hasGradientBackground
           ? 'bg-linear-to-b from-(--background) from-35% to-transparent'
-          : 'bg-background shadow-xs',
+          : 'bg-background shadow-xs [.light_&]:shadow-none',
       )}
       // Off screen while collapsed: its buttons leave the tab order and the accessibility tree until it returns.
       inert={collapsed || undefined}

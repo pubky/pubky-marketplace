@@ -174,7 +174,7 @@ export function ChatThread({
           type="button"
           variant="brand"
           size="sm"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lg [.light_&]:shadow-md"
           onClick={jumpToBottom}
         >
           <ArrowDown className="size-4" aria-hidden="true" />
