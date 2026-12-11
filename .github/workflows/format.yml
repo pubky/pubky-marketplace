@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  code-quality:
-    name: Check Code Quality
+  lint-and-types:
+    name: Lint, Format & Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -44,3 +44,89 @@ jobs:
 
       - name: TypeScript check
         run: npm run typecheck
+
+  script-tests:
+    name: Test Pre-push and Lock Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Match script paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE_SHA" ;;
+            push) base="$PUSH_BEFORE" ;;
+            merge_group) base="$MERGE_GROUP_BASE_SHA" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "script paths match: true (no comparable base for ${EVENT_NAME})"
+            exit 0
+          fi
+          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed.txt"
+          run=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              scripts/*|.github/workflows/format.yml)
+                run=true
+                break
+                ;;
+            esac
+          done < "$RUNNER_TEMP/changed.txt"
+          if [ ! -s "$RUNNER_TEMP/changed.txt" ]; then
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "script paths match: $run"
+
+      - name: Test pre-push and lock scripts
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          (
+            umask 0002
+            bash scripts/heavy-lock-test.sh
+            HEAVY_LOCK_BACKEND=python3 bash scripts/heavy-lock-test.sh
+            bash scripts/prepush-stamp-test.sh
+            bash scripts/prepush-mode-test.sh
+          )
+          (
+            umask 0022
+            bash scripts/heavy-lock-test.sh
+            bash scripts/prepush-stamp-test.sh
+            bash scripts/prepush-mode-test.sh
+          )
+
+  code-quality:
+    name: Check Code Quality
+    needs: [lint-and-types, script-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify required checks passed
+        env:
+          LINT_RESULT: ${{ needs.lint-and-types.result }}
+          SCRIPT_RESULT: ${{ needs.script-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "lint-and-types: ${LINT_RESULT}"
+          echo "script-tests: ${SCRIPT_RESULT}"
+          if [ "$LINT_RESULT" != "success" ] || [ "$SCRIPT_RESULT" != "success" ]; then
+            exit 1
+          fi
