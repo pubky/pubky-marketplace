@@ -25,6 +25,7 @@ import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
 import { setHeavySuiteBudgets } from '@/test-utils/load-budget';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { MarketplaceListingForm, type MarketplaceListingStoreSync } from './MarketplaceListingForm';
 
 setHeavySuiteBudgets();
@@ -705,6 +706,33 @@ describe('MarketplaceListingForm pickup capability (§A7)', () => {
 
     const size = screen.getAllByText('Size').find((node) => node.tagName === 'LABEL');
     expect(size).toHaveAttribute('data-required', 'true');
+  });
+
+  it('keeps Category and sized-apparel Size optional in Solo shop mode', () => {
+    setStoreSeller('ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u');
+    try {
+      render(
+        <FormHarness
+          fulfillment="pickup"
+          defaultValues={{
+            title: 'Solo tee',
+            description: 'Heavyweight cotton tee.',
+            countryCode: 'US',
+            categoryId: 'fashion-men-bottoms-jeans',
+            price: '35.00',
+          }}
+          media={buildMedia([photoItem('one')])}
+        />,
+      );
+
+      const categoryLabel = screen.getAllByText('Category').find((node) => node.tagName === 'LABEL');
+      expect(categoryLabel).not.toHaveAttribute('data-required');
+      const sizeLabel = screen.getAllByText(/Size/).find((node) => node.tagName === 'LABEL');
+      expect(sizeLabel).not.toHaveAttribute('data-required');
+      expect(screen.getByRole('button', { name: 'Publish listing' })).toBeEnabled();
+    } finally {
+      setStoreSeller(undefined);
+    }
   });
 
   it('keeps publish disabled when description is empty even if other minimums are filled', () => {

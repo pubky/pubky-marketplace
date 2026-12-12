@@ -232,6 +232,17 @@ describe('CommerceController', () => {
     await CommerceController.commitCreateMedia('image_01', bytes);
 
     expect(upload).toHaveBeenCalledWith(COMMERCE_FIXTURE_SELLER, 'image_01', bytes);
+    await expect(
+      CommerceController.commitCreateMedia('image_01', bytes, { expectedOwner: COMMERCE_FIXTURE_SELLER }),
+    ).resolves.toContain(COMMERCE_FIXTURE_SELLER);
+    await expect(
+      CommerceController.commitCreateMedia('image_01', bytes, { expectedOwner: COMMERCE_FIXTURE_BUYER }),
+    ).rejects.toMatchObject({
+      name: 'AppError',
+      code: 'INVALID_INPUT',
+      category: 'validation',
+    });
+    expect(upload).toHaveBeenCalledTimes(2);
     await expect(CommerceController.commitCreateMedia('image_02', new Uint8Array())).rejects.toMatchObject({
       code: 'INVALID_INPUT',
     });

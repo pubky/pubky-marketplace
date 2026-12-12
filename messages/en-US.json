@@ -2296,6 +2296,8 @@
     "eGReturnsAcceptedWithin30DaysUnless": "e.g. Returns accepted within 30 days unless marked final sale.",
     "howDoYouSell": "How do you sell?",
     "buyersSeeThisNextToYourListingsIt": "Buyers see this next to your listings. It is your own declaration, published in your shop record.",
+    "notSpecified": "Not specified",
+    "leaveThisUnsetToOmitASellerDeclaration": "Leave this unset to omit a seller declaration from your storefront.",
     "iConfirmIStillSellAsAPrivate": "I confirm I still sell as a private individual",
     "savingWithThisTickedLetsBuyersInThe": "Saving with this ticked lets buyers in the EU order from you again.",
     "afterPurchase": "After purchase",

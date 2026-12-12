@@ -2296,6 +2296,8 @@
     "eGReturnsAcceptedWithin30DaysUnless": "Por ejemplo: aceptamos devoluciones en un plazo de 30 días, salvo en artículos marcados como venta final.",
     "howDoYouSell": "¿Cómo vendes?",
     "buyersSeeThisNextToYourListingsIt": "Los compradores ven esta información junto a tus anuncios. Tu declaración se publica en el registro de la tienda.",
+    "notSpecified": "No especificado",
+    "leaveThisUnsetToOmitASellerDeclaration": "Déjalo sin seleccionar para no mostrar una declaración de vendedor en tu tienda.",
     "iConfirmIStillSellAsAPrivate": "Confirmo que sigo vendiendo como particular",
     "savingWithThisTickedLetsBuyersInThe": "Si guardas esta opción marcada, los compradores de la UE podrán volver a hacerte pedidos.",
     "afterPurchase": "Tras la compra",

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import * as commerceConfig from '@/config/commerce';
 import { COMMERCE_LISTING_MAX_QUANTITY } from '@/config/commerce';
@@ -7,6 +7,7 @@ import { AUCTION_UNLIST_BLOCKED_NOTE } from '@/libs/commerce/auction-removal';
 import { toast } from '@/molecules/Toaster/toast';
 import { COMMERCE_FIXTURE_SELLER, createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
 import { toCommerceListingModel } from '@/test/fixtures/commerce/listing-models';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { MarketplaceDashboard } from './MarketplaceDashboard';
 
 const viewport = vi.hoisted(() => ({ isMobile: false }));
@@ -192,6 +193,10 @@ vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
 }));
 
 describe('MarketplaceDashboard', () => {
+  afterEach(() => {
+    setStoreSeller(undefined);
+  });
+
   beforeEach(() => {
     shopState.shop = SHOP_WITH_POLICIES;
     dashboardState.unfinishedDrafts = [];
@@ -258,6 +263,28 @@ describe('MarketplaceDashboard', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(screen.queryByText('Add your shipping and return policies')).not.toBeInTheDocument();
       expect(screen.queryByText('Your storefront is not set up')).not.toBeInTheDocument();
+    });
+
+    it('suppresses policy and seller-declaration prompts in Solo shop mode', async () => {
+      setStoreSeller(COMMERCE_FIXTURE_SELLER);
+      shopState.shop = { record: { name: 'Solo Shop', shippingPolicy: '', returnPolicy: '' } };
+      dashboardState.listings = [listing()];
+
+      render(<MarketplaceDashboard />);
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'My shop' })).toBeInTheDocument());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText('Add your shipping and return policies')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('seller-status-prompt')).not.toBeInTheDocument();
+    });
+
+    it('still shows the seller-declaration prompt in Marketplace mode when status is unset', async () => {
+      shopState.shop = SHOP_WITH_POLICIES;
+      dashboardState.listings = [listing()];
+
+      render(<MarketplaceDashboard />);
+
+      expect(await screen.findByTestId('seller-status-prompt')).toBeInTheDocument();
     });
   });
 

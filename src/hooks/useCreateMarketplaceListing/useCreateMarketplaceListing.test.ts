@@ -11,6 +11,7 @@ import { commerceListingRecordSchema } from '@/libs/commerce/marketplace-records
 import type { CommerceListingDraftModelSchema } from '@/models/commerce/commerce.schema';
 import { toast } from '@/molecules/Toaster/toast';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { asOpaque } from '@/test-utils/type-assertions';
 import {
   buildListingVariants,
@@ -162,7 +163,28 @@ describe('useCreateMarketplaceListing', () => {
   });
 
   afterEach(() => {
+    setStoreSeller(undefined);
     vi.useRealTimers();
+  });
+
+  it('publishes a solo shop listing without a chosen category using the protocol fallback category', async () => {
+    setStoreSeller(OWNER);
+    const { result } = renderHook(() => useCreateMarketplaceListing());
+    act(() => {
+      result.current.form.setValue('title', 'Solo roast coffee');
+      result.current.form.setValue('description', 'Fresh roasted whole beans.');
+      result.current.form.setValue('price', '18.00');
+      result.current.form.setValue('fulfillment', 'pickup');
+      result.current.form.setValue('countryCode', 'US');
+    });
+
+    const createdId = await act(() => result.current.submit());
+
+    expect(createdId).not.toBeNull();
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: 'other', attributes: undefined }),
+      null,
+    );
   });
 
   it('publishes a typed UK country as its ISO code GB', async () => {

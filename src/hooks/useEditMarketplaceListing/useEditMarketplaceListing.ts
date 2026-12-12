@@ -24,6 +24,7 @@ import {
   fulfillmentMethodsFromForm,
   fulfillmentRequiresShipping,
   listingAttributeFormField,
+  SOLO_SHOP_DEFAULT_CATEGORY_ID,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
 import {
   useListingMediaManager,
@@ -531,7 +532,7 @@ function buildUpdatedRecord(
     updatedAt: now,
     title: fields.title,
     description: fields.description,
-    categoryId: data.categoryId,
+    categoryId: data.categoryId || SOLO_SHOP_DEFAULT_CATEGORY_ID,
     attributes: Object.keys(attributes).length > 0 ? attributes : undefined,
     condition: data.condition,
     tags: deriveTags(fields.title),

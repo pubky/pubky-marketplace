@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { ImagePlus, Store, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type Control, Controller, useWatch } from 'react-hook-form';
@@ -17,6 +18,7 @@ import {
   COMMERCE_SHOP_TERM_DAYS_MAX,
   COMMERCE_SHOP_TERM_DAYS_MIN,
 } from '@/config/commerce';
+import { isStoreMode } from '@/config/store-mode';
 import type {
   ShopImageSlot,
   useMarketplaceShopSettings,
@@ -68,18 +70,33 @@ export function MarketplaceShopSettingsFormView({ settings, onSaved }: Marketpla
   return <MarketplaceShopSettingsLoaded settings={settings} onSaved={onSaved} />;
 }
 
+/** Radix radio value for an unset seller declaration in Solo shop mode; maps to `""` in form state. */
+const UNDECLARED_SELLER_STATUS = 'undeclared';
+
 function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSettingsFormViewProps) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceShopSettingsForm');
+  const soloShop = isStoreMode();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const annualLimit = useSellerAnnualLimit(currentUserPubky, settings.revision);
   const sellerStatus = useWatch({ control: settings.form.control, name: 'sellerStatus' });
   const reconfirmationRequired =
     annualLimit.status === 'ready' && annualLimit.limit.reconfirmationRequired === true && sellerStatus === 'private';
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const submit = async () => {
+    const startPathname = typeof window !== 'undefined' ? window.location.pathname : null;
     const succeeded = await settings.submit();
-    if (succeeded) onSaved?.();
+    const sameRoute =
+      startPathname === null || typeof window === 'undefined' || window.location.pathname === startPathname;
+    if (succeeded && mountedRef.current && sameRoute) onSaved?.();
   };
 
   return (
@@ -187,11 +204,19 @@ function MarketplaceShopSettingsLoaded({ settings, onSaved }: MarketplaceShopSet
                 </div>
                 <RadioGroup
                   ref={field.ref}
-                  value={field.value}
-                  onValueChange={field.onChange}
+                  value={soloShop && field.value === '' ? UNDECLARED_SELLER_STATUS : field.value}
+                  onValueChange={(value) => field.onChange(value === UNDECLARED_SELLER_STATUS ? '' : value)}
                   disabled={settings.isSaving}
                   aria-label={ui('howDoYouSell')}
                 >
+                  {soloShop && (
+                    <RadioGroupItem
+                      value={UNDECLARED_SELLER_STATUS}
+                      variant="box"
+                      label={ui('notSpecified')}
+                      description={ui('leaveThisUnsetToOmitASellerDeclaration')}
+                    />
+                  )}
                   {(['private', 'trader'] as const).map((status) => (
                     <RadioGroupItem
                       key={status}

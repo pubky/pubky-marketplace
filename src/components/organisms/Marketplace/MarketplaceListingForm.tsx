@@ -33,6 +33,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { getAuctionDurationsMinutes } from '@/config/commerce';
 import { LISTING_CURRENCY_CODES, type ListingCurrencyCode, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
+import { isStoreMode } from '@/config/store-mode';
 import { commerceAttributeFieldsFor, resolveCommerceCategory } from '@/config/taxonomy/taxonomy';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -382,16 +383,23 @@ export function MarketplaceListingForm({
           : pickerError === 'limit-reached'
             ? labels('photoLimit', { max: maxPhotos })
             : null;
+  const soloShop = isStoreMode();
   const photosReady = isListingMediaPublishReady(mediaItems);
   const publishMinimumMet = isCreateMarketplaceListingPublishReady(formValues, mediaItems.length) && photosReady;
   const publishGuardsClear = publishGuardReady && publishBlocked == null;
   const canPublish = publishMinimumMet && publishGuardsClear;
-  const sectionStatuses = getListingSectionStatuses(formValues, mediaItems.length, photosReady, publishGuardsClear);
+  const sectionStatuses = getListingSectionStatuses(
+    formValues,
+    mediaItems.length,
+    photosReady,
+    publishGuardsClear,
+    soloShop,
+  );
   const remainingRequired = [
     ...createMarketplaceListingPublishChecklist(formValues, mediaItems.length),
     ...(publishBlocked ? [LISTING_PUBLISH_BLOCK_COPY[publishBlocked].checklist] : []),
   ];
-  const optionalLaterItems = getOptionalLaterItems(formValues);
+  const optionalLaterItems = getOptionalLaterItems(formValues, soloShop);
   const [activeSectionId, setActiveSectionId] = useState<ListingFormSectionId>(
     initialActiveSectionId && isListingDraftSectionId(initialActiveSectionId)
       ? initialActiveSectionId
@@ -618,7 +626,7 @@ export function MarketplaceListingForm({
                 onChange={field.onChange}
                 disabled={isPublishing}
                 error={fieldState.error?.message}
-                markRequired={PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.CATEGORY)}
+                markRequired={!soloShop && PUBLISH_REQUIRED_FIELDS.has(CREATE_MARKETPLACE_LISTING_FIELDS.CATEGORY)}
               />
             )}
           />
@@ -1533,8 +1541,10 @@ function getListingSectionStatuses(
   photoCount: number,
   photosReady: boolean,
   publishGuardsClear: boolean,
+  soloShop: boolean,
 ): Record<ListingFormSectionId, boolean> {
-  const categoryResolved = Boolean(resolveCommerceCategory(values.categoryId));
+  const categoryResolved =
+    (soloShop && values.categoryId === '') || Boolean(resolveCommerceCategory(values.categoryId));
   const priceValid = amountInputSchemaForAsset(assetForListingCurrency(values.currency)).safeParse(
     values.price,
   ).success;
@@ -1548,7 +1558,7 @@ function getListingSectionStatuses(
     values.description.trim().length > 0 &&
     categoryResolved &&
     /^[A-Za-z]{2}$/.test(values.countryCode.trim()) &&
-    categoryRequiredAttributesComplete(values);
+    categoryRequiredAttributesComplete(values, soloShop);
   const shippingComplete =
     !fulfillmentFlags(values.fulfillment).ship ||
     ((values.shippingMode === 'profile'
@@ -1576,7 +1586,8 @@ function getListingSectionStatuses(
   };
 }
 
-function categoryRequiredAttributesComplete(values: CreateMarketplaceListingData): boolean {
+function categoryRequiredAttributesComplete(values: CreateMarketplaceListingData, soloShop: boolean): boolean {
+  if (soloShop) return true;
   return commerceAttributeFieldsFor(values.categoryId).every((field) => {
     if (!field.required) return true;
     const formField = listingAttributeFormField(field.key);
@@ -1586,11 +1597,11 @@ function categoryRequiredAttributesComplete(values: CreateMarketplaceListingData
   });
 }
 
-function getOptionalLaterItems(values: CreateMarketplaceListingData): string[] {
+function getOptionalLaterItems(values: CreateMarketplaceListingData, soloShop: boolean): string[] {
   const optionalItems: string[] = [];
   const hasAttributes = commerceAttributeFieldsFor(values.categoryId).some((field) => {
     const formField = listingAttributeFormField(field.key);
-    if (!formField || field.required) return false;
+    if (!formField || (!soloShop && field.required)) return false;
     const value = values[formField];
     return Array.isArray(value) ? value.length > 0 : value.trim().length > 0;
   });
