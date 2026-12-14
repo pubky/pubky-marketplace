@@ -473,11 +473,14 @@ describe('Marketplace payment status card — visual regression', () => {
       bitcoinOfferAvailable: true,
       paypalAvailable: false,
     };
-    const screen = await renderCard('awaiting_entitlement', 'transaction-service', { deployEnv: 'staging' });
-    await expect.element(screen.getByText(/has not set up any payment methods/)).toBeInTheDocument();
-    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-method-none-desktop');
-    view.sellerConfig = previous;
-    view.locks.enabled = true;
+    try {
+      const screen = await renderCard('awaiting_entitlement', 'transaction-service', { deployEnv: 'staging' });
+      await expect.element(screen.getByText(/has not set up any payment methods/)).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-method-none-desktop');
+    } finally {
+      view.sellerConfig = previous;
+      view.locks.enabled = true;
+    }
   });
 
   it('renders the bound bitcoin wait state at desktop viewport', async () => {
@@ -853,19 +856,34 @@ describe('Marketplace payment status card — USDT orders', () => {
 
   it('renders the one Continue with Paykit entry naming Bitcoin or USDT beside PayPal at desktop viewport', async () => {
     view.locks = { ...view.locks, enabled: false, correlation: null, delivery: null, error: null };
+    const previousUsdt = view.usdtAvailable;
+    const previousConfig = view.sellerConfig;
+    // Name Bitcoin, the offer, PayPal, and USDT together. Spreading
+    // view.sellerConfig would keep bitcoinAvailable false if an earlier
+    // scene left that flag, and the hint would name USDT only.
     view.usdtAvailable = true;
-    view.sellerConfig = { ...view.sellerConfig, usdtAvailable: true };
-    const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
-      deployEnv: 'production',
-      orderOverrides: { holdExpiresAt: HOLD_DEADLINE, holdSource: 'checkout' },
-    });
-    await expect.element(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeInTheDocument();
-    await expect.element(screen.getByText(/pay in Bitkit with Bitcoin or USDT/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Continue with USDT/ }).elements()).toHaveLength(0);
-    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-method-picker-desktop');
-    view.usdtAvailable = false;
-    view.sellerConfig = { bitcoinAvailable: true, bitcoinOfferAvailable: true, paypalAvailable: true };
-    view.locks.enabled = true;
+    view.sellerConfig = {
+      bitcoinAvailable: true,
+      bitcoinOfferAvailable: true,
+      paypalAvailable: true,
+      usdtAvailable: true,
+    };
+    try {
+      const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
+        deployEnv: 'production',
+        orderOverrides: { holdExpiresAt: HOLD_DEADLINE, holdSource: 'checkout' },
+      });
+      await expect.element(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeInTheDocument();
+      await expect.element(screen.getByText(/pay in Bitkit with Bitcoin or USDT/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Continue with USDT/ }).elements()).toHaveLength(0);
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        'payment-status-paykit-method-picker-desktop',
+      );
+    } finally {
+      view.usdtAvailable = previousUsdt;
+      view.sellerConfig = previousConfig;
+      view.locks.enabled = true;
+    }
   });
 
   it('renders a bound USDT order waiting for the buyer payment at desktop viewport', async () => {
