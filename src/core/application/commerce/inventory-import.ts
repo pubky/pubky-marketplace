@@ -11,6 +11,7 @@ import {
   IMPORT_IMAGE_RATE_LIMIT_BYTES,
   IMPORT_IMAGE_TYPICAL_BYTES,
 } from '@/config/import-image';
+import { mapWithConcurrency, mapWithConcurrencySettled } from '@/libs/commerce/concurrency';
 import {
   evaluateDurableListingPublishGuards,
   type ListingPublishBlockReason,
@@ -291,8 +292,45 @@ function stripAddresses(value: unknown): unknown {
   return next;
 }
 
+export const IMPORT_PUBLISH_CONCURRENCY = 4;
+export const IMPORT_IO_CONCURRENCY = 6;
+
 export class CommerceInventoryImportApplication {
+  private static payloadQueues = new Map<string, Promise<void>>();
+  private checkpointQueue: Promise<void> = Promise.resolve();
+
   private constructor(private readonly host: InventoryImportHost) {}
+
+  private enqueueCheckpoint<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.checkpointQueue.then(work, work);
+    this.checkpointQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  /**
+   * Serializes payload read-modify-write operations per `(sellerPubky, manifestId)`
+   * across every `forSeller()` application instance in this tab.
+   */
+  private enqueuePayloadWrite<T>(manifestId: string, work: () => Promise<T>): Promise<T> {
+    const key = `${this.host.sellerPubky}:${manifestId}`;
+    const prior = CommerceInventoryImportApplication.payloadQueues.get(key) ?? Promise.resolve();
+    const next = prior.then(work, work);
+    const tail = next
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        if (CommerceInventoryImportApplication.payloadQueues.get(key) === tail) {
+          CommerceInventoryImportApplication.payloadQueues.delete(key);
+        }
+      });
+    CommerceInventoryImportApplication.payloadQueues.set(key, tail);
+    return next;
+  }
 
   static authStatus(sellerPubky: string): InventoryImportAuth {
     if (!isDurableCommerceMode(getCommerceAdapterMode())) return { status: 'durable-unavailable' };
@@ -478,35 +516,84 @@ export class CommerceInventoryImportApplication {
     }
     onProgress?.({ done: 0, total: queue.length });
 
-    for (const [position, [listingId, group, actionable]] of queue.entries()) {
-      onProgress?.({ done: position, total: queue.length });
-      const needsPut = actionable.some((row) => {
+    const anyNeedsPut = queue.some(([, , actionable]) =>
+      actionable.some((row) => {
         const next = resumeNext(row.checkpoint);
         return next === 'publish' || next === 'reconcile_publish';
-      });
-      const needsSync = actionable.some((row) => resumeNext(row.checkpoint) === 'sync_service') || needsPut;
+      }),
+    );
+    if (anyNeedsPut) {
+      gate = await this.publishGate(manifestId);
+      existing = await this.existingRecords();
+    }
 
-      if (needsPut) {
-        gate ??= await this.publishGate(manifestId);
-        existing ??= await this.existingRecords();
-        const put = await this.publishGroup(manifestId, listingId, group, gate.reason, existing.get(listingId));
-        if (put.status === 'invalid') {
-          invalid.push(put.failure);
-          continue;
+    let stopResult: InventoryImportPublishResult | null = null;
+    let doneCount = 0;
+
+    type QueueStepOutcome = {
+      listingId: string;
+      published: boolean;
+      needsSync: boolean;
+      invalidFailure?: ListingPublishFailure;
+    };
+
+    const stepOutcomes = await mapWithConcurrency(
+      queue,
+      IMPORT_PUBLISH_CONCURRENCY,
+      async ([listingId, group, actionable]): Promise<QueueStepOutcome | null> => {
+        if (stopResult !== null) return null;
+        const needsPut = actionable.some((row) => {
+          const next = resumeNext(row.checkpoint);
+          return next === 'publish' || next === 'reconcile_publish';
+        });
+        const needsSync = actionable.some((row) => resumeNext(row.checkpoint) === 'sync_service') || needsPut;
+
+        if (needsPut) {
+          const put = await this.publishGroup(
+            manifestId,
+            listingId,
+            group,
+            gate?.reason ?? null,
+            existing?.get(listingId),
+          );
+          if (put.status === 'invalid') {
+            doneCount += 1;
+            onProgress?.({ done: doneCount, total: queue.length });
+            return { listingId, published: false, needsSync: false, invalidFailure: put.failure };
+          }
+          if (put.status === 'conflict' || put.status === 'error') {
+            stopResult ??= put;
+            return null;
+          }
+          const note = put.pausedBy
+            ? pausedFailureCode(put.pausedBy)
+            : put.keptLive
+              ? keptLiveFailureCode(put.keptLive.reason, put.keptLive.skipped)
+              : null;
+          if (note) {
+            await this.annotateGroup(manifestId, group, note);
+          }
+          doneCount += 1;
+          onProgress?.({ done: doneCount, total: queue.length });
+          return { listingId, published: true, needsSync };
         }
-        if (put.status === 'conflict' || put.status === 'error') return put;
-        published += 1;
-        const note = put.pausedBy
-          ? pausedFailureCode(put.pausedBy)
-          : put.keptLive
-            ? keptLiveFailureCode(put.keptLive.reason, put.keptLive.skipped)
-            : null;
-        if (note) {
-          await this.annotateGroup(manifestId, group, note);
-        }
+        doneCount += 1;
+        onProgress?.({ done: doneCount, total: queue.length });
+        return { listingId, published: false, needsSync };
+      },
+    );
+
+    if (stopResult !== null) return stopResult;
+
+    for (const outcome of stepOutcomes) {
+      if (!outcome) continue;
+      if (outcome.invalidFailure) {
+        invalid.push(outcome.invalidFailure);
+        continue;
       }
-      if (needsSync) {
-        pendingSync.push({ seller_pubky: this.host.sellerPubky, listing_id: listingId });
+      if (outcome.published) published += 1;
+      if (outcome.needsSync) {
+        pendingSync.push({ seller_pubky: this.host.sellerPubky, listing_id: outcome.listingId });
       }
     }
 
@@ -676,15 +763,23 @@ export class CommerceInventoryImportApplication {
     if (!manifest) return [];
     const targets: ImportImageTarget[] = [];
     const existing = await this.existingRecords();
-    for (const [listingId, group] of this.groups(manifest.rows)) {
+    const groups = this.groups(manifest.rows);
+    const pendingGroups: [string, HostPlannedImportRow[]][] = [];
+    for (const [listingId, group] of groups) {
       const pending = group.some(
         (row) => row.checkpoint === 'planned' && (row.intendedAction === 'create' || row.intendedAction === 'update'),
       );
-      if (!pending) continue;
+      if (pending) pendingGroups.push([listingId, group]);
+    }
+    const payloads = await this.rowPayloads(
+      manifestId,
+      pendingGroups.flatMap(([, group]) => identitiesOf(group)),
+    );
+    for (const [listingId, group] of pendingGroups) {
       let images: ReturnType<typeof sourceImagesOf> = [];
       let holdsMedia = false;
       for (const row of group) {
-        const payload = await this.rowPayload(manifestId, row.rowIdentity);
+        const payload = payloads.get(row.rowIdentity) ?? null;
         if (!payload) continue;
         if (rowHoldsMedia(payload)) holdsMedia = true;
         if (images.length === 0) images = sourceImagesOf(payload);
@@ -770,13 +865,17 @@ export class CommerceInventoryImportApplication {
   async discard(manifestId: string): Promise<InventoryImportDiscardResult> {
     let removedFiles = 0;
     let failedFiles = 0;
-    for (const url of await this.unreferencedUploads(manifestId)) {
-      try {
-        if (!(await this.host.mediaExists(url))) continue;
-        await this.host.deleteMedia(url);
-        removedFiles += 1;
-      } catch {
+    const urls = await this.unreferencedUploads(manifestId);
+    const settled = await mapWithConcurrencySettled(urls, IMPORT_IO_CONCURRENCY, async (url) => {
+      if (!(await this.host.mediaExists(url))) return 'skipped' as const;
+      await this.host.deleteMedia(url);
+      return 'deleted' as const;
+    });
+    for (const entry of settled) {
+      if (entry.status === 'rejected') {
         failedFiles += 1;
+      } else if (entry.value === 'deleted') {
+        removedFiles += 1;
       }
     }
     if (failedFiles > 0) return { removedFiles, failedFiles, cleared: false };
@@ -796,6 +895,7 @@ export class CommerceInventoryImportApplication {
     if (!manifest) return [];
     const referenced = new Set<string>();
     for (const record of await this.host.localRecords()) for (const media of record.media) referenced.add(media.url);
+    const payloads = await this.rowPayloads(manifestId, identitiesOf(manifest.rows));
     const written = new Map<string, string>();
     for (const group of this.groups(manifest.rows).values()) {
       const maybePublished = group.some(
@@ -803,7 +903,7 @@ export class CommerceInventoryImportApplication {
           row.checkpoint === 'publishing' || row.checkpoint === 'published_unsynced' || row.checkpoint === 'complete',
       );
       for (const row of group) {
-        const payload = await this.rowPayload(manifestId, row.rowIdentity);
+        const payload = payloads.get(row.rowIdentity) ?? null;
         const held = mediaOf(payload);
         const journaled = readPhotoJournal(payload).map((entry) => entry.media);
         if (maybePublished) for (const media of [...held, ...journaled]) addUrl(referenced, media);
@@ -834,8 +934,9 @@ export class CommerceInventoryImportApplication {
     const wanted = new Map(urls.map((url) => [sourceUrlHash(url), url]));
     const byHash = new Map<string, PresetJson>();
     const journaled = new Map<string, PresetJson>();
+    const payloads = await this.rowPayloads(manifestId, identitiesOf(manifest.rows));
     for (const row of manifest.rows) {
-      const payload = await this.rowPayload(manifestId, row.rowIdentity);
+      const payload = payloads.get(row.rowIdentity) ?? null;
       for (const entry of mediaOf(payload)) {
         const hash = (entry as Record<string, unknown>)[IMPORT_SOURCE_HASH_KEY];
         if (typeof hash === 'string' && !byHash.has(hash)) byHash.set(hash, entry);
@@ -845,10 +946,22 @@ export class CommerceInventoryImportApplication {
       }
     }
     // An upload that was recorded and not attached: its file is at the recorded path only if the write got that far.
+    const candidates: Array<{ hash: string; media: PresetJson; path: string }> = [];
     for (const [hash, media] of journaled) {
       if (byHash.has(hash) || !wanted.has(hash)) continue;
       const path = (media as Record<string, unknown>).url;
-      if (typeof path === 'string' && (await this.host.mediaExists(path))) byHash.set(hash, media);
+      if (typeof path === 'string') candidates.push({ hash, media, path });
+    }
+    // Fail closed if checking an already-journaled homeserver file fails so resume retries
+    // instead of treating a transient read error as absence and writing duplicate orphans.
+    const existenceChecks = await mapWithConcurrency(candidates, IMPORT_IO_CONCURRENCY, async (candidate) => ({
+      ...candidate,
+      exists: await this.host.mediaExists(candidate.path),
+    }));
+    for (const check of existenceChecks) {
+      if (check.exists) {
+        byHash.set(check.hash, check.media);
+      }
     }
     for (const [hash, url] of wanted) {
       const found = byHash.get(hash);
@@ -860,45 +973,103 @@ export class CommerceInventoryImportApplication {
   /**
    * Records, before the file is written, the media record a photo is about to be
    * stored under. The record is stored on the listing's first row and read back
-   * by `knownMedia`, which reuses it if the file is there. So a page lost at any
-   * point leaves either nothing, or a file that the next run finds and attaches;
-   * never a file nothing refers to.
+   * by `knownMedia`, which reuses it if the file is there. Fails closed when the
+   * manifest or target row is missing so `onPrepared` stops before writing an
+   * unjournaled orphan file.
    */
   async journalPhoto(manifestId: string, rowIdentity: string, url: string, media: PresetJson): Promise<void> {
-    const payload = await this.rowPayload(manifestId, rowIdentity);
-    if (!payload) return;
-    const extraFields = withPhotoJournalEntry(payload.extraFields ?? {}, { hash: sourceUrlHash(url), media });
-    await this.host.store.persistPayloads(
-      manifestId,
-      new Map([[rowIdentity, JSON.stringify({ ...payload, extraFields })]]),
-    );
+    await this.enqueuePayloadWrite(manifestId, async () => {
+      const entry = { hash: sourceUrlHash(url), media };
+      if (this.host.store.updatePayloads) {
+        await this.host.store.updatePayloads(manifestId, [rowIdentity], (_id, currentJson) => {
+          const payload = this.parsePayloadObject(currentJson);
+          if (!payload) throw new Error('manifest_store_error');
+          const extraFields = withPhotoJournalEntry(payload.extraFields ?? {}, entry);
+          return JSON.stringify({ ...payload, extraFields });
+        });
+        return;
+      }
+      const payload = await this.rowPayload(manifestId, rowIdentity);
+      if (!payload) throw new Error('manifest_store_error');
+      const extraFields = withPhotoJournalEntry(payload.extraFields ?? {}, entry);
+      await this.host.store.persistPayloads(
+        manifestId,
+        new Map([[rowIdentity, JSON.stringify({ ...payload, extraFields })]]),
+      );
+    });
   }
 
   /** Writes each listing's uploaded media and per-image results onto its planned rows. */
   async attachImages(manifestId: string, outcomes: readonly ListingImageOutcome[]): Promise<void> {
-    const manifest = await this.host.store.load(manifestId);
-    if (!manifest) return;
-    const groups = this.groups(manifest.rows);
-    const updates = new Map<string, string>();
-    for (const outcome of outcomes) {
-      for (const row of groups.get(outcome.listingId) ?? []) {
-        const payload = await this.rowPayload(manifestId, row.rowIdentity);
-        if (!payload) continue;
+    if (outcomes.length === 0) return;
+    await this.enqueuePayloadWrite(manifestId, async () => {
+      const manifest = await this.host.store.load(manifestId);
+      if (!manifest) throw new Error('manifest_store_error');
+      const groups = this.groups(manifest.rows);
+      const outcomeByRow = new Map<string, ListingImageOutcome>();
+      const rowIds: string[] = [];
+      for (const outcome of outcomes) {
+        for (const row of groups.get(outcome.listingId) ?? []) {
+          outcomeByRow.set(row.rowIdentity, outcome);
+          rowIds.push(row.rowIdentity);
+        }
+      }
+      if (rowIds.length === 0) return;
+      if (this.host.store.updatePayloads) {
+        await this.host.store.updatePayloads(manifestId, rowIds, (rowIdentity, currentJson) => {
+          const payload = this.parsePayloadObject(currentJson);
+          const outcome = outcomeByRow.get(rowIdentity);
+          if (!payload || !outcome) throw new Error('manifest_store_error');
+          return JSON.stringify({ ...payload, extraFields: extraFieldsWithImages(payload.extraFields ?? {}, outcome) });
+        });
+        return;
+      }
+      const payloads = await this.rowPayloads(manifestId, rowIds);
+      const updates = new Map<string, string>();
+      for (const rowIdentity of rowIds) {
+        const payload = payloads.get(rowIdentity);
+        const outcome = outcomeByRow.get(rowIdentity);
+        if (!payload || !outcome) throw new Error('manifest_store_error');
         updates.set(
-          row.rowIdentity,
+          rowIdentity,
           JSON.stringify({ ...payload, extraFields: extraFieldsWithImages(payload.extraFields ?? {}, outcome) }),
         );
       }
-    }
-    if (updates.size > 0) await this.host.store.persistPayloads(manifestId, updates);
+      if (updates.size > 0) await this.host.store.persistPayloads(manifestId, updates);
+    });
   }
 
-  private async rowPayload(
+  private async rowPayloadsJson(manifestId: string, rowIdentities: readonly string[]): Promise<Map<string, string>> {
+    if (rowIdentities.length === 0) return new Map();
+    if (this.host.store.getPayloadsJson) {
+      return await this.host.store.getPayloadsJson(manifestId, rowIdentities);
+    }
+    const unique = [...new Set(rowIdentities)];
+    const values = await mapWithConcurrency(unique, IMPORT_IO_CONCURRENCY, async (rowIdentity) => ({
+      rowIdentity,
+      json: await this.host.store.getPayloadJson(manifestId, rowIdentity),
+    }));
+    const result = new Map<string, string>();
+    for (const entry of values) {
+      if (entry.json !== null) result.set(entry.rowIdentity, entry.json);
+    }
+    return result;
+  }
+
+  private async rowPayloads(
     manifestId: string,
-    rowIdentity: string,
-  ): Promise<{ media?: unknown; extraFields?: Record<string, string> } | null> {
-    const json = await this.host.store.getPayloadJson(manifestId, rowIdentity);
-    if (!json) return null;
+    rowIdentities: readonly string[],
+  ): Promise<Map<string, { media?: unknown; extraFields?: Record<string, string> }>> {
+    const raw = await this.rowPayloadsJson(manifestId, rowIdentities);
+    const parsed = new Map<string, { media?: unknown; extraFields?: Record<string, string> }>();
+    for (const [rowIdentity, json] of raw) {
+      const value = this.parsePayloadObject(json);
+      if (value) parsed.set(rowIdentity, value);
+    }
+    return parsed;
+  }
+
+  private parsePayloadObject(json: string): { media?: unknown; extraFields?: Record<string, string> } | null {
     const parsed: unknown = (() => {
       try {
         return JSON.parse(json);
@@ -907,6 +1078,15 @@ export class CommerceInventoryImportApplication {
       }
     })();
     return asObject(parsed) as { media?: unknown; extraFields?: Record<string, string> } | null;
+  }
+
+  private async rowPayload(
+    manifestId: string,
+    rowIdentity: string,
+  ): Promise<{ media?: unknown; extraFields?: Record<string, string> } | null> {
+    const json = await this.host.store.getPayloadJson(manifestId, rowIdentity);
+    if (!json) return null;
+    return this.parsePayloadObject(json);
   }
 
   /**
@@ -945,16 +1125,23 @@ export class CommerceInventoryImportApplication {
   private async plannedListings(manifestId: string): Promise<{ listingId: string; ships: boolean; active: boolean }[]> {
     const manifest = await this.host.store.load(manifestId);
     if (!manifest) return [];
-    const listings: { listingId: string; ships: boolean; active: boolean }[] = [];
+    const actionableGroups: [string, HostPlannedImportRow[]][] = [];
     for (const [listingId, group] of this.groups(manifest.rows)) {
       const actionable = group.some(
         (row) => resumeNext(row.checkpoint) !== 'none' && row.intendedAction !== 'unchanged',
       );
-      if (!actionable) continue;
+      if (actionable) actionableGroups.push([listingId, group]);
+    }
+    const rawPayloads = await this.rowPayloadsJson(
+      manifestId,
+      actionableGroups.flatMap(([, group]) => identitiesOf(group)),
+    );
+    const listings: { listingId: string; ships: boolean; active: boolean }[] = [];
+    for (const [listingId, group] of actionableGroups) {
       let ships = false;
       let active = false;
       for (const row of group) {
-        const json = await this.host.store.getPayloadJson(manifestId, row.rowIdentity);
+        const json = rawPayloads.get(row.rowIdentity) ?? null;
         const payload = json ? payloadRow(json) : null;
         if (!payload) continue;
         if (payloadShips(payload)) ships = true;
@@ -985,9 +1172,10 @@ export class CommerceInventoryImportApplication {
     const rows = manifest?.rows ?? [];
     const imageLines: string[][] = [];
     const seenListings = new Set<string>();
+    const payloads = await this.rowPayloads(manifestId, identitiesOf(rows));
     for (const row of rows) {
       if (seenListings.has(row.listingId)) continue;
-      const payload = await this.rowPayload(manifestId, row.rowIdentity);
+      const payload = payloads.get(row.rowIdentity) ?? null;
       const results = payload ? imageResultsOf(payload) : [];
       const sync = payload ? imageSyncOf(payload) : null;
       if (results.length === 0 && !sync) continue;
@@ -1060,69 +1248,92 @@ export class CommerceInventoryImportApplication {
   }
 
   /**
-   * Notes `failureCode` on each of the rows. Each note is one row write under
-   * the manifest version; reads cover these rows only, never the whole manifest.
+   * Notes `failureCode` on each of the rows. Uses one batched transaction for
+   * multi-row groups when supported by the store, falling back to single-row
+   * writes otherwise.
    */
   private async annotateRows(manifestId: string, rowIdentities: readonly string[], failureCode: string): Promise<void> {
-    let snapshot = await this.host.store.loadRows(manifestId, rowIdentities);
-    while (snapshot) {
-      const row = snapshot.rows.find((entry) => entry.failureCode !== failureCode);
-      if (!row) return;
-      try {
-        const patched = await this.host.store.patchRow(
-          manifestId,
-          snapshot.manifestVersion,
-          row.rowIdentity,
-          (current) => ({
-            ...current,
-            failureCode,
-          }),
-        );
-        snapshot = withRow(patched.manifest.manifestVersion, snapshot.rows, patched.row);
-      } catch (error) {
-        snapshot = isManifestConflict(error)
-          ? await this.host.store.loadRows(manifestId, rowIdentities)
-          : { ...snapshot, rows: snapshot.rows.filter((entry) => entry.rowIdentity !== row.rowIdentity) };
+    await this.enqueueCheckpoint(async () => {
+      let snapshot = await this.host.store.loadRows(manifestId, rowIdentities);
+      while (snapshot) {
+        const pending = snapshot.rows.filter((entry) => entry.failureCode !== failureCode);
+        if (pending.length === 0) return;
+        try {
+          if (pending.length > 1 && this.host.store.patchRows) {
+            const patched = await this.host.store.patchRows(
+              manifestId,
+              snapshot.manifestVersion,
+              identitiesOf(pending),
+              (current) => ({
+                ...current,
+                failureCode,
+              }),
+            );
+            snapshot = withRows(patched.manifest.manifestVersion, snapshot.rows, patched.rows);
+          } else {
+            const row = pending[0]!;
+            const patched = await this.host.store.patchRow(
+              manifestId,
+              snapshot.manifestVersion,
+              row.rowIdentity,
+              (current) => ({
+                ...current,
+                failureCode,
+              }),
+            );
+            snapshot = withRow(patched.manifest.manifestVersion, snapshot.rows, patched.row);
+          }
+        } catch (error) {
+          snapshot = isManifestConflict(error)
+            ? await this.host.store.loadRows(manifestId, rowIdentities)
+            : {
+                ...snapshot,
+                rows: snapshot.rows.filter((entry) => entry.rowIdentity !== pending[0]?.rowIdentity),
+              };
+        }
       }
-    }
+    });
   }
 
   /**
-   * Moves the rows, in order, one allowed hop at a time toward `checkpoint`.
-   * Every hop is one row write guarded by the manifest version; the version a
-   * write returns guards the next one, so the manifest is read once per call,
-   * not once per hop. A write that lost to another tab is retried on a fresh
-   * read of these rows; a write that failed without the manifest moving is not.
+   * Moves the rows one allowed hop at a time toward `checkpoint`, batching
+   * multi-variant listing groups sharing a hop into one atomic store
+   * transaction while keeping single-row groups on `patchRow`.
    */
   private async checkpointRows(
     manifestId: string,
     rowIdentities: readonly string[],
     checkpoint: HostImportCheckpoint,
   ): Promise<void> {
-    let snapshot = await this.host.store.loadRows(manifestId, rowIdentities);
-    while (snapshot) {
-      const row = snapshot.rows.find((entry) => entry.checkpoint !== checkpoint);
-      if (!row) return;
-      const hop = nextAllowedCheckpoint(row.checkpoint, checkpoint);
-      if (hop === null) return;
-      const result = await MarketplaceShopClientService.checkpointRow(
-        this.host.store,
-        manifestId,
-        snapshot.manifestVersion,
-        row.rowIdentity,
-        hop,
-      );
-      if (result.ok) {
-        snapshot = withRow(
-          result.value.manifest.manifestVersion,
-          snapshot.rows,
-          result.value.row as HostPlannedImportRow,
+    await this.enqueueCheckpoint(async () => {
+      let snapshot = await this.host.store.loadRows(manifestId, rowIdentities);
+      while (snapshot) {
+        const first = snapshot.rows.find((entry) => entry.checkpoint !== checkpoint);
+        if (!first) return;
+        const hop = nextAllowedCheckpoint(first.checkpoint, checkpoint);
+        if (hop === null) return;
+        const batch = snapshot.rows.filter(
+          (entry) => entry.checkpoint !== checkpoint && nextAllowedCheckpoint(entry.checkpoint, checkpoint) === hop,
         );
-        continue;
+        const result = await MarketplaceShopClientService.checkpointRows(
+          this.host.store,
+          manifestId,
+          snapshot.manifestVersion,
+          identitiesOf(batch),
+          hop,
+        );
+        if (result.ok) {
+          snapshot = withRows(
+            result.value.manifest.manifestVersion,
+            snapshot.rows,
+            result.value.rows as readonly HostPlannedImportRow[],
+          );
+          continue;
+        }
+        const fresh = await this.host.store.loadRows(manifestId, rowIdentities);
+        snapshot = fresh && fresh.manifestVersion !== snapshot.manifestVersion ? fresh : null;
       }
-      const fresh = await this.host.store.loadRows(manifestId, rowIdentities);
-      snapshot = fresh && fresh.manifestVersion !== snapshot.manifestVersion ? fresh : null;
-    }
+    });
   }
 
   private groups(rows: readonly HostPlannedImportRow[]): Map<string, HostPlannedImportRow[]> {
@@ -1161,9 +1372,10 @@ export class CommerceInventoryImportApplication {
       }
     }
 
+    const rawPayloads = await this.rowPayloadsJson(manifestId, identitiesOf(group));
     const payloads: CanonicalImportRow[] = [];
     for (const row of group) {
-      const json = await this.host.store.getPayloadJson(manifestId, row.rowIdentity);
+      const json = rawPayloads.get(row.rowIdentity) ?? null;
       if (!json) {
         return { status: 'error', message: IMPORT_PARSE_FAIL_COPY };
       }
@@ -1291,6 +1503,15 @@ function withRow(
   row: HostPlannedImportRow,
 ): HostRowsSnapshot {
   return { manifestVersion, rows: rows.map((entry) => (entry.rowIdentity === row.rowIdentity ? row : entry)) };
+}
+
+function withRows(
+  manifestVersion: number,
+  rows: readonly HostPlannedImportRow[],
+  updated: readonly HostPlannedImportRow[],
+): HostRowsSnapshot {
+  const byIdentity = new Map(updated.map((row) => [row.rowIdentity, row]));
+  return { manifestVersion, rows: rows.map((entry) => byIdentity.get(entry.rowIdentity) ?? entry) };
 }
 
 const CHECKPOINT_HOPS: Readonly<Record<HostImportCheckpoint, readonly HostImportCheckpoint[]>> = {

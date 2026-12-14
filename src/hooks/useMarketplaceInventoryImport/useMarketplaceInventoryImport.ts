@@ -108,6 +108,8 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const storeRun = useRef<AbortController | null>(null);
   const imageRun = useRef<AbortController | null>(null);
   const defaultsLoaded = useRef(false);
+  const sellerEpochRef = useRef(0);
+  const previousSellerRef = useRef<string | null | undefined>(undefined);
   const [appliedSettings, setAppliedSettings] = useState<ImportSettings | undefined>();
   const [publishGate, setPublishGate] = useState<ImportPublishGate | undefined>();
 
@@ -125,23 +127,20 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   const profilesState = useMarketplaceShippingProfiles().state;
   const shippingProfiles = profilesState.status === 'ready' ? profilesState.profiles : [];
 
-  useEffect(() => {
-    void loadUnfinished();
-    // loadUnfinished only reads the seller's stored imports; it re-runs when the seller changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sellerPubky]);
-
   const storeForm = useForm<ImportStoreUrlFormData>({
     resolver: useLocalizedFormResolver(importStoreUrlFormSchema),
     defaultValues: importStoreUrlFormDefaults,
     mode: 'onSubmit',
   });
 
-  const reset = () => {
+  const clearTransientWizardState = () => {
     imageRun.current?.abort();
+    imageRun.current = null;
     storeRun.current?.abort();
     storeRun.current = null;
+    sourceFile.current = null;
     sourceStore.current = null;
+    defaultsLoaded.current = false;
     setFetchPhase('pages');
     storeForm.reset(importStoreUrlFormDefaults);
     setProgressPhase('listings');
@@ -150,14 +149,13 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     setFileName(undefined);
     setMessage(undefined);
     setCounts(undefined);
+    setListingCount(undefined);
     setManifestId(null);
     setConflictListingId(null);
     setProgress(undefined);
     setBusy(false);
     setFormat(undefined);
     setLossReport(undefined);
-    sourceFile.current = null;
-    defaultsLoaded.current = false;
     setAppliedSettings(undefined);
     setPublishGate(undefined);
     setPhotoPlan(undefined);
@@ -165,12 +163,36 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     setWaitSeconds(null);
     setConfirmingDiscard(false);
     form.reset(importSettingsFormDefaults);
-    void loadUnfinished();
+  };
+
+  useEffect(() => {
+    sellerEpochRef.current += 1;
+    const epoch = sellerEpochRef.current;
+    if (previousSellerRef.current !== undefined && previousSellerRef.current !== sellerPubky) {
+      clearTransientWizardState();
+      setUnfinished(undefined);
+    }
+    previousSellerRef.current = sellerPubky;
+    void loadUnfinished(epoch);
+    return () => {
+      sellerEpochRef.current += 1;
+      imageRun.current?.abort();
+      imageRun.current = null;
+      storeRun.current?.abort();
+      storeRun.current = null;
+    };
+    // loadUnfinished reads the active seller's stored imports and fences by sellerEpochRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sellerPubky]);
+
+  const reset = () => {
+    clearTransientWizardState();
+    void loadUnfinished(sellerEpochRef.current);
   };
 
   /** Plans whatever the seller brought: the file, or the store catalogue already read. Resolves true when the dry run is ready. */
-  const plan = async (label: string): Promise<boolean> => {
-    if (!sellerPubky) return false;
+  const plan = async (label: string, expectedEpoch = sellerEpochRef.current): Promise<boolean> => {
+    if (!sellerPubky || expectedEpoch !== sellerEpochRef.current) return false;
     const file = sourceFile.current;
     const catalog = sourceStore.current;
     if (!file && !catalog) return false;
@@ -183,9 +205,11 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       values,
       values.shippingMode === 'profile' ? await readShippingProfilesNow(sellerPubky) : [],
     );
+    if (expectedEpoch !== sellerEpochRef.current) return false;
     const result = catalog
       ? await CommerceController.planInventoryStoreImport(sellerPubky, catalog, settings, IMPORT_CURRENCY_OPTIONS)
       : await CommerceController.planInventoryImport(sellerPubky, file as File, settings);
+    if (expectedEpoch !== sellerEpochRef.current) return false;
     setBusy(false);
     if (result.status === 'parse-failed') {
       setScene(result.message.startsWith('This file exceeds') ? 'limit' : 'parse-fail');
@@ -217,11 +241,12 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
    * has not touched. Anything the seller has no answer for stays empty and is
    * required in the dry run.
    */
-  const prefillFromShop = async () => {
-    if (!sellerPubky || defaultsLoaded.current) return;
+  const prefillFromShop = async (expectedEpoch = sellerEpochRef.current) => {
+    if (!sellerPubky || defaultsLoaded.current || expectedEpoch !== sellerEpochRef.current) return;
     defaultsLoaded.current = true;
     try {
       const defaults = await CommerceController.inventoryImportDefaults(sellerPubky);
+      if (expectedEpoch !== sellerEpochRef.current) return;
       const pristine = (name: keyof ImportSettingsFormData) => !form.getFieldState(name).isDirty;
       if (defaults.countryCode && pristine(IMPORT_SETTINGS_FIELDS.COUNTRY_CODE)) {
         form.setValue(IMPORT_SETTINGS_FIELDS.COUNTRY_CODE, defaults.countryCode);
@@ -250,12 +275,14 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
   };
 
   const planFile = async (file: File) => {
+    const epoch = sellerEpochRef.current;
     sourceFile.current = file;
     sourceStore.current = null;
     setFormat(undefined);
     setLossReport(undefined);
-    await prefillFromShop();
-    await plan(file.name);
+    await prefillFromShop(epoch);
+    if (epoch !== sellerEpochRef.current) return;
+    await plan(file.name, epoch);
   };
 
   /**
@@ -267,7 +294,9 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
    */
   const submitStoreUrl = async (): Promise<boolean> => {
     if (!sellerPubky || busy) return false;
+    const epoch = sellerEpochRef.current;
     if (!(await storeForm.trigger())) return false;
+    if (epoch !== sellerEpochRef.current) return false;
     const address = ImportStoreValidators.validateStoreUrl(storeForm.getValues('storeUrl'));
     if (!address.ok) return false;
     const label = address.base.host;
@@ -288,12 +317,13 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       storeUrl: ImportStoreValidators.baseText(address.base),
       signal: controller.signal,
       onProgress: ({ phase, done, total }) => {
+        if (epoch !== sellerEpochRef.current) return;
         setFetchPhase(phase);
         setProgress({ done, total });
       },
     });
-    if (controller.signal.aborted) return false;
     if (storeRun.current === controller) storeRun.current = null;
+    if (controller.signal.aborted || epoch !== sellerEpochRef.current) return false;
     if (!fetched.ok) {
       setBusy(false);
       setScene('parse-fail');
@@ -308,9 +338,10 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
         shouldDirty: true,
       });
     }
-    await prefillFromShop();
+    await prefillFromShop(epoch);
+    if (epoch !== sellerEpochRef.current) return false;
     setProgress(undefined);
-    return plan(label);
+    return plan(label, epoch);
   };
 
   /** Re-plans the same file or store catalogue with the settings now in the form; resolves true when the dry-run is ready. */
@@ -370,8 +401,12 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
    * `cancelled`: the dialog closed. `interrupted`: photos are left for a resume,
    * so nothing is published yet.
    */
-  const runImagePhase = async (id: string, photosTotal: number): Promise<'done' | 'interrupted' | 'cancelled'> => {
-    if (!sellerPubky) return 'cancelled';
+  const runImagePhase = async (
+    id: string,
+    photosTotal: number,
+    expectedEpoch: number,
+  ): Promise<'done' | 'interrupted' | 'cancelled'> => {
+    if (!sellerPubky || expectedEpoch !== sellerEpochRef.current) return 'cancelled';
     const controller = new AbortController();
     imageRun.current = controller;
     setProgressPhase('photos');
@@ -388,12 +423,18 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
         attach: (outcomes) => CommerceController.attachInventoryImportImages(sellerPubky, id, outcomes),
         signal: controller.signal,
         onProgress: ({ done, total, batch, batches }) => {
+          if (expectedEpoch !== sellerEpochRef.current) return;
           setProgress({ done, total });
           setBatchInfo(batches > 1 ? { batch, batches } : undefined);
         },
-        onWait: setWaitSeconds,
+        onWait: (seconds) => {
+          if (expectedEpoch !== sellerEpochRef.current) return;
+          setWaitSeconds(seconds);
+        },
       });
-      if (run.status === 'cancelled' || controller.signal.aborted) return 'cancelled';
+      if (run.status === 'cancelled' || controller.signal.aborted || expectedEpoch !== sellerEpochRef.current) {
+        return 'cancelled';
+      }
       if (run.status === 'interrupted') {
         setMessage(
           `Photos are paused: ${run.done} of ${run.total} loaded. The photo service needs a rest. Resume to load the rest; nothing is published for those listings yet.`,
@@ -402,6 +443,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       }
       return 'done';
     } catch {
+      if (expectedEpoch !== sellerEpochRef.current) return 'cancelled';
       toast({
         variant: 'error',
         description: ui('photosCouldNotBeSavedResumeToLoad'),
@@ -412,8 +454,10 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       return 'interrupted';
     } finally {
       if (imageRun.current === controller) imageRun.current = null;
-      setWaitSeconds(null);
-      setBatchInfo(undefined);
+      if (expectedEpoch === sellerEpochRef.current) {
+        setWaitSeconds(null);
+        setBatchInfo(undefined);
+      }
     }
   };
 
@@ -425,59 +469,74 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
       onProgress: InventoryImportListingProgress,
     ) => Promise<Awaited<ReturnType<typeof CommerceController.publishInventoryImport>>>,
     listingsTotal?: number,
+    expectedEpoch = sellerEpochRef.current,
   ) => {
-    const photos = await runImagePhase(id, photosTotal);
+    const photos = await runImagePhase(id, photosTotal, expectedEpoch);
+    if (expectedEpoch !== sellerEpochRef.current) return;
     if (photos === 'cancelled') {
-      void loadUnfinished();
+      setBusy(false);
+      void loadUnfinished(expectedEpoch);
       return;
     }
     if (photos === 'interrupted') {
       setBusy(false);
       setScene('mixed');
       setStep(6);
-      void loadUnfinished();
+      void loadUnfinished(expectedEpoch);
       return;
     }
     setProgressPhase('listings');
     setProgress(listingsTotal === undefined ? undefined : { done: 0, total: listingsTotal });
-    const result = await publishStep(setProgress);
+    const result = await publishStep((next) => {
+      if (expectedEpoch === sellerEpochRef.current) setProgress(next);
+    });
+    if (expectedEpoch !== sellerEpochRef.current) return;
     setBusy(false);
     applyPublishOutcome(result);
   };
 
   const publish = async () => {
     if (!sellerPubky || !manifestId) return;
+    const epoch = sellerEpochRef.current;
     setBusy(true);
     setScene('progress');
     setStep(5);
     await CommerceController.markInventoryImportStarted(sellerPubky, manifestId);
+    if (epoch !== sellerEpochRef.current) return;
     await photosThen(
       manifestId,
       photoPlan?.count ?? 0,
       (onProgress) => CommerceController.publishInventoryImport(sellerPubky, manifestId, onProgress),
       listingCount ?? 0,
+      epoch,
     );
   };
 
   const resume = async () => {
     if (!sellerPubky || !manifestId) return;
+    const epoch = sellerEpochRef.current;
     setBusy(true);
     setScene('progress');
-    await photosThen(manifestId, photoPlan?.count ?? 0, (onProgress) =>
-      CommerceController.resumeInventoryImport(sellerPubky, manifestId, onProgress),
+    await photosThen(
+      manifestId,
+      photoPlan?.count ?? 0,
+      (onProgress) => CommerceController.resumeInventoryImport(sellerPubky, manifestId, onProgress),
+      undefined,
+      epoch,
     );
   };
 
   /** Looks for an import the seller started and did not finish, to offer it for resume or discard. */
-  const loadUnfinished = async () => {
+  const loadUnfinished = async (expectedEpoch = sellerEpochRef.current) => {
     if (!sellerPubky) {
-      setUnfinished(undefined);
+      if (expectedEpoch === sellerEpochRef.current) setUnfinished(undefined);
       return;
     }
     try {
-      setUnfinished((await CommerceController.findUnfinishedInventoryImport(sellerPubky)) ?? undefined);
+      const found = (await CommerceController.findUnfinishedInventoryImport(sellerPubky)) ?? undefined;
+      if (expectedEpoch === sellerEpochRef.current) setUnfinished(found);
     } catch {
-      setUnfinished(undefined);
+      if (expectedEpoch === sellerEpochRef.current) setUnfinished(undefined);
     }
   };
 
@@ -489,6 +548,7 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
    */
   const resumeUnfinished = async () => {
     if (!sellerPubky || !unfinished || busy) return;
+    const epoch = sellerEpochRef.current;
     const found = unfinished;
     imageRun.current?.abort();
     setUnfinished(undefined);
@@ -499,8 +559,12 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
     setBusy(true);
     setScene('progress');
     setStep(5);
-    await photosThen(found.manifestId, found.photosLeft, (onProgress) =>
-      CommerceController.resumeInventoryImport(sellerPubky, found.manifestId, onProgress),
+    await photosThen(
+      found.manifestId,
+      found.photosLeft,
+      (onProgress) => CommerceController.resumeInventoryImport(sellerPubky, found.manifestId, onProgress),
+      undefined,
+      epoch,
     );
   };
 
@@ -517,11 +581,13 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
    */
   const discardUnfinished = async () => {
     if (!sellerPubky || !unfinished || busy) return;
+    const epoch = sellerEpochRef.current;
     const found = unfinished;
     setConfirmingDiscard(false);
     setBusy(true);
     try {
       const result = await CommerceController.discardInventoryImport(sellerPubky, found.manifestId);
+      if (epoch !== sellerEpochRef.current) return;
       if (!result.cleared) {
         toast({
           variant: 'error',
@@ -529,11 +595,12 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
         });
       }
     } catch {
+      if (epoch !== sellerEpochRef.current) return;
       toast({ variant: 'error', description: ui('theImportCouldNotBeDiscardedTryAgain') });
     } finally {
-      setBusy(false);
+      if (epoch === sellerEpochRef.current) setBusy(false);
     }
-    await loadUnfinished();
+    if (epoch === sellerEpochRef.current) await loadUnfinished(epoch);
   };
 
   const applyConflictResult = (
@@ -552,24 +619,28 @@ export function useMarketplaceInventoryImport(sellerPubky: string | null) {
 
   const confirmConflict = async () => {
     if (!sellerPubky || !manifestId) return;
+    const epoch = sellerEpochRef.current;
     setBusy(true);
     const result = await CommerceController.confirmInventoryImportConflict(
       sellerPubky,
       manifestId,
       conflictListingId ?? '',
     );
+    if (epoch !== sellerEpochRef.current) return;
     setBusy(false);
     applyConflictResult(result);
   };
 
   const discardConflict = async () => {
     if (!sellerPubky || !manifestId) return;
+    const epoch = sellerEpochRef.current;
     setBusy(true);
     const result = await CommerceController.discardInventoryImportConflict(
       sellerPubky,
       manifestId,
       conflictListingId ?? '',
     );
+    if (epoch !== sellerEpochRef.current) return;
     setBusy(false);
     applyConflictResult(result);
   };

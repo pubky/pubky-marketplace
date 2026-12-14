@@ -1,6 +1,7 @@
 import type { InventoryAdjustRequest } from '@bitcoinerrorlog/pubky-shop';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { effectiveListingState } from '@/libs/commerce/auction-phase';
+import { mapWithConcurrency } from '@/libs/commerce/concurrency';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { buildMarketplaceListingAggregateId } from '@/libs/commerce/transaction-commands';
 import { isUnlimitedStock } from '@/libs/commerce/unlimited-stock';
@@ -10,6 +11,9 @@ import {
 } from '@/services/marketplace/marketplace-inventory-session';
 import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
 import { MarketplaceShopClientService, PubkyShopError } from '@/services/marketplace/marketplace-shop-client';
+
+/** Maximum concurrent `GET /v1/inventory/{aggregateId}` projection reads per listings page. */
+export const INVENTORY_BOARD_PROJECTION_CONCURRENCY = 10;
 
 /** One size of a per-size listing, from the seller inventory read. */
 export type InventoryBoardVariant = {
@@ -345,6 +349,15 @@ export class CommerceInventoryApplication {
       if (!Array.isArray(listings)) {
         return { status: 'error', message: 'The service returned an invalid listings page.' };
       }
+
+      const pageItems: Array<{
+        object: Record<string, unknown>;
+        projection: Record<string, unknown> | null;
+        record: Record<string, unknown> | null;
+        listingId: string;
+        unlimited: boolean;
+        aggregateId: string;
+      }> = [];
       for (const entry of listings) {
         const object = asObject(entry);
         if (!object) continue;
@@ -355,16 +368,23 @@ export class CommerceInventoryApplication {
         const unlimited = exportRecordIsUnlimited(record);
         const aggregateId =
           asString(projection?.aggregate_id) ?? buildMarketplaceListingAggregateId(sellerPubky, listingId);
-        const inventoryResult = await MarketplaceShopClientService.getInventoryProjection(client, aggregateId);
-        if (!inventoryResult.ok) {
-          if (MarketplaceShopClientService.isCapabilityRequired(inventoryResult.error)) {
-            return { status: 'grant-needed' };
-          }
-          if (MarketplaceShopClientService.isSessionRejected(inventoryResult.error)) {
-            MarketplaceInventorySessionService.clearRejectedBearer(inventory);
-            return { status: 'grant-needed' };
-          }
-          rows.push({
+        pageItems.push({ object, projection, record, listingId, unlimited, aggregateId });
+      }
+
+      let authFailure: InventoryBoardLoad | null = null;
+      const pageRows = await mapWithConcurrency(
+        pageItems,
+        INVENTORY_BOARD_PROJECTION_CONCURRENCY,
+        async ({
+          object,
+          projection,
+          record,
+          listingId,
+          unlimited,
+          aggregateId,
+        }): Promise<InventoryBoardRow | null> => {
+          if (authFailure !== null) return null;
+          const fallbackRow = (): InventoryBoardRow => ({
             listingId,
             sellerPubky,
             aggregateId,
@@ -383,30 +403,54 @@ export class CommerceInventoryApplication {
             sync: 'missing',
             ...(recordStatusFromExport(object) ? { recordStatus: 'unavailable' as const } : {}),
           });
-          continue;
-        }
-        const stock = inventoryResult.value.stock;
-        rows.push({
-          listingId,
-          sellerPubky,
-          aggregateId,
-          title: asString(projection?.title) ?? asString(record?.title) ?? listingId,
-          thumbUrl: thumbUrl(record),
-          state: asString(projection?.state) ?? 'unknown',
-          listingState: listingStateFromRecord(record, nowMs),
-          format: asString(projection?.sale_format) ?? asString(asObject(record?.sale)?.format) ?? 'fixed_price',
-          dropId: dropIdFromRecord(record),
-          available: Number(stock.available),
-          reserved: Number(stock.reserved),
-          sold: Number(stock.sold),
-          total: Number(stock.total),
-          serverRevision: Number(inventoryResult.value.server_revision),
-          ...variantsField(parseBoardVariants(inventoryResult.value.variants, recordVariantLabels(record))),
-          ...(unlimited ? { unlimited: true as const } : {}),
-          ...(asObject(stock)?.made_to_order === true ? { madeToOrder: true as const } : {}),
-          sync: 'synced',
-          ...(recordStatusFromExport(object) ? { recordStatus: 'unavailable' as const } : {}),
-        });
+
+          let inventoryResult: Awaited<ReturnType<typeof MarketplaceShopClientService.getInventoryProjection>>;
+          try {
+            inventoryResult = await MarketplaceShopClientService.getInventoryProjection(client, aggregateId);
+          } catch {
+            return fallbackRow();
+          }
+          if (!inventoryResult.ok) {
+            if (MarketplaceShopClientService.isCapabilityRequired(inventoryResult.error)) {
+              authFailure ??= { status: 'grant-needed' };
+              return null;
+            }
+            if (MarketplaceShopClientService.isSessionRejected(inventoryResult.error)) {
+              if (authFailure === null) {
+                MarketplaceInventorySessionService.clearRejectedBearer(inventory);
+                authFailure = { status: 'grant-needed' };
+              }
+              return null;
+            }
+            return fallbackRow();
+          }
+          const stock = inventoryResult.value.stock;
+          return {
+            listingId,
+            sellerPubky,
+            aggregateId,
+            title: asString(projection?.title) ?? asString(record?.title) ?? listingId,
+            thumbUrl: thumbUrl(record),
+            state: asString(projection?.state) ?? 'unknown',
+            listingState: listingStateFromRecord(record, nowMs),
+            format: asString(projection?.sale_format) ?? asString(asObject(record?.sale)?.format) ?? 'fixed_price',
+            dropId: dropIdFromRecord(record),
+            available: Number(stock.available),
+            reserved: Number(stock.reserved),
+            sold: Number(stock.sold),
+            total: Number(stock.total),
+            serverRevision: Number(inventoryResult.value.server_revision),
+            ...variantsField(parseBoardVariants(inventoryResult.value.variants, recordVariantLabels(record))),
+            ...(unlimited ? { unlimited: true as const } : {}),
+            ...(asObject(stock)?.made_to_order === true ? { madeToOrder: true as const } : {}),
+            sync: 'synced',
+            ...(recordStatusFromExport(object) ? { recordStatus: 'unavailable' as const } : {}),
+          };
+        },
+      );
+      if (authFailure !== null) return authFailure;
+      for (const row of pageRows) {
+        if (row !== null) rows.push(row);
       }
       const next = asString(page.value.next_cursor);
       if (!next) break;

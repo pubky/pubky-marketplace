@@ -221,8 +221,8 @@ describe('photos in batches, through plan, photo phase and publish', () => {
       let written = 0;
       const attachSpy = vi.spyOn(importer, 'attachImages').mockImplementation(async (manifestId, outcomes) => {
         await CommerceInventoryImportApplication.prototype.attachImages.call(importer, manifestId, outcomes);
-        written += 1;
-        if (written === 100) controller.abort();
+        written += outcomes.length;
+        if (written >= 100) controller.abort();
       });
       const first = await photoPhase(importer, planned.manifestId, controller.signal);
       attachSpy.mockRestore();

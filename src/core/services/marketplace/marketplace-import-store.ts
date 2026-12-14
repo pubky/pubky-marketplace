@@ -52,6 +52,12 @@ export type HostRowPatchResult = {
   readonly row: HostPlannedImportRow;
 };
 
+/** What a batched multi-row `patchRows` call returns. */
+export type HostRowsPatchResult = {
+  readonly manifest: HostImportManifestSummary;
+  readonly rows: readonly HostPlannedImportRow[];
+};
+
 /** The manifest version and some of its rows, read in one transaction. */
 export type HostRowsSnapshot = {
   readonly manifestVersion: number;
@@ -119,8 +125,32 @@ export type InventoryManifestStore = {
     rowIdentity: string,
     update: (row: HostPlannedImportRow) => HostPlannedImportRow,
   ): Promise<HostRowPatchResult>;
+  /**
+   * Optional batched atomic update of multiple rows under one manifest version
+   * increment, avoiding N sequential IndexedDB transactions for multi-variant
+   * listing groups.
+   */
+  patchRows?(
+    manifestId: string,
+    expectedVersion: number,
+    rowIdentities: readonly string[],
+    update: (row: HostPlannedImportRow) => HostPlannedImportRow,
+  ): Promise<HostRowsPatchResult>;
   persistPayloads(manifestId: string, payloads: ReadonlyMap<string, string>): Promise<void>;
+  /**
+   * Optional atomic read-modify-write over one or more rows' `payload_json`
+   * inside a single seller-scoped transaction. Fails closed (`manifest_store_error`)
+   * when the manifest or any named row (or its payload) is missing or owned by
+   * another seller.
+   */
+  updatePayloads?(
+    manifestId: string,
+    rowIdentities: readonly string[],
+    update: (rowIdentity: string, currentJson: string) => string | null,
+  ): Promise<void>;
   getPayloadJson(manifestId: string, rowIdentity: string): Promise<string | null>;
+  /** Optional bulk payload read via `bulkGet`, keyed by `rowIdentity`. */
+  getPayloadsJson?(manifestId: string, rowIdentities: readonly string[]): Promise<Map<string, string>>;
   pruneExpired(now?: number): Promise<void>;
   /** The seller's stored imports, newest first: what a resume can offer after the dialog was closed or the page reloaded. */
   listManifests(): Promise<readonly StoredImportSummary[]>;
@@ -170,16 +200,11 @@ export class DexieManifestStore implements InventoryManifestStore {
       return null;
     }
     const storedRows = await this.database.commerce_import_rows.where('manifestId').equals(manifestId).toArray();
-    storedRows.sort((left, right) => {
-      const leftRow = JSON.parse(left.planned_json) as HostPlannedImportRow;
-      const rightRow = JSON.parse(right.planned_json) as HostPlannedImportRow;
-      return leftRow.sourceRow - rightRow.sourceRow;
-    });
     const summary = JSON.parse(header.summary_json) as HostImportManifestSummary;
     return {
       ...summary,
       manifestVersion: header.version,
-      rows: storedRows.map((row) => JSON.parse(row.planned_json) as HostPlannedImportRow),
+      rows: this.parseSortedRows(storedRows),
     };
   }
 
@@ -284,21 +309,128 @@ export class DexieManifestStore implements InventoryManifestStore {
     );
   }
 
+  /** One transaction: version CAS plus bulkGet/bulkPut across all named rows of a listing group. */
+  async patchRows(
+    manifestId: string,
+    expectedVersion: number,
+    rowIdentities: readonly string[],
+    update: (row: HostPlannedImportRow) => HostPlannedImportRow,
+  ): Promise<HostRowsPatchResult> {
+    if (rowIdentities.length === 0) {
+      throw new Error('manifest_store_error');
+    }
+    const uniqueIdentities = [...new Set(rowIdentities)];
+    return await this.database.transaction(
+      'rw',
+      this.database.commerce_import_manifests,
+      this.database.commerce_import_rows,
+      async () => {
+        const header = await this.database.commerce_import_manifests.get(manifestId);
+        if (!header || header.seller_id !== this.sellerId || header.version !== expectedVersion) {
+          throw new Error(MANIFEST_CONFLICT);
+        }
+        const records = await this.database.commerce_import_rows.bulkGet(
+          uniqueIdentities.map((rowIdentity): [string, string] => [manifestId, rowIdentity]),
+        );
+        const now = Date.now();
+        const nextRecords: CommerceImportRowModelSchema[] = [];
+        const nextRows: HostPlannedImportRow[] = [];
+        for (let index = 0; index < uniqueIdentities.length; index += 1) {
+          const rowIdentity = uniqueIdentities[index] as string;
+          const record = records[index];
+          if (!record || record.seller_id !== this.sellerId) {
+            throw new Error('manifest_store_error');
+          }
+          const prior = JSON.parse(record.planned_json) as HostPlannedImportRow;
+          const row = update(structuredClone(prior));
+          if (row.rowIdentity !== rowIdentity || row.sourceRow !== prior.sourceRow) {
+            throw new Error('manifest_store_error');
+          }
+          nextRows.push(row);
+          nextRecords.push({
+            ...record,
+            listingId: row.listingId,
+            planned_json: JSON.stringify(row),
+            checkpoint: row.checkpoint,
+            updated_at: now,
+          });
+        }
+        const manifestVersion = expectedVersion + 1;
+        await this.database.commerce_import_manifests.update(manifestId, { version: manifestVersion });
+        await this.database.commerce_import_rows.bulkPut(nextRecords);
+        const summary = JSON.parse(header.summary_json) as HostImportManifestSummary;
+        return { manifest: { ...summary, manifestVersion }, rows: nextRows };
+      },
+    );
+  }
+
   async persistPayloads(manifestId: string, payloads: ReadonlyMap<string, string>): Promise<void> {
-    await this.database.transaction('rw', this.database.commerce_import_rows, async () => {
-      const keys = [...payloads.keys()].map((rowIdentity): [string, string] => [manifestId, rowIdentity]);
-      const rows = await this.database.commerce_import_rows.bulkGet(keys);
-      const now = Date.now();
-      const next: CommerceImportRowModelSchema[] = [];
-      for (const row of rows) {
-        const payload = row ? payloads.get(row.rowIdentity) : undefined;
-        if (!row || payload === undefined) continue;
-        next.push({ ...row, payload_json: payload, updated_at: now });
-      }
-      if (next.length > 0) {
-        await this.database.commerce_import_rows.bulkPut(next);
-      }
-    });
+    if (payloads.size === 0) return;
+    await this.database.transaction(
+      'rw',
+      this.database.commerce_import_manifests,
+      this.database.commerce_import_rows,
+      async () => {
+        const header = await this.database.commerce_import_manifests.get(manifestId);
+        if (!header || header.seller_id !== this.sellerId) {
+          throw new Error('manifest_store_error');
+        }
+        const entries = [...payloads.entries()];
+        const rows = await this.database.commerce_import_rows.bulkGet(
+          entries.map(([rowIdentity]): [string, string] => [manifestId, rowIdentity]),
+        );
+        const now = Date.now();
+        const next: CommerceImportRowModelSchema[] = [];
+        for (let index = 0; index < entries.length; index += 1) {
+          const [, payload] = entries[index] as [string, string];
+          const row = rows[index];
+          if (!row || row.seller_id !== this.sellerId) continue;
+          next.push({ ...row, payload_json: payload, updated_at: now });
+        }
+        if (next.length > 0) {
+          await this.database.commerce_import_rows.bulkPut(next);
+        }
+      },
+    );
+  }
+
+  async updatePayloads(
+    manifestId: string,
+    rowIdentities: readonly string[],
+    update: (rowIdentity: string, currentJson: string) => string | null,
+  ): Promise<void> {
+    if (rowIdentities.length === 0) return;
+    const uniqueIdentities = [...new Set(rowIdentities)];
+    await this.database.transaction(
+      'rw',
+      this.database.commerce_import_manifests,
+      this.database.commerce_import_rows,
+      async () => {
+        const header = await this.database.commerce_import_manifests.get(manifestId);
+        if (!header || header.seller_id !== this.sellerId) {
+          throw new Error('manifest_store_error');
+        }
+        const rows = await this.database.commerce_import_rows.bulkGet(
+          uniqueIdentities.map((rowIdentity): [string, string] => [manifestId, rowIdentity]),
+        );
+        const now = Date.now();
+        const next: CommerceImportRowModelSchema[] = [];
+        for (let index = 0; index < uniqueIdentities.length; index += 1) {
+          const rowIdentity = uniqueIdentities[index] as string;
+          const row = rows[index];
+          if (!row || row.seller_id !== this.sellerId || row.payload_json.length === 0) {
+            throw new Error('manifest_store_error');
+          }
+          const updatedJson = update(rowIdentity, row.payload_json);
+          if (updatedJson !== null) {
+            next.push({ ...row, payload_json: updatedJson, updated_at: now });
+          }
+        }
+        if (next.length > 0) {
+          await this.database.commerce_import_rows.bulkPut(next);
+        }
+      },
+    );
   }
 
   async getPayloadJson(manifestId: string, rowIdentity: string): Promise<string | null> {
@@ -307,6 +439,21 @@ export class DexieManifestStore implements InventoryManifestStore {
       return null;
     }
     return row.payload_json;
+  }
+
+  async getPayloadsJson(manifestId: string, rowIdentities: readonly string[]): Promise<Map<string, string>> {
+    const payloads = new Map<string, string>();
+    if (rowIdentities.length === 0) return payloads;
+    const unique = [...new Set(rowIdentities)];
+    const rows = await this.database.commerce_import_rows.bulkGet(
+      unique.map((rowIdentity): [string, string] => [manifestId, rowIdentity]),
+    );
+    for (const row of rows) {
+      if (row && row.seller_id === this.sellerId && row.payload_json.length > 0) {
+        payloads.set(row.rowIdentity, row.payload_json);
+      }
+    }
+    return payloads;
   }
 
   async pruneExpired(now = Date.now()): Promise<void> {
@@ -350,22 +497,23 @@ export class DexieManifestStore implements InventoryManifestStore {
     );
   }
 
+  private parseSortedRows(storedRows: readonly CommerceImportRowModelSchema[]): HostPlannedImportRow[] {
+    return storedRows
+      .map((row) => JSON.parse(row.planned_json) as HostPlannedImportRow)
+      .sort((left, right) => left.sourceRow - right.sourceRow);
+  }
+
   private async loadInTransaction(manifestId: string): Promise<HostImportManifest | null> {
     const header = await this.database.commerce_import_manifests.get(manifestId);
     if (!header || header.seller_id !== this.sellerId) {
       return null;
     }
     const storedRows = await this.database.commerce_import_rows.where('manifestId').equals(manifestId).toArray();
-    storedRows.sort((left, right) => {
-      const leftRow = JSON.parse(left.planned_json) as HostPlannedImportRow;
-      const rightRow = JSON.parse(right.planned_json) as HostPlannedImportRow;
-      return leftRow.sourceRow - rightRow.sourceRow;
-    });
     const summary = JSON.parse(header.summary_json) as HostImportManifestSummary;
     return {
       ...summary,
       manifestVersion: header.version,
-      rows: storedRows.map((row) => JSON.parse(row.planned_json) as HostPlannedImportRow),
+      rows: this.parseSortedRows(storedRows),
     };
   }
 

@@ -2567,7 +2567,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Coba kata kunci lain atau hapus filter yang aktif.",
     "verifiedBidSummary": "Penawaran terverifikasi dengan hasil yang jelas.",
     "signedListingSummary": "Setiap iklan tetap terhubung dengan kunci Pubky.",
-    "localCatalogSummary": "Data katalog disimpan di cache browser."
+    "localCatalogSummary": "Data katalog disimpan di cache browser.",
+    "loadMoreListings": "Muat iklan lainnya",
+    "loadingMore": "Memuat lainnya…"
   },
   "MarketplaceAddressSettings": {
     "market": "Pasar",
@@ -2865,7 +2867,11 @@
     "save": "Simpan",
     "selectTitle": "Pilih {title}",
     "totalTotal": " · {total} total",
-    "setStockForTitleLabel": "Atur stok untuk {title}, {label}"
+    "setStockForTitleLabel": "Atur stok untuk {title}, {label}",
+    "showingListingsRange": "Menampilkan {start, number} sampai {end, number} dari {total, number} iklan",
+    "previous": "Sebelumnya",
+    "pageOfTotal": "Halaman {current, number} dari {total, number}",
+    "next": "Berikutnya"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventaris",
@@ -3123,7 +3129,11 @@
     "sellAnItem": "Jual barang",
     "browseTheMarket": "Jelajahi pasar",
     "editStorefront": "Edit etalase",
-    "manageShop": "Kelola toko"
+    "manageShop": "Kelola toko",
+    "noOpenListingsOnThisPage": "Tidak ada iklan aktif di halaman ini",
+    "moreListingsFromThisSellerMayBeAvailable": "Iklan lain dari penjual ini mungkin tersedia di halaman berikutnya.",
+    "loadMoreListings": "Muat iklan lainnya",
+    "loadingMore": "Memuat lainnya…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Koneksi toko",

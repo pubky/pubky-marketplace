@@ -29,6 +29,8 @@ import { MarketplaceInventoryImport } from '@/organisms/Marketplace/MarketplaceI
 import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectionNav';
 import { MarketplaceSessionRequiredCard } from '@/organisms/Marketplace/MarketplaceSessionRequiredCard';
 
+export const INVENTORY_PAGE_SIZE = 50;
+
 export function MarketplaceInventory() {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceInventory');
@@ -39,8 +41,14 @@ export function MarketplaceInventory() {
   const [target, setTarget] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
+  const [page, setPage] = useState(1);
 
   const rows = board.load.status === 'ready' ? board.load.rows : [];
+  const totalPages = Math.max(1, Math.ceil(rows.length / INVENTORY_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * INVENTORY_PAGE_SIZE;
+  const visibleRows = rows.slice(pageStart, pageStart + INVENTORY_PAGE_SIZE);
+  const pageEnd = pageStart + visibleRows.length;
 
   return (
     <MarketplaceContentLayout disableMainContentOverflow className="pb-28 lg:pb-16">
@@ -153,7 +161,7 @@ export function MarketplaceInventory() {
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((entry) => (
+                      {visibleRows.map((entry) => (
                         <Fragment key={entry.listingId}>
                           <tr className={cn('border-b border-border last:border-0', entry.variants && 'border-b-0')}>
                             <td className="p-3">
@@ -369,6 +377,43 @@ export function MarketplaceInventory() {
                     </tbody>
                   </table>
                 </SettingsSectionContent>
+                {rows.length > INVENTORY_PAGE_SIZE && (
+                  <div
+                    className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-sm text-muted-foreground"
+                    data-testid="inventory-pagination"
+                  >
+                    <Typography as="p" className="text-sm text-muted-foreground">
+                      {ui('showingListingsRange', {
+                        start: pageStart + 1,
+                        end: pageEnd,
+                        total: rows.length,
+                      })}
+                    </Typography>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="rounded-full"
+                        disabled={currentPage <= 1}
+                        onClick={() => setPage(currentPage - 1)}
+                      >
+                        {ui('previous')}
+                      </Button>
+                      <span className="px-2 text-xs font-medium text-foreground">
+                        {ui('pageOfTotal', { current: currentPage, total: totalPages })}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="rounded-full"
+                        disabled={currentPage >= totalPages}
+                        onClick={() => setPage(currentPage + 1)}
+                      >
+                        {ui('next')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}

@@ -41,6 +41,7 @@ import {
   AUCTION_HAS_BIDS_REFUSAL,
   bidsBlockingDelete,
 } from '@/libs/commerce/auction-removal';
+import { mapWithConcurrency, mapWithConcurrencySettled } from '@/libs/commerce/concurrency';
 import { decodeConnectorRecipientKey, sealConnectorAddress } from '@/libs/commerce/connector-address-envelope';
 import {
   sealDeliveryAddressForSellers,
@@ -342,6 +343,14 @@ export interface CommerceCatalogStreamFilters {
   country?: string;
   /** One seller's listings only (Nexus `seller_id`). */
   sellerId?: string;
+  /** Offset into the Nexus listing stream for incremental pagination. */
+  skip?: number;
+}
+
+export interface CommerceCatalogPageResult {
+  fetchedCount: number;
+  hasMore: boolean;
+  nextSkip: number;
 }
 
 /**
@@ -677,7 +686,9 @@ function applyInventoryProjection(
   };
 }
 
-const SELLER_REFRESH_MAX_PAGES = 100;
+export const SELLER_REFRESH_MAX_PAGES = 500;
+export const SELLER_REFRESH_HYDRATION_CONCURRENCY = 6;
+export const RECEIPT_SYNC_CONCURRENCY = 4;
 
 /**
  * The states a seller's own refresh reads from the index. The discovery stream
@@ -952,31 +963,66 @@ export class CommerceApplication {
     // Nexus keeps indexing a listing for a while after the seller deletes it.
     // Its record is gone, so it is skipped rather than failing the refresh.
     const deleted = new Set<string>();
-
-    for (const entry of entries) {
+    const toHydrate = entries.filter((entry) => {
       const local = localListingsById.get(entry.listing_id);
-      if (local && local.revision >= entry.revision) continue;
-      const record = await this.fetchListingIfFound(sellerPubky, entry.listing_id);
-      if (!record) {
-        deleted.add(entry.listing_id);
+      return !local || local.revision < entry.revision;
+    });
+
+    const settled = await mapWithConcurrencySettled(
+      toHydrate,
+      SELLER_REFRESH_HYDRATION_CONCURRENCY,
+      async (
+        entry,
+      ): Promise<{ kind: 'deleted'; listingId: string } | { kind: 'record'; record: CommerceListingRecord }> => {
+        const record = await this.fetchListingIfFound(sellerPubky, entry.listing_id);
+        if (!record) {
+          return { kind: 'deleted', listingId: entry.listing_id };
+        }
+        if (record.revision < entry.revision) {
+          throw Err.validation(
+            ValidationErrorCode.INVALID_INPUT,
+            'Canonical listing revision is older than the Nexus discovery revision.',
+            {
+              service: ErrorService.Marketplace,
+              operation: 'refreshListingsBySeller',
+              context: { canonicalRevision: record.revision, indexedRevision: entry.revision },
+            },
+          );
+        }
+        return { kind: 'record', record };
+      },
+    );
+
+    const failedIds = new Set<string>();
+    for (let index = 0; index < settled.length; index += 1) {
+      const result = settled[index]!;
+      const entry = toHydrate[index]!;
+      if (result.status === 'rejected') {
+        const reason = result.reason;
+        if (
+          isAppError(reason) &&
+          reason.operation === 'refreshListingsBySeller' &&
+          reason.code === ValidationErrorCode.INVALID_INPUT
+        ) {
+          throw reason;
+        }
+        failedIds.add(entry.listing_id);
+        Logger.warn('Failed to hydrate a seller listing during refresh; keeping other listings', {
+          sellerPubky,
+          listingId: entry.listing_id,
+          error: reason,
+        });
         continue;
       }
-      if (record.revision < entry.revision) {
-        throw Err.validation(
-          ValidationErrorCode.INVALID_INPUT,
-          'Canonical listing revision is older than the Nexus discovery revision.',
-          {
-            service: ErrorService.Marketplace,
-            operation: 'refreshListingsBySeller',
-            context: { canonicalRevision: record.revision, indexedRevision: entry.revision },
-          },
-        );
+      if (result.value.kind === 'deleted') {
+        deleted.add(result.value.listingId);
+      } else {
+        recordsToCommit.push(result.value.record);
       }
-      recordsToCommit.push(record);
     }
 
     await LocalCommerceService.commitSellerCatalogRefresh(
-      entries.filter((entry) => !deleted.has(entry.listing_id)),
+      entries.filter((entry) => !deleted.has(entry.listing_id) && !failedIds.has(entry.listing_id)),
       recordsToCommit,
       { sellerPubky, deletedListingIds: deleted },
     );
@@ -3088,52 +3134,71 @@ export class CommerceApplication {
     let moved = 0;
     let incomplete = false;
     let processed = 0;
-    for (const url of urls) {
+    let index = 0;
+
+    type ItemOutcome = 'skipped' | 'moved' | 'incomplete' | 'stale' | 'needs_reauth' | 'revoked';
+
+    while (index < urls.length && moved < remaining) {
       if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-      if (moved === remaining) break;
-      processed += 1;
-      if (!sellerSide && this.plaintextSellerReceiptUrls.has(url)) continue;
-      const receiptId = url.slice(url.lastIndexOf('/') + 1);
-      try {
-        const sealedUrl = privEntryUrl(keyring, 'order_receipt', receiptId);
-        const legacy = CommerceRecordNormalizer.orderReceiptRecord(
-          await CommerceHomeserverService.fetchJson(url, PRIV_V1_LOG_PATH),
-        );
-        if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-        if (legacy.receiptId !== receiptId || legacy.ownerPubky !== ownerPubky) {
-          incomplete = true;
-          continue;
+      const chunkSize = Math.min(RECEIPT_SYNC_CONCURRENCY, remaining - moved, urls.length - index);
+      const chunk = urls.slice(index, index + chunkSize);
+      index += chunk.length;
+
+      const outcomes = await mapWithConcurrency(chunk, RECEIPT_SYNC_CONCURRENCY, async (url): Promise<ItemOutcome> => {
+        if (this.sessionCacheGeneration !== generation) return 'stale';
+        if (!sellerSide && this.plaintextSellerReceiptUrls.has(url)) return 'skipped';
+        const receiptId = url.slice(url.lastIndexOf('/') + 1);
+        try {
+          const sealedUrl = privEntryUrl(keyring, 'order_receipt', receiptId);
+          const legacy = CommerceRecordNormalizer.orderReceiptRecord(
+            await CommerceHomeserverService.fetchJson(url, PRIV_V1_LOG_PATH),
+          );
+          if (this.sessionCacheGeneration !== generation) return 'stale';
+          if (legacy.receiptId !== receiptId || legacy.ownerPubky !== ownerPubky) {
+            return 'incomplete';
+          }
+          if (!sellerSide && legacy.role === 'seller') {
+            if (this.sessionCacheGeneration !== generation) return 'stale';
+            this.plaintextSellerReceiptUrls.add(url);
+            return 'skipped';
+          }
+          const sealed = await CommercePrivStoreService.read(keyring, 'order_receipt', receiptId);
+          if (this.sessionCacheGeneration !== generation) return 'stale';
+          if (sealed === null) {
+            await CommercePrivStoreService.write(keyring, 'order_receipt', receiptId, { ...legacy });
+            if (this.sessionCacheGeneration !== generation) return 'stale';
+          } else if (!this.isSameReceipt(sealed, legacy)) {
+            Logger.warn('A sealed order receipt differs from its plaintext copy; both are kept');
+            return 'incomplete';
+          }
+          assertPrivKeyringLive(keyring);
+          await CommerceHomeserverService.delete(url, PRIV_V1_LOG_PATH);
+          if (this.sessionCacheGeneration !== generation) return 'stale';
+          if (this.verifiedSealedReceipt(sealed ?? legacy, ownerPubky, receiptId) !== null) {
+            this.publishedReceiptUrls.add(sealedUrl);
+          }
+          return 'moved';
+        } catch (error) {
+          if (this.sessionCacheGeneration !== generation) return 'stale';
+          if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
+          if (isPrivKeyringRevoked(error)) return 'revoked';
+          Logger.warn(
+            'Moving a plaintext order receipt failed; it retries on the next orders load',
+            privErrorSummary(error),
+          );
+          return 'incomplete';
         }
-        if (!sellerSide && legacy.role === 'seller') {
-          if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-          this.plaintextSellerReceiptUrls.add(url);
-          continue;
-        }
-        moved += 1;
-        const sealed = await CommercePrivStoreService.read(keyring, 'order_receipt', receiptId);
-        if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-        if (sealed === null) {
-          await CommercePrivStoreService.write(keyring, 'order_receipt', receiptId, { ...legacy });
-          if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-        } else if (!this.isSameReceipt(sealed, legacy)) {
-          Logger.warn('A sealed order receipt differs from its plaintext copy; both are kept');
-          incomplete = true;
-          continue;
-        }
-        assertPrivKeyringLive(keyring);
-        await CommerceHomeserverService.delete(url, PRIV_V1_LOG_PATH);
-        if (this.sessionCacheGeneration !== generation) return { moved, processed, incomplete: true };
-        if (this.verifiedSealedReceipt(sealed ?? legacy, ownerPubky, receiptId) !== null) {
-          this.publishedReceiptUrls.add(sealedUrl);
-        }
-      } catch (error) {
-        if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
-        if (isPrivKeyringRevoked(error)) return 'revoked';
-        Logger.warn(
-          'Moving a plaintext order receipt failed; it retries on the next orders load',
-          privErrorSummary(error),
-        );
-        incomplete = true;
+      });
+
+      processed += chunk.length;
+      if (this.sessionCacheGeneration !== generation || outcomes.includes('stale')) {
+        return { moved, processed, incomplete: true };
+      }
+      if (outcomes.includes('needs_reauth')) return 'needs_reauth';
+      if (outcomes.includes('revoked')) return 'revoked';
+      for (const outcome of outcomes) {
+        if (outcome === 'moved') moved += 1;
+        else if (outcome === 'incomplete') incomplete = true;
       }
     }
     return { moved, processed, incomplete };
@@ -3247,33 +3312,51 @@ export class CommerceApplication {
       throw error;
     }
 
+    const pendingOrders: MarketplaceOrder[] = [];
+    const seenReceiptIds = new Set<string>();
     for (const order of eligible) {
-      if (this.sessionCacheGeneration !== generation) return 'unavailable';
       const receiptId = order.receiptId as string;
       const url = entryUrls.get(receiptId) as string;
-      if (this.publishedReceiptUrls.has(url)) continue;
+      if (this.publishedReceiptUrls.has(url) || seenReceiptIds.has(receiptId)) continue;
+      seenReceiptIds.add(receiptId);
+      pendingOrders.push(order);
+    }
+
+    let earlyExit: 'needs_reauth' | 'unavailable' | null = null;
+    await mapWithConcurrency(pendingOrders, RECEIPT_SYNC_CONCURRENCY, async (order) => {
+      if (this.sessionCacheGeneration !== generation || earlyExit !== null) return;
+      const receiptId = order.receiptId as string;
+      const url = entryUrls.get(receiptId) as string;
+      if (this.publishedReceiptUrls.has(url)) return;
       try {
         let sealed: unknown;
         try {
           sealed = await CommercePrivStoreService.read(keyring, 'order_receipt', receiptId);
         } catch (error) {
-          if (this.sessionCacheGeneration !== generation) return 'unavailable';
-          if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
+          if (this.sessionCacheGeneration !== generation) return;
+          if (this.isPrivateAccessDenied(error)) {
+            earlyExit = 'needs_reauth';
+            return;
+          }
           throw error;
         }
-        if (this.sessionCacheGeneration !== generation) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation || earlyExit !== null) return;
         if (sealed !== null) {
           if (this.verifiedSealedReceipt(sealed, ownerPubky, receiptId) !== null) {
+            if (this.sessionCacheGeneration !== generation) return;
             this.publishedReceiptUrls.add(url);
           } else {
             Logger.warn('A sealed order receipt opens but does not verify; it is kept and not overwritten');
           }
-          continue;
+          return;
         }
 
         const attestation = await MarketplaceGatewayService.getReceiptAttestation(ownerPubky, receiptId);
-        if (this.sessionCacheGeneration !== generation) return 'unavailable';
-        if (attestation === null) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation || earlyExit !== null) return;
+        if (attestation === null) {
+          earlyExit ??= 'unavailable';
+          return;
+        }
 
         // Drop orders additionally carry a `pubky-drop-edition+v1` proof
         // ("edition N of M") in the same portable document (ADR 0026). Its
@@ -3282,7 +3365,7 @@ export class CommerceApplication {
           typeof order.dropAggregateId === 'string'
             ? await MarketplaceGatewayService.getEditionAttestation(ownerPubky, receiptId)
             : null;
-        if (this.sessionCacheGeneration !== generation) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation || earlyExit !== null) return;
 
         const { claims } = attestation;
         const wireBody = {
@@ -3320,7 +3403,7 @@ export class CommerceApplication {
             : {}),
         };
         const { buildOrderReceipt } = await import('pubky-market-specs');
-        if (this.sessionCacheGeneration !== generation) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation || earlyExit !== null) return;
         const provisional = buildOrderReceipt(ownerPubky, wireBody);
         const provisionalRecord = CommerceRecordNormalizer.orderReceiptRecord(provisional.order_receipt.toJson());
         const verifiedClaims = verifyOrderReceiptClaims({ ...provisionalRecord });
@@ -3376,28 +3459,36 @@ export class CommerceApplication {
         if (verifiedClaims.v === 2) record.settlementTotal = verifiedClaims.settlementTotal;
         if (verifyOwnOrderReceipt({ ...record }) === null) {
           Logger.warn('Refusing to publish an order receipt whose attestation does not verify');
-          continue;
+          return;
         }
         if (record.editionAttestation !== undefined && verifyOwnDropEdition({ ...record }) === null) {
           Logger.warn('Refusing to publish an order receipt whose edition attestation does not verify');
-          continue;
+          return;
         }
         try {
           await CommercePrivStoreService.write(keyring, 'order_receipt', receiptId, { ...record });
         } catch (error) {
-          if (this.sessionCacheGeneration !== generation) return 'unavailable';
-          if (this.isPrivateAccessDenied(error)) return 'needs_reauth';
+          if (this.sessionCacheGeneration !== generation) return;
+          if (this.isPrivateAccessDenied(error)) {
+            earlyExit = 'needs_reauth';
+            return;
+          }
           throw error;
         }
-        if (this.sessionCacheGeneration !== generation) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation) return;
         this.publishedReceiptUrls.add(url);
       } catch (error) {
-        if (isPrivKeyringRevoked(error)) return 'unavailable';
+        if (this.sessionCacheGeneration !== generation) return;
+        if (isPrivKeyringRevoked(error)) {
+          earlyExit ??= 'unavailable';
+          return;
+        }
         Logger.warn('Order receipt publication failed; it will retry on the next orders load', privErrorSummary(error));
       }
-    }
+    });
 
     if (this.sessionCacheGeneration !== generation) return 'unavailable';
+    if (earlyExit !== null) return earlyExit;
     // A receipt that failed mid-flight (logged above), or a plaintext receipt
     // still waiting to move, retries on the next orders-surface load; report
     // that honestly instead of claiming done.
@@ -3712,12 +3803,20 @@ export class CommerceApplication {
    * seller cannot block the rest of the catalog (cards fall back to the
    * seller's pubky until the shop record is reachable).
    */
-  static async fetchCatalogListings(filters: CommerceCatalogStreamFilters = {}): Promise<void> {
-    if (getCommerceAdapterMode() === 'sandbox') return;
+  private static normalizeCatalogSkip(skip?: number): number {
+    return typeof skip === 'number' && Number.isSafeInteger(skip) && skip >= 0 ? skip : 0;
+  }
+
+  static async fetchCatalogListingsPage(
+    filters: CommerceCatalogStreamFilters = {},
+  ): Promise<CommerceCatalogPageResult> {
+    const skip = this.normalizeCatalogSkip(filters.skip);
+    if (getCommerceAdapterMode() === 'sandbox') return { fetchedCount: 0, hasMore: false, nextSkip: skip };
 
     const payload = await NexusMarketplaceService.fetchListingStream({
       state: 'active',
       limit: NEXUS_LISTINGS_PER_PAGE,
+      ...(skip > 0 ? { skip } : {}),
       ...(filters.saleFormat ? { sale_format: filters.saleFormat } : {}),
       ...(filters.condition ? { condition: filters.condition } : {}),
       ...(filters.endingSoonest ? { sorting: 'ends_at' as const, order: 'ascending' as const } : {}),
@@ -3727,6 +3826,18 @@ export class CommerceApplication {
     const entries = CommerceRecordNormalizer.nexusListingStream(payload);
     await LocalCommerceService.bulkUpsertCatalogEntries(entries);
     await this.hydrateDiscoveredShops([...new Set(entries.map(({ seller_id }) => seller_id))]);
+    const pageLength = Array.isArray(payload) ? payload.length : entries.length;
+    const rawNextSkip = skip + pageLength;
+    const nextSkipSafe = Number.isSafeInteger(rawNextSkip) && rawNextSkip > skip;
+    return {
+      fetchedCount: entries.length,
+      hasMore: pageLength >= NEXUS_LISTINGS_PER_PAGE && nextSkipSafe,
+      nextSkip: nextSkipSafe ? rawNextSkip : skip,
+    };
+  }
+
+  static async fetchCatalogListings(filters: CommerceCatalogStreamFilters = {}): Promise<void> {
+    await this.fetchCatalogListingsPage(filters);
   }
 
   /**
@@ -3770,6 +3881,35 @@ export class CommerceApplication {
    * locally, so (as with {@link fetchCatalogListings}) sandbox mode never
    * reads from Nexus.
    */
+  static async fetchSellerCatalogListingsPage(
+    sellerPubky: string,
+    options: { skip?: number; strictIdentity?: boolean } = {},
+  ): Promise<CommerceCatalogPageResult> {
+    const skip = this.normalizeCatalogSkip(options.skip);
+    if (getCommerceAdapterMode() === 'sandbox') return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+
+    const payload = await NexusMarketplaceService.fetchListingStream({
+      seller_id: sellerPubky,
+      state: 'active',
+      limit: NEXUS_LISTINGS_PER_PAGE,
+      ...(skip > 0 ? { skip } : {}),
+    });
+    if (!Array.isArray(payload)) {
+      if (options.strictIdentity) throw this.invalidSellerCatalogIdentity();
+      return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+    }
+    this.validateSellerCatalogPage(payload, sellerPubky, options.strictIdentity);
+    const entries = CommerceRecordNormalizer.nexusListingStream(payload);
+    await LocalCommerceService.bulkUpsertCatalogEntries(entries);
+    const rawNextSkip = skip + payload.length;
+    const nextSkipSafe = Number.isSafeInteger(rawNextSkip) && rawNextSkip > skip;
+    return {
+      fetchedCount: entries.length,
+      hasMore: payload.length >= NEXUS_LISTINGS_PER_PAGE && nextSkipSafe,
+      nextSkip: nextSkipSafe ? rawNextSkip : skip,
+    };
+  }
+
   static async fetchSellerCatalogListings(
     sellerPubky: string,
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
@@ -3786,7 +3926,12 @@ export class CommerceApplication {
   ): Promise<ReturnType<typeof CommerceRecordNormalizer.nexusListingStream>[number][]> {
     const pages: NexusListingDetails[][] = [];
     const maxPages = options.paginate ? SELLER_REFRESH_MAX_PAGES : 1;
+    // Allow one shifted page of duplicates under offset pagination (e.g. a batch of new
+    // listings published between page 0 and page 1) before terminating a looping stream.
+    const MAX_CONSECUTIVE_ZERO_NEW_PAGES = 2;
     for (const state of options.states ?? (['active'] as const)) {
+      const seenIdsInState = new Set<string>();
+      let consecutiveZeroNewPages = 0;
       for (let page = 0; page < maxPages; page += 1) {
         const payload = await NexusMarketplaceService.fetchListingStream({
           seller_id: sellerPubky,
@@ -3799,18 +3944,34 @@ export class CommerceApplication {
           break;
         }
         this.validateSellerCatalogPage(payload, sellerPubky, options.strictIdentity);
+        let newIds = 0;
+        for (const item of payload) {
+          if (item && typeof item === 'object' && typeof item.id === 'string' && !seenIdsInState.has(item.id)) {
+            seenIdsInState.add(item.id);
+            newIds += 1;
+          }
+        }
+        if (page > 0 && newIds === 0) {
+          consecutiveZeroNewPages += 1;
+          if (consecutiveZeroNewPages >= MAX_CONSECUTIVE_ZERO_NEW_PAGES) {
+            Logger.warn('Seller catalog pagination stopped after repeated pages with no new listings', {
+              sellerPubky,
+              state,
+              page,
+            });
+            break;
+          }
+        } else {
+          consecutiveZeroNewPages = 0;
+        }
         pages.push(payload);
         if (!options.paginate || payload.length < NEXUS_LISTINGS_PER_PAGE) break;
         if (page === maxPages - 1) {
-          throw Err.validation(
-            ValidationErrorCode.INVALID_INPUT,
-            'Seller catalog refresh exceeded its bounded page limit.',
-            {
-              service: ErrorService.Nexus,
-              operation: 'fetchSellerCatalogListings',
-              context: { maxPages, state },
-            },
-          );
+          Logger.warn('Seller catalog refresh reached safety page limit; committing collected pages', {
+            sellerPubky,
+            state,
+            maxPages,
+          });
         }
       }
     }

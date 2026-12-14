@@ -2567,7 +2567,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Prueba otra búsqueda o borra los filtros activos.",
     "verifiedBidSummary": "Pujas verificadas y resultados claros.",
     "signedListingSummary": "Cada anuncio sigue vinculado a una clave Pubky.",
-    "localCatalogSummary": "El navegador guarda una copia del catálogo."
+    "localCatalogSummary": "El navegador guarda una copia del catálogo.",
+    "loadMoreListings": "Cargar más anuncios",
+    "loadingMore": "Cargando más…"
   },
   "MarketplaceAddressSettings": {
     "market": "Mercado",
@@ -2865,7 +2867,11 @@
     "save": "Guardar",
     "selectTitle": "Seleccionar {title}",
     "totalTotal": " · {total} en total",
-    "setStockForTitleLabel": "Establecer las existencias de {title}, {label}"
+    "setStockForTitleLabel": "Establecer las existencias de {title}, {label}",
+    "showingListingsRange": "Mostrando del {start, number} al {end, number} de {total, number} {total, plural, one {anuncio} other {anuncios}}",
+    "previous": "Anterior",
+    "pageOfTotal": "Página {current, number} de {total, number}",
+    "next": "Siguiente"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventario",
@@ -3123,7 +3129,11 @@
     "sellAnItem": "Vender un artículo",
     "browseTheMarket": "Explorar el mercado",
     "editStorefront": "Editar la tienda",
-    "manageShop": "Gestionar la tienda"
+    "manageShop": "Gestionar la tienda",
+    "noOpenListingsOnThisPage": "No hay anuncios abiertos en esta página",
+    "moreListingsFromThisSellerMayBeAvailable": "Puede haber más anuncios de este vendedor en la página siguiente.",
+    "loadMoreListings": "Cargar más anuncios",
+    "loadingMore": "Cargando más…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Conexiones de tienda",

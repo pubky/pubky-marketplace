@@ -42,6 +42,9 @@ const navCounts = vi.hoisted(() => ({ cart: 0, activity: 0 }));
 const catalogState = vi.hoisted(() => ({
   listings: [] as Array<{ id: string; title: string }>,
   isLoading: false,
+  hasMore: false,
+  isLoadingMore: false,
+  loadMore: vi.fn(async () => undefined),
   adapterMode: 'sandbox' as 'sandbox' | 'transaction-service' | 'locks-paykit' | 'unavailable',
   paymentFilter: { method: null, status: 'off', sellers: null } as {
     method: 'bitcoin' | 'usdt' | 'paypal' | null;
@@ -108,6 +111,9 @@ vi.mock('@/hooks/useMarketplaceCatalog/useMarketplaceCatalog', () => ({
     facetPool: catalogState.isLoading && initialListings.length > 0 ? initialListings : catalogState.listings,
     shopsBySeller: new Map(initialShops.map((shop) => [shop.ownerPubky, shop])),
     isLoading: catalogState.isLoading,
+    hasMore: catalogState.hasMore,
+    isLoadingMore: catalogState.isLoadingMore,
+    loadMore: catalogState.loadMore,
     adapterMode: catalogState.adapterMode,
     paymentFilter: catalogState.paymentFilter,
   }),
@@ -199,6 +205,9 @@ describe('Marketplace', () => {
     navCounts.activity = 0;
     catalogState.listings = [];
     catalogState.isLoading = false;
+    catalogState.hasMore = false;
+    catalogState.isLoadingMore = false;
+    catalogState.loadMore.mockClear();
     catalogState.adapterMode = 'sandbox';
     catalogState.paymentFilter = { method: null, status: 'off', sellers: null };
     catalogState.paymentOptions = [];
@@ -514,5 +523,40 @@ describe('Marketplace', () => {
     expect(screen.getByRole('heading', { name: 'Payment filter unavailable' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent("We can't check which sellers accept USDT right now.");
     expect(screen.queryByRole('heading', { name: 'No listings match' })).not.toBeInTheDocument();
+  });
+
+  it('shows Load more listings when hasMore is true and triggers catalog.loadMore on click', async () => {
+    const user = userEvent.setup();
+    catalogState.adapterMode = 'transaction-service';
+    catalogState.listings = asOpaque<typeof catalogState.listings>([
+      {
+        id: 'seller:item-1',
+        sellerId: 'y'.repeat(52),
+        listingId: 'item-1',
+        state: 'active' as const,
+        title: 'Item 1',
+        description: 'A listing.',
+        categoryId: 'fashion-shoes-boots',
+        condition: 'good' as const,
+        tags: [],
+        saleFormat: 'fixed_price' as const,
+        price: { amountMinor: 12_500, currency: 'USD', exponent: 2 },
+        auction: null,
+        attributes: null,
+        location: { countryCode: 'US', region: 'NY' },
+        mediaUrls: [],
+        listingReputation: null,
+        revision: 1,
+        updatedAt: Date.parse('2026-09-25T00:00:00.000Z'),
+      },
+    ]);
+    catalogState.hasMore = true;
+
+    render(<Marketplace />);
+
+    const loadMoreButton = screen.getByTestId('catalog-load-more');
+    expect(loadMoreButton).toHaveTextContent('Load more listings');
+    await user.click(loadMoreButton);
+    expect(catalogState.loadMore).toHaveBeenCalledTimes(1);
   });
 });

@@ -21,13 +21,20 @@ const mockGetAllListings = vi.fn();
 const mockGetAllCatalogEntries = vi.fn();
 const mockGetAllShops = vi.fn();
 const mockFetchCatalogListings = vi.fn();
+const mockFetchCatalogListingsPage = vi.fn();
 const mockFetchPaymentMethodCatalog = vi.fn();
+let enablePageApi = false;
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
     getAllListings: () => mockGetAllListings(),
     getAllCatalogEntries: () => mockGetAllCatalogEntries(),
     getAllShops: () => mockGetAllShops(),
     fetchCatalogListings: (filters: unknown) => mockFetchCatalogListings(filters),
+    get fetchCatalogListingsPage() {
+      return enablePageApi
+        ? (filters: unknown, options?: unknown) => mockFetchCatalogListingsPage(filters, options)
+        : undefined;
+    },
     fetchPaymentMethodCatalog: (method: unknown, filters: unknown) => mockFetchPaymentMethodCatalog(method, filters),
   },
 }));
@@ -60,12 +67,14 @@ const readyWrapper = ({ children }: { children: ReactNode }) => (
 describe('useMarketplaceCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enablePageApi = false;
     useCommerceStore.getState().reset();
     mockGetCommerceAdapterMode.mockReturnValue('unavailable');
     mockGetAllListings.mockReturnValue([]);
     mockGetAllCatalogEntries.mockReturnValue([]);
     mockGetAllShops.mockReturnValue([]);
     mockFetchCatalogListings.mockResolvedValue(undefined);
+    mockFetchCatalogListingsPage.mockResolvedValue({ fetchedCount: 0, hasMore: false, nextSkip: 0 });
     mockFetchPaymentMethodCatalog.mockResolvedValue([]);
   });
 
@@ -240,6 +249,56 @@ describe('useMarketplaceCatalog', () => {
         countryCode: null,
       }),
     );
+  });
+
+  it('loads subsequent pages via loadMore and resets pagination when filters change', async () => {
+    enablePageApi = true;
+    mockFetchCatalogListingsPage
+      .mockResolvedValueOnce({ fetchedCount: 30, hasMore: true, nextSkip: 30 })
+      .mockResolvedValueOnce({ fetchedCount: 12, hasMore: false, nextSkip: 42 })
+      .mockResolvedValueOnce({ fetchedCount: 5, hasMore: false, nextSkip: 5 });
+
+    const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(mockFetchCatalogListingsPage).toHaveBeenCalledWith(
+      { saleFormat: 'all', conditions: [], sort: 'newest', countryCode: null },
+      undefined,
+    );
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    expect(mockFetchCatalogListingsPage).toHaveBeenLastCalledWith(
+      { saleFormat: 'all', conditions: [], sort: 'newest', countryCode: null },
+      { skip: 30 },
+    );
+    expect(result.current.hasMore).toBe(false);
+
+    act(() => useCommerceStore.getState().setSaleFormat('auction'));
+    await waitFor(() => expect(mockFetchCatalogListingsPage).toHaveBeenCalledTimes(3));
+    expect(mockFetchCatalogListingsPage).toHaveBeenLastCalledWith(
+      { saleFormat: 'auction', conditions: [], sort: 'newest', countryCode: null },
+      undefined,
+    );
+  });
+
+  it('derives facetPool from countryFacetPool without calling filterMarketplaceCatalog twice per render', async () => {
+    const utils = await import('./useMarketplaceCatalog.utils');
+    const filterSpy = vi.spyOn(utils, 'filterMarketplaceCatalog');
+    const usEntry = createCommerceCatalogEntryFixture({ id: 'a:us', listing_id: 'us', country_code: 'US' });
+    const ptEntry = createCommerceCatalogEntryFixture({ id: 'a:pt', listing_id: 'pt', country_code: 'PT' });
+    mockGetAllCatalogEntries.mockReturnValue([usEntry, ptEntry]);
+    useCommerceStore.getState().setCountryCode('PT');
+    filterSpy.mockClear();
+
+    const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
+
+    expect(result.current.countryFacetPool).toHaveLength(2);
+    expect(result.current.facetPool.map((item) => item.listingId)).toEqual(['pt']);
+    expect(filterSpy).toHaveBeenCalledTimes(1);
+    filterSpy.mockRestore();
   });
 });
 

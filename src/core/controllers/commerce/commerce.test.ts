@@ -246,6 +246,30 @@ describe('CommerceController', () => {
     await expect(CommerceController.commitCreateMedia('image_02', new Uint8Array())).rejects.toMatchObject({
       code: 'INVALID_INPUT',
     });
+
+    // Account switch fencing: refusing to write Seller A's media bytes under signed-in Seller B.
+    const otherOwner = 'b'.repeat(52);
+    upload.mockClear();
+    await expect(
+      CommerceController.commitCreateMedia('image_03', bytes, { expectedOwner: otherOwner }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    expect(upload).not.toHaveBeenCalled();
+
+    // Matching expectedOwner succeeds.
+    await CommerceController.commitCreateMedia('image_04', bytes, { expectedOwner: COMMERCE_FIXTURE_SELLER });
+    expect(upload).toHaveBeenCalledWith(COMMERCE_FIXTURE_SELLER, 'image_04', bytes);
+
+    // Import photo journaling and image attachment enforce the same current-user ownership fence.
+    await expect(
+      CommerceController.journalInventoryImportPhoto(otherOwner, 'manifest_1', 'row-0', 'https://a.example.com/1.png', {
+        id: 'm1',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(CommerceController.attachInventoryImportImages(otherOwner, 'manifest_1', [])).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
   });
 
   it('validates and scopes local listing draft autosave data', async () => {

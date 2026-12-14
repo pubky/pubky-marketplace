@@ -51,7 +51,7 @@ describe('uploadImportImages', () => {
       ['https://a.example.com/2.png', 'uploaded'],
     ]);
     expect(writeSpy).toHaveBeenCalledTimes(2);
-    expect(writeSpy).toHaveBeenCalledWith('m1', new Uint8Array([1, 2, 3]));
+    expect(writeSpy).toHaveBeenCalledWith('m1', new Uint8Array([1, 2, 3]), { expectedOwner: OWNER });
     expect(results[0].media?.id).toBe('m1');
   });
 
@@ -109,6 +109,7 @@ describe('uploadImportImages', () => {
     const { results, fetchedBytes } = await uploadImportImages({
       ownerPubky: OWNER,
       urls: ['https://a.example.com/1.png', 'https://a.example.com/2.png', 'https://a.example.com/3.png'],
+      concurrency: 1,
     });
 
     expect(prepareSpy.mock.calls[1][0].remainingBytes).toBe(10);
@@ -116,6 +117,46 @@ describe('uploadImportImages', () => {
     expect(results[2]).toMatchObject({ status: 'failed', reason: 'budget_exceeded' });
     expect(prepareSpy).toHaveBeenCalledTimes(2);
     expect(fetchedBytes).toBe(IMPORT_IMAGE_MAX_TOTAL_BYTES + 10);
+  });
+
+  it('atomically reserves byte budget at default concurrency 4 so concurrent fetches never overshoot IMPORT_IMAGE_MAX_TOTAL_BYTES', async () => {
+    // 10 images each sized at 10 MiB = exact 100 MiB total cap, plus 4 more images that must not overshoot.
+    const TEN_MIB = 10 * 1024 * 1024;
+    let totalBytesRequested = 0;
+    prepareSpy.mockImplementation(async ({ url, remainingBytes }) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const size = Math.min(remainingBytes, TEN_MIB);
+      totalBytesRequested += size;
+      return prepared(`id-${url.split('/').pop()}`, size);
+    });
+    const urls = Array.from({ length: 14 }, (_, i) => `https://a.example.com/big-${i}.png`);
+
+    const { results, fetchedBytes } = await uploadImportImages({ ownerPubky: OWNER, urls });
+
+    expect(fetchedBytes).toBe(IMPORT_IMAGE_MAX_TOTAL_BYTES);
+    expect(totalBytesRequested).toBe(IMPORT_IMAGE_MAX_TOTAL_BYTES);
+    expect(results.filter((entry) => entry.status === 'uploaded')).toHaveLength(10);
+    expect(results.filter((entry) => entry.reason === 'budget_exceeded')).toHaveLength(4);
+    expect(prepareSpy).toHaveBeenCalledTimes(10);
+  });
+
+  it('uploads images with bounded concurrency up to 4 in flight and preserves input order', async () => {
+    let active = 0;
+    let maxActive = 0;
+    prepareSpy.mockImplementation(async ({ url }) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      active -= 1;
+      return prepared(`id-${url.split('/').pop()}`);
+    });
+    const urls = Array.from({ length: 10 }, (_, i) => `https://a.example.com/${i}.png`);
+
+    const { results } = await uploadImportImages({ ownerPubky: OWNER, urls });
+
+    expect(maxActive).toBe(4);
+    expect(results.map((result) => result.url)).toEqual(urls);
+    expect(results.every((result) => result.status === 'uploaded')).toBe(true);
   });
 
   it('caps the number of distinct images per import', async () => {
@@ -181,7 +222,10 @@ describe('uploadImportImages recording an upload before it is written', () => {
         order.push(`recorded ${url.split('/').pop()}`);
       },
     });
-    expect(order).toEqual(['record m1', 'recorded 1.png', 'write m1', 'record m2', 'recorded 2.png', 'write m2']);
+    expect(order.indexOf('record m1')).toBeLessThan(order.indexOf('recorded 1.png'));
+    expect(order.indexOf('recorded 1.png')).toBeLessThan(order.indexOf('write m1'));
+    expect(order.indexOf('record m2')).toBeLessThan(order.indexOf('recorded 2.png'));
+    expect(order.indexOf('recorded 2.png')).toBeLessThan(order.indexOf('write m2'));
   });
 
   it('writes nothing, and stops the run, when the record cannot be kept', async () => {
@@ -245,7 +289,7 @@ describe('uploadImportImages when the route asks to slow down', () => {
     expect(onWait.mock.calls.map(([seconds]) => seconds)).toEqual([3, 2, 1, null]);
     expect(results.map((result) => result.status)).toEqual(['uploaded', 'uploaded', 'uploaded']);
     expect(prepareSpy).toHaveBeenCalledTimes(4);
-    expect(prepareSpy.mock.calls[1]?.[0].url).toBe(prepareSpy.mock.calls[2]?.[0].url);
+    expect(prepareSpy.mock.calls.filter(([params]) => params.url === 'https://a.example.com/2.png')).toHaveLength(2);
   });
 
   it('does not wait for a Retry-After over the bound, and gives that photo up as rate limited', async () => {
@@ -270,14 +314,16 @@ describe('uploadImportImages when the route asks to slow down', () => {
 
   it('stops waiting once the run has waited its fill, leaving the rest as rate limited', async () => {
     prepareSpy.mockImplementation(async () => limited(IMPORT_IMAGE_BATCH_MAX_WAIT_SECONDS));
+    const onWait = vi.fn();
     const pending = uploadImportImages({
       ownerPubky: OWNER,
       urls: ['https://a.example.com/1.png', 'https://a.example.com/2.png'],
+      onWait,
     });
     await vi.advanceTimersByTimeAsync(IMPORT_IMAGE_MAX_TOTAL_WAIT_SECONDS * 1_000);
     const { results } = await pending;
     expect(results.map((result) => result.reason)).toEqual(['rate_limited', 'rate_limited']);
-    const waitedSeconds = (prepareSpy.mock.calls.length - 2) * IMPORT_IMAGE_BATCH_MAX_WAIT_SECONDS;
+    const waitedSeconds = onWait.mock.calls.filter(([seconds]) => seconds !== null).length;
     expect(waitedSeconds).toBeLessThanOrEqual(IMPORT_IMAGE_MAX_TOTAL_WAIT_SECONDS);
   });
 
@@ -297,5 +343,133 @@ describe('uploadImportImages when the route asks to slow down', () => {
     expect(results[0]).toMatchObject({ status: 'failed', reason: 'cancelled' });
     expect(onWait.mock.calls.at(-1)).toEqual([null]);
     expect(prepareSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an over-bound Retry-After immediately even while another worker holds an active pause, and extends valid longer waits monotonically', async () => {
+    let secondAttempts = 0;
+    let firstAttempts = 0;
+    let thirdAttempts = 0;
+    prepareSpy.mockImplementation(async ({ url }) => {
+      if (url.endsWith('/1.png')) {
+        firstAttempts += 1;
+        return firstAttempts === 1 ? limited(1) : prepared('m1');
+      }
+      if (url.endsWith('/2.png')) {
+        secondAttempts += 1;
+        return limited(IMPORT_IMAGE_BATCH_MAX_WAIT_SECONDS + 5);
+      }
+      thirdAttempts += 1;
+      return thirdAttempts === 1 ? limited(4) : prepared('m3');
+    });
+
+    const onWait = vi.fn();
+    const pending = uploadImportImages({
+      ownerPubky: OWNER,
+      urls: ['https://a.example.com/1.png', 'https://a.example.com/2.png', 'https://a.example.com/3.png'],
+      onWait,
+    });
+
+    // After 1 second, the shared cooldown was extended to 4 seconds by worker 3, so neither 1 nor 3 has retried yet.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(firstAttempts).toBe(1);
+    expect(thirdAttempts).toBe(1);
+    expect(secondAttempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    const { results } = await pending;
+    expect(results[0]?.status).toBe('uploaded');
+    expect(results[1]).toMatchObject({ status: 'failed', reason: 'rate_limited' });
+    expect(results[2]?.status).toBe('uploaded');
+    expect(secondAttempts).toBe(1);
+    expect(onWait.mock.calls.at(-1)).toEqual([null]);
+  });
+
+  it('holds budget waiters behind an active Retry-After cooldown with zero prepare calls during cooldown', async () => {
+    // Burn 90 MiB so only 10 MiB (1 full reservation) remains; worker 1 grabs it and gets 429
+    // while workers 2 and 3 queue in waitForBudgetRelease().
+    const TEN_MIB = 10 * 1024 * 1024;
+    let duringCooldownCalls = 0;
+    let inCooldown = false;
+    let firstTailAttempts = 0;
+    prepareSpy.mockImplementation(async ({ url }) => {
+      if (inCooldown) duringCooldownCalls += 1;
+      if (url.includes('/pre-')) return prepared(`pre-${url}`, TEN_MIB);
+      if (url.endsWith('/tail-0.png')) {
+        firstTailAttempts += 1;
+        if (firstTailAttempts === 1) {
+          inCooldown = true;
+          return limited(3);
+        }
+      }
+      return prepared(`ok-${url}`, 1024);
+    });
+
+    const urls = [
+      ...Array.from({ length: 9 }, (_, i) => `https://a.example.com/pre-${i}.png`),
+      'https://a.example.com/tail-0.png',
+      'https://a.example.com/tail-1.png',
+      'https://a.example.com/tail-2.png',
+    ];
+    const pending = uploadImportImages({ ownerPubky: OWNER, urls });
+
+    // During the 3-second cooldown window, zero queued waiters may fire fetchAndPrepare.
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(duringCooldownCalls).toBe(0);
+
+    inCooldown = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    const { results } = await pending;
+    expect(duringCooldownCalls).toBe(0);
+    expect(results.every((entry) => entry.status === 'uploaded')).toBe(true);
+  });
+
+  it('starts a fresh countdown when a new 429 arrives right after the previous cooldown completes', async () => {
+    let attempts = 0;
+    prepareSpy.mockImplementation(async () => {
+      attempts += 1;
+      if (attempts === 1) return limited(1);
+      if (attempts === 2) return limited(2);
+      return prepared('m1');
+    });
+    const onWait = vi.fn();
+    const pending = uploadImportImages({
+      ownerPubky: OWNER,
+      urls: ['https://a.example.com/1.png'],
+      onWait,
+    });
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Second 429 must start a fresh 2s countdown instead of retrying immediately.
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const { results } = await pending;
+    expect(results[0]?.status).toBe('uploaded');
+    expect(attempts).toBe(3);
+    expect(onWait.mock.calls.map(([seconds]) => seconds)).toEqual([1, null, 2, 1, null]);
+  });
+
+  it('interrupts a long sibling cooldown immediately when onPrepared throws a fatal error', async () => {
+    prepareSpy.mockImplementation(async ({ url }) => {
+      if (url.endsWith('/1.png')) return limited(IMPORT_IMAGE_BATCH_MAX_WAIT_SECONDS);
+      return prepared('m2');
+    });
+    const onWait = vi.fn();
+
+    // Must reject immediately without advancing the 660-second cooldown timer.
+    await expect(
+      uploadImportImages({
+        ownerPubky: OWNER,
+        urls: ['https://a.example.com/1.png', 'https://a.example.com/2.png'],
+        onWait,
+        onPrepared: async () => {
+          throw new Error('manifest_store_error');
+        },
+      }),
+    ).rejects.toThrow('manifest_store_error');
+    expect(onWait.mock.calls.at(-1)).toEqual([null]);
+    expect(writeSpy).not.toHaveBeenCalled();
   });
 });

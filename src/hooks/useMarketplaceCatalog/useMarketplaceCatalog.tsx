@@ -1,7 +1,8 @@
 'use client';
 
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import type { CommerceCatalogPageResult } from '@/application/commerce/commerce';
 import { getCommerceAdapterMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplacePaymentMethodSellers } from '@/hooks/useMarketplacePaymentMethodSellers/useMarketplacePaymentMethodSellers';
@@ -17,6 +18,22 @@ import {
   type MarketplaceCatalogFilters,
   type MarketplaceCatalogItem,
 } from './useMarketplaceCatalog.utils';
+
+async function fetchCatalogPage(
+  filters: {
+    saleFormat: MarketplaceCatalogFilters['saleFormat'];
+    conditions: MarketplaceCatalogFilters['conditions'];
+    sort: MarketplaceCatalogFilters['sort'];
+    countryCode: MarketplaceCatalogFilters['countryCode'];
+  },
+  skip: number,
+): Promise<CommerceCatalogPageResult> {
+  if (typeof CommerceController.fetchCatalogListingsPage === 'function') {
+    return await CommerceController.fetchCatalogListingsPage(filters, skip > 0 ? { skip } : undefined);
+  }
+  await CommerceController.fetchCatalogListings(filters);
+  return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+}
 
 export function useMarketplaceCatalog(
   initialListings: MarketplaceCatalogItem[] = [],
@@ -55,13 +72,28 @@ export function useMarketplaceCatalog(
   // Sandbox catalogs are seeded locally and never query Nexus (see
   // docs/ecommerce/RUNNING.md), so in that mode there is no refresh to wait for.
   const [isRefreshing, setIsRefreshing] = useState(adapterMode !== 'sandbox');
+  const [hasMore, setHasMore] = useState(false);
+  const [nextSkip, setNextSkip] = useState(0);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const filterEpochRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
+    filterEpochRef.current += 1;
+    loadingMoreRef.current = false;
+    setIsLoadingMore(false);
+    setHasMore(false);
+    setNextSkip(0);
     if (adapterMode === 'sandbox' || !isDatabaseReady) return;
 
     let active = true;
     setIsRefreshing(true);
-    CommerceController.fetchCatalogListings({ saleFormat, conditions, sort, countryCode })
+    fetchCatalogPage({ saleFormat, conditions, sort, countryCode }, 0)
+      .then((page) => {
+        if (!active) return;
+        setHasMore(page.hasMore);
+        setNextSkip(page.nextSkip);
+      })
       .catch((error) => {
         // The catalog keeps rendering from the local cache when the index is
         // unreachable; discovery just does not widen until it comes back.
@@ -75,6 +107,27 @@ export function useMarketplaceCatalog(
       active = false;
     };
   }, [adapterMode, isDatabaseReady, saleFormat, conditions, sort, countryCode]);
+
+  const loadMore = async () => {
+    if (adapterMode === 'sandbox' || !isDatabaseReady || !hasMore || loadingMoreRef.current) return;
+    const epoch = filterEpochRef.current;
+    loadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    try {
+      const page = await fetchCatalogPage({ saleFormat, conditions, sort, countryCode }, nextSkip);
+      if (filterEpochRef.current !== epoch) return;
+      const progressed = page.nextSkip > nextSkip && page.fetchedCount > 0;
+      setHasMore(progressed && page.hasMore);
+      if (progressed) setNextSkip(page.nextSkip);
+    } catch (error) {
+      Logger.warn('[useMarketplaceCatalog] Loading more catalog listings failed', { error });
+    } finally {
+      if (filterEpochRef.current === epoch) {
+        loadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  };
 
   // The grid renders from both catalog sources: index projections cached by
   // discovery (no homeserver round-trips) and canonical records that are
@@ -113,18 +166,8 @@ export function useMarketplaceCatalog(
       : paymentFilter.sellers
         ? filterBySellerSet(catalogItems, paymentFilter.sellers, (item) => item.sellerId)
         : [];
-  // The facet pool matches every filter EXCEPT the attribute filters, so the
-  // facet chips keep offering alternatives to the active value.
-  const facetPool = filterMarketplaceCatalog(sourceItems, {
-    query,
-    categoryId,
-    saleFormat,
-    conditions,
-    minimumPriceMinor,
-    maximumPriceMinor,
-    countryCode,
-    sort,
-  });
+  // Filter and sort once with countryCode=null, then derive facetPool by
+  // countryCode so we avoid running filterMarketplaceCatalog twice per render.
   const countryFacetPool = filterMarketplaceCatalog(sourceItems, {
     query,
     categoryId,
@@ -135,6 +178,10 @@ export function useMarketplaceCatalog(
     countryCode: null,
     sort,
   });
+  const facetPool =
+    countryCode === null
+      ? countryFacetPool
+      : countryFacetPool.filter((item) => item.location.countryCode === countryCode);
   const listings = applyMarketplaceAttributeFilters(facetPool, filters ? {} : attributeFilters);
   const shopsBySeller = new Map<string, (typeof initialShops)[number]>(
     initialShops.map((shop) => [shop.ownerPubky, shop]),
@@ -149,6 +196,9 @@ export function useMarketplaceCatalog(
     countryFacetPool,
     shopsBySeller,
     isLoading,
+    hasMore,
+    isLoadingMore,
+    loadMore,
     adapterMode,
     paymentFilter: { method: paymentMethod, ...paymentFilter },
   };

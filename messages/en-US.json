@@ -2567,7 +2567,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Try another search or clear the active filters.",
     "verifiedBidSummary": "Verified bids. Clear outcomes.",
     "signedListingSummary": "Listings remain tied to a pubky.",
-    "localCatalogSummary": "Browser cached catalog records."
+    "localCatalogSummary": "Browser cached catalog records.",
+    "loadMoreListings": "Load more listings",
+    "loadingMore": "Loading more…"
   },
   "MarketplaceAddressSettings": {
     "market": "Market",
@@ -2865,7 +2867,11 @@
     "save": "Save",
     "selectTitle": "Select {title}",
     "totalTotal": " · {total} total",
-    "setStockForTitleLabel": "Set stock for {title}, {label}"
+    "setStockForTitleLabel": "Set stock for {title}, {label}",
+    "showingListingsRange": "Showing {start, number} to {end, number} of {total, number} {total, plural, one {listing} other {listings}}",
+    "previous": "Previous",
+    "pageOfTotal": "Page {current, number} of {total, number}",
+    "next": "Next"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventory",
@@ -3123,7 +3129,11 @@
     "sellAnItem": "Sell an item",
     "browseTheMarket": "Browse the market",
     "editStorefront": "Edit storefront",
-    "manageShop": "Manage shop"
+    "manageShop": "Manage shop",
+    "noOpenListingsOnThisPage": "No open listings on this page",
+    "moreListingsFromThisSellerMayBeAvailable": "More listings from this seller may be available on the next page.",
+    "loadMoreListings": "Load more listings",
+    "loadingMore": "Loading more…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Store connections",
