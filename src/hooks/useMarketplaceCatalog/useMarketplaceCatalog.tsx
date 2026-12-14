@@ -2,7 +2,6 @@
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { CommerceCatalogPageResult } from '@/application/commerce/commerce';
 import { getCommerceAdapterMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplacePaymentMethodSellers } from '@/hooks/useMarketplacePaymentMethodSellers/useMarketplacePaymentMethodSellers';
@@ -18,22 +17,6 @@ import {
   type MarketplaceCatalogFilters,
   type MarketplaceCatalogItem,
 } from './useMarketplaceCatalog.utils';
-
-async function fetchCatalogPage(
-  filters: {
-    saleFormat: MarketplaceCatalogFilters['saleFormat'];
-    conditions: MarketplaceCatalogFilters['conditions'];
-    sort: MarketplaceCatalogFilters['sort'];
-    countryCode: MarketplaceCatalogFilters['countryCode'];
-  },
-  skip: number,
-): Promise<CommerceCatalogPageResult> {
-  if (typeof CommerceController.fetchCatalogListingsPage === 'function') {
-    return await CommerceController.fetchCatalogListingsPage(filters, skip > 0 ? { skip } : undefined);
-  }
-  await CommerceController.fetchCatalogListings(filters);
-  return { fetchedCount: 0, hasMore: false, nextSkip: skip };
-}
 
 export function useMarketplaceCatalog(
   initialListings: MarketplaceCatalogItem[] = [],
@@ -88,7 +71,7 @@ export function useMarketplaceCatalog(
 
     let active = true;
     setIsRefreshing(true);
-    fetchCatalogPage({ saleFormat, conditions, sort, countryCode }, 0)
+    CommerceController.fetchCatalogListingsPage({ saleFormat, conditions, sort, countryCode })
       .then((page) => {
         if (!active) return;
         setHasMore(page.hasMore);
@@ -114,7 +97,10 @@ export function useMarketplaceCatalog(
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
-      const page = await fetchCatalogPage({ saleFormat, conditions, sort, countryCode }, nextSkip);
+      const page = await CommerceController.fetchCatalogListingsPage(
+        { saleFormat, conditions, sort, countryCode },
+        nextSkip > 0 ? { skip: nextSkip } : undefined,
+      );
       if (filterEpochRef.current !== epoch) return;
       const progressed = page.nextSkip > nextSkip && page.fetchedCount > 0;
       setHasMore(progressed && page.hasMore);

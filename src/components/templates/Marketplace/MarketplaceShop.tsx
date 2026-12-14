@@ -5,7 +5,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, LayoutDashboard, Store, User, UserCheck, UserPlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { APP_ROUTES, getProfileRoute, MARKETPLACE_ROUTES, PROFILE_ROUTES } from '@/app/routes';
-import type { CommerceCatalogPageResult } from '@/application/commerce/commerce';
 import { TagKind } from '@/application/tag/tag.types';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -41,14 +40,6 @@ import { ShopProfileCard } from '@/organisms/Marketplace/ShopProfileCard/ShopPro
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceSkeleton } from './Marketplace.skeleton';
 
-async function fetchSellerPage(sellerPubky: string, skip: number): Promise<CommerceCatalogPageResult> {
-  if (typeof CommerceController.fetchSellerCatalogListingsPage === 'function') {
-    return await CommerceController.fetchSellerCatalogListingsPage(sellerPubky, skip > 0 ? { skip } : undefined);
-  }
-  await CommerceController.fetchSellerCatalogListings(sellerPubky);
-  return { fetchedCount: 0, hasMore: false, nextSkip: skip };
-}
-
 export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   const ui = useTranslations('MarketplaceShop');
   const follow = useCommerceShopFollow(sellerPubky);
@@ -81,7 +72,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
     let active = true;
     // Best-effort: hydrate this seller's listings from the Nexus index so a
     // direct shop visit is not limited to what this device already cached.
-    void fetchSellerPage(sellerPubky, 0)
+    void CommerceController.fetchSellerCatalogListingsPage(sellerPubky)
       .then((page) => {
         if (!active) return;
         setHasMoreListings(page.hasMore);
@@ -99,7 +90,10 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
-      const page = await fetchSellerPage(sellerPubky, nextSkip);
+      const page = await CommerceController.fetchSellerCatalogListingsPage(
+        sellerPubky,
+        nextSkip > 0 ? { skip: nextSkip } : undefined,
+      );
       if (sellerEpochRef.current !== epoch) return;
       const progressed = page.nextSkip > nextSkip && page.fetchedCount > 0;
       setHasMoreListings(progressed && page.hasMore);

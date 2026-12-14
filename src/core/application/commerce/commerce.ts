@@ -686,9 +686,9 @@ function applyInventoryProjection(
   };
 }
 
-export const SELLER_REFRESH_MAX_PAGES = 500;
-export const SELLER_REFRESH_HYDRATION_CONCURRENCY = 6;
-export const RECEIPT_SYNC_CONCURRENCY = 4;
+const SELLER_REFRESH_MAX_PAGES = 500;
+const SELLER_REFRESH_HYDRATION_CONCURRENCY = 6;
+const RECEIPT_SYNC_CONCURRENCY = 4;
 
 /**
  * The states a seller's own refresh reads from the index. The discovery stream

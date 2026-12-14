@@ -2,12 +2,15 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { db } from '@/database/franky/franky';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { ErrorCategory } from '@/libs/error/error.types';
 import { PHOTO_JOURNAL_FIELD } from '@/pipes/commerce/import-image-phase';
 import {
   DexieManifestStore,
   type HostImportManifest,
   type HostPlannedImportRow,
   type InventoryManifestStore,
+  isManifestConflict,
   MANIFEST_CONFLICT,
 } from '@/services/marketplace/marketplace-import-store';
 import { MarketplaceShopClientService } from '@/services/marketplace/marketplace-shop-client';
@@ -285,9 +288,15 @@ describe('DexieManifestStore incremental checkpoints', () => {
     expect(counts.put).toBe(0);
     expect(counts.bulkPut).toBe(3);
 
-    await expect(
-      store.patchRows('batch-ops', 1, ['row-0', 'row-1'], (row) => ({ ...row, checkpoint: 'failed' })),
-    ).rejects.toThrow(MANIFEST_CONFLICT);
+    const conflictError = await store
+      .patchRows('batch-ops', 1, ['row-0', 'row-1'], (row) => ({ ...row, checkpoint: 'failed' }))
+      .catch((caught: unknown) => caught);
+    expect(conflictError).toMatchObject({
+      name: 'AppError',
+      category: ErrorCategory.Database,
+      code: DatabaseErrorCode.TRANSACTION_FAILED,
+    });
+    expect(isManifestConflict(conflictError)).toBe(true);
     await store.deleteManifest('batch-ops');
   });
 
@@ -326,13 +335,16 @@ describe('DexieManifestStore incremental checkpoints', () => {
       }>;
       expect(journal.map((entry) => entry.media.id).sort()).toEqual(['media_0', 'media_1', 'media_2', 'media_3']);
 
-      // Cross-seller updatePayloads fails closed.
-      await expect(otherStore.updatePayloads('concurrent-journal', ['row-0'], (_id, json) => json)).rejects.toThrow(
-        'manifest_store_error',
-      );
+      // Cross-seller updatePayloads fails closed with a structured database error.
+      await expect(
+        otherStore.updatePayloads('concurrent-journal', ['row-0'], (_id, json) => json),
+      ).rejects.toMatchObject({
+        name: 'AppError',
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.RECORD_NOT_FOUND,
+      });
 
       // Discarded / missing manifest fails closed before commitCreateMedia can write an orphan.
-      await store.deleteManifest('concurrent-journal');
       await expect(
         CommerceController.journalInventoryImportPhoto(
           SELLER,
@@ -341,7 +353,21 @@ describe('DexieManifestStore incremental checkpoints', () => {
           'https://shop.example.com/p/5.jpg',
           { id: 'media_5' },
         ),
-      ).rejects.toThrow('manifest_store_error');
+      ).resolves.toBeUndefined();
+      await store.deleteManifest('concurrent-journal');
+      await expect(
+        CommerceController.journalInventoryImportPhoto(
+          SELLER,
+          'concurrent-journal',
+          'row-0',
+          'https://shop.example.com/p/6.jpg',
+          { id: 'media_6' },
+        ),
+      ).rejects.toMatchObject({
+        name: 'AppError',
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.RECORD_NOT_FOUND,
+      });
     } finally {
       useAuthStore.setState({ currentUserPubky: null });
     }

@@ -384,6 +384,58 @@ describe('uploadImportImages when the route asks to slow down', () => {
     expect(onWait.mock.calls.at(-1)).toEqual([null]);
   });
 
+  it('tracks an absolute retry deadline so a late concurrent Retry-After near a pending tick boundary never retries early', async () => {
+    let firstAttempts = 0;
+    let secondAttempts = 0;
+    let resolveSecondFirstTry!: (value: TImportImagePrepareResult) => void;
+    prepareSpy.mockImplementation(async ({ url }) => {
+      if (url.endsWith('/1.png')) {
+        firstAttempts += 1;
+        return firstAttempts === 1 ? limited(1) : prepared('m1');
+      }
+      secondAttempts += 1;
+      if (secondAttempts === 1) {
+        return await new Promise<TImportImagePrepareResult>((resolve) => {
+          resolveSecondFirstTry = resolve;
+        });
+      }
+      return prepared('m2');
+    });
+
+    const onWait = vi.fn();
+    const pending = uploadImportImages({
+      ownerPubky: OWNER,
+      urls: ['https://a.example.com/1.png', 'https://a.example.com/2.png'],
+      onWait,
+    });
+
+    // Worker 1 starts a 1-second cooldown at t = 0. Advance to t = 900 ms (100 ms before the pending 1s tick ends).
+    await vi.advanceTimersByTimeAsync(900);
+    expect(firstAttempts).toBe(1);
+    expect(secondAttempts).toBe(1);
+
+    // Worker 2 receives Retry-After: 4 at t = 900 ms -> absolute deadline is t = 4,900 ms.
+    resolveSecondFirstTry(limited(4));
+    await Promise.resolve();
+
+    // At t = 4,000 ms (where an integer countdown would have retried early) and t = 4,899 ms, neither worker has retried.
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(firstAttempts).toBe(1);
+    expect(secondAttempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(899);
+    expect(firstAttempts).toBe(1);
+    expect(secondAttempts).toBe(1);
+
+    // At t = 4,900 ms, the absolute deadline passes and both workers retry and succeed.
+    await vi.advanceTimersByTimeAsync(1);
+    const { results } = await pending;
+    expect(results.map((entry) => entry.status)).toEqual(['uploaded', 'uploaded']);
+    expect(firstAttempts).toBe(2);
+    expect(secondAttempts).toBe(2);
+    expect(onWait.mock.calls.at(-1)).toEqual([null]);
+  });
+
   it('holds budget waiters behind an active Retry-After cooldown with zero prepare calls during cooldown', async () => {
     // Burn 90 MiB so only 10 MiB (1 full reservation) remains; worker 1 grabs it and gets 429
     // while workers 2 and 3 queue in waitForBudgetRelease().

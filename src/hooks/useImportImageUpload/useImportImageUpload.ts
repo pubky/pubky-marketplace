@@ -14,7 +14,7 @@ import { mapWithConcurrency } from '@/libs/commerce/concurrency';
 import type { TImportImageResultRow } from '@/pipes/import-image/import-image.types';
 import { ImportImageValidators } from '@/pipes/import-image/import-image.validators';
 
-export const IMPORT_IMAGE_UPLOAD_CONCURRENCY = 4;
+const IMPORT_IMAGE_UPLOAD_CONCURRENCY = 4;
 
 export type TImportImageResult = TImportImageResultRow & {
   /** Present when `status` is `uploaded`: the record to put on the listing. */
@@ -81,8 +81,8 @@ export async function uploadImportImages({
   let reservedBytes = 0;
   const budgetWaiters: Array<() => void> = [];
   let done = 0;
-  let waitedSeconds = 0;
-  let remainingPauseSeconds = 0;
+  let waitedMs = 0;
+  let cooldownUntilMs = 0;
   let pauseGeneration = 0;
   let activePause: { generation: number; promise: Promise<boolean> } | null = null;
   const fatalAbort = new AbortController();
@@ -132,13 +132,15 @@ export async function uploadImportImages({
     if (!Number.isFinite(wait) || wait <= 0 || wait > IMPORT_IMAGE_BATCH_MAX_WAIT_SECONDS) {
       return 'exceeded';
     }
-    const neededSeconds = Math.ceil(wait);
-    const additionalSeconds = Math.max(0, neededSeconds - remainingPauseSeconds);
-    if (waitedSeconds + additionalSeconds > IMPORT_IMAGE_MAX_TOTAL_WAIT_SECONDS) {
+    const now = Date.now();
+    const requestedUntilMs = now + Math.ceil(wait * 1_000);
+    const currentUntilMs = Math.max(now, cooldownUntilMs);
+    const additionalMs = Math.max(0, requestedUntilMs - currentUntilMs);
+    if (waitedMs + additionalMs > IMPORT_IMAGE_MAX_TOTAL_WAIT_SECONDS * 1_000) {
       return 'exceeded';
     }
-    waitedSeconds += additionalSeconds;
-    remainingPauseSeconds = Math.max(remainingPauseSeconds, neededSeconds);
+    waitedMs += additionalMs;
+    cooldownUntilMs = Math.max(cooldownUntilMs, requestedUntilMs);
     if (!activePause) {
       const generation = (pauseGeneration += 1);
       const promise = countdownUntilDeadline(generation);
@@ -217,20 +219,26 @@ export async function uploadImportImages({
   }
 
   async function countdownUntilDeadline(generation: number): Promise<boolean> {
+    let lastReportedSeconds: number | null = null;
     try {
-      while (remainingPauseSeconds > 0) {
+      for (;;) {
         if (hasFatalError || signal?.aborted) {
-          remainingPauseSeconds = 0;
+          cooldownUntilMs = 0;
           return false;
         }
-        onWait?.(remainingPauseSeconds);
-        if (!(await sleep(1000, signal, fatalAbort.signal))) {
-          remainingPauseSeconds = 0;
+        const remainingMs = cooldownUntilMs - Date.now();
+        if (remainingMs <= 0) return true;
+        const remainingSeconds = Math.ceil(remainingMs / 1_000);
+        if (remainingSeconds !== lastReportedSeconds) {
+          lastReportedSeconds = remainingSeconds;
+          onWait?.(remainingSeconds);
+        }
+        const nextTickMs = remainingMs % 1_000 || 1_000;
+        if (!(await sleep(nextTickMs, signal, fatalAbort.signal))) {
+          cooldownUntilMs = 0;
           return false;
         }
-        remainingPauseSeconds = Math.max(0, remainingPauseSeconds - 1);
       }
-      return true;
     } finally {
       if (activePause?.generation === generation) {
         activePause = null;

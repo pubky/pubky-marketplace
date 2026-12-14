@@ -1,4 +1,8 @@
 import { db } from '@/database/franky/franky';
+import { isAppError } from '@/libs/error/error';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import {
   type CommerceImportManifestModelSchema,
   type CommerceImportRowModelSchema,
@@ -67,6 +71,13 @@ export type HostRowsSnapshot = {
 export const MANIFEST_CONFLICT = 'manifest_conflict';
 
 export function isManifestConflict(error: unknown): boolean {
+  if (isAppError(error)) {
+    return (
+      error.category === ErrorCategory.Database &&
+      error.code === DatabaseErrorCode.TRANSACTION_FAILED &&
+      error.context?.reason === MANIFEST_CONFLICT
+    );
+  }
   return error instanceof Error && error.message === MANIFEST_CONFLICT;
 }
 
@@ -139,9 +150,9 @@ export type InventoryManifestStore = {
   persistPayloads(manifestId: string, payloads: ReadonlyMap<string, string>): Promise<void>;
   /**
    * Optional atomic read-modify-write over one or more rows' `payload_json`
-   * inside a single seller-scoped transaction. Fails closed (`manifest_store_error`)
-   * when the manifest or any named row (or its payload) is missing or owned by
-   * another seller.
+   * inside a single seller-scoped transaction. Fails closed with a structured
+   * database `AppError` when the manifest or any named row (or its payload) is
+   * missing or owned by another seller.
    */
   updatePayloads?(
     manifestId: string,
@@ -317,7 +328,11 @@ export class DexieManifestStore implements InventoryManifestStore {
     update: (row: HostPlannedImportRow) => HostPlannedImportRow,
   ): Promise<HostRowsPatchResult> {
     if (rowIdentities.length === 0) {
-      throw new Error('manifest_store_error');
+      throw Err.database(DatabaseErrorCode.INTEGRITY_ERROR, 'At least one import manifest row identity is required.', {
+        service: ErrorService.Local,
+        operation: 'patchRows',
+        context: { table: 'commerce_import_rows', manifestId },
+      });
     }
     const uniqueIdentities = [...new Set(rowIdentities)];
     return await this.database.transaction(
@@ -327,7 +342,11 @@ export class DexieManifestStore implements InventoryManifestStore {
       async () => {
         const header = await this.database.commerce_import_manifests.get(manifestId);
         if (!header || header.seller_id !== this.sellerId || header.version !== expectedVersion) {
-          throw new Error(MANIFEST_CONFLICT);
+          throw Err.database(DatabaseErrorCode.TRANSACTION_FAILED, MANIFEST_CONFLICT, {
+            service: ErrorService.Local,
+            operation: 'patchRows',
+            context: { table: 'commerce_import_manifests', manifestId, expectedVersion, reason: MANIFEST_CONFLICT },
+          });
         }
         const records = await this.database.commerce_import_rows.bulkGet(
           uniqueIdentities.map((rowIdentity): [string, string] => [manifestId, rowIdentity]),
@@ -339,12 +358,24 @@ export class DexieManifestStore implements InventoryManifestStore {
           const rowIdentity = uniqueIdentities[index] as string;
           const record = records[index];
           if (!record || record.seller_id !== this.sellerId) {
-            throw new Error('manifest_store_error');
+            throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row is missing.', {
+              service: ErrorService.Local,
+              operation: 'patchRows',
+              context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+            });
           }
           const prior = JSON.parse(record.planned_json) as HostPlannedImportRow;
           const row = update(structuredClone(prior));
           if (row.rowIdentity !== rowIdentity || row.sourceRow !== prior.sourceRow) {
-            throw new Error('manifest_store_error');
+            throw Err.database(
+              DatabaseErrorCode.INTEGRITY_ERROR,
+              'Import manifest row identity or source row changed during patch.',
+              {
+                service: ErrorService.Local,
+                operation: 'patchRows',
+                context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+              },
+            );
           }
           nextRows.push(row);
           nextRecords.push({
@@ -373,7 +404,11 @@ export class DexieManifestStore implements InventoryManifestStore {
       async () => {
         const header = await this.database.commerce_import_manifests.get(manifestId);
         if (!header || header.seller_id !== this.sellerId) {
-          throw new Error('manifest_store_error');
+          throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest is missing.', {
+            service: ErrorService.Local,
+            operation: 'persistPayloads',
+            context: { table: 'commerce_import_manifests', manifestId },
+          });
         }
         const entries = [...payloads.entries()];
         const rows = await this.database.commerce_import_rows.bulkGet(
@@ -408,7 +443,11 @@ export class DexieManifestStore implements InventoryManifestStore {
       async () => {
         const header = await this.database.commerce_import_manifests.get(manifestId);
         if (!header || header.seller_id !== this.sellerId) {
-          throw new Error('manifest_store_error');
+          throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest is missing.', {
+            service: ErrorService.Local,
+            operation: 'updatePayloads',
+            context: { table: 'commerce_import_manifests', manifestId },
+          });
         }
         const rows = await this.database.commerce_import_rows.bulkGet(
           uniqueIdentities.map((rowIdentity): [string, string] => [manifestId, rowIdentity]),
@@ -419,7 +458,11 @@ export class DexieManifestStore implements InventoryManifestStore {
           const rowIdentity = uniqueIdentities[index] as string;
           const row = rows[index];
           if (!row || row.seller_id !== this.sellerId || row.payload_json.length === 0) {
-            throw new Error('manifest_store_error');
+            throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row payload is missing.', {
+              service: ErrorService.Local,
+              operation: 'updatePayloads',
+              context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+            });
           }
           const updatedJson = update(rowIdentity, row.payload_json);
           if (updatedJson !== null) {

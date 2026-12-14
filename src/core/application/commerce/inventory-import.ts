@@ -19,7 +19,9 @@ import {
 } from '@/libs/commerce/listing-publish-guards';
 import type { CommerceListingRecord, CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import type { SellerPaymentConfig } from '@/libs/commerce/payment-methods';
-import { ClientErrorCode } from '@/libs/error/error.codes';
+import { ClientErrorCode, DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import { isAppError, isNotFound } from '@/libs/error/error.utils';
 import { CommerceRecordNormalizer } from '@/pipes/commerce/commerce.normalizer';
 import {
@@ -292,8 +294,8 @@ function stripAddresses(value: unknown): unknown {
   return next;
 }
 
-export const IMPORT_PUBLISH_CONCURRENCY = 4;
-export const IMPORT_IO_CONCURRENCY = 6;
+const IMPORT_PUBLISH_CONCURRENCY = 4;
+const IMPORT_IO_CONCURRENCY = 6;
 
 export class CommerceInventoryImportApplication {
   private static payloadQueues = new Map<string, Promise<void>>();
@@ -983,14 +985,26 @@ export class CommerceInventoryImportApplication {
       if (this.host.store.updatePayloads) {
         await this.host.store.updatePayloads(manifestId, [rowIdentity], (_id, currentJson) => {
           const payload = this.parsePayloadObject(currentJson);
-          if (!payload) throw new Error('manifest_store_error');
+          if (!payload) {
+            throw Err.database(DatabaseErrorCode.INTEGRITY_ERROR, 'Import manifest row payload is invalid.', {
+              service: ErrorService.Local,
+              operation: 'journalPhoto',
+              context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+            });
+          }
           const extraFields = withPhotoJournalEntry(payload.extraFields ?? {}, entry);
           return JSON.stringify({ ...payload, extraFields });
         });
         return;
       }
       const payload = await this.rowPayload(manifestId, rowIdentity);
-      if (!payload) throw new Error('manifest_store_error');
+      if (!payload) {
+        throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row payload is missing.', {
+          service: ErrorService.Local,
+          operation: 'journalPhoto',
+          context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+        });
+      }
       const extraFields = withPhotoJournalEntry(payload.extraFields ?? {}, entry);
       await this.host.store.persistPayloads(
         manifestId,
@@ -1004,7 +1018,13 @@ export class CommerceInventoryImportApplication {
     if (outcomes.length === 0) return;
     await this.enqueuePayloadWrite(manifestId, async () => {
       const manifest = await this.host.store.load(manifestId);
-      if (!manifest) throw new Error('manifest_store_error');
+      if (!manifest) {
+        throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest is missing.', {
+          service: ErrorService.Local,
+          operation: 'attachImages',
+          context: { table: 'commerce_import_manifests', manifestId },
+        });
+      }
       const groups = this.groups(manifest.rows);
       const outcomeByRow = new Map<string, ListingImageOutcome>();
       const rowIds: string[] = [];
@@ -1019,7 +1039,13 @@ export class CommerceInventoryImportApplication {
         await this.host.store.updatePayloads(manifestId, rowIds, (rowIdentity, currentJson) => {
           const payload = this.parsePayloadObject(currentJson);
           const outcome = outcomeByRow.get(rowIdentity);
-          if (!payload || !outcome) throw new Error('manifest_store_error');
+          if (!payload || !outcome) {
+            throw Err.database(DatabaseErrorCode.INTEGRITY_ERROR, 'Import manifest row payload is invalid.', {
+              service: ErrorService.Local,
+              operation: 'attachImages',
+              context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+            });
+          }
           return JSON.stringify({ ...payload, extraFields: extraFieldsWithImages(payload.extraFields ?? {}, outcome) });
         });
         return;
@@ -1029,7 +1055,13 @@ export class CommerceInventoryImportApplication {
       for (const rowIdentity of rowIds) {
         const payload = payloads.get(rowIdentity);
         const outcome = outcomeByRow.get(rowIdentity);
-        if (!payload || !outcome) throw new Error('manifest_store_error');
+        if (!payload || !outcome) {
+          throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row payload is missing.', {
+            service: ErrorService.Local,
+            operation: 'attachImages',
+            context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+          });
+        }
         updates.set(
           rowIdentity,
           JSON.stringify({ ...payload, extraFields: extraFieldsWithImages(payload.extraFields ?? {}, outcome) }),

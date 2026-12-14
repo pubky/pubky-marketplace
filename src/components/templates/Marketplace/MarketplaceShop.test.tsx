@@ -55,7 +55,6 @@ describe('MarketplaceShop storefront grid', () => {
     useAuthStore.setState({ currentUserPubky: COMMERCE_FIXTURE_BUYER });
     vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
     // The index answers the seller's active listings only; nothing else comes from Nexus.
-    vi.spyOn(CommerceController, 'fetchSellerCatalogListings').mockResolvedValue(undefined);
     vi.spyOn(CommerceController, 'fetchSellerCatalogListingsPage').mockResolvedValue({
       fetchedCount: 1,
       hasMore: false,

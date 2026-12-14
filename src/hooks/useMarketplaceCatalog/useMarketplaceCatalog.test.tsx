@@ -20,21 +20,14 @@ import {
 const mockGetAllListings = vi.fn();
 const mockGetAllCatalogEntries = vi.fn();
 const mockGetAllShops = vi.fn();
-const mockFetchCatalogListings = vi.fn();
 const mockFetchCatalogListingsPage = vi.fn();
 const mockFetchPaymentMethodCatalog = vi.fn();
-let enablePageApi = false;
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
     getAllListings: () => mockGetAllListings(),
     getAllCatalogEntries: () => mockGetAllCatalogEntries(),
     getAllShops: () => mockGetAllShops(),
-    fetchCatalogListings: (filters: unknown) => mockFetchCatalogListings(filters),
-    get fetchCatalogListingsPage() {
-      return enablePageApi
-        ? (filters: unknown, options?: unknown) => mockFetchCatalogListingsPage(filters, options)
-        : undefined;
-    },
+    fetchCatalogListingsPage: (filters: unknown, options?: unknown) => mockFetchCatalogListingsPage(filters, options),
     fetchPaymentMethodCatalog: (method: unknown, filters: unknown) => mockFetchPaymentMethodCatalog(method, filters),
   },
 }));
@@ -67,13 +60,11 @@ const readyWrapper = ({ children }: { children: ReactNode }) => (
 describe('useMarketplaceCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    enablePageApi = false;
     useCommerceStore.getState().reset();
     mockGetCommerceAdapterMode.mockReturnValue('unavailable');
     mockGetAllListings.mockReturnValue([]);
     mockGetAllCatalogEntries.mockReturnValue([]);
     mockGetAllShops.mockReturnValue([]);
-    mockFetchCatalogListings.mockResolvedValue(undefined);
     mockFetchCatalogListingsPage.mockResolvedValue({ fetchedCount: 0, hasMore: false, nextSkip: 0 });
     mockFetchPaymentMethodCatalog.mockResolvedValue([]);
   });
@@ -122,7 +113,7 @@ describe('useMarketplaceCatalog', () => {
 
     const { result } = renderHook(() => useMarketplaceCatalog([seed]), { wrapper });
 
-    expect(mockFetchCatalogListings).not.toHaveBeenCalled();
+    expect(mockFetchCatalogListingsPage).not.toHaveBeenCalled();
     expect(result.current.listings).toEqual([seed]);
   });
 
@@ -130,7 +121,7 @@ describe('useMarketplaceCatalog', () => {
     const cached = toCommerceListingModel(createCommerceListingFixture());
     mockGetAllListings.mockReturnValue([cached]);
     mockGetAllShops.mockReturnValue([toShopModel(createCommerceShopFixture())]);
-    mockFetchCatalogListings.mockReturnValue(new Promise(() => {}));
+    mockFetchCatalogListingsPage.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
 
@@ -138,12 +129,15 @@ describe('useMarketplaceCatalog', () => {
     expect(result.current.listings).toEqual([catalogItemFromListingModel(cached)]);
     expect(result.current.shopsBySeller.get(cached.seller_id)?.name).toBe('Satoshi Vintage');
     await waitFor(() =>
-      expect(mockFetchCatalogListings).toHaveBeenCalledWith({
-        saleFormat: 'all',
-        conditions: [],
-        sort: 'newest',
-        countryCode: null,
-      }),
+      expect(mockFetchCatalogListingsPage).toHaveBeenCalledWith(
+        {
+          saleFormat: 'all',
+          conditions: [],
+          sort: 'newest',
+          countryCode: null,
+        },
+        undefined,
+      ),
     );
   });
 
@@ -168,7 +162,7 @@ describe('useMarketplaceCatalog', () => {
 
   it('stays in the loading state over an empty cache until the first refresh settles', async () => {
     let rejectRefresh: ((reason: Error) => void) | undefined;
-    mockFetchCatalogListings.mockReturnValue(
+    mockFetchCatalogListingsPage.mockReturnValue(
       new Promise((_resolve, reject) => {
         rejectRefresh = reject;
       }),
@@ -187,11 +181,11 @@ describe('useMarketplaceCatalog', () => {
   it('keeps rendering the cached catalog when the Nexus refresh fails', async () => {
     const cached = toCommerceListingModel(createCommerceListingFixture());
     mockGetAllListings.mockReturnValue([cached]);
-    mockFetchCatalogListings.mockRejectedValue(new Error('nexus unreachable'));
+    mockFetchCatalogListingsPage.mockRejectedValue(new Error('nexus unreachable'));
 
     const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
 
-    await waitFor(() => expect(mockFetchCatalogListings).toHaveBeenCalled());
+    await waitFor(() => expect(mockFetchCatalogListingsPage).toHaveBeenCalled());
     expect(result.current.isLoading).toBe(false);
     expect(result.current.listings).toEqual([catalogItemFromListingModel(cached)]);
   });
@@ -203,7 +197,7 @@ describe('useMarketplaceCatalog', () => {
 
     const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
 
-    expect(mockFetchCatalogListings).not.toHaveBeenCalled();
+    expect(mockFetchCatalogListingsPage).not.toHaveBeenCalled();
     expect(result.current.isLoading).toBe(false);
     expect(result.current.listings).toEqual([catalogItemFromListingModel(cached)]);
     expect(result.current.adapterMode).toBe('sandbox');
@@ -213,46 +207,54 @@ describe('useMarketplaceCatalog', () => {
     renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
 
     await waitFor(() =>
-      expect(mockFetchCatalogListings).toHaveBeenCalledWith({
-        saleFormat: 'all',
-        conditions: [],
-        sort: 'newest',
-        countryCode: null,
-      }),
+      expect(mockFetchCatalogListingsPage).toHaveBeenCalledWith(
+        {
+          saleFormat: 'all',
+          conditions: [],
+          sort: 'newest',
+          countryCode: null,
+        },
+        undefined,
+      ),
     );
 
     act(() => useCommerceStore.getState().setSaleFormat('auction'));
 
     await waitFor(() =>
-      expect(mockFetchCatalogListings).toHaveBeenLastCalledWith({
-        saleFormat: 'auction',
-        conditions: [],
-        sort: 'newest',
-        countryCode: null,
-      }),
+      expect(mockFetchCatalogListingsPage).toHaveBeenLastCalledWith(
+        {
+          saleFormat: 'auction',
+          conditions: [],
+          sort: 'newest',
+          countryCode: null,
+        },
+        undefined,
+      ),
     );
-    expect(mockFetchCatalogListings).toHaveBeenCalledTimes(2);
+    expect(mockFetchCatalogListingsPage).toHaveBeenCalledTimes(2);
   });
 
   it('refetches from Nexus when the sort switches to ending soon', async () => {
     renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
 
-    await waitFor(() => expect(mockFetchCatalogListings).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockFetchCatalogListingsPage).toHaveBeenCalledTimes(1));
 
     act(() => useCommerceStore.getState().setSort('ending_soon'));
 
     await waitFor(() =>
-      expect(mockFetchCatalogListings).toHaveBeenLastCalledWith({
-        saleFormat: 'all',
-        conditions: [],
-        sort: 'ending_soon',
-        countryCode: null,
-      }),
+      expect(mockFetchCatalogListingsPage).toHaveBeenLastCalledWith(
+        {
+          saleFormat: 'all',
+          conditions: [],
+          sort: 'ending_soon',
+          countryCode: null,
+        },
+        undefined,
+      ),
     );
   });
 
   it('loads subsequent pages via loadMore and resets pagination when filters change', async () => {
-    enablePageApi = true;
     mockFetchCatalogListingsPage
       .mockResolvedValueOnce({ fetchedCount: 30, hasMore: true, nextSkip: 30 })
       .mockResolvedValueOnce({ fetchedCount: 12, hasMore: false, nextSkip: 42 })
@@ -319,7 +321,7 @@ describe('useMarketplaceCatalog payment-method filter', () => {
     mockGetAllListings.mockReturnValue([]);
     mockGetAllCatalogEntries.mockReturnValue([accepting, other]);
     mockGetAllShops.mockReturnValue([]);
-    mockFetchCatalogListings.mockResolvedValue(undefined);
+    mockFetchCatalogListingsPage.mockResolvedValue({ fetchedCount: 0, hasMore: false, nextSkip: 0 });
   });
 
   it('is off and filters nothing while no payment method is chosen', () => {

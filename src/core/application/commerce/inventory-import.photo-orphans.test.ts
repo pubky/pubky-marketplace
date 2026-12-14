@@ -9,6 +9,8 @@ import { ImportImageUploadController } from '@/controllers/import-image/import-i
 import { runImportImageBatches } from '@/hooks/useImportImageUpload/runImportImageBatches';
 import { uploadImportImages } from '@/hooks/useImportImageUpload/useImportImageUpload';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { ErrorCategory } from '@/libs/error/error.types';
 import { CommerceRecordNormalizer } from '@/pipes/commerce/commerce.normalizer';
 import { PHOTO_JOURNAL_FIELD } from '@/pipes/commerce/import-image-phase';
 import type { ImportSettings } from '@/pipes/commerce/import-settings';
@@ -404,7 +406,11 @@ describe('a page lost in the middle of a listing leaves no photo file nothing re
       const payloads = JSON.stringify([...store.payloads.entries()]);
       await expect(
         importer.journalPhoto(manifestId, 'no-such-row', 'https://shop.example.com/p/0/0.jpg', media('m1')),
-      ).rejects.toThrow('manifest_store_error');
+      ).rejects.toMatchObject({
+        name: 'AppError',
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.RECORD_NOT_FOUND,
+      });
       expect(JSON.stringify([...store.payloads.entries()])).toBe(payloads);
     });
 

@@ -1,10 +1,14 @@
-import type {
-  HostImportManifest,
-  HostPlannedImportRow,
-  HostRowPatchResult,
-  HostRowsPatchResult,
-  HostRowsSnapshot,
-  InventoryManifestStore,
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
+import {
+  type HostImportManifest,
+  type HostPlannedImportRow,
+  type HostRowPatchResult,
+  type HostRowsPatchResult,
+  type HostRowsSnapshot,
+  type InventoryManifestStore,
+  MANIFEST_CONFLICT,
 } from '@/services/marketplace/marketplace-import-store';
 import type { ShopBrowserFile } from '@/services/marketplace/marketplace-shop-client';
 
@@ -88,18 +92,46 @@ export class MemoryImportStore implements InventoryManifestStore {
     update: (row: HostPlannedImportRow) => HostPlannedImportRow,
   ): Promise<HostRowsPatchResult> {
     const current = this.manifests.get(manifestId);
-    if (!current || current.manifestVersion !== expectedVersion) throw new Error('manifest_conflict');
+    if (!current || current.manifestVersion !== expectedVersion) {
+      throw Err.database(DatabaseErrorCode.TRANSACTION_FAILED, MANIFEST_CONFLICT, {
+        service: ErrorService.Local,
+        operation: 'patchRows',
+        context: { table: 'commerce_import_manifests', manifestId, expectedVersion, reason: MANIFEST_CONFLICT },
+      });
+    }
     const uniqueIdentities = [...new Set(rowIdentities)];
-    if (uniqueIdentities.length === 0) throw new Error('manifest_store_error');
+    if (uniqueIdentities.length === 0) {
+      throw Err.database(DatabaseErrorCode.INTEGRITY_ERROR, 'At least one import manifest row identity is required.', {
+        service: ErrorService.Local,
+        operation: 'patchRows',
+        context: { table: 'commerce_import_rows', manifestId },
+      });
+    }
     const rows = current.rows.slice();
     const updatedRows: HostPlannedImportRow[] = [];
     for (const rowIdentity of uniqueIdentities) {
       const index = rows.findIndex((row) => row.rowIdentity === rowIdentity);
       const prior = rows[index];
-      if (!prior) throw new Error('manifest_store_error');
+      if (!prior) {
+        throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row is missing.', {
+          service: ErrorService.Local,
+          operation: 'patchRows',
+          context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+        });
+      }
       this.rowReads += 1;
       const row = update(structuredClone(prior));
-      if (row.rowIdentity !== rowIdentity || row.sourceRow !== prior.sourceRow) throw new Error('manifest_store_error');
+      if (row.rowIdentity !== rowIdentity || row.sourceRow !== prior.sourceRow) {
+        throw Err.database(
+          DatabaseErrorCode.INTEGRITY_ERROR,
+          'Import manifest row identity or source row changed during patch.',
+          {
+            service: ErrorService.Local,
+            operation: 'patchRows',
+            context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+          },
+        );
+      }
       rows[index] = row;
       updatedRows.push(structuredClone(row));
       this.rowWrites += 1;
@@ -121,14 +153,32 @@ export class MemoryImportStore implements InventoryManifestStore {
   ): Promise<void> {
     if (rowIdentities.length === 0) return;
     const manifest = this.manifests.get(manifestId);
-    if (!manifest) throw new Error('manifest_store_error');
+    if (!manifest) {
+      throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest is missing.', {
+        service: ErrorService.Local,
+        operation: 'updatePayloads',
+        context: { table: 'commerce_import_manifests', manifestId },
+      });
+    }
     const knownRows = new Set(manifest.rows.map((row) => row.rowIdentity));
     const uniqueIdentities = [...new Set(rowIdentities)];
     const staged = new Map<string, string>();
     for (const rowIdentity of uniqueIdentities) {
-      if (!knownRows.has(rowIdentity)) throw new Error('manifest_store_error');
+      if (!knownRows.has(rowIdentity)) {
+        throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row is missing.', {
+          service: ErrorService.Local,
+          operation: 'updatePayloads',
+          context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+        });
+      }
       const current = this.payloads.get(`${manifestId}:${rowIdentity}`);
-      if (!current || current.length === 0) throw new Error('manifest_store_error');
+      if (!current || current.length === 0) {
+        throw Err.database(DatabaseErrorCode.RECORD_NOT_FOUND, 'Import manifest row payload is missing.', {
+          service: ErrorService.Local,
+          operation: 'updatePayloads',
+          context: { table: 'commerce_import_rows', manifestId, rowIdentity },
+        });
+      }
       const next = update(rowIdentity, current);
       if (next !== null) staged.set(rowIdentity, next);
     }
