@@ -7,6 +7,7 @@ import type { HTMLAttributes } from 'react';
 import { AUTH_ROUTES, getShopHomeRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { HeaderSocialLinks } from '../Header/Header';
 import { HeaderButtonSignIn } from '../HeaderButtonSignIn/HeaderButtonSignIn';
 
@@ -14,10 +15,11 @@ export const HeaderHome = ({ ...props }: HTMLAttributes<HTMLDivElement>) => {
   const ui = useTranslations('HeaderHome');
   const router = useRouter();
   const pathname = usePathname();
+  const storeState = useStoreState();
   const isLogoutPage = pathname === AUTH_ROUTES.LOGOUT;
 
   const handleExplore = () => {
-    router.push(getShopHomeRoute());
+    router.push(getShopHomeRoute(storeState));
   };
 
   if (isLogoutPage) {
