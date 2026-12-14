@@ -583,7 +583,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     const unbindEnded = MarketplaceSessionService.onSessionEnded(ended);
     const unbindReplaced = MarketplaceSessionService.onSessionReplaced(replaced);
     try {
-      // Case 1: storage event adopts sibling tab's newer session directly.
+      // Case 1: storage event adopts sibling tab's newer session directly and revokes displaced session A.
       thisTabHolds(HOUR);
       const newerBlob = otherTabPersists(24 * HOUR);
       fetchSpy.mockClear();
@@ -591,6 +591,12 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
       expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
       expect(replaced).toHaveBeenCalledTimes(1);
       expect(bffPairs()).toEqual([]);
+      expect(serviceRevokes()).toEqual([
+        {
+          url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+          bearer: `Bearer ${THIS_TAB.token}`,
+        },
+      ]);
 
       // Case 2: 401 on a superseded bearer adopts the replacement in localStorage without emitting rejected.
       const THIRD_TAB = { token: 'C'.repeat(43), sessionId: '33333333-3333-4333-8333-333333333333' };
@@ -610,6 +616,140 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
       unbindEnded();
       unbindReplaced();
     }
+  });
+
+  it('revokes displaced session A when adopting sibling session B from storage, and retains A for sign-out retry if immediate revocation fails', async () => {
+    // Subcase 1 (online): two tabs mint from empty storage; Tab A saves A, Tab B persists newer B.
+    // When Tab A adopts B via storage event and later signs out, both A and B are revoked at the service.
+    thisTabHolds(HOUR);
+    const newerBlob = otherTabPersists(24 * HOUR);
+    fetchSpy.mockClear();
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+
+    // Flush the 204 revocation confirmation; sign-out then revokes B without duplicating A.
+    await Promise.resolve();
+    await Promise.resolve();
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+    ]);
+
+    // Subcase 2 (transient failure): immediate revocation during adoption fails (503/offline),
+    // so Tab A retains A and retries revoking both B and A when signing out.
+    thisTabHolds(HOUR);
+    const secondBlob = otherTabPersists(24 * HOUR);
+    fetchSpy.mockClear();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: secondBlob }));
+    await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+  });
+
+  it('revokes retained displaced sessions of a departed account on account switch while keeping the staying account’s', async () => {
+    const OTHER_PUBKY = 'z'.repeat(52);
+    thisTabHolds(HOUR);
+    const newerBlob = otherTabPersists(24 * HOUR);
+    fetchSpy.mockClear();
+    fetchSpy.mockRejectedValueOnce(new TypeError('offline'));
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
+    await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Switching to the same account keeps retained displaced sessions for future sign-out.
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearOtherAccounts(PUBKY);
+    expect(serviceRevokes()).toEqual([]);
+
+    // Switching to another account revokes both the active/persisted session and retained displaced session A.
+    MarketplaceSessionService.clearOtherAccounts(OTHER_PUBKY);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+  });
+
+  it('revokes an older same-account persisted session overwritten from empty memory and on live restore displacement', async () => {
+    // Tab B starts with empty memory and overwrites Tab A's older same-account record in localStorage.
+    otherTabPersists(HOUR);
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(async (url) => {
+      if (String(url).includes('/v1/auth/sessions/')) throw new TypeError('offline');
+      return new Response(null, { status: 204 });
+    });
+
+    thisTabHolds(24 * HOUR);
+    await vi.waitFor(() =>
+      expect(serviceRevokes()).toEqual([
+        {
+          url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+          bearer: `Bearer ${OTHER_TAB.token}`,
+        },
+      ]),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Because immediate revocation failed, sign-out retries the overwritten persisted session too.
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+    ]);
+
+    // restorePersistedSession replacing a live distinct same-account session in memory also revokes the displaced session.
+    thisTabHolds(HOUR);
+    otherTabPersists(24 * HOUR);
+    fetchSpy.mockClear();
+    MarketplaceSessionService.restorePersistedSession(PUBKY);
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
   });
 
   it('clears orphaned approval fence records on sign-out and cross-account switch (P3-1)', () => {

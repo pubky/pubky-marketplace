@@ -434,4 +434,42 @@ describe('startPassportAttempt', () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(popup.close).toHaveBeenCalled();
   });
+
+  it('aborting via signal closes the popup and frees the active attempt immediately for a retry', async () => {
+    const firstPopup = createPopup();
+    const secondPopup = createPopup();
+    const { appWindow, listeners } = createAppWindow(firstPopup);
+    vi.mocked(appWindow.open)
+      .mockReturnValueOnce(asOpaque<Window>(firstPopup))
+      .mockReturnValueOnce(asOpaque<Window>(secondPopup));
+    const first = approvalHarness<string>();
+    const second = approvalHarness<string>();
+    const controller = new AbortController();
+
+    const firstAttempt = settle(
+      startPassportAttempt(async () => first.approval, {
+        passportOrigin: PASSPORT_ORIGIN,
+        appWindow,
+        signal: controller.signal,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    controller.abort();
+    expect(firstPopup.close).toHaveBeenCalled();
+
+    // A retry immediately after abort does not reject with busy.
+    const secondAttempt = startPassportAttempt(async () => second.approval, {
+      passportOrigin: PASSPORT_ORIGIN,
+      appWindow,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    second.result.resolve('retried');
+
+    await expect(secondAttempt).resolves.toBe('retried');
+    const firstSettled = await firstAttempt;
+    expect(firstSettled.status === 'rejected' && (firstSettled.error as PassportAttemptError).reason).toBe('cancelled');
+    expect(first.cancel).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+  });
 });

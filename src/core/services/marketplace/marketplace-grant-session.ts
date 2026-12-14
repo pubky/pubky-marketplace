@@ -164,6 +164,31 @@ export class MarketplaceGrantSessionService {
   }
 
   /**
+   * Revokes a marketplace session at the service and reports whether the
+   * service confirmed it gone (`2xx`, `401`, or `404`). Best effort: never
+   * throws, and `keepalive` lets the request finish when the page is torn down.
+   * Returns `false` only on network or server failure so callers can retain the
+   * session for retry on sign-out or account switch.
+   */
+  static async revokeWithStatus({ token, sessionId }: { token: string; sessionId: string }): Promise<boolean> {
+    try {
+      const response = await fetch(`${getMarketplaceUrl()}/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        keepalive: true,
+      });
+      if (!response) return false;
+      if (response.ok || response.status === 401 || response.status === 404) return true;
+      Logger.warn('Could not revoke the marketplace session', { status: response.status });
+      return false;
+    } catch {
+      Logger.warn('Could not revoke the marketplace session');
+      return false;
+    }
+  }
+
+  /**
    * Revokes a marketplace session at the service. Best effort: sign-out must
    * not wait on or fail with the network, and the service TTL still bounds a
    * session this call could not reach. `keepalive` lets the request finish
@@ -171,13 +196,6 @@ export class MarketplaceGrantSessionService {
    * from an embedded Shop, a tab closing).
    */
   static async revoke({ token, sessionId }: { token: string; sessionId: string }): Promise<void> {
-    await fetch(`${getMarketplaceUrl()}/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      headers: { authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      keepalive: true,
-    }).catch(() => {
-      Logger.warn('Could not revoke the marketplace session at sign-out');
-    });
+    await this.revokeWithStatus({ token, sessionId });
   }
 }

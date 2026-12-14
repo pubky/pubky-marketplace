@@ -773,7 +773,7 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
       capabilities: CAPS,
       expires_at: SESSION.expiresAt,
     });
-    await waitFor(() => expect(tab1.result.current.status).toBe('idle'));
+    await waitFor(() => expect(tab1.result.current.status).toBe('superseded'));
     expect(tab1Connected).not.toHaveBeenCalled();
     expect(MarketplaceSessionService.establishClaimedGrantSession).not.toHaveBeenCalled();
     expect(MarketplaceSessionService.revokeUninstalledSession).toHaveBeenCalledWith({
@@ -807,9 +807,10 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
     expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).toBeNull();
   });
 
-  it('stops an awaiting tab locally on cross-tab fence takeover without sending remote cancel or deleting the winner’s fence (P1-2)', async () => {
-    const { flow } = pendingFlow();
-    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValue(flow);
+  it('stops an awaiting tab locally on cross-tab fence takeover, reports superseded, and recovers on explicit retry (P1-2)', async () => {
+    const first = pendingFlow();
+    const retryFlow = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(first.flow).mockResolvedValueOnce(retryFlow.flow);
     const { result } = renderHook(() => useMarketplaceSessionConnect());
     act(() => result.current.start());
     await waitFor(() => expect(result.current.status).toBe('awaiting'));
@@ -820,11 +821,69 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: winnerFence }));
     });
 
-    await waitFor(() => expect(result.current.status).toBe('idle'));
-    expect(flow.stop).toHaveBeenCalledOnce();
-    expect(flow.cancel).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
+    expect(first.flow.stop).toHaveBeenCalledOnce();
+    expect(first.flow.cancel).not.toHaveBeenCalled();
     expect(result.current.authorizationUrl).toBe('');
     expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).toBe(winnerFence);
+
+    // Explicit retry starts a fresh approval flow and reclaims the fence cleanly.
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+    expect(result.current.authorizationUrl).toBe(URL);
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).not.toBe(winnerFence);
+  });
+
+  it('transitions an awaiting Passport flow to superseded on cross-tab takeover and recovers on explicit retry', async () => {
+    signIn('passport');
+    const first = pendingFlow();
+    const retry = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(first.flow).mockResolvedValueOnce(retry.flow);
+    const firstPopup = {
+      closed: false,
+      location: { replace: vi.fn() },
+      focus: vi.fn(),
+      postMessage: vi.fn(),
+      close: vi.fn(() => {
+        firstPopup.closed = true;
+      }),
+    };
+    const secondPopup = {
+      closed: false,
+      location: { replace: vi.fn() },
+      focus: vi.fn(),
+      postMessage: vi.fn(),
+      close: vi.fn(() => {
+        secondPopup.closed = true;
+      }),
+    };
+    vi.spyOn(window, 'open')
+      .mockReturnValueOnce(asOpaque<Window>(firstPopup))
+      .mockReturnValueOnce(asOpaque<Window>(secondPopup));
+    const { result } = renderHook(() => useMarketplaceSessionConnect({ signer: 'passport' }));
+
+    act(() => result.current.start());
+    act(() => result.current.startPassport());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+
+    const winnerFence = JSON.stringify({ token: 'other-tab-passport-fence', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, winnerFence);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: winnerFence }));
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
+    expect(firstPopup.close).toHaveBeenCalled();
+    expect(first.flow.stop).toHaveBeenCalledOnce();
+    expect(first.flow.cancel).not.toHaveBeenCalled();
+
+    // Re-arming and reopening Passport from a single retry click starts a fresh flow and reclaims the fence.
+    act(() => {
+      result.current.start();
+      result.current.startPassport();
+    });
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).not.toBe(winnerFence);
   });
 
   it('stops a flow that finishes begin() after losing the cross-tab fence without calling remote cancel (P1-2)', async () => {
@@ -843,7 +902,7 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
     window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, winnerFence);
 
     await act(async () => resolveBegin(flow));
-    await waitFor(() => expect(result.current.status).toBe('idle'));
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
     expect(flow.stop).toHaveBeenCalledOnce();
     expect(flow.cancel).not.toHaveBeenCalled();
     expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).toBe(winnerFence);
@@ -1227,7 +1286,7 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
       });
 
       await waitFor(() => expect(tabB.result.current.status).toBe('awaiting'));
-      await waitFor(() => expect(tabA.result.current.status).toBe('idle'));
+      await waitFor(() => expect(tabA.result.current.status).toBe('superseded'));
 
       expect(events).toEqual(['beginA:start', 'beginA:set-cookie', 'beginB:start', 'beginB:set-cookie']);
       expect(sharedFlowCookie).toBe('cookie-B');
