@@ -1,3 +1,4 @@
+import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthApplication } from '@/application/auth/auth';
 import { MUTE_SYNC_CURSOR_STORAGE_PREFIX } from '@/config/mute-sync';
@@ -6,6 +7,7 @@ import { resetAuthFinalizationLockForTests, withAuthFinalizationLock } from '@/c
 import { db } from '@/database/franky/franky';
 import { IDENTITY_SCOPED_DEVICE_TABLES, PUBLIC_CACHE_TABLES } from '@/database/franky/franky.helpers';
 import { Identity } from '@/libs/identity/identity';
+import { STORE_CLAIM_CODE_SESSION_KEY, subscribeStoreClaimCodeChange } from '@/libs/store-claim/store-claim-code';
 import * as vibeSessionFragment from '@/libs/vibe-session/fragment';
 import type { Pubky } from '@/models/models.types';
 import { ROUTE_GUARD_RETURN_TO_STORAGE_KEY } from '@/providers/RouteGuardProvider/RouteGuardProvider.returnPath';
@@ -634,5 +636,208 @@ describe('AuthController legacy restore cleanup with the real database', () => {
     expect(window.localStorage.getItem(INVENTORY_SESSION_STORAGE_KEY)).toBeNull();
     expect(window.localStorage.getItem(RETIRED_LOCKS_SESSION_STORAGE_KEYS[0])).toBeNull();
     expect(window.localStorage.getItem(MARKETPLACE_SESSION_STORAGE_KEY)).toBe(kept);
+  });
+
+  it('preserves a first-boot claim code across failed session restore cleanup while still clearing on explicit logout', async () => {
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+    await seedEveryTable();
+
+    await expect(runRealBridgeTimeoutRestore(PERSISTED_PUBKY)).resolves.toEqual({ status: 'signed-out' });
+
+    await expectTableCounts(EXPECTED_PRIVATE_TABLES, 0);
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(claimCode);
+
+    // Explicit sign-out still clears the claim code even when cleanupState.completed was set by the failed restore.
+    vi.spyOn(AuthApplication, 'logout').mockResolvedValue(undefined);
+    vi.spyOn(AuthApplication, 'clearGrantSessions').mockResolvedValue(undefined);
+    await AuthController.logout();
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
+  it('preserves a first-boot claim code when session restore throws a non-deferred error', async () => {
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+    useAuthStore.setState({
+      session: null,
+      sessionExport: null,
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+    });
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockRejectedValue(new Error('corrupt session snapshot'));
+
+    await expect(AuthController.restorePersistedSession()).resolves.toEqual({ status: 'signed-out' });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(claimCode);
+  });
+
+  it('clears a stored claim code when restore switches from one persisted identity to another', async () => {
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+    useAuthStore.setState({
+      session: null,
+      sessionExport: null,
+      grantSessionRecordId: 'account-a:grant-record',
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+    });
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockResolvedValue({
+      status: 'restored',
+      session: mockSession({ export: () => 'account-b-session-export' }),
+    });
+    vi.spyOn(Identity, 'z32FromSession').mockReturnValue(ACCOUNT_B);
+    vi.spyOn(AuthApplication, 'userIsSignedUp').mockResolvedValue(false);
+
+    await expect(AuthController.restorePersistedSession()).resolves.toEqual({ status: 'restored' });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
+  it('purges the tab-local claim code on explicit logout even when ownership skip protects another tab’s account', async () => {
+    installQueuingFakeLocks();
+    await seedEveryTable();
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+    const listener = vi.fn();
+    const unsubscribe = subscribeStoreClaimCodeChange(listener);
+
+    useAuthStore.setState({
+      session: mockSession({ export: () => 'account-a-session-export' }),
+      sessionExport: null,
+      grantSessionRecordId: 'account-a:grant-record',
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+      isLoggingOut: false,
+    });
+
+    let resolveRemoteLogout!: () => void;
+    const remoteLogoutGate = new Promise<void>((resolve) => {
+      resolveRemoteLogout = resolve;
+    });
+    vi.spyOn(AuthApplication, 'logout').mockReturnValue(remoteLogoutGate);
+    vi.spyOn(AuthApplication, 'clearGrantSessions').mockResolvedValue(undefined);
+
+    try {
+      const logoutPromise = AuthController.logout();
+      await vi.waitFor(() => expect(AuthApplication.logout).toHaveBeenCalledTimes(1));
+
+      await persistAccountBFromOtherTab();
+      resolveRemoteLogout();
+      await logoutPromise;
+
+      await expectAccountBCrossTabStateSurvives(PERSISTED_PUBKY);
+      expect(useAuthStore.getState().isLoggingOut).toBe(false);
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('purges the claim code when an explicit logout joins an in-flight failed-restore cleanup that rejects', async () => {
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+    const listener = vi.fn();
+    const unsubscribe = subscribeStoreClaimCodeChange(listener);
+
+    useAuthStore.setState({
+      session: null,
+      sessionExport: null,
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+    });
+
+    let lockCallCount = 0;
+    const locksRequest = vi.fn((...args: unknown[]) => {
+      lockCallCount += 1;
+      const callback = args.find((arg): arg is () => Promise<unknown> => typeof arg === 'function');
+      if (lockCallCount === 1 && callback) {
+        return callback();
+      }
+      return Promise.reject(new DOMException('locks unavailable', 'SecurityError'));
+    });
+    Object.defineProperty(navigator, 'locks', { value: { request: locksRequest }, configurable: true });
+
+    let rejectClear!: (error: Error) => void;
+    const clearGate = new Dexie.Promise<void>((_, reject) => {
+      rejectClear = reject;
+    });
+    const bookmarksClearSpy = vi.spyOn(db.table('bookmarks'), 'clear').mockReturnValueOnce(clearGate);
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockResolvedValue({ status: 'signed-out' });
+    vi.spyOn(AuthApplication, 'clearGrantSessions').mockResolvedValue(undefined);
+
+    try {
+      const restorePromise = AuthController.restorePersistedSession();
+      await vi.waitFor(() => expect(bookmarksClearSpy).toHaveBeenCalledTimes(1));
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(claimCode);
+
+      const logoutPromise = AuthController.logout();
+      await vi.waitFor(() => expect(locksRequest).toHaveBeenCalledTimes(3));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(bookmarksClearSpy).toHaveBeenCalledTimes(1);
+
+      rejectClear(new Error('indexeddb clear failed'));
+      await expect(logoutPromise).rejects.toThrow('indexeddb clear failed');
+      await expect(restorePromise).resolves.toEqual({ status: 'signed-out' });
+
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useAuthStore.getState().isLoggingOut).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('still preserves the claim code across failed restore when cleanup rejects or skips ownership', async () => {
+    installQueuingFakeLocks();
+    const claimCode = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, claimCode);
+
+    useAuthStore.setState({
+      session: null,
+      sessionExport: null,
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+    });
+
+    vi.spyOn(db.table('bookmarks'), 'clear').mockRejectedValueOnce(new Error('transient indexeddb failure'));
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockResolvedValue({ status: 'signed-out' });
+
+    await expect(AuthController.restorePersistedSession()).resolves.toEqual({ status: 'signed-out' });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(claimCode);
+
+    // Ownership skip during failed restore also leaves the claim code untouched.
+    AuthController.resetCleanupLocalStateGuard();
+    useAuthStore.setState({
+      session: null,
+      sessionExport: null,
+      currentUserPubky: PERSISTED_PUBKY,
+      hasProfile: true,
+      hasHydrated: true,
+      isRestoringSession: false,
+      sessionRestoreDeferred: false,
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockRestore();
+    const restoreA = AuthController.restorePersistedSession();
+    await persistAccountBFromOtherTab();
+    vi.advanceTimersByTime(15_000);
+    vi.useRealTimers();
+    await expect(restoreA).resolves.toEqual({ status: 'signed-out' });
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(claimCode);
   });
 });

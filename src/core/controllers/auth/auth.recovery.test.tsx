@@ -472,14 +472,21 @@ it('adopts a renewed same-account grant in another tab before using the retired 
   persisted.state.hasProfile = false;
   localStorage.setItem(AUTH_PERSIST_KEY, JSON.stringify(persisted));
 
+  const restoringObserved: boolean[] = [];
+  const unsubscribeStore = useAuthStore.subscribe((state) => {
+    if (state.session === null) restoringObserved.push(state.isRestoringSession);
+  });
   const unsubscribe = AuthController.subscribeCrossTabSignOut();
   try {
     window.dispatchEvent(new StorageEvent('storage', { key: AUTH_PERSIST_KEY }));
     await vi.waitFor(() => expect(useAuthStore.getState().session).toBe(next));
     expect(useAuthStore.getState().grantSessionRecordId).toBe('alice:next');
+    expect(useAuthStore.getState().isRestoringSession).toBe(false);
+    expect(restoringObserved).toContain(true);
     expect(next.signout).not.toHaveBeenCalled();
     expect(clearDatabase).not.toHaveBeenCalled();
   } finally {
+    unsubscribeStore();
     unsubscribe();
   }
 });

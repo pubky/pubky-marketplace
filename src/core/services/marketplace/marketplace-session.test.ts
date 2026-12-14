@@ -350,6 +350,7 @@ describe('MarketplaceSessionService sign-out revoke', () => {
         headers: { authorization: `Bearer ${TOKEN}` },
         cache: 'no-store',
         keepalive: true,
+        signal: expect.any(AbortSignal),
       },
     ];
   }

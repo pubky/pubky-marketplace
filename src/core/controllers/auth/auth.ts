@@ -45,6 +45,7 @@ import {
   withShopHostCleanupLock,
   writeAppliedHostCleanupEpoch,
 } from '@/libs/shop-session/cleanup';
+import { clearStoreClaimCode } from '@/libs/store-claim/store-claim-code';
 import type { Pubky } from '@/models/models.types';
 import { PubkySpecsSingleton } from '@/pipes/pipes.builder';
 import { clearRouteGuardReturnTo } from '@/providers/RouteGuardProvider/RouteGuardProvider.returnPath';
@@ -176,6 +177,7 @@ export class AuthController {
                   !boundaryChanged &&
                   (preparedByAnotherFrame || (snapshot.status !== 'signed-out' && !identityChanged)),
                 keepServicePubky: preparedByAnotherFrame ? snapshot.pubky : null,
+                clearClaimCode: boundaryChanged || snapshot.status === 'signed-out' || identityChanged,
               });
               if (!current()) return 'restoring';
               // Reserve the prepared identity before SDK/profile IO. This public
@@ -465,6 +467,7 @@ export class AuthController {
           await this.finalizeSignedOutUnderLock({
             captured,
             preservePublicCache: false,
+            clearClaimCode: Boolean(persistedPubky && persistedPubky !== pubky),
           });
           cleanedUp = true;
           flowGenerationAtStart = this.authFlowGeneration;
@@ -896,11 +899,13 @@ export class AuthController {
   private static async finalizeSignedOutUnderLock({
     captured,
     preservePublicCache,
+    clearClaimCode = false,
     capturedRecordId,
     capturedRecordIds = capturedRecordId ? [capturedRecordId] : [],
   }: {
     captured: CapturedAuthIdentity;
     preservePublicCache: boolean;
+    clearClaimCode?: boolean;
     capturedRecordId?: string | null;
     capturedRecordIds?: string[];
   }): Promise<void> {
@@ -910,6 +915,10 @@ export class AuthController {
         shouldSkipDestructiveCleanup(captured, useAuthStore.getState(), readPersistedAuthIdentity()) ||
         (capturedRecordId !== undefined && currentRecordIds.some((id) => id && !capturedRecordIds.includes(id)))
       ) {
+        // The setup code lives in tab-local sessionStorage, so explicit sign-out
+        // or identity-switch callers still purge it even when another tab's
+        // winning identity skips origin-shared Dexie/localStorage cleanup.
+        if (clearClaimCode) clearStoreClaimCode();
         // A skipped logout must not pin the winning identity in the
         // logging-out state: `init` preserves `isLoggingOut`, and skip
         // does not run `reset`. This `set()` is not persisted when
@@ -917,7 +926,7 @@ export class AuthController {
         useAuthStore.getState().setIsLoggingOut(false);
         return;
       }
-      await this.cleanupLocalState({ preservePublicCache });
+      await this.cleanupLocalState({ preservePublicCache, clearClaimCode });
     });
   }
 
@@ -971,6 +980,7 @@ export class AuthController {
           useNotificationStore.getState().reset();
           useCommerceStore.getState().reset();
           resetBuyerCountry();
+          clearStoreClaimCode();
           for (const departed of new Set([captured?.pubky, currentPubky, persistedPubky])) {
             if (departed && departed !== newPubky) clearPubkyLocalStorage(departed);
           }
@@ -1021,15 +1031,22 @@ export class AuthController {
     confirmMarketplaceBff = false,
     preservePrivateData = false,
     keepServicePubky = null,
+    clearClaimCode = false,
   }: {
     preservePublicCache?: boolean;
     preserveServiceSessions?: boolean;
     confirmMarketplaceBff?: boolean;
     preservePrivateData?: boolean;
     keepServicePubky?: Pubky | null;
+    clearClaimCode?: boolean;
   } = {}): Promise<void> {
+    // Preserve first-boot claim intake across failed session restores; explicit
+    // sign-out and identity-switch callers purge tab-local sessionStorage
+    // immediately so an in-flight shared cleanup rejection cannot leave it behind.
+    if (clearClaimCode) clearStoreClaimCode();
     if (this.cleanupState.promise) {
-      return await this.cleanupState.promise;
+      await this.cleanupState.promise;
+      return;
     }
     if (this.cleanupState.completed) {
       return;
@@ -1426,6 +1443,7 @@ export class AuthController {
         capturedRecordId,
         capturedRecordIds,
         preservePublicCache: false,
+        clearClaimCode: true,
       });
       signedOut = true;
     } finally {
@@ -1534,25 +1552,34 @@ export class AuthController {
   private static async refreshCrossTabSession(): Promise<void> {
     if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
     const live = useAuthStore.getState();
-    const recordId = readPersistedGrantSessionRecordId();
-    if (
-      !recordId ||
-      recordId === live.grantSessionRecordId ||
-      readPersistedAuthIdentity().pubky !== live.currentUserPubky
-    )
+    const persistedPubky = readPersistedAuthIdentity().pubky;
+    if (persistedPubky && persistedPubky !== live.currentUserPubky) {
+      clearStoreClaimCode();
       return;
+    }
+    const recordId = readPersistedGrantSessionRecordId();
+    if (!recordId || recordId === live.grantSessionRecordId || persistedPubky !== live.currentUserPubky) return;
     this.logoutGeneration++;
     this.cancelAllAuthFlows();
     BootstrapApplication.cancelModerationFollow();
     // The owner-guarded storage rejects this stale pointer's write. Rehydrate
     // then adopts the winning pointer before any SDK restore or request runs.
-    live.setSession(null);
-    await useAuthStore.persist.rehydrate();
-    if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
-    await this.restorePersistedSession();
+    live.setIsRestoringSession(true);
+    let restoreStarted = false;
+    try {
+      live.setSession(null);
+      await useAuthStore.persist.rehydrate();
+      if (this.hostMode || useAuthStore.getState().isLoggingOut) return;
+      restoreStarted = true;
+      await this.restorePersistedSession();
+    } finally {
+      if (!restoreStarted && !this.hostMode) useAuthStore.getState().setIsRestoringSession(false);
+    }
   }
 
   static async handleCrossTabSignOut(): Promise<void> {
+    // A setup code pasted in this tab while it was signed out goes with the other tab's sign-out too.
+    clearStoreClaimCode();
     if (this.hostMode) return;
     this.logoutGeneration++;
     this.cancelAllAuthFlows();
@@ -1595,6 +1622,7 @@ export class AuthController {
       capturedRecordId: grantSessionRecordId,
       capturedRecordIds,
       preservePublicCache: false,
+      clearClaimCode: true,
     });
   }
 }

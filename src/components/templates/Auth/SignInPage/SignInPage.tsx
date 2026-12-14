@@ -8,6 +8,7 @@ import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { SignInContent, SignInFooter } from '@/organisms/SignIn/SignIn';
 import { SignInNavigation } from '@/organisms/SignInNavigation/SignInNavigation';
 import { useIsShopHosted } from '@/providers/ShopHostSessionProvider/ShopHostSessionProvider';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 /**
  * Embedded in Pubky App, App owns sign-in. The hand-off waits for a tap: App opens
@@ -26,10 +27,11 @@ function HostedSignIn() {
 
 export function SignInPage() {
   const hosted = useIsShopHosted();
+  const storeState = useStoreState();
   if (hosted) return <HostedSignIn />;
   return (
     <Container size="container" className="max-w-screen-xl px-6 lg:px-10">
-      <SignInContent />
+      <SignInContent showPassport={storeState.kind !== 'unclaimed'} />
       <SignInFooter />
       <SignInNavigation />
     </Container>

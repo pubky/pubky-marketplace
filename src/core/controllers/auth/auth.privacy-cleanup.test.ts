@@ -9,10 +9,11 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import { ordersSeenStorageKey } from '@/libs/commerce/marketplace-attention';
 import { ownDropsStorageKey } from '@/libs/commerce/own-drops-storage';
 import { Identity } from '@/libs/identity/identity';
+import { STORE_CLAIM_CODE_SESSION_KEY, subscribeStoreClaimCodeChange } from '@/libs/store-claim/store-claim-code';
 import { readPersistedAuthPubky } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { buyerCountryFor, useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
-import { BUYER_COUNTRY_PERSIST_KEY, SETTINGS_PERSIST_KEY } from '@/stores/persistedKeys';
+import { AUTH_PERSIST_KEY, BUYER_COUNTRY_PERSIST_KEY, SETTINGS_PERSIST_KEY } from '@/stores/persistedKeys';
 import { mockKeypair } from '@/test-utils/pubky';
 import { AuthController } from './auth';
 import { grantSession, resetGrantTest } from './auth.grant-test-utils';
@@ -49,6 +50,7 @@ beforeEach(() => {
   resetGrantTest();
   useBuyerCountryStore.getState().reset();
   localStorage.clear();
+  window.sessionStorage.clear();
   vi.spyOn(AuthApplication, 'logout').mockResolvedValue(undefined);
 });
 afterEach(() => {
@@ -68,6 +70,30 @@ describe('sign-out and account switches remove what the leaving account left on 
 
     expect(useBuyerCountryStore.getState()).toMatchObject({ country: null, owner: null });
     expect(localStorage.getItem(BUYER_COUNTRY_PERSIST_KEY)).toBeNull();
+  });
+
+  it('removes the setup code during shared sign-out cleanup', async () => {
+    signIn(ALICE);
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, '0123456789ABCDEFGHJKMNPQRSTVWXYZ');
+
+    await AuthController.logout();
+
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
+  it('removes a setup code pasted in a signed-out tab when another tab signs out', async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStoreClaimCodeChange(listener);
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, '0123456789ABCDEFGHJKMNPQRSTVWXYZ');
+
+    try {
+      await AuthController.handleCrossTabSignOut();
+
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('removes the signing-out account’s per-pubky keys and leaves every other key alone', async () => {
@@ -96,9 +122,10 @@ describe('sign-out and account switches remove what the leaving account left on 
     expect(CommerceController.getBuyerCountry()).toBeNull();
   });
 
-  it('clears the previous account’s country and keys when a sign-in replaces it without a sign-out', async () => {
+  it('clears the previous account’s country, keys, and setup code when a sign-in replaces it without a sign-out', async () => {
     signIn(ALICE);
     CommerceController.setBuyerCountry('DE');
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, '0123456789ABCDEFGHJKMNPQRSTVWXYZ');
     const alice = seedAccount(ALICE);
     const bob = seedAccount(BOB);
     vi.spyOn(Identity, 'keypairFromMnemonic').mockReturnValue(mockKeypair());
@@ -115,7 +142,90 @@ describe('sign-out and account switches remove what the leaving account left on 
     expect(readPersistedAuthPubky()).toBe(BOB);
     expect(buyerCountryFor(useBuyerCountryStore.getState(), BOB)).toBeNull();
     expect(localStorage.getItem(BUYER_COUNTRY_PERSIST_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
     for (const key of alice) expect(localStorage.getItem(key), key).toBeNull();
     for (const key of bob) expect(localStorage.getItem(key), key).toBe('x');
+  });
+
+  it('preserves the setup code on a same-account sign-in renewal', async () => {
+    signIn(ALICE);
+    const code = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, code);
+    vi.spyOn(Identity, 'keypairFromMnemonic').mockReturnValue(mockKeypair());
+    vi.spyOn(Identity, 'z32FromSession').mockReturnValue(ALICE);
+    vi.spyOn(AuthApplication, 'signIn').mockResolvedValue({
+      session: grantSession(ALICE),
+    } as Awaited<ReturnType<typeof AuthApplication.signIn>>);
+    vi.spyOn(AuthApplication, 'userIsSignedUp').mockResolvedValue(false);
+    vi.spyOn(AuthApplication, 'saveGrantSession').mockResolvedValue('alice:renewed-record');
+    vi.spyOn(AuthApplication, 'commitGrantSession').mockImplementation(() => {});
+
+    await AuthController.loginWithMnemonic({ mnemonic: 'test mnemonic phrase' });
+
+    expect(readPersistedAuthPubky()).toBe(ALICE);
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(code);
+  });
+
+  it('clears the setup code in another tab when a different account signs in without adopting the foreign account', async () => {
+    signIn(ALICE);
+    const code = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, code);
+    const listener = vi.fn();
+    const unsubscribeCode = subscribeStoreClaimCodeChange(listener);
+    const unsubscribeCrossTab = AuthController.subscribeCrossTabSignOut();
+
+    try {
+      localStorage.setItem(
+        AUTH_PERSIST_KEY,
+        JSON.stringify({
+          state: { currentUserPubky: BOB, grantSessionRecordId: 'bob:grant-record' },
+          version: 0,
+        }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_PERSIST_KEY }));
+      await vi.waitFor(() => expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull());
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useAuthStore.getState().currentUserPubky).toBe(ALICE);
+    } finally {
+      unsubscribeCrossTab();
+      unsubscribeCode();
+    }
+  });
+
+  it('clears a setup code held in a signed-out tab when another tab signs in, and preserves it on same-account renewal', async () => {
+    const code = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, code);
+    const unsubscribeCrossTab = AuthController.subscribeCrossTabSignOut();
+
+    try {
+      localStorage.setItem(
+        AUTH_PERSIST_KEY,
+        JSON.stringify({
+          state: { currentUserPubky: BOB, grantSessionRecordId: 'bob:grant-record' },
+          version: 0,
+        }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_PERSIST_KEY }));
+      await vi.waitFor(() => expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull());
+      expect(useAuthStore.getState().currentUserPubky).toBeNull();
+
+      // Same-account grant renewal keeps the stored setup code intact.
+      signIn(ALICE);
+      window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, code);
+      vi.spyOn(AuthController, 'restorePersistedSession').mockResolvedValue({ status: 'restored' });
+      localStorage.setItem(
+        AUTH_PERSIST_KEY,
+        JSON.stringify({
+          state: { currentUserPubky: ALICE, grantSessionRecordId: 'alice:renewed-record' },
+          version: 0,
+        }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_PERSIST_KEY }));
+      await vi.waitFor(() => expect(AuthController.restorePersistedSession).toHaveBeenCalledTimes(1));
+      expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(code);
+    } finally {
+      unsubscribeCrossTab();
+    }
   });
 });

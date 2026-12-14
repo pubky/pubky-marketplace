@@ -393,4 +393,103 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     expect(MarketplaceSessionService.restorePersistedSession(PUBKY)).toBeNull();
     expect(stored()).toBeNull();
   });
+
+  it('adopts a newer valid persisted bearer by opaque sessionRef without BFF/remote calls or onSessionEnded', async () => {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    const replaced = vi.fn();
+    const unbindEnded = MarketplaceSessionService.onSessionEnded(ended);
+    const unbindReplaced = MarketplaceSessionService.onSessionReplaced(replaced);
+    try {
+      const stale = thisTabHolds(HOUR);
+      const staleRef = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      expect(staleRef).not.toContain(THIS_TAB.token);
+      const newerBlob = otherTabPersists(2 * HOUR);
+      fetchSpy.mockClear();
+
+      expect(MarketplaceSessionService.adoptNewerSession('z'.repeat(52), staleRef)).toBeNull();
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, 'unknown-ref')).toBeNull();
+
+      const adopted = MarketplaceSessionService.adoptNewerSession(PUBKY, staleRef);
+      expect(adopted).not.toBeNull();
+      expect(adopted?.adoptedFromStorage).toBe(true);
+      expect(adopted?.session.pubky).toBe(PUBKY);
+      expect(Date.parse(adopted!.session.issuedAt)).toBeGreaterThan(Date.parse(stale.issuedAt));
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: OTHER_TAB.token, pubky: PUBKY });
+      const newerRef = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      expect(newerRef).not.toBe(staleRef);
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, newerRef)).toBeNull();
+      expect(stored()).toBe(newerBlob);
+      expect(replaced).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Flush queueMicrotask listeners before asserting onSessionEnded was not emitted.
+      await Promise.resolve();
+      expect(ended).not.toHaveBeenCalled();
+    } finally {
+      unbindEnded();
+      unbindReplaced();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores expired persisted records in adoptNewerSession', () => {
+    vi.useFakeTimers();
+    try {
+      thisTabHolds(HOUR);
+      const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      otherTabPersists(10_000);
+      vi.advanceTimersByTime(20_000);
+
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)).toBeNull();
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses to downgrade a broader active bearer to a longer-lived narrower persisted bearer', () => {
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    window.localStorage.setItem(
+      MARKETPLACE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...OTHER_TAB,
+        pubky: PUBKY,
+        capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+        expiresAt: iso(Date.now() + 4 * HOUR),
+      }),
+    );
+
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)).toBeNull();
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+  });
+
+  it('clears only the matching session via clearSessionIfRef and drops remembered refs on sign-out', () => {
+    thisTabHolds(HOUR);
+    const refA = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    const refB = (() => {
+      MarketplaceSessionService.establishClaimedGrantSession(
+        { ...OTHER_TAB, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 2 * HOUR) },
+        PUBKY,
+      );
+      return MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    })();
+
+    // Old ref does not clear the newer active session.
+    expect(MarketplaceSessionService.clearSessionIfRef(refA, 'cleared')).toBe(false);
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: OTHER_TAB.token });
+
+    // Current ref clears it.
+    expect(MarketplaceSessionService.clearSessionIfRef(refB, 'cleared')).toBe(true);
+    expect(MarketplaceSessionService.getActiveSession()).toBeNull();
+
+    // Sign-out forgets prior refs so adoptNewerSession fails closed on stale refs.
+    thisTabHolds(HOUR);
+    const refBeforeSignOut = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    MarketplaceSessionService.clearForSignOut();
+    otherTabPersists(2 * HOUR);
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, refBeforeSignOut)).toBeNull();
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, null)).not.toBeNull();
+  });
 });

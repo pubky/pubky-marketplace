@@ -255,6 +255,7 @@ import {
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import {
   type MarketplaceSessionEndedEvent,
+  type MarketplaceSessionInfo,
   MarketplaceSessionService,
 } from '@/services/marketplace/marketplace-session';
 import { LISTING_SYNC_TIMEOUT_MS } from '@/services/marketplace/marketplace-transaction';
@@ -1875,6 +1876,28 @@ export class CommerceApplication {
   static clearMarketplaceSession(): void {
     MarketplaceSessionService.clearSession('cleared');
     this.clearSessionScopedState();
+  }
+
+  /**
+   * Returns a newer in-memory session for `pubky`, or adopts a newer valid
+   * persisted session from `localStorage` without wiping it or logging out.
+   */
+  static adoptNewerMarketplaceSession(pubky: string, usedSessionRef: string | null): MarketplaceSessionInfo | null {
+    this.ensureSessionLifecycleSubscribed();
+    const adopted = MarketplaceSessionService.adoptNewerSession(pubky, usedSessionRef);
+    if (!adopted) return null;
+    if (adopted.adoptedFromStorage) this.clearCommerceCaches({ preserveDeletedOwnReviews: true });
+    return adopted.session;
+  }
+
+  /**
+   * Drops the in-memory marketplace session only when it still matches opaque `sessionRef`.
+   * Returns true when a matching session was cleared.
+   */
+  static clearMarketplaceSessionIfRef(sessionRef: string): boolean {
+    const cleared = MarketplaceSessionService.clearSessionIfRef(sessionRef, 'cleared');
+    if (cleared) this.clearSessionScopedState();
+    return cleared;
   }
 
   /**
