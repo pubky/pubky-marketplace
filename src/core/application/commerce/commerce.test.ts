@@ -17,7 +17,7 @@ import {
 import { UNLIMITED_STOCK_REFUSAL, UNLIMITED_STOCK_RESERVED_MESSAGE } from '@/libs/commerce/unlimited-stock';
 import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { AuthErrorCode, ClientErrorCode, NetworkErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { httpStatusCodeToError } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
@@ -3747,6 +3747,124 @@ describe('CommerceApplication', () => {
       const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
       expect(saved).toHaveLength(total - 1);
       expect(saved.some((row) => row.listing_id === 'item_3')).toBe(false);
+      warn.mockRestore();
+    });
+
+    it('propagates a read error when the local cache is empty and every canonical read rejects', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(networkError);
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('propagates a read error on an empty cache when non-deleted canonical reads reject alongside 404 tombstones', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const deletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+        if (url.endsWith(`/${deletedId}`)) {
+          throw Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+            service: ErrorService.Homeserver,
+            operation: 'fetchJson',
+            context: { statusCode: 404 },
+          });
+        }
+        throw networkError;
+      });
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('resolves empty cleanly when the local cache is empty and every Nexus listing is genuinely missing (404)', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleDeletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      await CommerceCatalogEntryModel.table.put(
+        createCommerceCatalogEntryFixture({
+          id: `${capturedSeller}:${staleDeletedId}`,
+          seller_id: capturedSeller,
+          listing_id: staleDeletedId,
+        }),
+      );
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+          context: { statusCode: 404 },
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+    });
+
+    it('preserves usable cached listings when all canonical hydration reads reject', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleId = '45b2aedff744407ea2d67c8069ed112e';
+      const staleCached = { ...capturedById.get(staleId)!, revision: 1 };
+      await LocalCommerceService.upsertListing(staleCached, 'synced');
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ listing_id: staleId, revision: 1 });
+      expect(warn).toHaveBeenCalledTimes(SELLER_REFRESH_FIXTURE.nexus.length);
       warn.mockRestore();
     });
 

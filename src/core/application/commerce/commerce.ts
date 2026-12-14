@@ -178,7 +178,7 @@ import { AppError } from '@/libs/error/error';
 import { AuthErrorCode, ClientErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
-import { hasHttpStatus, isAppError, isNotFound } from '@/libs/error/error.utils';
+import { hasHttpStatus, isAppError, isNotFound, toAppError } from '@/libs/error/error.utils';
 import { HttpMethod, HttpStatusCode } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { getRegionPolicy } from '@/libs/runtime-config/runtime-config';
@@ -994,6 +994,7 @@ export class CommerceApplication {
     );
 
     const failedIds = new Set<string>();
+    const failures: Array<{ listingId: string; error: unknown }> = [];
     for (let index = 0; index < settled.length; index += 1) {
       const result = settled[index]!;
       const entry = toHydrate[index]!;
@@ -1007,11 +1008,7 @@ export class CommerceApplication {
           throw reason;
         }
         failedIds.add(entry.listing_id);
-        Logger.warn('Failed to hydrate a seller listing during refresh; keeping other listings', {
-          sellerPubky,
-          listingId: entry.listing_id,
-          error: reason,
-        });
+        failures.push({ listingId: entry.listing_id, error: reason });
         continue;
       }
       if (result.value.kind === 'deleted') {
@@ -1019,6 +1016,18 @@ export class CommerceApplication {
       } else {
         recordsToCommit.push(result.value.record);
       }
+    }
+
+    if (failures.length > 0 && recordsToCommit.length === 0 && localListings.length === 0) {
+      throw toAppError(failures[0]!.error, ErrorService.Homeserver, 'refreshListingsBySeller');
+    }
+
+    for (const failure of failures) {
+      Logger.warn('Failed to hydrate a seller listing during refresh; keeping other listings', {
+        sellerPubky,
+        listingId: failure.listingId,
+        error: failure.error,
+      });
     }
 
     await LocalCommerceService.commitSellerCatalogRefresh(
