@@ -299,6 +299,107 @@ describe('marketplace reconnect grant client', () => {
     await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'recovered' });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it('honors the full server-supplied Retry-After interval (60s) on 429 instead of capping at 15s', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'after-60s' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Must not poll again at 15s or 20s; wait the full 60s server Retry-After interval.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-60s' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the approval expire without polling early when server Retry-After outlasts expires_at', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 30_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    const expectation = expect(pending).rejects.toThrow('flow_expired');
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expectation;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps locally generated exponential backoff capped at 15s when Retry-After is absent', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'after-capped-local' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Base 1s local backoff: 2s + 4s + 8s + 15s (capped) + 15s (capped) = 44s.
+    await vi.advanceTimersByTimeAsync(43_999);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-capped-local' });
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
 });
 
 it('treats a missing BFF cookie as expected bootstrap control flow without Sentry', async () => {

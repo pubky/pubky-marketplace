@@ -135,16 +135,23 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
           if (Date.now() >= expiresAtMs) break;
           // Another poll holds the claim lease; it finishes the approval.
           if (error instanceof Error && error.message === 'claim_in_progress') {
-            const waitMs = Math.min(getMarketplaceGrantPollMilliseconds(), Math.max(0, expiresAtMs - Date.now()));
+            const remainingMs = Math.max(0, expiresAtMs - Date.now());
+            const waitMs = getMarketplaceGrantPollMilliseconds();
+            if (waitMs >= remainingMs) {
+              await sleepAbortable(remainingMs, abortController.signal);
+              break;
+            }
             await sleepAbortable(waitMs, abortController.signal);
             continue;
           }
           if (!isTransientApprovalPollFailure(error)) throw error;
           consecutiveErrors += 1;
-          const delayMs = Math.min(
-            nextApprovalPollDelayMs(getMarketplaceGrantPollMilliseconds(), consecutiveErrors, error),
-            Math.max(0, expiresAtMs - Date.now()),
-          );
+          const remainingMs = Math.max(0, expiresAtMs - Date.now());
+          const delayMs = nextApprovalPollDelayMs(getMarketplaceGrantPollMilliseconds(), consecutiveErrors, error);
+          if (delayMs >= remainingMs) {
+            await sleepAbortable(remainingMs, abortController.signal);
+            break;
+          }
           await sleepAbortable(delayMs, abortController.signal);
           continue;
         } finally {
@@ -152,7 +159,12 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
         }
         if (cancelled) break;
         if (!['awaiting', 'verifying'].includes(result.status)) return result;
-        const waitMs = Math.min(getMarketplaceGrantPollMilliseconds(), Math.max(0, expiresAtMs - Date.now()));
+        const remainingMs = Math.max(0, expiresAtMs - Date.now());
+        const waitMs = getMarketplaceGrantPollMilliseconds();
+        if (waitMs >= remainingMs) {
+          await sleepAbortable(remainingMs, abortController.signal);
+          break;
+        }
         await sleepAbortable(waitMs, abortController.signal);
       }
       throw bootstrapFailure(cancelled ? 'flow_cancelled' : 'flow_expired');

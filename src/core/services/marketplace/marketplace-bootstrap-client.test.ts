@@ -334,4 +334,54 @@ describe('marketplace purchase bootstrap client', () => {
     resolveSlowClaim(jsonResponse(claimed));
     await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'slow-claim-bearer' });
   });
+
+  it('honors the full server-supplied Retry-After interval (60s) on bootstrap status 429', async () => {
+    vi.useFakeTimers();
+    const claimed = {
+      capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      pubky: PUBKY,
+      state_id: STATE_ID,
+      status: 'connected',
+      token: 'after-60s-bootstrap',
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse({ ...verified, expires_at: new Date(Date.now() + 180_000).toISOString() }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      )
+      .mockResolvedValueOnce(jsonResponse(claimed));
+
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-60s-bootstrap' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('lets a bootstrap approval expire without polling early when Retry-After outlasts expires_at', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse({ ...verified, expires_at: new Date(Date.now() + 30_000).toISOString() }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      );
+
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+    const expectation = expect(pending).rejects.toThrow('flow_expired');
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expectation;
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

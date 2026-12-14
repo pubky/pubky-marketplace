@@ -190,11 +190,11 @@ export function MarketplacePaymentStatusCard({
   const digitalLockCheckNeeded = locksFlowEligible && order.lines.length > 0;
   const [digitalLockState, setDigitalLockState] = useState<{
     orderId: string;
-    status: 'loading' | 'resolved' | 'error';
+    status: 'idle' | 'loading' | 'resolved' | 'error';
     lock: CommerceDigitalLock | null;
   }>(() => ({
     orderId: order.id,
-    status: digitalLockCheckNeeded ? 'loading' : 'resolved',
+    status: digitalLockCheckNeeded ? 'loading' : 'idle',
     lock: null,
   }));
   const [digitalLockRetryToken, setDigitalLockRetryToken] = useState(0);
@@ -210,27 +210,31 @@ export function MarketplacePaymentStatusCard({
   // already-bound non-Locks orders (PayPal/Paykit) always keep their method flow.
   useEffect(() => {
     if (!digitalLockCheckNeeded) {
-      setDigitalLockState({ orderId: order.id, status: 'resolved', lock: null });
+      setDigitalLockState({ orderId: order.id, status: 'idle', lock: null });
       return;
     }
     let active = true;
     const load = async () => {
-      let hadReadError = false;
+      let hadUnresolvedListing = false;
       for (const line of order.lines) {
         const parsed = parseListingAggregateId(line.listingAggregateId);
         if (!parsed) continue;
         try {
           const record = await CommerceController.getOrFetchListingIfFound(parsed.sellerPubky, parsed.listingId);
-          if (record?.digitalLock) {
+          if (!record) {
+            hadUnresolvedListing = true;
+            continue;
+          }
+          if (record.digitalLock) {
             if (active) setDigitalLockState({ orderId: order.id, status: 'resolved', lock: record.digitalLock });
             return;
           }
         } catch {
-          hadReadError = true;
+          hadUnresolvedListing = true;
         }
       }
       if (active) {
-        setDigitalLockState({ orderId: order.id, status: hadReadError ? 'error' : 'resolved', lock: null });
+        setDigitalLockState({ orderId: order.id, status: hadUnresolvedListing ? 'error' : 'resolved', lock: null });
       }
     };
     void load();
@@ -240,7 +244,10 @@ export function MarketplacePaymentStatusCard({
   }, [digitalLockCheckNeeded, order.id, order.lines, digitalLockRetryToken]);
 
   const digitalLockLoading =
-    digitalLockCheckNeeded && (digitalLockState.orderId !== order.id || digitalLockState.status === 'loading');
+    digitalLockCheckNeeded &&
+    (digitalLockState.orderId !== order.id ||
+      digitalLockState.status === 'idle' ||
+      digitalLockState.status === 'loading');
   const digitalLockError =
     digitalLockCheckNeeded && digitalLockState.orderId === order.id && digitalLockState.status === 'error';
   const digitalLock = locksFlowEligible && digitalLockState.orderId === order.id ? digitalLockState.lock : null;

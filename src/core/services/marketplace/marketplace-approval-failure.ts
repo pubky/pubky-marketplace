@@ -2,17 +2,15 @@ import { AppError, isAppError } from '@/libs/error/error';
 import { AuthErrorCode, ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { parseRetryAfterHeader } from '@/libs/http/response.utils';
 
 const MAX_APPROVAL_POLL_BACKOFF_MS = 15_000;
 
-/** Parses a numeric Retry-After header (seconds) into a bounded millisecond delay. */
+/** Parses a Retry-After header (delta-seconds or HTTP-date) into milliseconds without capping server-supplied waits. */
 export function parseRetryAfterMs(header: string | null): number | undefined {
-  if (!header) return undefined;
-  const trimmed = header.trim();
-  if (!/^\d+$/.test(trimmed)) return undefined;
-  const seconds = Number(trimmed);
-  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
-  return Math.min(seconds * 1_000, MAX_APPROVAL_POLL_BACKOFF_MS);
+  const seconds = parseRetryAfterHeader(header);
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return Math.min(seconds * 1_000, Number.MAX_SAFE_INTEGER);
 }
 
 /** Expected approval states are control flow, not failed-service telemetry. */
@@ -74,8 +72,11 @@ export function isTransientApprovalPollFailure(error: unknown): boolean {
 export function nextApprovalPollDelayMs(baseMs: number, consecutiveErrors: number, error?: unknown): number {
   const retryAfterMs =
     isAppError(error) && typeof error.context?.retryAfterMs === 'number' ? error.context.retryAfterMs : undefined;
+  if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+    return Math.max(baseMs, retryAfterMs);
+  }
   const exponential = Math.max(1, baseMs) * 2 ** Math.min(Math.max(1, consecutiveErrors), 4);
-  return Math.min(MAX_APPROVAL_POLL_BACKOFF_MS, Math.max(baseMs, retryAfterMs ?? exponential));
+  return Math.max(baseMs, Math.min(MAX_APPROVAL_POLL_BACKOFF_MS, exponential));
 }
 
 /**

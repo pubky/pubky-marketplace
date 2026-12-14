@@ -5,6 +5,7 @@ import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-g
 import { ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
+import { HomeserverService } from '@/services/homeserver/homeserver';
 import type { MintedGrantSession } from '@/services/marketplace/marketplace-grant-session';
 import type { MarketplaceSessionEndedEvent } from '@/services/marketplace/marketplace-session';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -16,6 +17,10 @@ const runtime = vi.hoisted(() => ({ grantSessions: true }));
 vi.mock('@/libs/runtime-config/runtime-config', async (original) => ({
   ...(await original<typeof import('@/libs/runtime-config/runtime-config')>()),
   getMarketplaceGrantSessionEnabled: () => runtime.grantSessions,
+}));
+vi.mock('@/config/commerce', async (original) => ({
+  ...(await original<typeof import('@/config/commerce')>()),
+  getMarketplaceUrl: () => 'https://svc.example/api',
 }));
 vi.mock('@/libs/logger/logger', () => ({
   Logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -478,6 +483,84 @@ describe('MarketplaceGrantSessionCoordinator', () => {
       await flushMicrotasks();
       expect(mint).toHaveBeenCalledTimes(1);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('suppresses coordinator auto-retry on 504 gateway timeout of the final mint POST while still retrying 504 on initial challenge', async () => {
+    vi.useFakeTimers();
+    mint.mockRestore();
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(HomeserverService, 'request').mockResolvedValue(asOpaque(undefined));
+    vi.spyOn(HomeserverService, 'delete').mockResolvedValue(asOpaque(undefined));
+    const challengeUrl = 'https://svc.example/api/v1/auth/grant-session-challenges';
+    const mintUrl = 'https://svc.example/api/v1/auth/grant-sessions';
+    const challengeId = '018f4f36-7a61-4d4e-8f22-3e31ed45d2af';
+    const issuedResponse = () =>
+      new Response(JSON.stringify({ challenge_id: challengeId, expires_at: '2099-01-01T00:00:00.000Z' }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    const mintedResponse = () =>
+      new Response(
+        JSON.stringify({
+          token: MINTED.token,
+          session_id: MINTED.sessionId,
+          pubky: PUBKY,
+          capabilities: CAPS,
+          expires_at: MINTED.expiresAt,
+        }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      );
+    const makeGrant = () => ({
+      createCustomPop: vi.fn(async () => ({ grant: 'grant.jws.sig', pop: 'pop.jws.sig' })),
+    });
+
+    try {
+      // 1) 504 on final mint POST: must NOT schedule an automatic retry or request a fresh challenge.
+      fetchMock.mockImplementation(async (input) => {
+        if (String(input) === challengeUrl) return issuedResponse();
+        if (String(input) === mintUrl) return new Response('Gateway Timeout', { status: 504 });
+        throw new Error(`unexpected ${String(input)}`);
+      });
+
+      const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+      coordinator.start();
+      signIn(PUBKY, makeGrant());
+      await flushMicrotasks();
+
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([challengeUrl, mintUrl]);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await flushMicrotasks();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+
+      // 2) 504 on initial challenge POST: pre-commit failure must still auto-retry after cooldown.
+      fetchMock.mockReset();
+      let challengeAttempts = 0;
+      fetchMock.mockImplementation(async (input) => {
+        if (String(input) === challengeUrl) {
+          challengeAttempts += 1;
+          return challengeAttempts === 1 ? new Response('Gateway Timeout', { status: 504 }) : issuedResponse();
+        }
+        if (String(input) === mintUrl) return mintedResponse();
+        throw new Error(`unexpected ${String(input)}`);
+      });
+
+      signIn(PUBKY, makeGrant());
+      await flushMicrotasks();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([challengeUrl]);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBe(15_000);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await flushMicrotasks();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([challengeUrl, challengeUrl, mintUrl]);
+      expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    } finally {
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });

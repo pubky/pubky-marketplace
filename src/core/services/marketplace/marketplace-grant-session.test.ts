@@ -199,6 +199,59 @@ describe('MarketplaceGrantSessionService.mint', () => {
     }
   });
 
+  it.each([504, 502])(
+    'marks ambiguousCommit on HTTP %s gateway failure of the final mint POST but leaves initial challenge failures retryable',
+    async (status) => {
+      service({
+        mint: async () => new Response('<html>Gateway error</html>', { status }),
+      });
+
+      await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toMatchObject({
+        category: ErrorCategory.Server,
+        context: { statusCode: status, ambiguousCommit: true },
+      });
+      expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+
+      vi.mocked(HomeserverService.request).mockClear();
+      vi.mocked(HomeserverService.delete).mockClear();
+      service({
+        challenge: async () => new Response('<html>Gateway error</html>', { status }),
+      });
+
+      try {
+        await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+        expect.fail(`Expected challenge HTTP ${status} failure`);
+      } catch (error) {
+        expect(error).toMatchObject({
+          category: ErrorCategory.Server,
+          context: { statusCode: status },
+        });
+        expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+      }
+      expect(HomeserverService.request).not.toHaveBeenCalled();
+      expect(HomeserverService.delete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves pre-commit 503 homeserver_unavailable on the final mint POST retryable without ambiguousCommit', async () => {
+    service({
+      mint: async () => respond(503, { error: 'homeserver_unavailable' }),
+    });
+
+    try {
+      await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+      expect.fail('Expected 503 homeserver_unavailable');
+    } catch (error) {
+      expect(error).toMatchObject({
+        category: ErrorCategory.Server,
+        message: 'homeserver_unavailable',
+        context: { statusCode: 503 },
+      });
+      expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+    }
+    expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+  });
+
   it('reports an expired sign-in when the grant session cannot write its homeserver', async () => {
     service({});
     vi.mocked(HomeserverService.request).mockRejectedValue(

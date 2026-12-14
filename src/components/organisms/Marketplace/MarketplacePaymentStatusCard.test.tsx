@@ -1145,6 +1145,8 @@ describe('MarketplacePaymentStatusCard', () => {
     const { rerender } = render(<MarketplacePaymentStatusCard {...props} />);
 
     await waitFor(() => expect(CommerceController.getOrFetchListingIfFound).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId('order-payment-locks-load-error')).toBeInTheDocument();
+    expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
     expect(vi.mocked(useMarketplaceLocksPayment).mock.calls.at(-1)?.[0].digitalLock).toBeNull();
     expect(CommerceController.getOrFetchListing).not.toHaveBeenCalled();
 
@@ -1156,6 +1158,111 @@ describe('MarketplacePaymentStatusCard', () => {
     expect(await screen.findByRole('button', { name: /Request payment in your wallet/ })).toBeInTheDocument();
     expect(CommerceController.getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
     expect(vi.mocked(useMarketplaceLocksPayment).mock.calls.at(-1)?.[0].digitalLock).toEqual(digitalLock);
+  });
+
+  it.each(['fork', 'upstream'] as const)(
+    'keeps payment selection pending with retry when a digital listing is missing in standalone %s locks-paykit mode without LOCKS_URL',
+    async (paykitServerApi) => {
+      runtime.paykitServerApi = paykitServerApi;
+      runtime.locksUrl = null;
+      const digitalLock = { policyUri: 'pubky://lock', criterionId: 'c', contentPath: 'p', resourceHash: 'h' };
+      vi.mocked(CommerceController.getOrFetchListingIfFound)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(
+          asOpaque<Awaited<ReturnType<typeof CommerceController.getOrFetchListingIfFound>>>({ digitalLock }),
+        );
+      vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
+        availableMethods: ['paykit', 'paypal'],
+        paykitAssets: ['BTC'],
+        bitcoinOfferUnavailable: false,
+        paykitOutage: false,
+        configError: null,
+        deliveryAddress: null,
+        pendingAction: null,
+        bind: vi.fn(),
+        markPaid: vi.fn(),
+        confirmReceived: vi.fn(),
+      });
+      const payment = createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' });
+
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            paymentId: payment.id,
+            fulfillment: 'digital',
+            paymentMethod: null,
+          })}
+          payment={payment}
+          isBuyer
+          adapterMode="locks-paykit"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+
+      expect(await screen.findByTestId('order-payment-locks-load-error')).toBeInTheDocument();
+      expect(screen.getByTestId('order-payment-locks-retry')).toBeInTheDocument();
+      expect(screen.queryByTestId('order-payment-method-paykit')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /PayPal|Paykit/i })).not.toBeInTheDocument();
+      expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.every(([args]) => args.enabled === false)).toBe(true);
+      expect(buyerWallet.calls.every((call) => call.enabled === false)).toBe(true);
+
+      fireEvent.click(screen.getByTestId('order-payment-locks-retry'));
+
+      expect(await screen.findByTestId('order-payment-locks-unavailable')).toHaveTextContent(
+        'Digital items unlocked through Locks are not available in this deployment.',
+      );
+      expect(CommerceController.getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.every(([args]) => args.enabled === false)).toBe(true);
+      expect(screen.queryByTestId('order-payment-method-paykit')).not.toBeInTheDocument();
+    },
+  );
+
+  it('enables payment selection once retry confirms a previously missing digital listing has no digitalLock', async () => {
+    runtime.paykitServerApi = 'fork';
+    runtime.locksUrl = null;
+    vi.mocked(CommerceController.getOrFetchListingIfFound)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(
+        asOpaque<Awaited<ReturnType<typeof CommerceController.getOrFetchListingIfFound>>>({ digitalLock: undefined }),
+      );
+    vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
+      availableMethods: ['paykit', 'paypal'],
+      paykitAssets: ['BTC'],
+      bitcoinOfferUnavailable: false,
+      paykitOutage: false,
+      configError: null,
+      deliveryAddress: null,
+      pendingAction: null,
+      bind: vi.fn(),
+      markPaid: vi.fn(),
+      confirmReceived: vi.fn(),
+    });
+    const payment = createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' });
+
+    render(
+      <MarketplacePaymentStatusCard
+        order={createOrderFixture('pending_payment', {
+          paymentId: payment.id,
+          fulfillment: 'digital',
+          paymentMethod: null,
+        })}
+        payment={payment}
+        isBuyer
+        adapterMode="locks-paykit"
+        advancePayment={async () => false}
+        onPaymentChanged={() => {}}
+      />,
+    );
+
+    expect(await screen.findByTestId('order-payment-locks-load-error')).toBeInTheDocument();
+    expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
+
+    fireEvent.click(screen.getByTestId('order-payment-locks-retry'));
+
+    expect(await screen.findByTestId('order-payment-method-paykit')).toBeInTheDocument();
+    expect(CommerceController.getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: true });
   });
 
   describe('Locks invoice admission (pubky/locks#72)', () => {
