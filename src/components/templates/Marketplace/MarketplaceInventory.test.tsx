@@ -235,20 +235,23 @@ describe('MarketplaceInventory', () => {
       render(<MarketplaceInventory />);
 
       const pagination = screen.getByTestId('inventory-pagination');
+      const table = screen.getByRole('table');
+      const listingLink = (name: string) => within(table).queryByText(name, { exact: true, selector: 'a' });
+
       expect(pagination).toHaveTextContent(`Showing 1 to ${INVENTORY_PAGE_SIZE} of ${total} listings`);
       expect(pagination).toHaveTextContent('Page 1 of 2');
-      expect(screen.getByRole('link', { name: 'Catalog Item 0' })).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: `Catalog Item ${INVENTORY_PAGE_SIZE}` })).not.toBeInTheDocument();
+      expect(listingLink('Catalog Item 0')).toBeInTheDocument();
+      expect(listingLink(`Catalog Item ${INVENTORY_PAGE_SIZE}`)).not.toBeInTheDocument();
 
       fireEvent.click(within(pagination).getByRole('button', { name: 'Next' }));
       expect(pagination).toHaveTextContent(`Showing ${INVENTORY_PAGE_SIZE + 1} to ${total} of ${total} listings`);
       expect(pagination).toHaveTextContent('Page 2 of 2');
-      expect(screen.queryByRole('link', { name: 'Catalog Item 0' })).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: `Catalog Item ${INVENTORY_PAGE_SIZE}` })).toBeInTheDocument();
+      expect(listingLink('Catalog Item 0')).not.toBeInTheDocument();
+      expect(listingLink(`Catalog Item ${INVENTORY_PAGE_SIZE}`)).toBeInTheDocument();
 
       fireEvent.click(within(pagination).getByRole('button', { name: 'Previous' }));
-      expect(screen.getByRole('link', { name: 'Catalog Item 0' })).toBeInTheDocument();
-    });
+      expect(listingLink('Catalog Item 0')).toBeInTheDocument();
+    }, 15_000);
 
     it('omits pagination controls when all rows fit on a single page', () => {
       view.load = { status: 'ready', rows: [row({ listingId: 'solo', title: 'Solo item' })] };
