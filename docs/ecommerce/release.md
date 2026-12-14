@@ -11,9 +11,11 @@ personal development hosting is out of scope. Local setup is in [`onboarding.md`
 
 ## Branches and targets
 
-The GCP deployment takes the Shop as a Docker image built from a `v*` tag by
-[`release-docker.yml`](../../.github/workflows/release-docker.yml), which shop-migration then pins; agree the tag with
-the shop-migration maintainers there, because this runbook tags `shop-vX.Y.Z`. The
+The GCP deployment builds the Shop image directly from the pinned `pubky-marketplace` submodule commit inside
+[pubky/shop-migration](https://github.com/pubky/shop-migration) into Artifact Registry; this runbook tags those
+deployed commits as `shop-vX.Y.Z`. Separately, [`release-docker.yml`](../../.github/workflows/release-docker.yml)
+publishes public multi-arch (`linux/amd64`, `linux/arm64`) images to `ghcr.io/pubky/pubky-market-shop` on `v*` and
+`shop-v*` tags (and `workflow_dispatch`) for self-hosted deployments. The
 [embedding guide](../launch/shop-embedding.md) specifies the embedded frontend requirements.
 
 | Item                        | Value                                                                                                                                                                                                                       |

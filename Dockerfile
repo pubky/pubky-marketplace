@@ -1,5 +1,9 @@
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+
+ARG NODE_IMAGE=node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+
 # Stage 1: Dependencies
-FROM node:lts-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
 RUN apk add --no-cache libc6-compat
 
 WORKDIR /app
@@ -12,7 +16,7 @@ COPY vendor ./vendor
 RUN npm ci
 
 # Stage 2: Builder
-FROM node:lts-alpine AS builder
+FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
 
@@ -82,7 +86,11 @@ RUN if [ -n "$SENTRY_AUTH_TOKEN" ] && [ -n "$SENTRY_ORG" ] && [ -n "$SENTRY_PROJ
 RUN find .next/static -name '*.map' -type f -delete
 
 # Stage 3: Runner
-FROM node:lts-alpine AS runner
+FROM ${NODE_IMAGE} AS runner
+
+LABEL org.opencontainers.image.title="Pubky Market Shop" \
+      org.opencontainers.image.description="Pubky Market storefront, Seller Studio, and Shop BFF" \
+      org.opencontainers.image.source="https://github.com/pubky/pubky-marketplace"
 
 WORKDIR /app
 

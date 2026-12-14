@@ -85,7 +85,7 @@ Every event's `release` is the **deployed commit's full SHA**, baked into the bu
 | Deploy path                                         | Release taken from                                                         | Release created by                                                                  |
 | --------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Docker image built by `shop-migration`              | the `NEXT_PUBLIC_APP_VERSION` build arg, the Shop submodule commit         | the Dockerfile, when Sentry build credentials are present                           |
-| Docker image from a `v*` tag (`release-docker.yml`) | the `NEXT_PUBLIC_APP_VERSION` build arg, the tagged commit                 | the workflow's `sentry-release` job                                                 |
+| Docker image from a `v*` / `shop-v*` tag (`release-docker.yml`) | the `NEXT_PUBLIC_APP_VERSION` build arg, the tagged commit | the workflow's `sentry-release` job |
 | A Vercel project                                    | `GIT_COMMIT` (`--build-env` on a CLI deploy), else `VERCEL_GIT_COMMIT_SHA` | the project's build command (`scripts/sentry-release/main.ts --deploy --warn-only`) |
 | Local build                                         | the package version                                                        | nobody                                                                              |
 
