@@ -28,6 +28,7 @@ import {
   getPaykitServerApi,
   isDurableCommerceMode,
   isLocksPaykitCommerceMode,
+  isLocksPaymentAvailable,
 } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
@@ -177,7 +178,25 @@ export function MarketplacePaymentStatusCard({
   const isSandbox = adapterMode === 'sandbox';
   const isStaging = getDeployEnv() === 'staging';
   const isLocksPaykit = isLocksPaykitCommerceMode(adapterMode);
-  const [digitalLock, setDigitalLock] = useState<CommerceDigitalLock | null>(null);
+  const isLocksPayment = payment?.adapter === 'locks';
+  const locksAvailable = isLocksPaymentAvailable(adapterMode);
+  // Separate Locks-flow identification from Lock Server availability: unbound orders in
+  // `locks-paykit` mode must inspect `digitalLock` on upstream OR whenever `PUBKY_RUNTIME_LOCKS_URL`
+  // is absent (including fork mode) so locked orders fail closed instead of binding PayPal/Paykit.
+  const locksFlowEligible =
+    isLocksPaykit &&
+    (isLocksPayment || (!order.paymentMethod && (getPaykitServerApi() === 'upstream' || !locksAvailable)));
+  const digitalLockCheckNeeded = locksFlowEligible && order.lines.length > 0;
+  const [digitalLockState, setDigitalLockState] = useState<{
+    orderId: string;
+    status: 'loading' | 'resolved' | 'error';
+    lock: CommerceDigitalLock | null;
+  }>(() => ({
+    orderId: order.id,
+    status: digitalLockCheckNeeded ? 'loading' : 'resolved',
+    lock: null,
+  }));
+  const [digitalLockRetryToken, setDigitalLockRetryToken] = useState(0);
   const [buyerConnection, setBuyerConnection] = useState<{
     owner: string;
     orderId: string;
@@ -186,37 +205,56 @@ export function MarketplacePaymentStatusCard({
 
   // The digital lock lives on the seller-signed listing record (cached
   // locally when the buyer browsed it; fetched from the seller's homeserver
-  // otherwise). Without it there is nothing to pay through Locks.
+  // otherwise). Only orders eligible for the Locks flow check this metadata;
+  // already-bound non-Locks orders (PayPal/Paykit) always keep their method flow.
   useEffect(() => {
-    if (!isLocksPaykit) return;
+    if (!digitalLockCheckNeeded) {
+      setDigitalLockState({ orderId: order.id, status: 'resolved', lock: null });
+      return;
+    }
     let active = true;
     const load = async () => {
+      let hadReadError = false;
       for (const line of order.lines) {
         const parsed = parseListingAggregateId(line.listingAggregateId);
         if (!parsed) continue;
         try {
           const record = await CommerceController.getOrFetchListingIfFound(parsed.sellerPubky, parsed.listingId);
           if (record?.digitalLock) {
-            if (active) setDigitalLock(record.digitalLock);
+            if (active) setDigitalLockState({ orderId: order.id, status: 'resolved', lock: record.digitalLock });
             return;
           }
         } catch {
-          // An unreachable listing record just means no Locks flow is offered.
+          hadReadError = true;
         }
       }
-      if (active) setDigitalLock(null);
+      if (active) {
+        setDigitalLockState({ orderId: order.id, status: hadReadError ? 'error' : 'resolved', lock: null });
+      }
     };
     void load();
     return () => {
       active = false;
     };
-  }, [isLocksPaykit, order.lines]);
+  }, [digitalLockCheckNeeded, order.id, order.lines, digitalLockRetryToken]);
+
+  const digitalLockLoading =
+    digitalLockCheckNeeded && (digitalLockState.orderId !== order.id || digitalLockState.status === 'loading');
+  const digitalLockError =
+    digitalLockCheckNeeded && digitalLockState.orderId === order.id && digitalLockState.status === 'error';
+  const digitalLock = locksFlowEligible && digitalLockState.orderId === order.id ? digitalLockState.lock : null;
+  const isLocksOrder = locksFlowEligible && (isLocksPayment || Boolean(digitalLock));
+
+  const retryDigitalLockLoad = () => {
+    setDigitalLockState({ orderId: order.id, status: 'loading', lock: null });
+    setDigitalLockRetryToken((count) => count + 1);
+  };
 
   const locks = useMarketplaceLocksPayment({
     order,
     payment,
     digitalLock,
-    isBuyer,
+    isBuyer: isBuyer && locksFlowEligible,
     onPaymentChanged,
   });
 
@@ -228,8 +266,10 @@ export function MarketplacePaymentStatusCard({
   const visibleStatus = payment ? buyerVisiblePaymentStatus(payment.state) : null;
   const isAwaiting = visibleStatus === 'awaiting_entitlement' && !isTerminal;
   // Digital Locks orders keep the Locks/Paykit flow; everything else in the
-  // durable modes goes through the seller-configured payment methods.
-  const usesMethodFlow = isDurable && isAwaiting && !digitalLock;
+  // durable modes goes through the seller-configured payment methods once
+  // Locks metadata has been checked cleanly.
+  const usesMethodFlow =
+    isDurable && isAwaiting && !isLocksPayment && !digitalLock && !digitalLockLoading && !digitalLockError;
   const methodPayment = useMarketplaceOrderPayment({
     order,
     enabled: usesMethodFlow && isBuyer,
@@ -714,7 +754,10 @@ export function MarketplacePaymentStatusCard({
                     {productText('couldnTVerifyYourBitcoinWallet')}
                   </Typography>
                   <Typography as="p" className="text-xs text-muted-foreground">
-                    {bitcoinWalletUnverifiedBody(methodPayment.availableMethods.includes('paypal'))}
+                    {bitcoinWalletUnverifiedBody(
+                      methodPayment.availableMethods.includes('paypal'),
+                      getPaykitServerApi(),
+                    )}
                   </Typography>
                   <Button
                     size="sm"
@@ -899,7 +942,52 @@ export function MarketplacePaymentStatusCard({
         <SellerPaypalConfirmation order={order} methodPayment={methodPayment} />
       )}
 
-      {isLocksPaykit && isBuyer && isAwaiting && digitalLock && !locks.correlation && (
+      {locksFlowEligible && isBuyer && isAwaiting && !isLocksPayment && digitalLockLoading && (
+        <div
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+          data-testid="order-payment-locks-loading"
+        >
+          <LoaderCircle className="size-4 animate-spin" />
+          {ui('checkingListingPaymentDetails')}
+        </div>
+      )}
+      {locksFlowEligible && isBuyer && isAwaiting && !isLocksPayment && digitalLockError && (
+        <div
+          role="alert"
+          className="grid gap-2 rounded-xl border bg-card/60 p-4"
+          data-testid="order-payment-locks-load-error"
+        >
+          <Typography as="p" className="text-sm font-medium">
+            {ui('couldnTLoadListingPaymentDetails')}
+          </Typography>
+          <Typography as="p" className="text-xs text-muted-foreground">
+            {ui('paymentOptionsArePausedUntilTheListingMetadata')}
+          </Typography>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-fit rounded-full"
+            data-testid="order-payment-locks-retry"
+            onClick={retryDigitalLockLoad}
+          >
+            {ui('tryAgain')}
+          </Button>
+        </div>
+      )}
+
+      {isLocksOrder && isBuyer && !locksAvailable && (isAwaiting || visibleStatus === 'confirmed') && (
+        <Typography
+          as="p"
+          role="alert"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+          data-testid="order-payment-locks-unavailable"
+        >
+          <FileWarning className="size-4 shrink-0" />
+          {productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn')}
+        </Typography>
+      )}
+
+      {locksFlowEligible && locksAvailable && isBuyer && isAwaiting && digitalLock && !locks.correlation && (
         <div className="grid gap-2">
           <Typography as="p" className="text-sm text-muted-foreground">
             {ui('paykitDeliversTheBitcoinPaymentRequestPrivatelyTo')}
@@ -910,22 +998,29 @@ export function MarketplacePaymentStatusCard({
           </Button>
         </div>
       )}
-      {isLocksPaykit && isBuyer && isAwaiting && digitalLock && locks.correlation && !locks.correlation.registered && (
-        <div className="grid gap-2">
-          <Typography as="p" className="text-sm text-muted-foreground">
-            {ui('thePaymentRequestDidnTFinishRegisteringWith')}
-          </Typography>
-          <Button
-            variant="secondary"
-            className="w-fit rounded-full"
-            disabled={locks.isStarting}
-            onClick={() => void locks.start()}
-          >
-            {ui('retryRegistration')}
-          </Button>
-        </div>
-      )}
-      {isLocksPaykit &&
+      {locksFlowEligible &&
+        locksAvailable &&
+        isBuyer &&
+        isAwaiting &&
+        digitalLock &&
+        locks.correlation &&
+        !locks.correlation.registered && (
+          <div className="grid gap-2">
+            <Typography as="p" className="text-sm text-muted-foreground">
+              {ui('thePaymentRequestDidnTFinishRegisteringWith')}
+            </Typography>
+            <Button
+              variant="secondary"
+              className="w-fit rounded-full"
+              disabled={locks.isStarting}
+              onClick={() => void locks.start()}
+            >
+              {ui('retryRegistration')}
+            </Button>
+          </div>
+        )}
+      {locksFlowEligible &&
+        locksAvailable &&
         isBuyer &&
         isAwaiting &&
         locks.correlation?.registered &&
@@ -984,7 +1079,7 @@ export function MarketplacePaymentStatusCard({
         ))}
 
       {/* Digital delivery after server-side confirmation. */}
-      {isLocksPaykit && isBuyer && visibleStatus === 'confirmed' && locks.correlation && (
+      {locksFlowEligible && locksAvailable && isBuyer && visibleStatus === 'confirmed' && locks.correlation && (
         <div className="grid gap-2 rounded-md bg-brand/10 p-3">
           <div className="flex items-center gap-2 text-sm text-brand">
             <KeyRound className="size-4" />
@@ -1017,7 +1112,7 @@ export function MarketplacePaymentStatusCard({
         </div>
       )}
 
-      {locks.error && (
+      {locksFlowEligible && locksAvailable && locks.error && (
         <Typography as="p" role="alert" className="flex items-center gap-2 text-sm text-warning-foreground">
           <FileWarning className="size-4" />
           {locks.error}

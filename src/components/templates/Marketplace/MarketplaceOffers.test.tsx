@@ -11,6 +11,8 @@ import {
   isLinkedOfferMissing,
   loadOfferListings,
   MarketplaceOffers,
+  MAX_OFFER_LISTING_RETRIES,
+  OFFER_LISTING_NOT_FOUND_TTL_MS,
   OFFER_LISTING_RETRY_MS,
   offerIsOpen,
   OfferListingSummary,
@@ -18,14 +20,14 @@ import {
   parseListingAggregateId,
 } from './MarketplaceOffers';
 
-const getOrFetchListing = vi.hoisted(() => vi.fn());
+const getOrFetchListingIfFound = vi.hoisted(() => vi.fn());
 const getManyListings = vi.hoisted(() => vi.fn());
 
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
     getManyListings,
     getIndicativeBtcRate: vi.fn(async () => null),
-    getOrFetchListing,
+    getOrFetchListingIfFound,
     getMarketplaceOrder: vi.fn(async () => ({ state: 'cancelled' })),
   },
 }));
@@ -152,12 +154,12 @@ describe('Marketplace offers UX', () => {
     expect(getManyListings).not.toHaveBeenCalled();
   });
 
-  it("retries an offer's listing that failed to load, without the offers changing", async () => {
+  it("retries an offer's listing that transiently failed to load, without the offers changing", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const listing = asInvalid<CommerceListingRecord>({ title: 'Healed boots', media: [] });
       getManyListings.mockResolvedValue(new Map());
-      getOrFetchListing.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(listing);
+      getOrFetchListingIfFound.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(listing);
       offerView.offers = [offer];
       render(<MarketplaceOffers />);
       expect(await screen.findByText('Listing details unavailable')).toBeInTheDocument();
@@ -165,11 +167,169 @@ describe('Marketplace offers UX', () => {
       await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS));
 
       expect(await screen.findByText('Healed boots')).toBeInTheDocument();
-      expect(getOrFetchListing).toHaveBeenCalledTimes(2);
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
       // Loaded now: no further retries.
       await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS * 2));
-      expect(getOrFetchListing).toHaveBeenCalledTimes(2);
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('negatively caches null listings with capped TTL backoff across repeated misses until the listing appears', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const listing = asInvalid<CommerceListingRecord>({ title: 'Propagated boots', media: [] });
+      getManyListings.mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(listing);
+      offerView.offers = [offer];
+      render(<MarketplaceOffers />);
+      expect(await screen.findByText('Listing details unavailable')).toBeInTheDocument();
+
+      // Does not hammer on the 30s transient retry interval while negatively cached.
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS * 2));
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // First TTL revalidation still returns null; schedules a second backed-off revalidation instead of freezing forever.
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_NOT_FOUND_TTL_MS));
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Listing details unavailable')).toBeInTheDocument();
+
+      // Second TTL revalidation (2x backoff) recovers the listing.
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_NOT_FOUND_TTL_MS * 2));
+      expect(await screen.findByText('Propagated boots')).toBeInTheDocument();
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears hydrating state and schedules a retry if local listing lookup throws', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const listing = asInvalid<CommerceListingRecord>({ title: 'Recovered after Dexie glitch', media: [] });
+      getManyListings.mockRejectedValueOnce(new Error('dexie unavailable')).mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockResolvedValue(listing);
+      offerView.offers = [offer];
+      render(<MarketplaceOffers />);
+      expect(await screen.findByText('Listing details unavailable')).toBeInTheDocument();
+
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS));
+      expect(await screen.findByText('Recovered after Dexie glitch')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps still-waiting negatively-cached listings scheduled even when a due listing reload rejects', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const offerA = offer;
+      const offerB = { ...offer, id: 'offer-b', listingAggregateId: `listing:${seller}_camera` } as MarketplaceOffer;
+      const listingB = asInvalid<CommerceListingRecord>({ title: 'Healed camera', media: [] });
+      // Initial load: A returns null (gets 2m TTL); B throws transiently (retried at 30s, then returns null for a staggered 2m TTL at t=30s -> due at t=150s).
+      getManyListings.mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockImplementation(async (_seller: string, listingId: string) => {
+        if (listingId === 'boots') return null;
+        return null;
+      });
+      getOrFetchListingIfFound
+        .mockResolvedValueOnce(null) // t=0: A -> null (due t=120s)
+        .mockRejectedValueOnce(new Error('transient B')) // t=0: B -> transient (retry at t=30s)
+        .mockResolvedValueOnce(null) // t=30s: B -> null (due t=150s)
+        .mockResolvedValueOnce(listingB); // t=150s: B -> healed!
+      offerView.offers = [offerA, offerB];
+      render(<MarketplaceOffers />);
+      await act(() => Promise.resolve());
+
+      // t=30s: B retries transiently and gets null (now staggered 30s behind A).
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS));
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(3);
+
+      // Make the next getManyListings call (when A comes due at t=120s) throw so A hits `.catch()`.
+      getManyListings.mockRejectedValueOnce(new Error('dexie glitch on due load'));
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_NOT_FOUND_TTL_MS - OFFER_LISTING_RETRY_MS));
+
+      // t=150s: B (stillWaiting when A fired) must STILL fire on schedule and recover!
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS));
+      expect(await screen.findByText('Healed camera')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves elapsed visible TTL progress across tab hide and show instead of resetting the full cooldown', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T12:00:00.000Z'));
+    const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      const listing = asInvalid<CommerceListingRecord>({ title: 'Resumed boots', media: [] });
+      getManyListings.mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockResolvedValueOnce(null).mockResolvedValueOnce(listing);
+      offerView.offers = [offer];
+      render(<MarketplaceOffers />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // Stay visible for 90s of the 120s TTL (30s remaining).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000);
+      });
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // Hide for 60s: timer pauses cleanly and elapsed 90s is deducted.
+      visibilitySpy.mockReturnValue('hidden');
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // Show again: only the remaining 30s should be needed (not another 120s).
+      visibilitySpy.mockReturnValue('visible');
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Resumed boots')).toBeInTheDocument();
+    } finally {
+      visibilitySpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('caps transient retries and pauses retries while the tab is hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      getManyListings.mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockRejectedValue(new Error('network'));
+      offerView.offers = [offer];
+      render(<MarketplaceOffers />);
+      expect(await screen.findByText('Listing details unavailable')).toBeInTheDocument();
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // Hidden tab: no retry fires.
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS * 4));
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1);
+
+      // Visible again: retries run up to MAX_OFFER_LISTING_RETRIES and stop.
+      visibilitySpy.mockReturnValue('visible');
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(() => vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS * 16));
+      expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(1 + MAX_OFFER_LISTING_RETRIES);
+    } finally {
+      visibilitySpy.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -179,12 +339,12 @@ describe('Marketplace offers UX', () => {
     getManyListings.mockResolvedValue(new Map([[`${seller}:boots`, { record: listing }]]));
 
     await expect(loadOfferListings([offer])).resolves.toEqual(new Map([[`${seller}:boots`, listing]]));
-    expect(getOrFetchListing).not.toHaveBeenCalled();
+    expect(getOrFetchListingIfFound).not.toHaveBeenCalled();
   });
 
   it('hydrates each missing listing exactly once and deduplicates duplicate offers', async () => {
     getManyListings.mockResolvedValue(new Map());
-    getOrFetchListing.mockImplementation(async (_seller: string, listingId: string) => ({
+    getOrFetchListingIfFound.mockImplementation(async (_seller: string, listingId: string) => ({
       title: listingId,
       media: [],
     }));
@@ -192,9 +352,9 @@ describe('Marketplace offers UX', () => {
     const second = { ...offer, id: 'second', listingAggregateId: `listing:${seller}_camera` } as MarketplaceOffer;
     await loadOfferListings([offer, second, offer]);
 
-    expect(getOrFetchListing).toHaveBeenCalledTimes(2);
-    expect(getOrFetchListing).toHaveBeenCalledWith(seller, 'boots');
-    expect(getOrFetchListing).toHaveBeenCalledWith(seller, 'camera');
+    expect(getOrFetchListingIfFound).toHaveBeenCalledTimes(2);
+    expect(getOrFetchListingIfFound).toHaveBeenCalledWith(seller, 'boots');
+    expect(getOrFetchListingIfFound).toHaveBeenCalledWith(seller, 'camera');
   });
 
   describe('linked offer', () => {

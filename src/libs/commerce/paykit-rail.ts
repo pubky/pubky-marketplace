@@ -188,20 +188,40 @@ export function sharedPaykitAssets(assetSets: readonly (readonly PaymentAsset[])
   return PAYMENT_ASSETS.filter((asset) => assetSets.every((assets) => assets.includes(asset)));
 }
 
+/** Every Paykit asset accepted by at least one seller in a cart, Bitcoin first. */
+export function unionPaykitAssets(assetSets: readonly (readonly PaymentAsset[])[]): PaymentAsset[] {
+  if (assetSets.length === 0) return [];
+  return PAYMENT_ASSETS.filter((asset) => assetSets.some((assets) => assets.includes(asset)));
+}
+
 /**
  * The checkout method tile names what the buyer pays with and where, so it
  * never reads like the submit button: "Bitcoin via Bitkit", "Bitcoin or USDT
- * via Bitkit". The two parts render on separate lines to fit a half-width tile.
+ * via Bitkit". When a multi-seller cart has disjoint Paykit assets (e.g. one
+ * BTC-only seller and one USDT-only seller), `sharedAssets` is empty and
+ * `fallbackAssets` names the combined assets ("Bitcoin & USDT") instead of
+ * mislabeling the cart as Bitcoin-only.
  */
 export function paykitPickerLabel(
   assets: readonly PaymentAsset[],
   text: CommerceFlowContext['text'],
+  fallbackAssets?: readonly PaymentAsset[],
 ): { assets: string; wallet: string } {
-  const hasUsdt = assets.includes('USDT');
-  return {
-    assets: hasUsdt ? (assets.includes('BTC') ? text('assetChoices') : 'USDT') : 'Bitcoin',
-    wallet: text('viaBitkit'),
-  };
+  if (assets.length > 0) {
+    const hasUsdt = assets.includes('USDT');
+    return {
+      assets: hasUsdt ? (assets.includes('BTC') ? text('assetChoices') : 'USDT') : 'Bitcoin',
+      wallet: text('viaBitkit'),
+    };
+  }
+  if (fallbackAssets && fallbackAssets.length > 0) {
+    const hasUsdt = fallbackAssets.includes('USDT');
+    return {
+      assets: hasUsdt ? (fallbackAssets.includes('BTC') ? text('assetBothSellers') : 'USDT') : 'Bitcoin',
+      wallet: text('viaBitkit'),
+    };
+  }
+  return { assets: 'Paykit', wallet: text('viaBitkit') };
 }
 
 /**
@@ -220,11 +240,23 @@ export const CHECKOUT_SUBMIT_LABEL: Record<'paykit' | 'paypal', string> = {
 /**
  * Why checkout says Bitkit is needed. A Bitcoin-only entry keeps the existing
  * on-chain wording; an entry that also offers USDT says the buyer chooses the
- * asset in Bitkit.
+ * asset in Bitkit; a disjoint multi-seller cart says sellers accept different
+ * assets across separate orders.
  */
-export function paykitRequirementCopy(assets: readonly PaymentAsset[], text: CommerceFlowContext['text']): string {
-  if (!assets.includes('USDT')) return text('paykitBitcoin');
-  return text(assets.includes('BTC') ? 'paykitBoth' : 'paykitUsdt');
+export function paykitRequirementCopy(
+  assets: readonly PaymentAsset[],
+  text: CommerceFlowContext['text'],
+  fallbackAssets?: readonly PaymentAsset[],
+): string {
+  if (assets.includes('USDT') && assets.includes('BTC')) return text('paykitBoth');
+  if (assets.includes('USDT')) return text('paykitUsdt');
+  if (assets.includes('BTC')) return text('paykitBitcoin');
+  if (fallbackAssets && fallbackAssets.includes('USDT') && fallbackAssets.includes('BTC')) {
+    return text('paykitSeparateOrders');
+  }
+  if (fallbackAssets && fallbackAssets.includes('USDT')) return text('paykitUsdt');
+  if (fallbackAssets && fallbackAssets.includes('BTC')) return text('paykitBitcoin');
+  return text('paykitGeneric');
 }
 
 /** The neutral status before any payment is seen: the buyer has not chosen an asset yet. */

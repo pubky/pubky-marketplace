@@ -2000,7 +2000,11 @@
     "paypalReportedAmount": "O PayPal comunicou um pagamento de {amount}{reference}. Verifique a sua conta PayPal. Ao confirmar a receção, a encomenda será marcada como paga.",
     "buyerReportedPaypal": "O comprador indicou que pagou por PayPal{reference}. Verifique a sua conta PayPal. Ao confirmar a receção, a encomenda será marcada como paga.",
     "yes": "Sim",
-    "no": "Não"
+    "no": "Não",
+    "checkingListingPaymentDetails": "A verificar os detalhes de pagamento do anúncio…",
+    "couldnTLoadListingPaymentDetails": "Não foi possível carregar os detalhes de pagamento do anúncio",
+    "paymentOptionsArePausedUntilTheListingMetadata": "As opções de pagamento ficam pausadas até que os metadados do anúncio possam ser lidos no homeserver do vendedor.",
+    "tryAgain": "Tentar novamente"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "A verificar se o levantamento no local está disponível nesta instalação…",
@@ -2394,7 +2398,7 @@
     "dismiss": "Fechar"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "O USDT não está disponível para este carrinho:",
+    "usdtIsnTAvailableForThisCart": "O USDT não está disponível para todos os vendedores neste carrinho:",
     "doesnT": "não aceita",
     "donT": "não aceitam",
     "acceptUsdt": "USDT."
@@ -3551,6 +3555,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "A sessão do mercado expirou. Volte a iniciar sessão e tente novamente.",
     "checkoutCouldNotBeCompleted": "Não foi possível concluir a compra.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Compre os produtos digitais protegidos pelo Locks separadamente dos outros produtos.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Os artigos digitais desbloqueados através de Locks não estão disponíveis neste ambiente.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "O serviço de armazenamento permanente do mercado ainda não guarda quais notificações já foram lidas.",
     "couldNotMarkCommerceNotificationsRead": "Não foi possível marcar as notificações do mercado como lidas.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "O serviço de armazenamento permanente do mercado ainda não guarda as preferências de notificação.",
@@ -4711,6 +4716,7 @@
     "deliveryLoading": "Poderá pagar quando as opções de entrega estiverem disponíveis.",
     "paykitOutage": "De momento, não é possível ligar ao Paykit. A tentar novamente…",
     "locksSeparate": "Compre os artigos digitais desbloqueados através de Locks em separado dos restantes artigos.",
+    "locksUnavailable": "Os artigos digitais desbloqueados através de Locks não estão disponíveis neste ambiente.",
     "viaBitkit": "através da Bitkit",
     "sendToBitkit": "Enviar pedido à Bitkit",
     "continuePaypal": "Continuar para o PayPal",
@@ -4759,9 +4765,12 @@
     "approve": "Autorizar",
     "approvePrivate": "Autorizar o armazenamento privado",
     "assetChoices": "Bitcoin ou USDT",
+    "assetBothSellers": "Bitcoin e USDT",
     "paykitBoth": "Para pagar com Paykit, precisa da Bitkit. Aí pode escolher entre bitcoin e USDT.",
     "paykitUsdt": "Para pagar com Paykit, precisa da Bitkit. O pagamento é feito em USDT na carteira.",
     "paykitBitcoin": "Para pagar com bitcoin, precisa da Bitkit. Atualmente, o mercado só aceita pagamentos na rede Bitcoin (on-chain).",
+    "paykitSeparateOrders": "Para pagar com Paykit, precisa da Bitkit. Os vendedores neste carrinho aceitam bitcoin e USDT em encomendas separadas.",
+    "paykitGeneric": "Para pagar com Paykit, precisa da Bitkit.",
     "bitcoinCodeNote": "Os pagamentos com bitcoin incluem um acréscimo de ₿1 a ₿999 para ajudar o vendedor a identificar o pagamento.",
     "regionUnavailable": "Indisponível para compradores da União Europeia ou do Reino Unido",
     "limitReached": "De momento, este vendedor não aceita novas encomendas.",

@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   runtime: {
     embedded: true,
     frameAncestors: ["'self'"],
-    shopPublicPath: '/shop',
+    shopPublicPath: '/shop' as string | undefined,
     defaultUrl: 'https://app.example',
     marketplaceGrantFlowEnabled: true,
   },
@@ -289,5 +289,46 @@ describe('embedded BFF readiness', () => {
     expect(await pending).toBe(false);
     expect(await isEmbeddedShopReady()).toBe(false);
     expect(mocks.sql).toHaveBeenCalledOnce();
+  });
+});
+
+describe('standalone and single-seller BFF readiness', () => {
+  it('returns ready for a standalone or single-seller deploy with Grant BFF enabled and schema v2', async () => {
+    mocks.runtime.embedded = false;
+    mocks.runtime.shopPublicPath = undefined;
+    mocks.runtime.frameAncestors = [];
+    mocks.env.NEXT_PUBLIC_BASE_PATH = '';
+    mocks.env.NEXT_PUBLIC_DB_NAME = 'pubky-solo-shop';
+    const { isShopBffReady } = await import('./readiness');
+    expect(await isShopBffReady()).toBe(true);
+    expect(mocks.sql).toHaveBeenCalledOnce();
+  });
+
+  it('returns ready without querying Postgres when a standalone deploy has Grant BFF disabled', async () => {
+    mocks.runtime.embedded = false;
+    mocks.runtime.marketplaceGrantFlowEnabled = false;
+    mocks.env.NEXT_PUBLIC_BASE_PATH = '';
+    delete process.env.SHOP_BFF_GRANT_FLOW_ENABLED;
+    delete process.env.SHOP_BFF_GRANT_STATE_DATABASE_URL;
+    const { isShopBffReady } = await import('./readiness');
+    expect(await isShopBffReady()).toBe(true);
+    expect(mocks.sql).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when Grant BFF flags are mismatched or config is incomplete on standalone', async () => {
+    mocks.runtime.embedded = false;
+    mocks.env.NEXT_PUBLIC_BASE_PATH = '';
+    delete process.env.SHOP_BFF_GRANT_FLOW_ENABLED;
+    const { isShopBffReady } = await import('./readiness');
+    expect(await isShopBffReady()).toBe(false);
+    expect(mocks.sql).not.toHaveBeenCalled();
+  });
+
+  it('still enforces embedded constraints when mounted at /shop-embed', async () => {
+    mocks.runtime.embedded = false;
+    mocks.env.NEXT_PUBLIC_BASE_PATH = '/shop-embed';
+    const { isShopBffReady } = await import('./readiness');
+    expect(await isShopBffReady()).toBe(false);
+    expect(mocks.sql).not.toHaveBeenCalled();
   });
 });

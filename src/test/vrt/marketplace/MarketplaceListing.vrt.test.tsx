@@ -259,7 +259,11 @@ vi.mock('@/stores/auth/auth.store', () => ({
 
 vi.mock('@/config/commerce', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/config/commerce')>();
-  return { ...actual, getCommerceAdapterMode: () => view.adapterMode };
+  return {
+    ...actual,
+    getCommerceAdapterMode: () => view.adapterMode,
+    isLocksPaymentAvailable: (mode = view.adapterMode) => mode === 'locks-paykit',
+  };
 });
 
 // The community-tags hook uses an async live-query, so a synchronous

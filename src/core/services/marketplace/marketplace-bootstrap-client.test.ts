@@ -73,6 +73,7 @@ describe('marketplace purchase bootstrap client', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     setBasePath('');
     vi.unstubAllGlobals();
   });
@@ -152,6 +153,7 @@ describe('marketplace purchase bootstrap client', () => {
   });
 
   it('keeps polling while another poll holds the claim, then returns the claimed session', async () => {
+    vi.useFakeTimers();
     const claimed = {
       capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
       expires_at: new Date(Date.now() + 3_600_000).toISOString(),
@@ -168,7 +170,9 @@ describe('marketplace purchase bootstrap client', () => {
       .mockResolvedValueOnce(jsonResponse(claimed));
 
     const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
-    await expect(flow.awaitResult()).resolves.toMatchObject({ status: 'connected', pubky: PUBKY, token: 'bearer' });
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', pubky: PUBKY, token: 'bearer' });
     expect(fetchMock.mock.calls.slice(2).map((call) => call[0])).toEqual([
       `/api/marketplace/bootstrap-flows/${STATE_ID}/status`,
       `/api/marketplace/bootstrap-flows/${STATE_ID}/status`,
@@ -248,5 +252,51 @@ describe('marketplace purchase bootstrap client', () => {
 
     const cancels = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/cancel'));
     expect(cancels.map((call) => call[0])).toEqual([`/api/marketplace/bootstrap-flows/${STATE_ID}/cancel`]);
+  });
+
+  it('retries transient 5xx, 429, and network status poll errors with backoff until connected', async () => {
+    vi.useFakeTimers();
+    const claimed = {
+      capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      pubky: PUBKY,
+      state_id: STATE_ID,
+      status: 'connected',
+      token: 'bearer',
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse(verified))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '2' } }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ error: 'grant_unavailable' }, 502))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(claimed));
+
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'bearer' });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it('aborts backoff sleep and discards a late status response when cancelled', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse(verified))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '15' } }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}));
+
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+    await Promise.resolve();
+    await Promise.resolve();
+    await flow.cancel();
+
+    await expect(pending).rejects.toThrow('flow_cancelled');
   });
 });

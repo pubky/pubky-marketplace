@@ -228,17 +228,16 @@ export default defineConfig({
       vrtProject({
         name: 'vrt-marketplace',
         include: ['src/test/vrt/marketplace/**/*.vrt.test.{ts,tsx}'],
-        // shop-v0.6.10, shop-v0.6.11, and shop-v0.6.12 each halted after
-        // merge onto release/shop-v0.6.8 on 0.01–0.02 reported ratio
-        // (69 px badge-disc AA; ~1.3% firefox hover scale/shadow raster).
-        // Global `vrt` keeps 80 px / 0.00005 so a one-word badge rewrite
-        // still fails there. Marketplace full-page scenes use Vitest's
-        // 2% ratio example plus a slightly looser per-pixel colour
-        // threshold; do not also set allowedMismatchedPixels or that
-        // 80 px cap remains the winner and the halt class returns.
+        // Keep a tight pixel cap and default colour threshold after fixing the
+        // Firefox hover-animation race via `vrt.marketplace.setup.ts` and
+        // `fileParallelism: false`. 120 px accommodates residual ~69 px badge
+        // anti-aliasing noise while catching one-word label rewrites, missing
+        // badges, and dropped buttons. Scenes needing more slack pass explicit
+        // per-assertion `comparatorOptions`.
         comparatorOptions: {
-          allowedMismatchedPixelRatio: 0.02,
-          threshold: 0.2,
+          allowedMismatchedPixels: 120,
+          allowedMismatchedPixelRatio: 0.0005,
+          threshold: 0.1,
         },
         // Zero-duration transitions so hover scale paints on the first
         // frame. Serialize marketplace files: instrumented full-suite

@@ -2,6 +2,9 @@ import type { Session } from '@synonymdev/pubky';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceApplication } from '@/application/commerce/commerce';
 import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-grant-session/marketplace-grant-session';
+import { ServerErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import type { MintedGrantSession } from '@/services/marketplace/marketplace-grant-session';
 import type { MarketplaceSessionEndedEvent } from '@/services/marketplace/marketplace-session';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -161,6 +164,78 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
     signIn();
     await expect(CommerceController.ensureMarketplaceSessionFromGrant()).resolves.toEqual(INFO);
+  });
+
+  it('cools down briefly on transient 5xx or network failures and retries automatically after TTL', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn();
+      mint.mockRejectedValueOnce(
+        Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'grant_session_unavailable', {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { statusCode: 503 },
+        }),
+      );
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      // Suppressed during the brief cooldown window.
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      // Automatically recovers after cooldown without page reload or manual retry flag.
+      vi.advanceTimersByTime(15_001);
+      await expect(CommerceController.ensureMarketplaceSessionFromGrant()).resolves.toEqual(INFO);
+      expect(mint).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps deterministic 4xx rejections permanent for the sign-in even after cooldown', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn();
+      mint.mockRejectedValueOnce(
+        Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'grant_denied', {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { statusCode: 403 },
+        }),
+      );
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      vi.advanceTimersByTime(60_000);
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      expect(mint).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not auto-retry an ambiguous final-POST network loss after cooldown without explicit retry', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn();
+      mint.mockRejectedValueOnce(
+        Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'network_lost', {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { ambiguousCommit: true },
+        }),
+      );
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      vi.advanceTimersByTime(60_000);
+      expect(await CommerceController.ensureMarketplaceSessionFromGrant()).toBeNull();
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      await expect(CommerceController.ensureMarketplaceSessionFromGrant({ retryAfterFailure: true })).resolves.toEqual(
+        INFO,
+      );
+      expect(mint).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

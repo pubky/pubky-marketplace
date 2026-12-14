@@ -49,13 +49,15 @@ const nonEmptyStringValue = z.string().min(1);
  *  - `unavailable`: browse-only, no transactional commands (fails closed).
  *  - `sandbox`: the in-memory prototype service (`services/marketplace/`); simulated outcomes.
  *  - `transaction-service`: the durable Rust Marketplace Transaction Service (Pubky AuthToken
- *    sessions, snake_case wire per ADR-0019); authoritative outcomes, sandbox-only payments.
- *  - `locks-paykit`: `transaction-service` PLUS real Locks/Paykit payment rails. The durable
- *    service remains the transactional authority (its worker independently verifies the Locks
- *    lifecycle and confirms payments); the client additionally submits proof bundles to the
- *    Lock Server and registers the correlation via `payment.register_locks`. Activation is
- *    validated: every payment-rail URL must be explicitly configured (see
- *    `validateLocksPaykitEnvInput`), and the transaction service itself refuses
+ *    sessions, snake_case wire per ADR-0019); authoritative outcomes plus seller-direct
+ *    payment rails (PayPal and Paykit Bitcoin/USDT) without requiring Locks.
+ *  - `locks-paykit`: `transaction-service` PLUS Locks-gated digital checkout when
+ *    `PUBKY_RUNTIME_LOCKS_URL` is configured. The durable service remains the transactional
+ *    authority (its worker independently verifies the Locks lifecycle and confirms payments);
+ *    the client additionally submits proof bundles to the Lock Server and registers the
+ *    correlation via `payment.register_locks`. Activation is validated: `marketplaceUrl` and
+ *    `paykitSetupUrl` must always be explicitly configured, embedded deployments also require
+ *    `locksUrl` (see `validateLocksPaykitEnvInput`), and the transaction service itself refuses
  *    `payment.register_locks` unless its own `LOCKS_*` secrets are configured.
  */
 const commerceAdapterModeValue = z.enum(['unavailable', 'sandbox', 'transaction-service', 'locks-paykit']);
@@ -378,11 +380,15 @@ const sampleRateFromString = z
   .optional();
 
 /**
- * The runtime values `locks-paykit` mode depends on. The mode may only activate when every
- * one of them is EXPLICITLY configured — the localhost defaults exist for local development
- * of the other modes and must never silently become a real payment deployment's endpoints.
+ * The runtime values `locks-paykit` mode always depends on. The mode may only activate
+ * when each required value is EXPLICITLY configured — the localhost defaults exist for
+ * local development of the other modes and must never silently become a real payment
+ * deployment's endpoints. `locksUrl` is additionally required for embedded full-Market
+ * deployments; standalone and single-seller deployments may omit `PUBKY_RUNTIME_LOCKS_URL`
+ * when Locks is not configured.
  */
 export const LOCKS_PAYKIT_REQUIRED_CONFIG_KEYS = ['marketplaceUrl', 'locksUrl', 'paykitSetupUrl'] as const;
+const LOCKS_PAYKIT_CORE_CONFIG_KEYS = ['marketplaceUrl', 'paykitSetupUrl'] as const;
 
 /**
  * Fail-closed activation gate for `locks-paykit` mode, applied to BOTH env-input schemas
@@ -399,11 +405,14 @@ export const LOCKS_PAYKIT_REQUIRED_CONFIG_KEYS = ['marketplaceUrl', 'locksUrl', 
 function validateLocksPaykitEnvInput(
   input: Partial<Record<(typeof LOCKS_PAYKIT_REQUIRED_CONFIG_KEYS)[number], unknown>> & {
     commerceAdapterMode?: CommerceAdapterMode;
+    embedded?: boolean;
+    storeSeller?: string;
   },
   ctx: z.RefinementCtx,
 ): void {
   if (input.commerceAdapterMode !== 'locks-paykit') return;
-  for (const key of LOCKS_PAYKIT_REQUIRED_CONFIG_KEYS) {
+  const requiredKeys = input.embedded === true ? LOCKS_PAYKIT_REQUIRED_CONFIG_KEYS : LOCKS_PAYKIT_CORE_CONFIG_KEYS;
+  for (const key of requiredKeys) {
     const value = input[key];
     if (typeof value !== 'string' || value.trim() === '') {
       ctx.addIssue({
@@ -422,14 +431,16 @@ export const MIN_PRODUCTION_AUCTION_DURATION_MINUTES = 24 * 60;
 
 /**
  * Short auctions exist so staging can reach the auction close and the winner's
- * payment window within a test run. A production deploy refuses them, so a staging
- * value copied into production config fails the parse instead of going live.
+ * payment window within a test run. A multi-seller production deploy refuses
+ * them so a staging value copied into production config fails the parse instead
+ * of going live; single-seller stores (`PUBKY_RUNTIME_STORE_SELLER`) may still
+ * configure shorter flash auctions explicitly.
  */
 function validateAuctionDurationsEnvInput(
-  input: { deployEnv?: DeployEnv; auctionDurationsMinutes?: number[] },
+  input: { deployEnv?: DeployEnv; auctionDurationsMinutes?: number[]; storeSeller?: string },
   ctx: z.RefinementCtx,
 ): void {
-  if (input.deployEnv !== 'production' || !input.auctionDurationsMinutes) return;
+  if (input.deployEnv !== 'production' || !input.auctionDurationsMinutes || input.storeSeller) return;
   if (input.auctionDurationsMinutes.every((minutes) => minutes >= MIN_PRODUCTION_AUCTION_DURATION_MINUTES)) return;
   ctx.addIssue({
     code: 'custom',
@@ -553,7 +564,6 @@ export const APP_RUNTIME_DEFAULTS = {
   exchangeRateApi: 'https://api1.blocktank.to/api/fx/rates/btc',
   marketplaceUrl: 'http://localhost:3100',
   marketplaceTagsBackfilled: false,
-  locksUrl: 'http://localhost:3101',
   paykitSetupUrl: 'http://localhost:3102/setup',
   paykitSetupCreatorParam: true,
   paykitServerApi: 'fork' as PaykitServerApi,
@@ -668,7 +678,11 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
    */
   inboxUrl: urlValue.optional(),
   inboxAudience: nonEmptyStringValue.optional(),
-  locksUrl: urlValue.default(APP_RUNTIME_DEFAULTS.locksUrl),
+  /**
+   * Lock Server URL for Locks-gated digital checkout (`locks-paykit` mode).
+   * Absent means Locks payments are disabled rather than falling back to loopback.
+   */
+  locksUrl: urlValue.optional(),
   paykitSetupUrl: urlValue.default(APP_RUNTIME_DEFAULTS.paykitSetupUrl),
   /**
    * Whether the Paykit `/setup` iframe URL carries `creator`. The

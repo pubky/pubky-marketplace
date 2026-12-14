@@ -45,6 +45,7 @@ const item: MarketplaceCartItem = {
 const config = vi.hoisted(() => ({
   mode: 'sandbox' as string,
   paykitServerApi: 'fork' as 'fork' | 'upstream',
+  locksUrl: 'https://locks.example.com' as string | null,
 }));
 
 vi.mock('@/config/commerce', async () => {
@@ -52,6 +53,7 @@ vi.mock('@/config/commerce', async () => {
   return {
     ...actual,
     getCommerceAdapterMode: () => config.mode,
+    getLocksUrl: () => config.locksUrl,
     getPaykitServerApi: () => config.paykitServerApi,
   };
 });

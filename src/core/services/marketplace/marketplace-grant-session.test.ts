@@ -171,15 +171,32 @@ describe('MarketplaceGrantSessionService.mint', () => {
     expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
   });
 
-  it('deletes the proof document when the mint request fails on the network', async () => {
+  it('deletes the proof document and marks ambiguousCommit without changing error category on final-POST network loss', async () => {
     service({
       mint: async () => {
         throw new TypeError('Failed to fetch');
       },
     });
 
-    await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toBeDefined();
+    await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toMatchObject({
+      category: ErrorCategory.Network,
+      context: { ambiguousCommit: true },
+    });
     expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+
+    // Challenge network failures happen pre-commit and must NOT carry ambiguousCommit.
+    service({
+      challenge: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    try {
+      await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+      expect.fail('Expected challenge network failure');
+    } catch (error) {
+      expect(error).toMatchObject({ category: ErrorCategory.Network });
+      expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+    }
   });
 
   it('reports an expired sign-in when the grant session cannot write its homeserver', async () => {

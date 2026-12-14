@@ -197,12 +197,35 @@ export function useMarketplaceMediaUrl(uri: string | null | undefined): string |
   return url;
 }
 
+async function resolveFirstMarketplaceMediaUrlAsync(
+  uris: readonly string[],
+  isActive: () => boolean = () => true,
+): Promise<string | null> {
+  for (const uri of uris) {
+    if (!isActive()) return null;
+    try {
+      const resolved = await resolveMarketplaceMediaUrlAsync(uri);
+      if (!isActive()) return null;
+      if (resolved !== null) return resolved;
+    } catch {
+      // Fall back to the next candidate URI when an earlier photo fails to resolve.
+    }
+  }
+  return null;
+}
+
+function getFirstSynchronousMediaUrl(uris: readonly string[]): string | null {
+  for (const uri of uris) {
+    const resolved = getSynchronousMediaUrl(uri);
+    if (resolved !== null) return resolved;
+  }
+  return null;
+}
+
 export function useMarketplaceFirstMediaUrl(uris: readonly string[]): string | null {
   const urisKey = uris.join('\u0000');
   const urisRef = useLatest(uris);
-  const [url, setUrl] = useState(
-    () => uris.map(getSynchronousMediaUrl).find((url): url is string => url !== null) ?? null,
-  );
+  const [url, setUrl] = useState(() => getFirstSynchronousMediaUrl(uris));
   useRetainedBlobUrls([url]);
 
   useEffect(() => {
@@ -213,13 +236,9 @@ export function useMarketplaceFirstMediaUrl(uris: readonly string[]): string | n
       return;
     }
 
-    void Promise.all(urisSnapshot.map((uri) => resolveMarketplaceMediaUrlAsync(uri)))
-      .then((resolvedUrls) => {
-        if (active) setUrl(resolvedUrls.find((resolvedUrl) => resolvedUrl !== null) ?? null);
-      })
-      .catch(() => {
-        if (active) setUrl(null);
-      });
+    void resolveFirstMarketplaceMediaUrlAsync(urisSnapshot, () => active).then((resolvedUrl) => {
+      if (active) setUrl(resolvedUrl);
+    });
 
     return () => {
       active = false;
@@ -244,13 +263,11 @@ export function useMarketplaceMediaUrls(uris: readonly string[]): readonly (stri
   useEffect(() => {
     const urisSnapshot = urisRef.current;
     let active = true;
-    void Promise.all(urisSnapshot.map((uri) => resolveMarketplaceMediaUrlAsync(uri)))
-      .then((resolvedUrls) => {
-        if (active) setResolved({ key: urisKey, urls: resolvedUrls });
-      })
-      .catch(() => {
-        if (active) setResolved({ key: urisKey, urls: urisSnapshot.map(() => null) });
-      });
+    void Promise.allSettled(urisSnapshot.map((uri) => resolveMarketplaceMediaUrlAsync(uri))).then((results) => {
+      if (!active) return;
+      const resolvedUrls = results.map((result) => (result.status === 'fulfilled' ? result.value : null));
+      setResolved({ key: urisKey, urls: resolvedUrls });
+    });
 
     return () => {
       active = false;
@@ -261,16 +278,32 @@ export function useMarketplaceMediaUrls(uris: readonly string[]): readonly (stri
 }
 
 export function useMarketplaceFirstMediaUrls(uris: readonly (readonly string[])[]): readonly (string | null)[] {
-  const flattened = uris.flat();
-  const resolved = useMarketplaceMediaUrls(flattened);
-  const result: (string | null)[] = [];
-  let offset = 0;
-  for (const group of uris) {
-    const first = group.map((_, index) => resolved[offset + index]).find((url): url is string => url !== null);
-    result.push(first ?? null);
-    offset += group.length;
-  }
-  return result;
+  const groupsKey = uris.map((group) => group.join('\u0000')).join('\u0001');
+  const urisRef = useLatest(uris);
+  const [resolved, setResolved] = useState<{ key: string; urls: readonly (string | null)[] }>(() => ({
+    key: groupsKey,
+    urls: uris.map(getFirstSynchronousMediaUrl),
+  }));
+  const urls = resolved.key === groupsKey ? resolved.urls : uris.map(getFirstSynchronousMediaUrl);
+  useRetainedBlobUrls(urls);
+
+  useEffect(() => {
+    const groupsSnapshot = urisRef.current;
+    let active = true;
+    void Promise.allSettled(
+      groupsSnapshot.map((group) => resolveFirstMarketplaceMediaUrlAsync(group, () => active)),
+    ).then((results) => {
+      if (!active) return;
+      const resolvedUrls = results.map((result) => (result.status === 'fulfilled' ? result.value : null));
+      setResolved({ key: groupsKey, urls: resolvedUrls });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [groupsKey, urisRef]);
+
+  return urls;
 }
 
 function isDirectUrl(uri: string): boolean {

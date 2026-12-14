@@ -110,4 +110,14 @@ describe('unverified wallet copy', () => {
     );
     expect(bitcoinWalletUnverifiedPayReason(false)).toBe('Check your Bitcoin wallet again to pay with Bitcoin.');
   });
+
+  it('uses connection-focused copy in upstream mode instead of fork-era Bitkit 2.6 wording', () => {
+    expect(bitcoinWalletUnverifiedBody(true, 'upstream')).toBe(
+      "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment. You can also pay with PayPal.",
+    );
+    expect(bitcoinWalletUnverifiedBody(false, 'upstream')).toBe(
+      "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment.",
+    );
+    expect(bitcoinWalletUnverifiedBody(true, 'upstream')).not.toMatch(/which Bitkit version/i);
+  });
 });

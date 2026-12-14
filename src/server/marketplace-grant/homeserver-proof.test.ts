@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CliGrantConfig } from './config';
 import { encodeBase64Url, sha256Bytes } from './crypto';
 import {
@@ -9,8 +9,52 @@ import {
   fetchHomeserverProofDocument,
   type HomeserverProofDeps,
   parseProofDocument,
+  resetHomeserverProofClientForTests,
+  resolveHomeserverZ32Default,
 } from './homeserver-proof';
 import { HomeserverFetchDenied } from './ssrf';
+
+const runtimeMocks = vi.hoisted(() => ({
+  testnet: false,
+  pkarrRelays: ['https://pkarr.example.one', 'https://pkarr.example.two'],
+}));
+
+const pubkyMocks = vi.hoisted(() => ({
+  getHomeserverOf: vi.fn(),
+  testnetFactory: vi.fn(),
+  withClientFactory: vi.fn(),
+  clientCtorArgs: [] as unknown[],
+}));
+
+vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
+  return {
+    ...actual,
+    getTestnet: () => runtimeMocks.testnet,
+    getPkarrRelays: () => runtimeMocks.pkarrRelays,
+  };
+});
+
+vi.mock('@synonymdev/pubky', () => {
+  class MockClient {
+    config: unknown;
+    constructor(config: unknown) {
+      this.config = config;
+      pubkyMocks.clientCtorArgs.push(config);
+    }
+  }
+  const instance = { getHomeserverOf: pubkyMocks.getHomeserverOf };
+  pubkyMocks.testnetFactory.mockReturnValue(instance);
+  pubkyMocks.withClientFactory.mockReturnValue(instance);
+  return {
+    Client: MockClient,
+    PublicKey: { from: (value: string) => ({ z32: () => value }) },
+    Pubky: {
+      testnet: pubkyMocks.testnetFactory,
+      withClient: pubkyMocks.withClientFactory,
+    },
+  };
+});
 
 const config = {
   homeserverFetchTimeoutMs: 5000,
@@ -101,5 +145,42 @@ describe('CLI homeserver-session proof fetch', () => {
   it('uses a distinct challenge id per call', () => {
     expect(expected.challenge_id).not.toBe(randomUUID());
     expect(expected.nonce_hash).toBe(encodeBase64Url(sha256Bytes(nonce)));
+  });
+});
+
+describe('configured Pubky client for homeserver proof resolution', () => {
+  const resolvedKey = 'ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy';
+
+  beforeEach(() => {
+    resetHomeserverProofClientForTests();
+    runtimeMocks.testnet = false;
+    runtimeMocks.pkarrRelays = ['https://pkarr.example.one', 'https://pkarr.example.two'];
+    pubkyMocks.getHomeserverOf.mockReset().mockResolvedValue({ z32: () => resolvedKey });
+    pubkyMocks.testnetFactory.mockClear();
+    pubkyMocks.withClientFactory.mockClear();
+    pubkyMocks.clientCtorArgs.length = 0;
+  });
+
+  afterEach(() => {
+    resetHomeserverProofClientForTests();
+  });
+
+  it('uses configured PKARR relays on mainnet and reuses the shared Pubky client', async () => {
+    await expect(resolveHomeserverZ32Default(pubky)).resolves.toBe(resolvedKey);
+    await expect(resolveHomeserverZ32Default(pubky)).resolves.toBe(resolvedKey);
+
+    expect(pubkyMocks.testnetFactory).not.toHaveBeenCalled();
+    expect(pubkyMocks.withClientFactory).toHaveBeenCalledTimes(1);
+    expect(pubkyMocks.clientCtorArgs).toEqual([{ pkarr: { relays: runtimeMocks.pkarrRelays } }]);
+  });
+
+  it('uses Pubky.testnet() when PUBKY_RUNTIME_TESTNET is true', async () => {
+    runtimeMocks.testnet = true;
+
+    await expect(resolveHomeserverZ32Default(pubky)).resolves.toBe(resolvedKey);
+    await expect(resolveHomeserverZ32Default(pubky)).resolves.toBe(resolvedKey);
+
+    expect(pubkyMocks.testnetFactory).toHaveBeenCalledTimes(1);
+    expect(pubkyMocks.withClientFactory).not.toHaveBeenCalled();
   });
 });

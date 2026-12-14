@@ -13,13 +13,19 @@ import { useMarketplaceLocksPayment } from './useMarketplaceLocksPayment';
 
 const SELLER = 's'.repeat(52);
 
-const config = vi.hoisted(() => ({ mode: 'locks-paykit' as string, pollIntervalMs: 50 }));
+const config = vi.hoisted(() => ({
+  mode: 'locks-paykit' as string,
+  locksUrl: 'https://locks.example.com' as string | null,
+  pollIntervalMs: 50,
+}));
 
 vi.mock('@/config/commerce', async () => {
   const actual = await vi.importActual<typeof import('@/config/commerce')>('@/config/commerce');
   return {
     ...actual,
     getCommerceAdapterMode: () => config.mode,
+    getLocksUrl: () => config.locksUrl,
+    isLocksPaymentAvailable: (mode = config.mode) => mode === 'locks-paykit' && config.locksUrl !== null,
     getCommercePollIntervalMs: () => config.pollIntervalMs,
   };
 });
@@ -75,18 +81,30 @@ describe('useMarketplaceLocksPayment', () => {
     vi.clearAllMocks();
     config.mode = 'locks-paykit';
     config.pollIntervalMs = 50;
+    config.locksUrl = 'https://locks.example.com';
     vi.mocked(CommerceController.getMarketplaceLocksCorrelation).mockResolvedValue(null);
     vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockResolvedValue(null);
   });
 
-  it('is disabled outside locks-paykit mode and never touches the controller', async () => {
+  it('is disabled outside locks-paykit mode or when PUBKY_RUNTIME_LOCKS_URL is omitted', async () => {
     config.mode = 'transaction-service';
-    const { result } = renderHook(() =>
+    const disabledMode = renderHook(() =>
       useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
     );
     await act(async () => {
-      expect(await result.current.start()).toBe(false);
-      expect(await result.current.unlock()).toBe(false);
+      expect(await disabledMode.result.current.start()).toBe(false);
+      expect(await disabledMode.result.current.unlock()).toBe(false);
+    });
+    disabledMode.unmount();
+
+    config.mode = 'locks-paykit';
+    config.locksUrl = null;
+    const omittedLocks = renderHook(() =>
+      useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
+    );
+    await act(async () => {
+      expect(await omittedLocks.result.current.start()).toBe(false);
+      expect(await omittedLocks.result.current.unlock()).toBe(false);
     });
     expect(CommerceController.beginMarketplaceLocksPayment).not.toHaveBeenCalled();
     expect(CommerceController.unlockMarketplaceLocksContent).not.toHaveBeenCalled();
@@ -552,5 +570,127 @@ describe('useMarketplaceLocksPayment', () => {
       expect(reads()).toBe(2);
       slowHook.unmount();
     });
+
+    it('pauses admission polling while the tab is hidden and resumes when visible again', async () => {
+      vi.mocked(CommerceController.getMarketplaceLocksCorrelation).mockResolvedValue(
+        makeCorrelation(true, new Date(Date.now() + 60_000).toISOString()),
+      );
+      vi.mocked(CommerceController.fetchMarketplaceLocksAdmission).mockResolvedValue({
+        kind: 'in_flight',
+        readerWalletSetupNeeded: false,
+        stalled: false,
+      });
+      const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        renderHook(() =>
+          useMarketplaceLocksPayment({ order, payment, digitalLock, isBuyer: true, onPaymentChanged: vi.fn() }),
+        );
+        await act(async () => vi.advanceTimersByTimeAsync(250));
+        expect(CommerceController.fetchMarketplaceLocksAdmission).not.toHaveBeenCalled();
+
+        visibilitySpy.mockReturnValue('visible');
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        expect(CommerceController.fetchMarketplaceLocksAdmission).toHaveBeenCalledTimes(1);
+      } finally {
+        visibilitySpy.mockRestore();
+      }
+    });
+  });
+
+  it('does not allocate or leak a blob URL when unlock resolves after unmount', async () => {
+    let resolveUnlock!: (value: { bytes: Uint8Array; contentPath: string }) => void;
+    vi.mocked(CommerceController.unlockMarketplaceLocksContent).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUnlock = resolve;
+        }),
+    );
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:leaked-if-created');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
+
+    const { result, unmount } = renderHook(() =>
+      useMarketplaceLocksPayment({
+        order,
+        payment: createPaymentFixture('confirmed', { adapter: 'locks' }),
+        digitalLock,
+        isBuyer: true,
+        onPaymentChanged: vi.fn(),
+      }),
+    );
+
+    let pendingUnlock: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      pendingUnlock = result.current.unlock();
+    });
+    unmount();
+
+    await act(async () => {
+      resolveUnlock({ bytes: new Uint8Array([1, 2, 3]), contentPath: 'ebook.pdf' });
+      expect(await pendingUnlock).toBe(false);
+    });
+    expect(createObjectUrlSpy).not.toHaveBeenCalled();
+    expect(revokeSpy).not.toHaveBeenCalled();
+  });
+
+  it('resets isUnlocking on payment switch mid-unlock, discards Payment A blob, and lets Payment B unlock cleanly', async () => {
+    const paymentA = createPaymentFixture('confirmed', {
+      id: '018f47d2-6a27-7c23-a49d-000000000111',
+      adapter: 'locks',
+    });
+    const paymentB = createPaymentFixture('confirmed', {
+      id: '018f47d2-6a27-7c23-a49d-000000000222',
+      adapter: 'locks',
+    });
+    let resolveA!: (value: { bytes: Uint8Array; contentPath: string }) => void;
+    vi.mocked(CommerceController.unlockMarketplaceLocksContent)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveA = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ bytes: new Uint8Array([9, 8, 7]), contentPath: 'guide-b.pdf' });
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:guide-b');
+
+    const { result, rerender } = renderHook(
+      ({ activePayment }) =>
+        useMarketplaceLocksPayment({
+          order,
+          payment: activePayment,
+          digitalLock,
+          isBuyer: true,
+          onPaymentChanged: vi.fn(),
+        }),
+      { initialProps: { activePayment: paymentA } },
+    );
+
+    let pendingA: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      pendingA = result.current.unlock();
+    });
+    expect(result.current.isUnlocking).toBe(true);
+
+    // Switch to Payment B while Payment A's unlock is still in flight.
+    rerender({ activePayment: paymentB });
+    expect(result.current.isUnlocking).toBe(false);
+    expect(result.current.delivery).toBeNull();
+
+    // Payment A resolves late: must not create a blob URL or overwrite Payment B's state.
+    await act(async () => {
+      resolveA({ bytes: new Uint8Array([1, 2, 3]), contentPath: 'guide-a.pdf' });
+      expect(await pendingA).toBe(false);
+    });
+    expect(createObjectUrlSpy).not.toHaveBeenCalled();
+    expect(result.current.isUnlocking).toBe(false);
+    expect(result.current.delivery).toBeNull();
+
+    // Payment B unlocks cleanly.
+    await act(async () => {
+      expect(await result.current.unlock()).toBe(true);
+    });
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(result.current.delivery).toEqual({ objectUrl: 'blob:guide-b', fileName: 'guide-b.pdf', byteSize: 3 });
   });
 });

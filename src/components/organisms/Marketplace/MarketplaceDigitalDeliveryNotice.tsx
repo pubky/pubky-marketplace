@@ -4,7 +4,7 @@ import { KeyRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
-import { type CommerceAdapterMode, isLocksPaykitCommerceMode } from '@/config/commerce';
+import { type CommerceAdapterMode, isLocksPaymentAvailable } from '@/config/commerce';
 
 /**
  * Pre-purchase notice on a Locks-guarded digital listing. Purely
@@ -25,7 +25,7 @@ export function MarketplaceDigitalDeliveryNotice({ adapterMode }: { adapterMode:
             {ui('locksProtectedDigitalDelivery')}
           </Typography>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {isLocksPaykitCommerceMode(adapterMode)
+            {isLocksPaymentAvailable(adapterMode)
               ? ui('afterCheckoutApproveTheBitcoinPaymentInYour')
               : ui('purchasesOfThisDigitalItemAreUnavailableHere')}
           </Typography>

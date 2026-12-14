@@ -113,14 +113,29 @@ export class MarketplaceGrantSessionService {
         if (isAppError(error) && error.category === ErrorCategory.Auth) throw failure('shop_session_expired');
         throw error;
       }
-      const minted = await post(
-        '/v1/auth/grant-sessions',
-        await grant.createCustomPop({
-          aud: audience,
-          challenge_id: challengeId,
-          purpose: GRANT_SESSION_PROOF_PURPOSE,
-        }),
-      );
+      let minted: { status: number; body: unknown };
+      try {
+        minted = await post(
+          '/v1/auth/grant-sessions',
+          await grant.createCustomPop({
+            aud: audience,
+            challenge_id: challengeId,
+            purpose: GRANT_SESSION_PROOF_PURPOSE,
+          }),
+        );
+      } catch (error) {
+        // A network loss on the final mint POST may have committed server-side; attach
+        // `ambiguousCommit` without changing category/code or re-logging telemetry so
+        // background retry does not silently mint a duplicate server session.
+        if (isAppError(error) && error.context?.statusCode === undefined) {
+          Object.defineProperty(error, 'context', {
+            value: { ...error.context, ambiguousCommit: true },
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        throw error;
+      }
       const parsed = responseSchema.safeParse(minted.body);
       if (!parsed.success || parsed.data.pubky !== pubky) throw failure('grant_invalid_response', minted.status);
       return {

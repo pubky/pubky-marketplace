@@ -143,6 +143,87 @@ describe('marketplace reconnect grant client', () => {
       `/api/marketplace/grant-flows/${STATE_ID}/cancel`,
     ]);
   });
+
+  it('retries transient 5xx, 429, and network status poll failures with backoff instead of aborting the QR flow', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '2' } }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'connected', token: 'tok' }), { status: 200 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'tok' });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('still aborts immediately on deterministic 4xx poll refusals', async () => {
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'flow_binding_denied' }), { status: 403 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    await expect(flow.awaitResult()).rejects.toThrow('flow_binding_denied');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('wakes immediately on cancel during a long backoff sleep and aborts an in-flight status fetch', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '15' } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await Promise.resolve();
+    await Promise.resolve();
+    await flow.cancel();
+
+    // Rejects immediately without advancing the 15-second backoff timer.
+    await expect(pending).rejects.toThrow('flow_cancelled');
+  });
+
+  it('expires a hung status fetch at expires_at via AbortSignal', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 5_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    const expectation = expect(pending).rejects.toThrow('flow_expired');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expectation;
+    expect(capturedSignal?.aborted).toBe(true);
+  });
 });
 
 it('treats a missing BFF cookie as expected bootstrap control flow without Sentry', async () => {

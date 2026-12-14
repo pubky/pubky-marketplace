@@ -83,7 +83,12 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
 // no real funds move). Sandbox scenes render no notice.
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => view.deployEnv, getPaykitServerApi: () => view.paykitServerApi };
+  return {
+    ...actual,
+    getDeployEnv: () => view.deployEnv,
+    getLocksUrl: () => 'https://locks.example.com',
+    getPaykitServerApi: () => view.paykitServerApi,
+  };
 });
 
 vi.mock('@/stores/auth/auth.store', () => ({
@@ -269,7 +274,10 @@ describe('Marketplace payment status card — visual regression', () => {
 
   it('renders awaiting entitlement with the wallet payment request action (locks-paykit) at desktop viewport', async () => {
     view.locks = { ...view.locks, correlation: null, delivery: null, error: null };
-    const screen = await renderCard('awaiting_entitlement', 'locks-paykit', { adapter: 'sandbox' });
+    const screen = await renderCard('awaiting_entitlement', 'locks-paykit', {
+      adapter: 'sandbox',
+      paykitServerApi: 'upstream',
+    });
     await expect.element(screen.getByRole('button', { name: /Request payment in your wallet/ })).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-awaiting-start-desktop');
   });
@@ -278,6 +286,7 @@ describe('Marketplace payment status card — visual regression', () => {
     view.locks = { ...view.locks, correlation: null, delivery: null, error: null };
     const screen = await renderCard('awaiting_entitlement', 'locks-paykit', {
       adapter: 'sandbox',
+      paykitServerApi: 'upstream',
       viewport: VRT_VIEWPORT_MOBILE,
     });
     await expect.element(screen.getByRole('button', { name: /Request payment in your wallet/ })).toBeVisible();

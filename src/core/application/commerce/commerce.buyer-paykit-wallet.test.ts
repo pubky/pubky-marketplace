@@ -151,7 +151,7 @@ describe('CommerceApplication.fetchBuyerPaykitWallet', () => {
       expect(receiverMarker).not.toHaveBeenCalled();
     });
 
-    it('reports a registry without the key authorization as not payable, and a failed read as unverified', async () => {
+    it('reports a registry without the key authorization as not payable, and a transient read failure as unknown', async () => {
       sdk.publicStorageGet
         .mockResolvedValueOnce(json(registry(true)))
         .mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
@@ -159,7 +159,7 @@ describe('CommerceApplication.fetchBuyerPaykitWallet', () => {
       sdk.publicStorageGet
         .mockResolvedValueOnce(json(registry(true)))
         .mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
-      await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('unverified');
+      await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('unknown');
     });
 
     it('reports a buyer with only receiver markers as not payable', async () => {
@@ -175,9 +175,11 @@ describe('CommerceApplication.fetchBuyerPaykitWallet', () => {
       await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('not_payable');
     });
 
-    it('keeps a failed registry read unverified', async () => {
+    it('treats a transient registry read failure as unknown so upstream checkout can retry or proceed', async () => {
       sdk.publicStorageGet.mockResolvedValue(new Response('Unavailable', { status: 503 }));
-      await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('unverified');
+      await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('unknown');
+      sdk.publicStorageGet.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await expect(CommerceApplication.fetchBuyerPaykitWallet(BUYER)).resolves.toBe('unknown');
     });
   });
 });
