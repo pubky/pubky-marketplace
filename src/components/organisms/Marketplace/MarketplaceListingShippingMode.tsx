@@ -17,7 +17,7 @@ import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingPr
 import { type ListingShippingMode } from '@/libs/commerce/listing-shipping';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import { shippingProfileFitsAsset } from '@/libs/commerce/shipping-profile';
-import { emptyShippingZone } from '@/libs/commerce/shipping-zones-form';
+import { emptyShippingZone, localizeShippingZoneFormError } from '@/libs/commerce/shipping-zones-form';
 import { MarketplaceShippingZonesEditor } from '@/organisms/Marketplace/MarketplaceShippingZonesEditor';
 
 const MODE_LABELS: Record<ListingShippingMode, string> = {
@@ -41,6 +41,7 @@ type Props = {
  */
 export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowed }: Props) {
   const ui = useTranslations('MarketplaceListingShippingMode');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const mode = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE });
   const profileId = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE });
   const zones = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES });
@@ -154,7 +155,10 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
           />
           {form.formState.errors.shippingZoneValues?.message && (
             <Typography as="p" className="text-sm text-destructive" role="alert">
-              {form.formState.errors.shippingZoneValues.message}
+              {localizeShippingZoneFormError(form.formState.errors.shippingZoneValues.message, {
+                positiveFreeOverThreshold: (where, currencyCode) =>
+                  zonesUi('positiveFreeOverThresholdError', { where, currency: currencyCode }),
+              })}
             </Typography>
           )}
         </>

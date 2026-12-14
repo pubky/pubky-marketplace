@@ -129,4 +129,29 @@ describe('MarketplaceShippingProfilesCard', () => {
       }),
     );
   });
+
+  it('uses a 5-column layout for per_item_free_over and shows localized threshold validation errors', async () => {
+    const user = userEvent.setup();
+    render(<MarketplaceShippingProfilesCard />);
+
+    await user.click(screen.getByRole('button', { name: 'Add profile' }));
+    await user.type(screen.getByLabelText('Profile name'), 'Threshold Test');
+    await user.type(screen.getByLabelText('Zone name'), 'US');
+    await user.type(screen.getByLabelText('Countries'), 'US');
+    await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
+    await user.click(screen.getByRole('option', { name: 'Per item, free over threshold' }));
+
+    const freeOverInput = screen.getByLabelText('Free over (USD)');
+    expect(freeOverInput.closest('div.grid')).toHaveClass('sm:grid-cols-5');
+
+    await user.type(screen.getByLabelText('First item (USD)'), '4.99');
+    await user.type(screen.getByLabelText('Each additional (USD)'), '1.50');
+    await user.type(freeOverInput, '0');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    expect(
+      await screen.findByText('Zone 1, rate 1: enter a positive free-shipping threshold in USD.'),
+    ).toBeInTheDocument();
+    expect(hook.save).not.toHaveBeenCalled();
+  });
 });

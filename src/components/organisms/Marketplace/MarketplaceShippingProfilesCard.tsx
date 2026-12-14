@@ -77,6 +77,7 @@ function reachSummary(snapshot: ShippingProfileSnapshot): string {
 export function MarketplaceShippingProfilesCard() {
   const locale = useLocale();
   const ui = useTranslations('MarketplaceShippingProfilesCard');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const { state, save, remove } = useMarketplaceShippingProfiles();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -105,7 +106,10 @@ export function MarketplaceShippingProfilesCard() {
       state.status === 'ready'
         ? state.profiles.find(({ record }) => record.profileId === draft.profileId)?.record.zones
         : undefined;
-    const zones = shippingZonesFromForm(draft.zones, asset, storedZones);
+    const zones = shippingZonesFromForm(draft.zones, asset, storedZones, {
+      positiveFreeOverThreshold: (where, currencyCode) =>
+        zonesUi('positiveFreeOverThresholdError', { where, currency: currencyCode }),
+    });
     if (!zones.ok) found.push(...zones.errors);
     setProblems(found);
     if (found.length > 0 || !zones.ok) return;

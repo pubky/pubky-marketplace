@@ -16,11 +16,13 @@ import { isAssignedCountryCode, parseShipsToField } from '@/libs/commerce/ships-
 export type ShippingRateFormValue = {
   rateId: string;
   label: string;
-  pricing: 'free' | 'flat' | 'per_item';
+  pricing: 'free' | 'flat' | 'per_item' | 'flat_free_over' | 'per_item_free_over';
   /** The flat amount, or the first unit's amount of a per-item rate, in the asset's entry unit. */
   amount: string;
   /** Each further unit's amount of a per-item rate. */
   additionalAmount: string;
+  /** Group merchandise subtotal threshold at or above which `*_free_over` rates ship free, in the asset's entry unit. */
+  freeOverAmount?: string;
   minDays: string;
   maxDays: string;
 };
@@ -43,9 +45,10 @@ export const shippingZoneFormValueSchema = z.object({
     z.object({
       rateId: z.string(),
       label: z.string(),
-      pricing: z.enum(['free', 'flat', 'per_item']),
+      pricing: z.enum(['free', 'flat', 'per_item', 'flat_free_over', 'per_item_free_over']),
       amount: z.string(),
       additionalAmount: z.string(),
+      freeOverAmount: z.string().optional(),
       minDays: z.string(),
       maxDays: z.string(),
     }),
@@ -63,6 +66,7 @@ export function emptyShippingRate(overrides: Partial<ShippingRateFormValue> = {}
     pricing: 'flat',
     amount: '',
     additionalAmount: '',
+    freeOverAmount: '',
     minDays: '5',
     maxDays: '10',
     ...overrides,
@@ -90,6 +94,7 @@ const KNOWN_RATE_MEMBERS = new Set([
   'amountMinor',
   'firstMinor',
   'additionalMinor',
+  'freeOverMinor',
 ]);
 
 /** The members of a stored object this editor does not manage, kept so an edit does not drop another client's data. */
@@ -100,6 +105,19 @@ function foreignMembers(stored: object | undefined, known: ReadonlySet<string>):
 
 export type ShippingZonesFormResult = { ok: true; zones: ShippingZone[] } | { ok: false; errors: string[] };
 
+export type ShippingZonesFormMessages = {
+  positiveFreeOverThreshold?: (where: string, currency: string) => string;
+};
+
+const DEFAULT_POSITIVE_THRESHOLD_PATTERN = /^(.+): enter a positive free-shipping threshold in ([A-Z0-9]+)\.$/;
+
+export function localizeShippingZoneFormError(error: string, messages?: ShippingZonesFormMessages): string {
+  if (!messages?.positiveFreeOverThreshold) return error;
+  const match = DEFAULT_POSITIVE_THRESHOLD_PATTERN.exec(error);
+  if (!match) return error;
+  return messages.positiveFreeOverThreshold(match[1], match[2]);
+}
+
 const WHOLE_DAYS = /^\d+$/;
 
 function rateFromForm(
@@ -108,6 +126,7 @@ function rateFromForm(
   where: string,
   errors: string[],
   stored?: ShippingRate,
+  messages?: ShippingZonesFormMessages,
 ): ShippingRate | null {
   const label = rate.label.trim();
   if (label === '' || label.length > SHIPPING_MAX_NAME_CHARS) {
@@ -133,18 +152,44 @@ function rateFromForm(
     estimatedMaxDays: maxDays ?? 0,
   };
   if (rate.pricing === 'free') return { ...base, pricing: 'free' };
+  const isPerItem = rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over';
+  const hasThreshold = rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over';
   const first = tryAmountInputToMoney(rate.amount.trim() === '' ? 'x' : rate.amount, asset);
   if (first === null) {
-    errors.push(
-      `${where}: enter ${rate.pricing === 'per_item' ? 'the first item\u2019s' : 'the'} price in ${asset.currency}.`,
-    );
+    errors.push(`${where}: enter ${isPerItem ? 'the first item\u2019s' : 'the'} price in ${asset.currency}.`);
     return null;
   }
+  let freeOverMinor: number | undefined;
+  if (hasThreshold) {
+    const rawThreshold = (rate.freeOverAmount ?? '').trim();
+    const threshold = tryAmountInputToMoney(rawThreshold === '' ? 'x' : rawThreshold, asset);
+    if (threshold === null || threshold.amountMinor < 1) {
+      errors.push(
+        messages?.positiveFreeOverThreshold
+          ? messages.positiveFreeOverThreshold(where, asset.currency)
+          : `${where}: enter a positive free-shipping threshold in ${asset.currency}.`,
+      );
+      return null;
+    }
+    freeOverMinor = threshold.amountMinor;
+  }
   if (rate.pricing === 'flat') return { ...base, pricing: 'flat', amountMinor: first.amountMinor };
+  if (rate.pricing === 'flat_free_over') {
+    return { ...base, pricing: 'flat_free_over', amountMinor: first.amountMinor, freeOverMinor: freeOverMinor! };
+  }
   const additional = tryAmountInputToMoney(rate.additionalAmount.trim() === '' ? 'x' : rate.additionalAmount, asset);
   if (additional === null) {
     errors.push(`${where}: enter the price of each further item in ${asset.currency} (0 if they ship free).`);
     return null;
+  }
+  if (rate.pricing === 'per_item_free_over') {
+    return {
+      ...base,
+      pricing: 'per_item_free_over',
+      firstMinor: first.amountMinor,
+      additionalMinor: additional.amountMinor,
+      freeOverMinor: freeOverMinor!,
+    };
   }
   return { ...base, pricing: 'per_item', firstMinor: first.amountMinor, additionalMinor: additional.amountMinor };
 }
@@ -158,6 +203,7 @@ export function shippingZonesFromForm(
   values: readonly ShippingZoneFormValue[],
   asset: CommerceAsset,
   stored: readonly ShippingZone[] = [],
+  messages?: ShippingZonesFormMessages,
 ): ShippingZonesFormResult {
   const errors: string[] = [];
   if (values.length === 0) errors.push('Add at least one zone.');
@@ -183,7 +229,7 @@ export function shippingZonesFromForm(
     const storedZone = stored.find(({ zoneId }) => zoneId === zone.zoneId);
     const rates = zone.rates.flatMap((rate, rateIndex) => {
       const storedRate = storedZone?.rates.find(({ rateId }) => rateId === rate.rateId);
-      const parsed = rateFromForm(rate, asset, `${where}, rate ${rateIndex + 1}`, errors, storedRate);
+      const parsed = rateFromForm(rate, asset, `${where}, rate ${rateIndex + 1}`, errors, storedRate, messages);
       return parsed ? [parsed] : [];
     });
     zones.push({
@@ -218,8 +264,15 @@ export function shippingZonesToForm(zones: readonly ShippingZone[], asset: Comme
       label: rate.label,
       pricing: rate.pricing,
       amount:
-        rate.pricing === 'flat' ? money(rate.amountMinor) : rate.pricing === 'per_item' ? money(rate.firstMinor) : '',
-      additionalAmount: rate.pricing === 'per_item' ? money(rate.additionalMinor) : '',
+        rate.pricing === 'flat' || rate.pricing === 'flat_free_over'
+          ? money(rate.amountMinor)
+          : rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over'
+            ? money(rate.firstMinor)
+            : '',
+      additionalAmount:
+        rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over' ? money(rate.additionalMinor) : '',
+      freeOverAmount:
+        rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over' ? money(rate.freeOverMinor) : '',
       minDays: String(rate.estimatedMinDays),
       maxDays: String(rate.estimatedMaxDays),
     })),

@@ -9,6 +9,9 @@ const t = createTranslator({ locale: 'en-US', messages, namespace: 'ShippingQuot
 const CODES: ShippingQuoteErrorCode[] = [
   'INVALID_DESTINATION',
   'INVALID_QUANTITY',
+  'INVALID_SUBTOTAL',
+  'SHIPPING_SUBTOTAL_REQUIRED',
+  'INVALID_SHIPPING_RATE',
   'SHIPPING_UNAVAILABLE_TO_COUNTRY',
   'UNKNOWN_SHIPPING_RATE',
   'SHIPPING_OVERFLOW',

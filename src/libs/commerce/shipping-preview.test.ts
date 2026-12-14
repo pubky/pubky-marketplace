@@ -102,4 +102,31 @@ describe('previewListingShipping', () => {
   it('reports no countries when the shop list and the zones share none', () => {
     expect(previewListingShipping([ZONES[0] as ShippingZone], [], null, ['BR']).countries).toEqual([]);
   });
+
+  it('evaluates v0.3.0 threshold rates against the single-unit listing price without failing closed', () => {
+    const thresholdZones: ShippingZone[] = [
+      {
+        zoneId: 'us',
+        name: 'US',
+        countries: ['US'],
+        rates: [
+          {
+            pricing: 'flat_free_over',
+            rateId: 'std_free',
+            label: 'Standard',
+            amountMinor: 799,
+            freeOverMinor: 5_000,
+            estimatedMinDays: 3,
+            estimatedMaxDays: 6,
+          },
+        ],
+      },
+    ];
+    expect(previewListingShipping(thresholdZones, [], 'US', null, 4_999).destination?.quotes).toEqual([
+      expect.objectContaining({ rateId: 'std_free', amountMinor: 799 }),
+    ]);
+    expect(previewListingShipping(thresholdZones, [], 'US', null, 5_000).destination?.quotes).toEqual([
+      expect.objectContaining({ rateId: 'std_free', amountMinor: 0 }),
+    ]);
+  });
 });

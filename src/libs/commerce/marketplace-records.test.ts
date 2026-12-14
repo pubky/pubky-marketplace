@@ -27,6 +27,7 @@ import {
   commerceReviewRecordSchema,
   commerceReviewResponseRecordSchema,
   commerceShopRecordSchema,
+  isSafeSameOriginAnnouncementHref,
   locksPublicUriSchema,
   marketplacePublicUriSchema,
 } from './marketplace-records';
@@ -881,11 +882,46 @@ describe('other public marketplace records', () => {
 describe('marketplace URI contracts', () => {
   it('accepts only marketplace and Locks Pubky paths', () => {
     expect(marketplacePublicUriSchema.safeParse(IMAGE_URL).success).toBe(true);
+    expect(
+      marketplacePublicUriSchema.safeParse(`pubky://${SELLER_PUBKY}/pub/pubky.app/marketplace/v1/media/cover.v1.png`)
+        .success,
+    ).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL).success).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL.replace('/pub/locks.app/', '/pub/app.locks/')).success).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL.replace('/pub/locks.app/', '/pub/locks/')).success).toBe(false);
     expect(marketplacePublicUriSchema.safeParse('https://example.com/image.jpg').success).toBe(false);
     expect(locksPublicUriSchema.safeParse(`${IMAGE_URL}.json`).success).toBe(false);
+  });
+
+  it('rejects dot segments, path traversal, empty segments, and empty Locks stems', () => {
+    for (const badTail of [
+      '../../files/item',
+      'media/../../../files/item',
+      './media/cover_01',
+      'media/../cover_01',
+      'media//cover_01',
+      'media/',
+      '/media/cover_01',
+      '.',
+      '..',
+    ]) {
+      const uri = `pubky://${SELLER_PUBKY}/pub/pubky.app/marketplace/v1/${badTail}`;
+      expect(marketplacePublicUriSchema.safeParse(uri).success, uri).toBe(false);
+    }
+
+    for (const badTail of [
+      '.json',
+      'policies/.json',
+      '../../pubky.app/files/item.json',
+      'policies/../other.json',
+      './policies/standard.json',
+      'policies/./standard.json',
+      'policies//standard.json',
+      '/policies/standard.json',
+    ]) {
+      const uri = `pubky://${SELLER_PUBKY}/pub/locks.app/${badTail}`;
+      expect(locksPublicUriSchema.safeParse(uri).success, uri).toBe(false);
+    }
   });
 });
 
@@ -1293,6 +1329,16 @@ describe('portable order receipt attestation verification', () => {
     });
 
     expect(verifyOrderReceiptClaims(record)).toBeNull();
+  });
+});
+
+describe('isSafeSameOriginAnnouncementHref', () => {
+  it('allows relative store paths and exact same-origin https URLs, and rejects cross-origin or malformed URLs', () => {
+    expect(isSafeSameOriginAnnouncementHref('/collections/sale', 'https://shop.example.com')).toBe(true);
+    expect(isSafeSameOriginAnnouncementHref('https://shop.example.com/sale', 'https://shop.example.com')).toBe(true);
+    expect(isSafeSameOriginAnnouncementHref('https://evil.example.com/sale', 'https://shop.example.com')).toBe(false);
+    expect(isSafeSameOriginAnnouncementHref('//evil.example.com/sale', 'https://shop.example.com')).toBe(false);
+    expect(isSafeSameOriginAnnouncementHref('https://@shop.example.com/sale', 'https://shop.example.com')).toBe(false);
   });
 });
 

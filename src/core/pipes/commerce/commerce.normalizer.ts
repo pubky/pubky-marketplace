@@ -778,9 +778,7 @@ export class CommerceRecordNormalizer {
   }
 
   static collectionUri(ownerPubky: unknown, collectionId: unknown): string {
-    const owner = this.pubky(ownerPubky);
-    const id = this.entityId(collectionId);
-    return `pubky://${owner}${MARKETPLACE_BASE_PATH}/collections/${id}.json`;
+    return buildMarketUri(this.pubky(ownerPubky), 'collection', this.entityId(collectionId));
   }
 
   private static parse<T>(schema: z.ZodType<T>, input: unknown, operation: string): T {
