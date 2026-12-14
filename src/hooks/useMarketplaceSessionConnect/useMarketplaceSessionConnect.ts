@@ -50,6 +50,29 @@ import type {
 
 /** Cross-tab fence for interactive marketplace approvals sharing the browser's single flow cookie. */
 export const MARKETPLACE_APPROVAL_FENCE_KEY = MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY;
+const APPROVAL_BEGIN_LOCK_NAME = 'pubky-marketplace-approval-begin';
+
+/**
+ * Serializes cross-tab flow creation and remote cancellation around the
+ * browser's shared `__Host-shop-marketplace-grant` flow cookie so a losing
+ * tab's late `Set-Cookie` cannot overwrite the winning tab's cookie.
+ */
+async function withApprovalBeginLock<T>(run: () => Promise<T>): Promise<T> {
+  const locks = typeof globalThis.navigator !== 'undefined' ? globalThis.navigator.locks : undefined;
+  if (!locks || typeof locks.request !== 'function') {
+    return await run();
+  }
+  let entered = false;
+  try {
+    return await locks.request(APPROVAL_BEGIN_LOCK_NAME, async () => {
+      entered = true;
+      return await run();
+    });
+  } catch (error) {
+    if (!entered) return await run();
+    throw error;
+  }
+}
 
 function readHostBoundarySafe(): { identity: string | null; cleanupEpoch: string | null } {
   let identity: string | null = null;
@@ -207,7 +230,9 @@ export function useMarketplaceSessionConnect(
       // Only send a remote cancel (which clears the shared browser flow cookie)
       // when another tab has not taken over the cross-tab approval fence.
       if (options?.remoteCancel !== false && !takenByOtherTab) {
-        flowCookieChainRef.current = flowCookieChainRef.current.then(() => grantFlow.cancel()).catch(() => undefined);
+        flowCookieChainRef.current = flowCookieChainRef.current
+          .then(() => withApprovalBeginLock(() => grantFlow.cancel()))
+          .catch(() => undefined);
       } else {
         grantFlow.stop?.();
       }
@@ -367,38 +392,53 @@ export function useMarketplaceSessionConnect(
             });
             activeApprovalFenceTokenRef.current = fenceStored ? approvalToken : null;
             activeFenceGuardRef.current = isCurrentApproval;
-            const flow = await begin();
-            if (!isCurrentApproval()) {
-              const takenByOtherTab = fenceTakenByOtherTab();
-              releaseOwnFence();
-              if (takenByOtherTab) {
-                flow.stop?.();
-              } else {
-                await flow.cancel();
+            return await withApprovalBeginLock(async () => {
+              if (!isCurrentApproval()) {
+                releaseOwnFence();
+                throw new PassportAttemptError('cancelled');
               }
-              throw new PassportAttemptError('cancelled');
-            }
-            grantFlow = flow;
-            activeGrantFlowRef.current = flow;
-            setAuthorizationUrl(flow.authorizationUrl);
-            setStatus('awaiting');
-            return flow;
+              const flow = await begin();
+              if (!isCurrentApproval()) {
+                const takenByOtherTab = fenceTakenByOtherTab();
+                releaseOwnFence();
+                if (takenByOtherTab) {
+                  flow.stop?.();
+                } else {
+                  await flow.cancel();
+                }
+                throw new PassportAttemptError('cancelled');
+              }
+              grantFlow = flow;
+              activeGrantFlowRef.current = flow;
+              setAuthorizationUrl(flow.authorizationUrl);
+              setStatus('awaiting');
+              return flow;
+            });
           } finally {
             settle();
           }
         };
         let passportInterrupted = false;
+        let pendingPassportConnected: Awaited<ReturnType<MarketplaceGrantFlow['awaitResult']>> | null = null;
+        const revokePassportConnected = (result: Awaited<ReturnType<MarketplaceGrantFlow['awaitResult']>> | null) => {
+          if (result?.status !== 'connected') return;
+          MarketplaceSessionService.revokeUninstalledSession({
+            token: result.token,
+            sessionId: result.session_id,
+            expiresAt: result.expires_at,
+          });
+        };
         const settled = viaPassport
           ? startPassportAttempt(
               async () => {
                 const flow = await attach();
                 const guardedResult = flow.awaitResult().then((result) => {
-                  if (passportInterrupted && result.status === 'connected') {
-                    MarketplaceSessionService.revokeUninstalledSession({
-                      token: result.token,
-                      sessionId: result.session_id,
-                      expiresAt: result.expires_at,
-                    });
+                  if (result.status === 'connected') {
+                    if (passportInterrupted) {
+                      revokePassportConnected(result);
+                    } else {
+                      pendingPassportConnected = result;
+                    }
                   }
                   return result;
                 });
@@ -406,22 +446,30 @@ export function useMarketplaceSessionConnect(
                   authorizationUrl: flow.authorizationUrl,
                   result: guardedResult,
                   cancel: () => {
+                    passportInterrupted = true;
+                    const unclaimed = pendingPassportConnected;
+                    pendingPassportConnected = null;
+                    revokePassportConnected(unclaimed);
                     if (fenceTakenByOtherTab()) {
                       flow.stop?.();
                       return;
                     }
-                    return flow.cancel();
+                    return withApprovalBeginLock(() => flow.cancel());
                   },
                 };
               },
               { passportOrigin: getPassportOrigin() },
             ).catch((error: unknown) => {
               passportInterrupted = true;
+              const unclaimed = pendingPassportConnected;
+              pendingPassportConnected = null;
+              revokePassportConnected(unclaimed);
               throw error;
             })
           : attach().then((flow) => flow.awaitResult());
         void settled
           .then(async (result) => {
+            pendingPassportConnected = null;
             if (generationRef.current !== generation || activeGrantFlowRef.current !== grantFlow) {
               releaseOwnFence();
               if (result.status === 'connected') {

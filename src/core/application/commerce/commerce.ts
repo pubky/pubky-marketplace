@@ -255,6 +255,7 @@ import {
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import {
   type MarketplaceSessionEndedEvent,
+  type MarketplaceSessionInfo,
   MarketplaceSessionService,
 } from '@/services/marketplace/marketplace-session';
 import { LISTING_SYNC_TIMEOUT_MS } from '@/services/marketplace/marketplace-transaction';
@@ -1959,6 +1960,11 @@ export class CommerceApplication {
   static onMarketplaceSessionEnded(listener: (event: MarketplaceSessionEndedEvent) => void): () => void {
     this.ensureSessionLifecycleSubscribed();
     return MarketplaceSessionService.onSessionEnded(listener);
+  }
+
+  static onMarketplaceSessionAdopted(listener: (session: MarketplaceSessionInfo) => void): () => void {
+    this.ensureSessionLifecycleSubscribed();
+    return MarketplaceSessionService.onSessionAdopted(listener);
   }
 
   static onInventorySessionEnded(listener: (event: MarketplaceSessionEndedEvent) => void): () => void {

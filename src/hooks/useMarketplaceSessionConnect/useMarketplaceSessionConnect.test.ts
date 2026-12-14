@@ -20,6 +20,7 @@ import type { GrantSigner } from '@/stores/auth/auth.types';
 import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { navigatesWithinGesture } from '@/test-utils/user-gesture';
+import { installRefusingWebLocks, installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 import { MARKETPLACE_APPROVAL_FENCE_KEY, useMarketplaceSessionConnect } from './useMarketplaceSessionConnect';
 
 const runtime = vi.hoisted(() => ({ grants: true, passport: true, grantSessions: false }));
@@ -1108,6 +1109,146 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
       });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('revokes a connected bearer that resolves during async Passport flow.cancel() before rejection (P2-3b)', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn('passport');
+      const { flow, resolve } = pendingFlow();
+      let resolveCancel!: () => void;
+      vi.mocked(flow.cancel).mockImplementationOnce(
+        () =>
+          new Promise<void>((done) => {
+            resolveCancel = done;
+          }),
+      );
+      vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(flow);
+      const { value } = popup();
+      const { result } = renderHook(() => useMarketplaceSessionConnect({ signer: 'passport' }));
+      act(() => result.current.start());
+      act(() => result.current.startPassport());
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.status).toBe('awaiting');
+
+      // Popup closes and grace period elapses: interrupt() enters async flow.cancel() and awaits it.
+      value.closed = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PASSPORT_CLOSED_GRACE_MS + 500);
+      });
+      expect(flow.cancel).toHaveBeenCalledOnce();
+
+      // While POST .../cancel is still in flight (startPassportAttempt has not rejected yet),
+      // the in-flight poll resolves with a connected session.
+      await act(async () => {
+        resolve({
+          status: 'connected',
+          token: 'mid-cancel-passport-bearer',
+          session_id: SESSION_ID_1,
+          pubky: PUBKY,
+          capabilities: CAPS,
+          expires_at: SESSION.expiresAt,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(MarketplaceSessionService.establishClaimedGrantSession).not.toHaveBeenCalled();
+      expect(MarketplaceSessionService.revokeUninstalledSession).toHaveBeenCalledExactlyOnceWith({
+        token: 'mid-cancel-passport-bearer',
+        sessionId: SESSION_ID_1,
+        expiresAt: SESSION.expiresAt,
+      });
+
+      // Finish the in-flight cancel HTTP request and ensure no duplicate revoke or install occurs.
+      await act(async () => {
+        resolveCancel();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.status).toBe('idle');
+      expect(MarketplaceSessionService.revokeUninstalledSession).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('serializes cross-tab begin() via Web Locks so a losing tab cannot overwrite the winning tab’s flow cookie (Greptile P1)', async () => {
+    installWebLocks();
+    try {
+      let sharedFlowCookie: string | null = null;
+      const flowA = pendingFlow();
+      const flowB = pendingFlow();
+      let resolveBeginA!: (flow: MarketplaceGrantFlow) => void;
+      const events: string[] = [];
+
+      vi.mocked(beginMarketplaceBootstrapFlow)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              events.push('beginA:start');
+              resolveBeginA = (flow) => {
+                sharedFlowCookie = 'cookie-A';
+                events.push('beginA:set-cookie');
+                resolve(flow);
+              };
+            }),
+        )
+        .mockImplementationOnce(async () => {
+          events.push('beginB:start');
+          sharedFlowCookie = 'cookie-B';
+          events.push('beginB:set-cookie');
+          return flowB.flow;
+        });
+
+      const tabA = renderHook(() => useMarketplaceSessionConnect());
+      const tabB = renderHook(() => useMarketplaceSessionConnect());
+
+      act(() => tabA.result.current.start());
+      await waitFor(() => expect(events).toEqual(['beginA:start']));
+
+      // Tab B takes the durable approval fence while Tab A holds the Web Lock for beginA.
+      act(() => tabB.result.current.start());
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      // Tab B must wait on the cross-tab lock before issuing beginB.
+      expect(events).toEqual(['beginA:start']);
+
+      // Tab A's response arrives first and sets cookie-A, sees it lost the fence, stops locally, and releases the lock.
+      await act(async () => {
+        resolveBeginA(flowA.flow);
+      });
+
+      await waitFor(() => expect(tabB.result.current.status).toBe('awaiting'));
+      await waitFor(() => expect(tabA.result.current.status).toBe('idle'));
+
+      expect(events).toEqual(['beginA:start', 'beginA:set-cookie', 'beginB:start', 'beginB:set-cookie']);
+      expect(sharedFlowCookie).toBe('cookie-B');
+      expect(flowA.flow.stop).toHaveBeenCalledOnce();
+      expect(flowA.flow.cancel).not.toHaveBeenCalled();
+    } finally {
+      removeWebLocks();
+    }
+  });
+
+  it('falls back cleanly when navigator.locks refuses requests with SecurityError', async () => {
+    installRefusingWebLocks(new DOMException('denied', 'SecurityError'));
+    try {
+      const { flow } = pendingFlow();
+      vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(flow);
+      const { result } = renderHook(() => useMarketplaceSessionConnect());
+      act(() => result.current.start());
+      await waitFor(() => expect(result.current.status).toBe('awaiting'));
+      expect(result.current.authorizationUrl).toBe(URL);
+    } finally {
+      removeWebLocks();
     }
   });
 });

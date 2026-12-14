@@ -130,6 +130,7 @@ export class MarketplaceSessionService {
   private static storageListenerInstalled = false;
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
   private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
+  private static sessionAdoptedListeners = new Set<(session: MarketplaceSessionInfo) => void>();
 
   /**
    * Fires after the in-memory session is dropped (TTL margin, 401/mismatch, or
@@ -151,6 +152,19 @@ export class MarketplaceSessionService {
     this.sessionReplacedListeners.add(listener);
     return () => {
       this.sessionReplacedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Fires when this service adopts a sibling tab's replacement session from
+   * `localStorage` (via `storage` event or 401 recovery). Controllers subscribe
+   * so the store mirror (`expiresAt`, `capabilities`, `issuedAt`) stays in sync
+   * without this service touching stores directly.
+   */
+  static onSessionAdopted(listener: (session: MarketplaceSessionInfo) => void): () => void {
+    this.sessionAdoptedListeners.add(listener);
+    return () => {
+      this.sessionAdoptedListeners.delete(listener);
     };
   }
 
@@ -472,7 +486,7 @@ export class MarketplaceSessionService {
     const issuedAt = new Date(
       !Number.isNaN(currentIssuedMs) && nowMs <= currentIssuedMs ? currentIssuedMs + 1 : nowMs,
     ).toISOString();
-    this.installSession({
+    const installed = this.installSession({
       token: candidate.token,
       sessionId: candidate.sessionId,
       pubky: candidate.pubky,
@@ -483,6 +497,8 @@ export class MarketplaceSessionService {
     });
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
+    const info = this.toPublicInfo(installed);
+    for (const listener of [...this.sessionAdoptedListeners]) listener(info);
     return true;
   }
 
