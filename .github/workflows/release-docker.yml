@@ -147,6 +147,9 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: pubky-market-shop-ghcr-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -202,6 +205,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          shopt -s inherit_errexit
           repo="$OWNER/$IMAGE_NAME"
           image="ghcr.io/$repo"
           amd64_digest="$(tr -d '[:space:]' < "$RUNNER_TEMP/digests/amd64")"
@@ -218,27 +222,28 @@ jobs:
           verify_platform() {
             local arch="$1"
             local plat_index_digest="$2"
+            local out_file="$3"
             local raw_file="$RUNNER_TEMP/plat-${arch}.raw.json"
-            docker buildx imagetools inspect "$image@$plat_index_digest" --raw > "$raw_file"
+            docker buildx imagetools inspect "$image@$plat_index_digest" --raw > "$raw_file" || return 1
 
             local img_digest
             img_digest="$(jq -er --arg arch "$arch" '
               [.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)]
               | if length == 1 then .[0].digest else error("expected exactly 1 linux/" + $arch + " manifest") end
-            ' "$raw_file")"
+            ' "$raw_file")" || return 1
 
             jq -e --arg subj "$img_digest" '
               ([.manifests[] | select(
                 .annotations["vnd.docker.reference.type"] == "attestation-manifest" and
                 .annotations["vnd.docker.reference.digest"] == $subj
               )] | length) >= 1
-            ' "$raw_file" > /dev/null
+            ' "$raw_file" > /dev/null || return 1
 
             local cfg_digest
             cfg_digest="$(curl -fsSL \
               -H "Authorization: Bearer $auth_tok" \
               -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-              "https://ghcr.io/v2/${repo}/manifests/${img_digest}" | jq -er '.config.digest')"
+              "https://ghcr.io/v2/${repo}/manifests/${img_digest}" | jq -er '.config.digest')" || return 1
 
             curl -fsSL -H "Authorization: Bearer $auth_tok" \
               "https://ghcr.io/v2/${repo}/blobs/${cfg_digest}" | jq -e \
@@ -249,13 +254,17 @@ jobs:
                 .architecture == $arch and
                 .config.Labels["org.opencontainers.image.revision"] == $sha and
                 .config.User == "nextjs"
-              ' > /dev/null
+              ' > /dev/null || return 1
 
-            printf '%s\n' "$img_digest"
+            printf '%s\n' "$img_digest" > "$out_file"
           }
 
-          amd64_img_digest="$(verify_platform amd64 "$amd64_digest")"
-          arm64_img_digest="$(verify_platform arm64 "$arm64_digest")"
+          verify_platform amd64 "$amd64_digest" "$RUNNER_TEMP/amd64.img-digest"
+          verify_platform arm64 "$arm64_digest" "$RUNNER_TEMP/arm64.img-digest"
+          amd64_img_digest="$(tr -d '[:space:]' < "$RUNNER_TEMP/amd64.img-digest")"
+          arm64_img_digest="$(tr -d '[:space:]' < "$RUNNER_TEMP/arm64.img-digest")"
+          case "$amd64_img_digest" in sha256:*) ;; *) echo "missing amd64 image digest" >&2; exit 1 ;; esac
+          case "$arm64_img_digest" in sha256:*) ;; *) echo "missing arm64 image digest" >&2; exit 1 ;; esac
 
           # Stage B: Assemble immutable sha-<SOURCE_SHA> index and verify per-subject
           # attestations + end-to-end pull BEFORE moving any release or mutable tag.
@@ -296,10 +305,13 @@ jobs:
             release_tag_args+=(--tag "$image:$REF_NAME")
             tags_json+=("$image:$REF_NAME")
             primary_tag="$REF_NAME"
+            # Refresh tags inside the serialized merge job so an older tag finishing
+            # after a newer tag cannot move :latest backward.
             # Compare normalized semver across both v* and shop-v* so a lower version
             # from one prefix can never overwrite :latest from a higher stable tag.
             stable_pattern='^(shop-)?v[0-9]+\.[0-9]+\.[0-9]+$'
             if printf '%s\n' "$REF_NAME" | grep -Eq "$stable_pattern"; then
+              git fetch -q --tags --force origin
               norm_ref="${REF_NAME#shop-}"
               newest_norm="$(git tag -l 'v*' 'shop-v*' |
                 STABLE="$stable_pattern" awk '$0 ~ ENVIRON["STABLE"] { sub(/^shop-/, "", $0); print }' |
