@@ -8,7 +8,7 @@ import { Logger } from '@/libs/logger/logger';
 import { truncateByGraphemes } from '@/libs/utils/truncate';
 import {
   fetchListingForMetadata,
-  fetchOgMediaAsDataUri,
+  fetchOgMediaResult,
   OG_COMMERCE_CACHE_HEADERS,
   OG_NO_STORE_CACHE_HEADERS,
 } from './ogCommerceData';
@@ -74,7 +74,9 @@ export async function renderListingOg({
 
   try {
     const coverUri = resolveListingOgCoverUri(result.record);
-    const coverSrc = coverUri ? await fetchOgMediaAsDataUri(coverUri) : null;
+    const coverResult = coverUri ? await fetchOgMediaResult(coverUri) : ({ kind: 'missing' } as const);
+    const coverSrc = coverResult.kind === 'ok' ? coverResult.dataUri : null;
+    const cacheHeaders = coverResult.kind === 'degraded' ? OG_NO_STORE_CACHE_HEADERS : OG_COMMERCE_CACHE_HEADERS;
 
     const title = truncateByGraphemes(result.record.title, OG_LISTING_TITLE_MAX_GRAPHEMES);
     const stateNotice = listingStateNotice(result.record);
@@ -157,7 +159,7 @@ export async function renderListingOg({
           </div>
         ) : null}
       </OgFrame>,
-      { ...OG_COMMERCE_CACHE_HEADERS },
+      { ...cacheHeaders },
     );
   } catch (error) {
     Logger.warn('[renderListingOg] Failed to render listing OG image', { sellerPubky, listingId, error });

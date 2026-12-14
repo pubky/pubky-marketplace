@@ -2,7 +2,7 @@ import { buildShopDescription } from '@/libs/commerce/seo';
 import { Logger } from '@/libs/logger/logger';
 import { truncateByGraphemes } from '@/libs/utils/truncate';
 import {
-  fetchOgMediaAsDataUri,
+  fetchOgMediaResult,
   fetchShopForMetadata,
   OG_COMMERCE_CACHE_HEADERS,
   OG_NO_STORE_CACHE_HEADERS,
@@ -29,10 +29,18 @@ export async function renderShopOg({ sellerPubky }: { sellerPubky: string }): Pr
   }
 
   try {
-    const [avatarSrc, bannerSrc] = await Promise.all([
-      result.record.avatarUrl ? fetchOgMediaAsDataUri(result.record.avatarUrl) : Promise.resolve(null),
-      result.record.bannerUrl ? fetchOgMediaAsDataUri(result.record.bannerUrl) : Promise.resolve(null),
+    const [avatarResult, bannerResult] = await Promise.all([
+      result.record.avatarUrl
+        ? fetchOgMediaResult(result.record.avatarUrl)
+        : Promise.resolve({ kind: 'missing' } as const),
+      result.record.bannerUrl
+        ? fetchOgMediaResult(result.record.bannerUrl)
+        : Promise.resolve({ kind: 'missing' } as const),
     ]);
+    const avatarSrc = avatarResult.kind === 'ok' ? avatarResult.dataUri : null;
+    const bannerSrc = bannerResult.kind === 'ok' ? bannerResult.dataUri : null;
+    const mediaDegraded = avatarResult.kind === 'degraded' || bannerResult.kind === 'degraded';
+    const cacheHeaders = mediaDegraded ? OG_NO_STORE_CACHE_HEADERS : OG_COMMERCE_CACHE_HEADERS;
 
     const bio = truncateByGraphemes(buildShopDescription(result.record), OG_TRUNCATE.bio);
 
@@ -126,7 +134,7 @@ export async function renderShopOg({ sellerPubky }: { sellerPubky: string }): Pr
         </div>
         <OgMarketplaceFooter />
       </OgFrame>,
-      { ...OG_COMMERCE_CACHE_HEADERS },
+      { ...cacheHeaders },
     );
   } catch (error) {
     Logger.warn('[renderShopOg] Failed to render shop OG image', { sellerPubky, error });

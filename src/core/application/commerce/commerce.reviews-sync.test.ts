@@ -11,8 +11,10 @@ import { HomeserverService } from '@/services/homeserver/homeserver';
 import { installHomeserverWriteRetryDependenciesForTests } from '@/services/homeserver/write-retry';
 import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { MarketplaceGatewayService, type MarketplaceOrder } from '@/services/marketplace/marketplace';
+import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
+import { MARKETPLACE_SESSION_GRANT } from '@/services/marketplace/marketplace-session-grant';
 import { useAuthStore } from '@/stores/auth/auth.store';
-import { createOrderFixture, ORDER_FIXTURE_BUYER } from '@/test/fixtures/commerce/orders';
+import { createOrderFixture, ORDER_FIXTURE_BUYER, ORDER_FIXTURE_SELLER } from '@/test/fixtures/commerce/orders';
 import { type FakeHomeserver, installFakeHomeserver } from '@/test-utils/fake-homeserver';
 import { type FakeMarketplaceService, installFakeMarketplaceService } from '@/test-utils/fake-marketplace-service';
 import { issuedAttestation, reviewResult } from '@/test-utils/review-attestation';
@@ -322,6 +324,110 @@ describe.each([
       await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(0);
 
       expect(await localRow()).toBeUndefined();
+    });
+
+    it('preserves deletedOwnReviews across same-account session replacement, 401 rejection, and TTL expiry', async () => {
+      const expiresAt = '2099-01-01T00:00:00.000Z';
+      const establish = (pubky: string, tokenChar: string) =>
+        MarketplaceSessionService.establishClaimedGrantSession(
+          {
+            token: tokenChar.repeat(43),
+            pubky,
+            capabilities: MARKETPLACE_SESSION_GRANT,
+            expiresAt,
+          },
+          pubky,
+        );
+      try {
+        establish(ORDER_FIXTURE_BUYER, 'A');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Served from a lagging replica.'));
+
+        // Same-account bearer replacement fires onSessionReplaced({ previousPubky === nextPubky }).
+        establish(ORDER_FIXTURE_BUYER, 'B');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(0);
+        expect(await localRow()).toBeUndefined();
+
+        // 401 bearer rejection followed by SAME account re-authenticating preserves deletedOwnReviews.
+        MarketplaceSessionService.clearSessionIfBearer('B'.repeat(43), 'rejected');
+        await Promise.resolve();
+        establish(ORDER_FIXTURE_BUYER, 'C');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(0);
+        expect(await localRow()).toBeUndefined();
+
+        // TTL expiry followed by SAME account re-authenticating preserves deletedOwnReviews.
+        MarketplaceSessionService.clearSession('expired');
+        await Promise.resolve();
+        establish(ORDER_FIXTURE_BUYER, 'D');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(0);
+        expect(await localRow()).toBeUndefined();
+      } finally {
+        MarketplaceSessionService.clearSession();
+      }
+    });
+
+    it('clears deletedOwnReviews on explicit session clear, logout, live cross-account switch, and post-expiry/401 cross-account sign-in', async () => {
+      const expiresAt = '2099-01-01T00:00:00.000Z';
+      const establish = (pubky: string, tokenChar: string) =>
+        MarketplaceSessionService.establishClaimedGrantSession(
+          {
+            token: tokenChar.repeat(43),
+            pubky,
+            capabilities: MARKETPLACE_SESSION_GRANT,
+            expiresAt,
+          },
+          pubky,
+        );
+      try {
+        // Explicit sign-out clears deletion tombstones.
+        establish(ORDER_FIXTURE_BUYER, 'A');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Stale replica after logout.'));
+        await CommerceApplication.clearMarketplaceSessionForSignOut();
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(1);
+        expect(await localRow()).toBeDefined();
+
+        // Explicit session end ('cleared') clears deletion tombstones.
+        establish(ORDER_FIXTURE_BUYER, 'B');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Stale replica after session cleared.'));
+        MarketplaceSessionService.clearSession('cleared');
+        await Promise.resolve();
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(1);
+        expect(await localRow()).toBeDefined();
+
+        // Live cross-account session replacement clears account A's tombstones so they never leak to account B.
+        establish(ORDER_FIXTURE_BUYER, 'C');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Stale replica after live account switch.'));
+        establish(ORDER_FIXTURE_SELLER, 'D');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(1);
+        expect(await localRow()).toBeDefined();
+
+        // Account A deletes review -> session expires -> Account B signs in -> A's tombstones are cleared.
+        MarketplaceSessionService.clearSession('cleared');
+        establish(ORDER_FIXTURE_BUYER, 'E');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Stale replica after expiry then B sign-in.'));
+        MarketplaceSessionService.clearSession('expired');
+        await Promise.resolve();
+        establish(ORDER_FIXTURE_SELLER, 'F');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(1);
+        expect(await localRow()).toBeDefined();
+
+        // Account A deletes review -> 401 rejected -> Account B signs in -> A's tombstones are cleared.
+        MarketplaceSessionService.clearSession('cleared');
+        establish(ORDER_FIXTURE_BUYER, 'G');
+        await CommerceApplication.commitDeleteOwnReview(ORDER_FIXTURE_BUYER, order.id);
+        homeserver.files.set(url, otherDeviceEdit(1, 'Stale replica after 401 then B sign-in.'));
+        MarketplaceSessionService.clearSessionIfBearer('G'.repeat(43), 'rejected');
+        await Promise.resolve();
+        establish(ORDER_FIXTURE_SELLER, 'H');
+        await expect(CommerceApplication.refreshOwnReviews(ORDER_FIXTURE_BUYER, [order])).resolves.toBe(1);
+        expect(await localRow()).toBeDefined();
+      } finally {
+        MarketplaceSessionService.clearSession();
+      }
     });
 
     it('drops a pending removal when the review is published again, so the retry never deletes it', async () => {

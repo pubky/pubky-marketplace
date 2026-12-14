@@ -25,10 +25,14 @@ vi.mock('@/config/commerce', async () => {
   };
 });
 
-vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
-    selector({ currentUserPubky: ORDER_FIXTURE_BUYER }),
-}));
+vi.mock('@/stores/auth/auth.store', () => {
+  const authState = { currentUserPubky: ORDER_FIXTURE_BUYER, isLoggingOut: false };
+  return {
+    useAuthStore: Object.assign((selector: (state: typeof authState) => unknown) => selector(authState), {
+      getState: () => authState,
+    }),
+  };
+});
 
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {

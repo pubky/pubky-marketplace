@@ -68,6 +68,7 @@ import { Err } from '@/libs/error/error.factories';
 import { httpResponseToError, safeFetch } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
 import { HttpStatusCode } from '@/libs/http/http.types';
+import { linkAbortSignals, withIoDeadline } from '@/libs/http/io-deadline';
 import { PARSE_JSON_WITH_BODY_EXCERPT, parseResponseOrThrow } from '@/libs/http/response.utils';
 import { marketplaceSessionRequired } from './marketplace-approval-failure';
 import { reportMarketplaceNotificationInvalidTypes } from './marketplace-notification-diagnostics';
@@ -107,6 +108,11 @@ import {
   stripSellerReserveAuthorityFields,
 } from './marketplace-projections';
 import { MarketplaceSessionService } from './marketplace-session';
+
+/** In-memory TTL for public `GET /health` capability responses. */
+export const HEALTH_CACHE_TTL_MS = 20_000;
+/** Bounded timeout for a single `GET /health` read so a hung socket cannot wedge the single-flight slot. */
+const HEALTH_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
  * Command kinds the durable Rust service implements (its envelope contract
@@ -174,6 +180,12 @@ const TRANSACTION_SERVICE_COMMAND_KINDS: ReadonlySet<MarketplaceCommand['kind']>
 
 /** A hung public config read must end in Checkout's retryable failure state, not an endless skeleton. */
 const SELLER_PAYMENT_CONFIG_TIMEOUT_MS = 10_000;
+/** Bounded deadline for public availability polls so a stalled socket cannot freeze single-flight pollers. */
+export const PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS = 10_000;
+/** Default deadline for polled projection reads when the caller does not supply its own AbortSignal. */
+export const PROJECTION_READ_TIMEOUT_MS = 15_000;
+/** Bounded deadline for polled `listing.sync` registration commands so a hung POST cannot stall listing polling. */
+export const LISTING_SYNC_TIMEOUT_MS = 15_000;
 
 /**
  * Transport for the durable Rust Marketplace Transaction Service
@@ -200,7 +212,7 @@ export class MarketplaceTransactionService {
   static async execute(
     actor: string,
     command: MarketplaceCommand,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<MarketplaceCommandResponse> {
     this.assertTransactionServiceMode('execute');
     if (!TRANSACTION_SERVICE_COMMAND_KINDS.has(command.kind)) {
@@ -216,31 +228,51 @@ export class MarketplaceTransactionService {
     }
     const session = this.requireSession('execute', actor);
     const url = `${getMarketplaceUrl()}/v1/commands`;
-    const response = await safeFetch(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${session.token}`,
+    const run = async (signal?: AbortSignal): Promise<MarketplaceCommandResponse> => {
+      const response = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify(toSnakeCaseWire(command)),
+          ...(signal ? { signal } : {}),
         },
-        body: JSON.stringify(toSnakeCaseWire(command)),
-        ...(options.signal ? { signal: options.signal } : {}),
+        ErrorService.Marketplace,
+        'execute',
+      );
+      this.throwIfSessionRejected(response.status, 'execute', session.token);
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'execute', url);
+      const parsed = marketplaceCommandResponseSchema.safeParse(toCamelCaseWire(raw));
+      if (!parsed.success) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid command response.', {
+          service: ErrorService.Marketplace,
+          operation: 'execute',
+          context: { statusCode: response.status },
+        });
+      }
+      return parsed.data;
+    };
+    if (options.timeoutMs === undefined) {
+      return await run(options.signal);
+    }
+    return await withIoDeadline(
+      async (deadlineSignal) => {
+        const linked = linkAbortSignals(deadlineSignal, options.signal);
+        try {
+          return await run(linked.signal);
+        } finally {
+          linked.cleanup();
+        }
       },
-      ErrorService.Marketplace,
-      'execute',
-    );
-    this.throwIfSessionRejected(response.status, 'execute', session.token);
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'execute', url);
-    const parsed = marketplaceCommandResponseSchema.safeParse(toCamelCaseWire(raw));
-    if (!parsed.success) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace returned an invalid command response.', {
+      {
         service: ErrorService.Marketplace,
         operation: 'execute',
-        context: { statusCode: response.status },
-      });
-    }
-    return parsed.data;
+        timeoutMs: options.timeoutMs,
+      },
+    );
   }
 
   /**
@@ -678,23 +710,63 @@ export class MarketplaceTransactionService {
     });
   }
 
+  private static healthCache: { url: string; value: MarketplaceHealth; expiresAt: number } | null = null;
+  private static healthInFlight: { url: string; promise: Promise<MarketplaceHealth> } | null = null;
+
+  /** Clears the in-memory `/health` TTL and in-flight cache (for tests and explicit resets). */
+  static resetHealthCache(): void {
+    this.healthCache = null;
+    this.healthInFlight = null;
+  }
+
   /**
    * `GET /health` — deliberately public (no bearer): the service's
    * health/capability surface. `pickupAvailable` is on iff the deployment
    * has the pickup sealing key configured AND sandbox payments are disabled
    * (§A7); the client hides the pickup option everywhere when it is off.
+   *
+   * Cached in memory for 20 seconds with single-flight deduplication so
+   * concurrent capability checks (e.g. Checkout mount) share one request.
    */
   static async getHealth(): Promise<MarketplaceHealth> {
     this.assertTransactionServiceMode('getHealth');
     const url = `${getMarketplaceUrl()}/health`;
-    const response = await safeFetch(url, { method: 'GET' }, ErrorService.Marketplace, 'getHealth');
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getHealth', url);
-    return this.parseProjection(
-      'getHealth',
-      marketplaceHealthSchema,
-      toCamelCaseWire(raw),
-      'Marketplace returned an invalid health read.',
-    );
+    const now = Date.now();
+    if (this.healthCache && this.healthCache.url === url && this.healthCache.expiresAt > now) {
+      return this.healthCache.value;
+    }
+    if (this.healthInFlight && this.healthInFlight.url === url) {
+      return await this.healthInFlight.promise;
+    }
+    const promise = withIoDeadline(
+      async (signal) => {
+        const response = await safeFetch(url, { method: 'GET', signal }, ErrorService.Marketplace, 'getHealth');
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw httpResponseToError(response, ErrorService.Marketplace, 'getHealth', url);
+        }
+        const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getHealth', url);
+        const parsed = this.parseProjection(
+          'getHealth',
+          marketplaceHealthSchema,
+          toCamelCaseWire(raw),
+          'Marketplace returned an invalid health read.',
+        );
+        if (!signal.aborted) {
+          this.healthCache = { url, value: parsed, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS };
+        }
+        return parsed;
+      },
+      {
+        service: ErrorService.Marketplace,
+        operation: 'getHealth',
+        timeoutMs: HEALTH_REQUEST_TIMEOUT_MS,
+      },
+    ).finally(() => {
+      if (this.healthInFlight?.promise === promise) this.healthInFlight = null;
+    });
+    this.healthInFlight = { url, promise };
+    return await promise;
   }
 
   /**
@@ -1048,20 +1120,34 @@ export class MarketplaceTransactionService {
   ): Promise<MarketplacePublicListingAvailability | null> {
     this.assertTransactionServiceMode('getPublicListingAvailability');
     const url = `${getMarketplaceUrl()}/v0/listings/${encodeURIComponent(sellerPubky)}/${encodeURIComponent(listingId)}/availability`;
-    const response = await safeFetch(url, { method: 'GET' }, ErrorService.Marketplace, 'getPublicListingAvailability');
-    if (response.status === 404) return null;
-    const raw = await parseResponseOrThrow<unknown>(
-      response,
-      ErrorService.Marketplace,
-      'getPublicListingAvailability',
-      url,
-      PARSE_JSON_WITH_BODY_EXCERPT,
-    );
-    return this.parseProjection(
-      'getPublicListingAvailability',
-      marketplacePublicListingAvailabilitySchema,
-      toCamelCaseWire(raw),
-      'Marketplace returned an invalid listing availability.',
+    return await withIoDeadline(
+      async (signal) => {
+        const response = await safeFetch(
+          url,
+          { method: 'GET', signal },
+          ErrorService.Marketplace,
+          'getPublicListingAvailability',
+        );
+        if (response.status === 404) return null;
+        const raw = await parseResponseOrThrow<unknown>(
+          response,
+          ErrorService.Marketplace,
+          'getPublicListingAvailability',
+          url,
+          PARSE_JSON_WITH_BODY_EXCERPT,
+        );
+        return this.parseProjection(
+          'getPublicListingAvailability',
+          marketplacePublicListingAvailabilitySchema,
+          toCamelCaseWire(raw),
+          'Marketplace returned an invalid listing availability.',
+        );
+      },
+      {
+        service: ErrorService.Marketplace,
+        operation: 'getPublicListingAvailability',
+        timeoutMs: PUBLIC_LISTING_AVAILABILITY_TIMEOUT_MS,
+      },
     );
   }
 
@@ -1498,22 +1584,30 @@ export class MarketplaceTransactionService {
     this.assertTransactionServiceMode(operation);
     const session = this.requireSession(operation, actor);
     const url = `${getMarketplaceUrl()}${path}`;
-    const response = await safeFetch(
-      url,
-      {
-        method: 'GET',
-        headers: { authorization: `Bearer ${session.token}` },
-        ...(options.noStore ? { cache: 'no-store' } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      },
-      ErrorService.Marketplace,
+    const execute = async (signal?: AbortSignal): Promise<unknown> => {
+      const response = await safeFetch(
+        url,
+        {
+          method: 'GET',
+          headers: { authorization: `Bearer ${session.token}` },
+          ...(options.noStore ? { cache: 'no-store' } : {}),
+          ...(signal ? { signal } : {}),
+        },
+        ErrorService.Marketplace,
+        operation,
+      );
+      this.throwIfSessionRejected(response.status, operation, session.token);
+      if (options.nullOnNotFound && response.status === HttpStatusCode.NOT_FOUND) return null;
+      if (options.nullOnForbidden && response.status === HttpStatusCode.FORBIDDEN) return null;
+      const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, operation, url);
+      return toCamelCaseWire(raw);
+    };
+    if (options.signal) return await execute(options.signal);
+    return await withIoDeadline(execute, {
+      service: ErrorService.Marketplace,
       operation,
-    );
-    this.throwIfSessionRejected(response.status, operation, session.token);
-    if (options.nullOnNotFound && response.status === HttpStatusCode.NOT_FOUND) return null;
-    if (options.nullOnForbidden && response.status === HttpStatusCode.FORBIDDEN) return null;
-    const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, operation, url);
-    return toCamelCaseWire(raw);
+      timeoutMs: PROJECTION_READ_TIMEOUT_MS,
+    });
   }
 
   private static parseProjection<Schema extends z.ZodTypeAny>(

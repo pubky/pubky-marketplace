@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { getCommerceAdapterMode, getCommercePollIntervalMs, isLocksPaykitCommerceMode } from '@/config/commerce';
+import { getCommerceAdapterMode, isLocksPaykitCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MARKETPLACE_FAILURE_MESSAGES, marketplaceFailureMessage } from '@/libs/commerce/failure-messages';
 import { LOCKS_REGISTRATION_GRACE_SECONDS } from '@/libs/commerce/locks-cancel-paused';
 import type { LocksAdmissionView } from '@/libs/commerce/locks-lifecycle';
 import { locksSubmitRefusalMessage } from '@/libs/commerce/locks-submit-refusal';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
+import { getAdaptiveOrderPollIntervalMs } from '@/libs/commerce/polling';
 import { isMarketplaceRevisionConflict } from '@/libs/commerce/transaction-commands';
 import type { CommerceLocksCorrelationModelSchema } from '@/models/commerce/commerce.schema';
 import { toast } from '@/molecules/Toaster/toast';
@@ -159,7 +160,7 @@ export function useMarketplaceLocksPayment({
         return;
       }
       void read();
-    }, getCommercePollIntervalMs());
+    }, getAdaptiveOrderPollIntervalMs(true));
     return () => {
       active = false;
       window.clearInterval(timer);
