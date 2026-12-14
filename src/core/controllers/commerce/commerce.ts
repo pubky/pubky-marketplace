@@ -98,8 +98,10 @@ export interface CommerceCatalogUiFilters {
 }
 
 const GRANT_SESSION_TRANSIENT_COOLDOWN_MS = 15_000;
+const GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS = 60_000;
+const MAX_GRANT_SESSION_AUTO_RETRIES = 3;
 
-type GrantSessionFailure = { permanent: boolean; retryAfterMs: number };
+type GrantSessionFailure = { permanent: boolean; retryAfterMs: number; attempts: number };
 
 function isTransientGrantSessionFailure(error: unknown): boolean {
   if (isAppError(error)) {
@@ -110,7 +112,10 @@ function isTransientGrantSessionFailure(error: unknown): boolean {
     }
     return error.category === ErrorCategory.Network || error.category === ErrorCategory.Server;
   }
-  return error instanceof TypeError || (error instanceof Error && error.name === 'AbortError');
+  return (
+    error instanceof TypeError ||
+    ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError')
+  );
 }
 
 export class CommerceController {
@@ -421,6 +426,11 @@ export class CommerceController {
       if (priorFailure.permanent || Date.now() < priorFailure.retryAfterMs) return null;
       this.grantSessionFailures.delete(session);
     }
+    const priorAttempts = options.retryAfterFailure
+      ? 0
+      : priorFailure && !priorFailure.permanent
+        ? priorFailure.attempts
+        : 0;
 
     const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
     const attempt = (async (): Promise<MarketplaceSessionInfo | null> => {
@@ -446,12 +456,24 @@ export class CommerceController {
       } catch (error) {
         if (isCurrent()) {
           const transient = isTransientGrantSessionFailure(error);
-          this.grantSessionFailures.set(
-            session,
-            transient
-              ? { permanent: false, retryAfterMs: Date.now() + GRANT_SESSION_TRANSIENT_COOLDOWN_MS }
-              : { permanent: true, retryAfterMs: Number.POSITIVE_INFINITY },
-          );
+          if (transient) {
+            const attempts = priorAttempts + 1;
+            const delayMs = Math.min(
+              GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS,
+              GRANT_SESSION_TRANSIENT_COOLDOWN_MS * 2 ** (attempts - 1),
+            );
+            this.grantSessionFailures.set(session, {
+              permanent: false,
+              attempts,
+              retryAfterMs: Date.now() + delayMs,
+            });
+          } else {
+            this.grantSessionFailures.set(session, {
+              permanent: true,
+              attempts: priorAttempts + 1,
+              retryAfterMs: Number.POSITIVE_INFINITY,
+            });
+          }
         }
         // SDK errors may carry proof material in their message; log the kind only.
         if (!isAppError(error)) {
@@ -468,6 +490,22 @@ export class CommerceController {
     } finally {
       if (this.grantSessionMint?.promise === attempt) this.grantSessionMint = null;
     }
+  }
+
+  /**
+   * Milliseconds until the current sign-in's transient grant-session cooldown
+   * expires so {@link MarketplaceGrantSessionCoordinator} can schedule one
+   * bounded recovery attempt, or `null` when no automatic retry should run.
+   */
+  public static getGrantSessionRetryDelayMs(): number | null {
+    if (!getMarketplaceGrantSessionEnabled()) return null;
+    const auth = useAuthStore.getState();
+    const session = auth.session;
+    if (!session?.grant || auth.isLoggingOut) return null;
+    if (useCommerceStore.getState().marketplaceSession) return null;
+    const failure = this.grantSessionFailures.get(session);
+    if (!failure || failure.permanent || failure.attempts > MAX_GRANT_SESSION_AUTO_RETRIES) return null;
+    return Math.max(0, failure.retryAfterMs - Date.now());
   }
 
   /**
@@ -2637,6 +2675,7 @@ export class CommerceController {
       if (event.reason === 'rejected') {
         this.grantSessionFailures.set(installed.authSession, {
           permanent: true,
+          attempts: MAX_GRANT_SESSION_AUTO_RETRIES + 1,
           retryAfterMs: Number.POSITIVE_INFINITY,
         });
       }

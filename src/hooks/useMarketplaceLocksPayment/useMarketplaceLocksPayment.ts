@@ -100,17 +100,18 @@ export function useMarketplaceLocksPayment({
   // An explicit resume starts a new read window for this payment only.
   const [pollResume, setPollResume] = useState<{ paymentId: string; boundAt: number } | null>(null);
   const [admission, setAdmission] = useState<LocksAdmissionView | null>(null);
+  const paymentId = payment?.id ?? null;
   const deliveryRef = useRef<MarketplaceLocksDelivery | null>(null);
   const mountedRef = useRef(true);
-  const activePaymentIdRef = useRef<string | null>(payment?.id ?? null);
+  const activePaymentIdRef = useRef<string | null>(paymentId);
   const unlockGenerationRef = useRef(0);
 
   const loadCorrelation = useCallback(async () => {
-    if (!canReadCorrelation || !payment) {
+    if (!canReadCorrelation || !paymentId) {
       setCorrelation(null);
       return;
     }
-    const targetPaymentId = payment.id;
+    const targetPaymentId = paymentId;
     try {
       const next = (await CommerceController.getMarketplaceLocksCorrelation(targetPaymentId)) ?? null;
       if (mountedRef.current && activePaymentIdRef.current === targetPaymentId) {
@@ -121,7 +122,7 @@ export function useMarketplaceLocksPayment({
         setCorrelation(null);
       }
     }
-  }, [canReadCorrelation, payment?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canReadCorrelation, paymentId]);
 
   useEffect(() => {
     void loadCorrelation();
@@ -194,7 +195,7 @@ export function useMarketplaceLocksPayment({
       void read();
     }, getAdaptiveOrderPollIntervalMs(true));
     return stopPolling;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- track primitive payment/correlation fields so polling does not restart when parent refreshes return new object identities
   }, [
     enabled,
     payment?.id,

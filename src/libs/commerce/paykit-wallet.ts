@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import type { PaykitServerApi } from '@/libs/runtime-config/runtime-config.schema';
 
 /**
@@ -100,12 +101,13 @@ export const BITCOIN_WALLET_UNVERIFIED_TITLE = "Couldn't verify your Bitcoin wal
 
 export function bitcoinWalletUnverifiedBody(
   canPayWithPaypal: boolean,
-  paykitServerApi: PaykitServerApi = 'fork',
+  paykitServerApi: PaykitServerApi,
+  text: CommerceFlowContext['text'],
 ): string {
   if (paykitServerApi === 'upstream') {
-    return `The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment.${canPayWithPaypal ? ' You can also pay with PayPal.' : ''}`;
+    return text(canPayWithPaypal ? 'unverifiedWalletUpstreamBodyWithPaypal' : 'unverifiedWalletUpstreamBody');
   }
-  return `The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit.${canPayWithPaypal ? ' You can also pay with PayPal.' : ''}`;
+  return text(canPayWithPaypal ? 'unverifiedWalletBodyWithPaypal' : 'unverifiedWalletBody');
 }
 
 export function bitcoinWalletUnverifiedPayReason(canPayWithPaypal: boolean): string {

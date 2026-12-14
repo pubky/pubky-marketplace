@@ -93,10 +93,12 @@ function getConfiguredPubky(): Pubky {
   return client;
 }
 
+// exported for unit tests
 export function resetHomeserverProofClientForTests(): void {
   cachedPubkyClient = null;
 }
 
+// exported for unit tests
 export async function resolveHomeserverZ32Default(pubky: string): Promise<string | null> {
   const user = PublicKey.from(pubky);
   const resolved = await getConfiguredPubky().getHomeserverOf(user);

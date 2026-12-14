@@ -57,6 +57,7 @@ const COMMERCE_INVENTORY: Record<string, Entry> = {
   bindMarketplaceSessionStore: none,
   unbindMarketplaceSessionStore: none,
   ensureMarketplaceSessionFromGrant: none,
+  getGrantSessionRetryDelayMs: none,
   restorePersistedMarketplaceSession: none,
   hasFullHomeserverGrant: none,
   clearMarketplaceSession: none,

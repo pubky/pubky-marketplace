@@ -65,7 +65,10 @@ export function isTransientApprovalPollFailure(error: unknown): boolean {
     }
     return error.category === ErrorCategory.Network || error.category === ErrorCategory.Server;
   }
-  return error instanceof TypeError || (error instanceof Error && error.name === 'AbortError');
+  return (
+    error instanceof TypeError ||
+    ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError')
+  );
 }
 
 export function nextApprovalPollDelayMs(baseMs: number, consecutiveErrors: number, error?: unknown): number {
@@ -75,7 +78,18 @@ export function nextApprovalPollDelayMs(baseMs: number, consecutiveErrors: numbe
   return Math.min(MAX_APPROVAL_POLL_BACKOFF_MS, Math.max(baseMs, retryAfterMs ?? exponential));
 }
 
-export const APPROVAL_POLL_REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Per-request timeout for BFF `/status` polls (exported for unit tests).
+ *
+ * A `/status` poll also claims a completed approval via `claimGrantResult` (4
+ * upstream service calls + DB heartbeats, preceded by `getGrantStatus` and, on
+ * reconnect flows, `verifyAuthenticatedBridge`'s 2 service calls). The BFF
+ * config (`src/server/marketplace-grant/config.ts`) defaults `serviceTimeoutMs`
+ * to 5s (max 10s) and caps `claimLeaseSeconds` at 90s, so 95s sits cleanly
+ * above the server's worst-case claim budget while still bounding a dead socket
+ * (and `createBoundedPollSignal` still aborts sooner on `expires_at` or cancel).
+ */
+export const APPROVAL_POLL_REQUEST_TIMEOUT_MS = 95_000;
 
 /** Resolves after `ms` or immediately if `signal` aborts, clearing its timer cleanly. */
 export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {

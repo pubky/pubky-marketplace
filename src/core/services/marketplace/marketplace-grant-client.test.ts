@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Err } from '@/libs/error/error.factories';
 import captured from '@/test/fixtures/auth/marketplace-grant-priv-parity.staging.json';
 import { setBasePath } from '@/test-utils/base-path';
+import { APPROVAL_POLL_REQUEST_TIMEOUT_MS } from './marketplace-approval-failure';
 import {
   beginMarketplaceGrantFlow,
   clearMarketplaceBffSession,
@@ -223,6 +224,80 @@ describe('marketplace reconnect grant client', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await expectation;
     expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('does not prematurely abort a slow /status claim that exceeds 15 seconds', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let resolveSlowClaim!: (response: Response) => void;
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise((resolve, reject) => {
+          resolveSlowClaim = resolve;
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Server-side claimGrantResult (4x5s service calls + verify + DB) can run 25s+:
+    // the browser must still be waiting, never abandoning a server-claimed session.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveSlowClaim(new Response(JSON.stringify({ status: 'connected', token: 'claimed-tok' }), { status: 200 }));
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'claimed-tok' });
+  });
+
+  it('still bounds a genuinely hung /status socket at APPROVAL_POLL_REQUEST_TIMEOUT_MS and retries', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let firstSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        firstSignal = init?.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      })
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'recovered' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(APPROVAL_POLL_REQUEST_TIMEOUT_MS - 1);
+    expect(firstSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1 + 5_000);
+    expect(firstSignal?.aborted).toBe(true);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'recovered' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -1566,7 +1566,7 @@ function MarketplaceCartCheckout() {
                               {productText('couldnTVerifyYourBitcoinWallet')}
                             </Typography>
                             <Typography as="p" className="text-xs text-muted-foreground">
-                              {bitcoinWalletUnverifiedBody(canPayWithPaypal, getPaykitServerApi())}
+                              {bitcoinWalletUnverifiedBody(canPayWithPaypal, getPaykitServerApi(), flow)}
                             </Typography>
                             <div>
                               <Button

@@ -334,6 +334,58 @@ describe('Marketplace offers UX', () => {
     }
   });
 
+  it('tracks transient retry budgets per listing so one exhausted listing cannot starve another', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+    try {
+      const offerA = offer;
+      const offerB = { ...offer, id: 'offer-b', listingAggregateId: `listing:${seller}_camera` } as MarketplaceOffer;
+      const listingB = asInvalid<CommerceListingRecord>({ title: 'Recovered camera', media: [] });
+      let bCalls = 0;
+      getManyListings.mockResolvedValue(new Map());
+      getOrFetchListingIfFound.mockImplementation(async (_seller: string, listingId: string) => {
+        if (listingId === 'boots') throw new Error('boots offline');
+        bCalls += 1;
+        if (bCalls <= 2) return null; // t=0 (2m TTL -> t=120s), t=120s (4m TTL -> t=360s)
+        if (bCalls === 3) throw new Error('camera transient glitch'); // t=360s, AFTER boots exhausted all 3 retries at t=210s
+        return listingB; // t=390s: B gets its own transient retry and recovers
+      });
+      offerView.offers = [offerA, offerB];
+      render(<MarketplaceOffers />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Advance past all 3 retries of A (30s + 60s + 120s = 210s) and B's first not-found TTL (120s).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(240_000);
+      });
+      const aCallsAfterExhaustion = getOrFetchListingIfFound.mock.calls.filter(([, id]) => id === 'boots').length;
+      expect(aCallsAfterExhaustion).toBe(1 + MAX_OFFER_LISTING_RETRIES);
+      expect(bCalls).toBe(2);
+
+      // t=360s: B's second not-found recheck fires and hits its first transient network error.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(bCalls).toBe(3);
+
+      // t=390s: B retries independently (not starved by A's exhausted budget) and recovers.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(OFFER_LISTING_RETRY_MS);
+      });
+      expect(bCalls).toBe(4);
+      expect(screen.getByText('Recovered camera')).toBeInTheDocument();
+      // A still made no extra calls beyond its own retry cap.
+      expect(getOrFetchListingIfFound.mock.calls.filter(([, id]) => id === 'boots')).toHaveLength(
+        1 + MAX_OFFER_LISTING_RETRIES,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses local listings without fetching', async () => {
     const listing = asInvalid<CommerceListingRecord>({ title: 'Local boots', media: [] });
     getManyListings.mockResolvedValue(new Map([[`${seller}:boots`, { record: listing }]]));

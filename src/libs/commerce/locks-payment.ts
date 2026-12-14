@@ -88,7 +88,7 @@ export function lockPolicyCreator(policyUri: string): string | null {
  * - `method`: anything else, and every checkout in the other modes, which
  *   bind the chosen method as before.
  */
-export type LocksCheckoutRoute = 'locks' | 'mixed' | 'unavailable' | 'method';
+type LocksCheckoutRoute = 'locks' | 'mixed' | 'unavailable' | 'method';
 
 export function locksCheckoutRoute(
   mode: CommerceAdapterMode,
@@ -106,9 +106,6 @@ export function locksCheckoutRoute(
 
 export const LOCKS_MIXED_CHECKOUT_COPY =
   'Check out digital items unlocked through Locks on their own, apart from other items.';
-
-export const LOCKS_UNAVAILABLE_CHECKOUT_COPY =
-  'Digital items unlocked through Locks are not available in this deployment.';
 
 /**
  * The payment states a buyer is shown. This is the whole vocabulary on

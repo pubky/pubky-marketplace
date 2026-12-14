@@ -1,3 +1,4 @@
+// exported for unit tests
 export const FX_RATE_CACHE_TTL_MS = 5 * 60 * 1000;
 export const FX_RATE_FETCH_TIMEOUT_MS = 10_000;
 const FX_RATE_CACHE_MAX_ENTRIES = 8;
@@ -53,6 +54,7 @@ export async function getOrFetchCachedFxRate(upstream: string, load: () => Promi
   return await pending;
 }
 
+// exported for unit tests
 export function resetFxRateCacheForTests(): void {
   fxRateCache.clear();
   fxRateInFlight.clear();

@@ -7,6 +7,7 @@ import { HomeserverService } from '@/services/homeserver/homeserver';
 import captured from '@/test/fixtures/auth/marketplace-bootstrap-url.staging.json';
 import parityCapture from '@/test/fixtures/auth/marketplace-grant-priv-parity.staging.json';
 import { setBasePath } from '@/test-utils/base-path';
+import { APPROVAL_POLL_REQUEST_TIMEOUT_MS } from './marketplace-approval-failure';
 import { beginMarketplaceBootstrapFlow } from './marketplace-bootstrap-client';
 import {
   MARKETPLACE_DISCLOSURE_INVENTORY,
@@ -298,5 +299,39 @@ describe('marketplace purchase bootstrap client', () => {
     await flow.cancel();
 
     await expect(pending).rejects.toThrow('flow_cancelled');
+  });
+
+  it('allows a slow bootstrap /status claim (>15s) to finish without aborting the claimed session', async () => {
+    vi.useFakeTimers();
+    const claimed = {
+      capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      pubky: PUBKY,
+      state_id: STATE_ID,
+      status: 'connected',
+      token: 'slow-claim-bearer',
+    };
+    let resolveSlowClaim!: (response: Response) => void;
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse({ ...verified, expires_at: new Date(Date.now() + 180_000).toISOString() }))
+      .mockImplementationOnce((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise((resolve, reject) => {
+          resolveSlowClaim = resolve;
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(APPROVAL_POLL_REQUEST_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
+
+    resolveSlowClaim(jsonResponse(claimed));
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'slow-claim-bearer' });
   });
 });

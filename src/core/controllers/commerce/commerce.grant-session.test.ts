@@ -390,4 +390,95 @@ describe('MarketplaceGrantSessionCoordinator', () => {
     signIn(OTHER_PUBKY);
     expect(ensure).not.toHaveBeenCalled();
   });
+
+  it('automatically recovers after the transient cooldown expires without user intervention', async () => {
+    vi.useFakeTimers();
+    try {
+      mint
+        .mockRejectedValueOnce(
+          Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'grant_session_unavailable', {
+            service: ErrorService.Marketplace,
+            operation: 'marketplaceGrantSession',
+            context: { statusCode: 503 },
+          }),
+        )
+        .mockResolvedValueOnce(MINTED);
+
+      MarketplaceGrantSessionCoordinator.getInstance().start();
+      signIn();
+      await flushMicrotasks();
+
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+
+      // Still inside cooldown: no retry yet.
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      // Cooldown expires: coordinator automatically retries and installs the session.
+      await vi.advanceTimersByTimeAsync(1);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(2);
+      expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds automatic transient retries and cancels scheduled recovery on stop, sign-out, or manual connect', async () => {
+    vi.useFakeTimers();
+    try {
+      const transientError = () =>
+        Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'grant_session_unavailable', {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { statusCode: 503 },
+        });
+      mint.mockRejectedValue(transientError());
+
+      const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+      coordinator.start();
+      signIn();
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      // Initial + 3 backed-off automatic retries (15s, 30s, 60s), then stops.
+      await vi.advanceTimersByTimeAsync(15_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(4);
+
+      // Manual connect before cooldown cancels pending retry timer.
+      mint.mockClear();
+      signIn(OTHER_PUBKY);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      useCommerceStore.getState().setMarketplaceSession(INFO);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+
+      // Stop cancels any pending retry timer cleanly.
+      useAuthStore.setState({ session: null, currentUserPubky: null, isLoggingOut: false });
+      useCommerceStore.getState().setMarketplaceSession(null);
+      mint.mockClear();
+      signIn(PUBKY);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      coordinator.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

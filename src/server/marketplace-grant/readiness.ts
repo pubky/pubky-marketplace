@@ -137,6 +137,7 @@ function probeGrantDatabase(config: CliGrantConfig): Promise<boolean> {
 /**
  * Public, identity-independent embedded BFF readiness: valid embedded
  * configuration and a readable schema v2.
+ * Exported for integration tests (`db-tls.test.ts`, `readiness.test.ts`).
  */
 export async function isEmbeddedShopReady(): Promise<boolean> {
   if (activeProbe) return activeProbe;

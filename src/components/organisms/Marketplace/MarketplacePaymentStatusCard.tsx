@@ -173,6 +173,7 @@ export function MarketplacePaymentStatusCard({
   const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const paymentMessage = useTranslations();
+  const flow = useTranslations('CommerceFlow');
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isSandbox = adapterMode === 'sandbox';
@@ -757,6 +758,7 @@ export function MarketplacePaymentStatusCard({
                     {bitcoinWalletUnverifiedBody(
                       methodPayment.availableMethods.includes('paypal'),
                       getPaykitServerApi(),
+                      flow,
                     )}
                   </Typography>
                   <Button

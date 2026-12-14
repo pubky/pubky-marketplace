@@ -432,9 +432,9 @@ function listingCompositeId(offer: MarketplaceOffer): string {
 
 /** Base delay before an offer waits to retry a listing that transiently failed to load. */
 export const OFFER_LISTING_RETRY_MS = 30_000;
-/** Maximum retry attempts for transiently unreachable offer listings before giving up. */
+/** Maximum retry attempts for transiently unreachable offer listings before giving up (exported for unit tests). */
 export const MAX_OFFER_LISTING_RETRIES = 3;
-/** Bounded negative-cache TTL before revalidating an offer listing that returned null (404 / not yet propagated). */
+/** Bounded negative-cache TTL before revalidating an offer listing that returned null (exported for unit tests). */
 export const OFFER_LISTING_NOT_FOUND_TTL_MS = 2 * 60_000;
 
 function isPageHidden(): boolean {
@@ -456,15 +456,42 @@ function useOfferListings(offers: readonly MarketplaceOffer[]) {
   useEffect(() => {
     let active = true;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let retryTimerStartedAt: number | null = null;
+    let retryTimerDelayMs = 0;
     let notFoundTimer: ReturnType<typeof setTimeout> | null = null;
     let notFoundTimerStartedAt: number | null = null;
     let notFoundTimerDelayMs = 0;
-    let retryAttempt = 0;
     let pendingOffers: readonly MarketplaceOffer[] = [];
     let pendingNotFoundOffers: readonly MarketplaceOffer[] = [];
     const loaded = new Map<string, CommerceListingRecord>();
+    const transientRemainingMs = new Map<string, number>();
+    const transientAttempts = new Map<string, number>();
     const notFoundRemainingMs = new Map<string, number>();
     const notFoundAttempts = new Map<string, number>();
+
+    const deductElapsedRetryTime = () => {
+      if (retryTimerStartedAt === null) return;
+      const elapsed = Math.min(retryTimerDelayMs, Math.max(0, Date.now() - retryTimerStartedAt));
+      retryTimerStartedAt = null;
+      retryTimerDelayMs = 0;
+      if (elapsed <= 0) return;
+      for (const [id, remaining] of transientRemainingMs) {
+        transientRemainingMs.set(id, Math.max(0, remaining - elapsed));
+      }
+    };
+
+    const clearRetryTimer = (deductElapsed: boolean) => {
+      if (retry) {
+        clearTimeout(retry);
+        retry = null;
+      }
+      if (deductElapsed) {
+        deductElapsedRetryTime();
+      } else {
+        retryTimerStartedAt = null;
+        retryTimerDelayMs = 0;
+      }
+    };
 
     const deductElapsedNotFoundTime = () => {
       if (notFoundTimerStartedAt === null) return;
@@ -491,30 +518,55 @@ function useOfferListings(offers: readonly MarketplaceOffer[]) {
     };
 
     const clearTimers = (deductElapsed = false) => {
-      if (retry) {
-        clearTimeout(retry);
-        retry = null;
-      }
+      clearRetryTimer(deductElapsed);
       clearNotFoundTimer(deductElapsed);
     };
 
     const scheduleRetry = (offersToRetry: readonly MarketplaceOffer[]) => {
-      if (retry) {
-        clearTimeout(retry);
-        retry = null;
+      clearRetryTimer(true);
+      if (!active || offersToRetry.length === 0) {
+        pendingOffers = [];
+        return;
       }
-      if (!active || offersToRetry.length === 0 || retryAttempt >= MAX_OFFER_LISTING_RETRIES) return;
       pendingOffers = offersToRetry;
       if (isPageHidden()) return;
-      const delayMs = OFFER_LISTING_RETRY_MS * 2 ** retryAttempt;
+      let minDelay = Number.POSITIVE_INFINITY;
+      for (const offer of offersToRetry) {
+        const remaining = transientRemainingMs.get(listingCompositeId(offer));
+        if (remaining !== undefined) {
+          minDelay = Math.min(minDelay, Math.max(0, remaining));
+        }
+      }
+      if (!Number.isFinite(minDelay)) return;
+      retryTimerStartedAt = Date.now();
+      retryTimerDelayMs = minDelay;
       retry = setTimeout(() => {
         retry = null;
+        retryTimerStartedAt = null;
+        retryTimerDelayMs = 0;
         if (!active || isPageHidden()) return;
-        const batch = pendingOffers;
-        pendingOffers = [];
-        retryAttempt += 1;
-        load(batch);
-      }, delayMs);
+        const due: MarketplaceOffer[] = [];
+        const stillWaiting: MarketplaceOffer[] = [];
+        const decremented = new Set<string>();
+        for (const offer of pendingOffers) {
+          const id = listingCompositeId(offer);
+          let remaining = transientRemainingMs.get(id);
+          if (remaining !== undefined && !decremented.has(id)) {
+            decremented.add(id);
+            remaining = Math.max(0, remaining - minDelay);
+            transientRemainingMs.set(id, remaining);
+          }
+          if (remaining === undefined || remaining <= 0) {
+            transientRemainingMs.delete(id);
+            due.push(offer);
+          } else {
+            stillWaiting.push(offer);
+          }
+        }
+        pendingOffers = stillWaiting;
+        if (stillWaiting.length > 0) scheduleRetry(stillWaiting);
+        if (due.length > 0) load(due);
+      }, minDelay);
     };
 
     const scheduleNotFoundRevalidation = (offersToRecheck: readonly MarketplaceOffer[]) => {
@@ -566,34 +618,55 @@ function useOfferListings(offers: readonly MarketplaceOffer[]) {
       }, minDelay);
     };
 
+    const recordTransientFailure = (id: string) => {
+      const attempt = transientAttempts.get(id) ?? 0;
+      if (attempt < MAX_OFFER_LISTING_RETRIES) {
+        transientAttempts.set(id, attempt + 1);
+        transientRemainingMs.set(id, OFFER_LISTING_RETRY_MS * 2 ** attempt);
+      } else {
+        transientRemainingMs.delete(id);
+      }
+    };
+
     // Listings returning null (404 / not yet propagated) are negatively cached per-listing
     // with capped exponential TTL backoff (up to 16m while visible, paused while hidden).
-    // Transient fetch failures retry with bounded exponential backoff while visible.
+    // Transient fetch failures retry per-listing with bounded exponential backoff while visible.
     const load = (offersToLoad: readonly MarketplaceOffer[]) => {
       void loadOfferListingsDetailed(offersToLoad)
-        .then(({ listings: nextListings, notFoundIds }) => {
+        .then(({ listings: nextListings, notFoundIds, failedIds }) => {
           if (!active) return;
+          deductElapsedRetryTime();
           deductElapsedNotFoundTime();
           for (const [id, listing] of nextListings) {
             loaded.set(id, listing);
+            transientRemainingMs.delete(id);
+            transientAttempts.delete(id);
             notFoundRemainingMs.delete(id);
             notFoundAttempts.delete(id);
           }
           for (const id of notFoundIds) {
+            transientRemainingMs.delete(id);
+            transientAttempts.delete(id);
             const attempt = notFoundAttempts.get(id) ?? 0;
             const ttlMs = OFFER_LISTING_NOT_FOUND_TTL_MS * 2 ** Math.min(attempt, 3);
             notFoundAttempts.set(id, attempt + 1);
             notFoundRemainingMs.set(id, ttlMs);
+          }
+          for (const id of failedIds) {
+            recordTransientFailure(id);
           }
           setListings(new Map(loaded));
           setIsHydrating(false);
 
           const transientlyMissing = offersRef.current.filter((offer) => {
             const id = listingCompositeId(offer);
-            return Boolean(id) && !loaded.has(id) && !notFoundRemainingMs.has(id);
+            return Boolean(id) && !loaded.has(id) && transientRemainingMs.has(id);
           });
           if (transientlyMissing.length) scheduleRetry(transientlyMissing);
-          else pendingOffers = [];
+          else {
+            pendingOffers = [];
+            clearRetryTimer(false);
+          }
 
           const negativelyCached = offersRef.current.filter((offer) => {
             const id = listingCompositeId(offer);
@@ -607,10 +680,18 @@ function useOfferListings(offers: readonly MarketplaceOffer[]) {
         })
         .catch(() => {
           if (!active) return;
+          deductElapsedRetryTime();
+          deductElapsedNotFoundTime();
           setIsHydrating(false);
+          const attemptedIds = new Set(offersToLoad.map(listingCompositeId).filter(Boolean));
+          for (const id of attemptedIds) {
+            if (!loaded.has(id) && !notFoundRemainingMs.has(id)) {
+              recordTransientFailure(id);
+            }
+          }
           const remaining = offersRef.current.filter((offer) => {
             const id = listingCompositeId(offer);
-            return Boolean(id) && !loaded.has(id) && !notFoundRemainingMs.has(id);
+            return Boolean(id) && !loaded.has(id) && transientRemainingMs.has(id);
           });
           if (remaining.length) scheduleRetry(remaining);
           if (pendingNotFoundOffers.length > 0 && notFoundTimer === null) {
