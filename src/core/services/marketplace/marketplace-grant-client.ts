@@ -13,6 +13,7 @@ import {
   sleepAbortable,
 } from './marketplace-approval-failure';
 import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
+import { marketplaceSessionIdSchema } from './marketplace-session-id';
 
 const createSchema = z.object({
   authorization_url: z.string().startsWith('pubkyauth://signin_grant'),
@@ -24,6 +25,10 @@ const statusSchema = z.object({
   status: z.enum(['awaiting', 'verifying', 'connected', 'mismatch', 'expired', 'cancelled', 'failed', 'abandoned']),
   state_id: z.uuid().optional(),
   token: z.string().optional(),
+  session_id: marketplaceSessionIdSchema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   pubky: z.string().optional(),
   capabilities: z.string().optional(),
   expires_at: z.string().optional(),
@@ -33,6 +38,8 @@ export type MarketplaceGrantFlow = {
   authorizationUrl: string;
   awaitResult: () => Promise<z.infer<typeof statusSchema>>;
   cancel: () => Promise<void>;
+  /** Stops local polling without issuing a remote cancel that would delete the shared browser flow cookie. */
+  stop?: () => void;
 };
 
 function grantFailure(code: string, status?: number, retryAfterMs?: number) {
@@ -121,6 +128,10 @@ export async function beginMarketplaceGrantFlow(): Promise<MarketplaceGrantFlow>
   );
   let cancelled = false;
   const abortController = new AbortController();
+  const stop = () => {
+    cancelled = true;
+    abortController.abort();
+  };
   const cancel = async () => {
     if (cancelled) return;
     cancelled = true;
@@ -189,6 +200,7 @@ export async function beginMarketplaceGrantFlow(): Promise<MarketplaceGrantFlow>
       }
       throw grantFailure(cancelled ? 'flow_cancelled' : 'flow_expired');
     },
+    stop,
     cancel,
   };
 }

@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import type { EncryptionKeys } from '@synonymdev/pubky';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrivKeyring } from '@/libs/commerce/priv-envelope';
+import * as privKeyWrap from '@/libs/commerce/priv-key-wrap';
 import { type PrivWrappedKeyEnvelope, unwrapPrivDataKey, wrapPrivDataKey } from '@/libs/commerce/priv-key-wrap';
 import type { MarketplacePrivKeysRead } from '@/libs/commerce/priv-keys';
 import { CommercePrivWrappedKeysStoreService } from '@/services/homeserver/commerce/priv-wrapped-keys-store';
@@ -362,5 +363,148 @@ describe('CommercePrivKeyringApplication with scoped encryption keys (Phase 4)',
     CommercePrivKeyringApplication.clear();
 
     expect(held.keys.every(({ key }) => key.every((byte) => byte === 0))).toBe(true);
+  });
+
+  describe('error-path zeroization', () => {
+    function seedWrapped(keyId: string, fill: number, generation: number): void {
+      homeserver.set(
+        keyId,
+        wrapPrivDataKey({
+          ownerPubky: OWNER,
+          deriver: signer!.deriver,
+          key: { keyId, key: new Uint8Array(32).fill(fill), generation },
+        }),
+      );
+    }
+
+    it('zeroes already-opened wrapped keys when a later homeserver read throws', async () => {
+      seedWrapped(KEY_A, 5, 1);
+      seedWrapped(KEY_B, 6, 2);
+      const unwrappedBuffers: Uint8Array[] = [];
+      const realUnwrap = privKeyWrap.unwrapPrivDataKey;
+      vi.spyOn(privKeyWrap, 'unwrapPrivDataKey').mockImplementation((input) => {
+        const openedKey = realUnwrap(input);
+        unwrappedBuffers.push(openedKey.key);
+        return openedKey;
+      });
+      vi.mocked(CommercePrivWrappedKeysStoreService.read).mockImplementation(async (_owner, keyId) => {
+        if (keyId === KEY_B) throw new Error('homeserver read failed');
+        return homeserver.get(keyId) ?? null;
+      });
+
+      await expect(get()).rejects.toThrow('homeserver read failed');
+
+      expect(unwrappedBuffers).toHaveLength(1);
+      expect(unwrappedBuffers[0].every((byte) => byte === 0)).toBe(true);
+      expect(signer?.free).toHaveBeenCalledTimes(1);
+    });
+
+    it('zeroes unwrapped wrapped keys when MarketplaceGatewayService.getPrivKeys throws', async () => {
+      seedWrapped(KEY_A, 5, 1);
+      seedWrapped(KEY_B, 6, 2);
+      const unwrappedBuffers: Uint8Array[] = [];
+      const realUnwrap = privKeyWrap.unwrapPrivDataKey;
+      vi.spyOn(privKeyWrap, 'unwrapPrivDataKey').mockImplementation((input) => {
+        const openedKey = realUnwrap(input);
+        unwrappedBuffers.push(openedKey.key);
+        return openedKey;
+      });
+      vi.mocked(MarketplaceGatewayService.getPrivKeys).mockRejectedValueOnce(new Error('service read exploded'));
+
+      await expect(get()).rejects.toThrow('service read exploded');
+
+      expect(unwrappedBuffers).toHaveLength(2);
+      for (const buffer of unwrappedBuffers) {
+        expect(buffer.every((byte) => byte === 0)).toBe(true);
+      }
+      expect(signer?.free).toHaveBeenCalledTimes(1);
+    });
+
+    it('zeroes verified, held, and wrapped buffers when writing a later wrapped key fails', async () => {
+      service.keys = [
+        { keyId: KEY_A, key: new Uint8Array(32).fill(5) },
+        { keyId: KEY_B, key: new Uint8Array(32).fill(6) },
+      ];
+      seedWrapped(KEY_A, 5, 1);
+      const heldKeyrings: PrivKeyring[] = [];
+      vi.mocked(MarketplaceGatewayService.getPrivKeys).mockImplementationOnce(async () => {
+        const kr = serviceKeyring(service);
+        heldKeyrings.push(kr);
+        return { kind: 'keys', keyring: kr };
+      });
+      const unwrappedBuffers: Uint8Array[] = [];
+      const realUnwrap = privKeyWrap.unwrapPrivDataKey;
+      vi.spyOn(privKeyWrap, 'unwrapPrivDataKey').mockImplementation((input) => {
+        const openedKey = realUnwrap(input);
+        unwrappedBuffers.push(openedKey.key);
+        return openedKey;
+      });
+      vi.mocked(CommercePrivWrappedKeysStoreService.write).mockRejectedValueOnce(new Error('write failed on key B'));
+
+      await expect(get()).rejects.toThrow('write failed on key B');
+
+      expect(unwrappedBuffers).toHaveLength(1);
+      expect(unwrappedBuffers[0].every((byte) => byte === 0)).toBe(true);
+      expect(heldKeyrings).toHaveLength(1);
+      for (const { key } of heldKeyrings[0].keys) {
+        expect(key.every((byte) => byte === 0)).toBe(true);
+      }
+      expect(signer?.free).toHaveBeenCalledTimes(1);
+    });
+
+    it('zeroes newly verified wrapAndStore buffers when wrapping a subsequent key fails (P3-4)', async () => {
+      service.keys = [
+        { keyId: KEY_A, key: new Uint8Array(32).fill(5) },
+        { keyId: KEY_B, key: new Uint8Array(32).fill(6) },
+      ];
+      const verifiedBuffers: Uint8Array[] = [];
+      const realUnwrap = privKeyWrap.unwrapPrivDataKey;
+      vi.spyOn(privKeyWrap, 'unwrapPrivDataKey').mockImplementation((input) => {
+        const openedKey = realUnwrap(input);
+        verifiedBuffers.push(openedKey.key);
+        return openedKey;
+      });
+      vi.mocked(CommercePrivWrappedKeysStoreService.write).mockImplementation(async (_owner, envelope) => {
+        if (envelope.kid === KEY_B) throw new Error('write failed on key B');
+        homeserver.set(envelope.kid, envelope);
+      });
+
+      await expect(get()).rejects.toThrow('write failed on key B');
+
+      expect(verifiedBuffers).toHaveLength(1);
+      expect(verifiedBuffers[0].every((byte) => byte === 0)).toBe(true);
+      expect(signer?.free).toHaveBeenCalledTimes(1);
+    });
+
+    it('zeroes reopened buffer when wrapAndStore round-trip check mismatches', async () => {
+      const reopenedBuffers: Uint8Array[] = [];
+      vi.spyOn(privKeyWrap, 'unwrapPrivDataKey').mockImplementation((input) => {
+        const corrupted = new Uint8Array(32).fill(99);
+        reopenedBuffers.push(corrupted);
+        return { keyId: input.keyId, key: corrupted, generation: 1 };
+      });
+
+      await expect(get()).rejects.toThrow('did not open to the key that was wrapped');
+
+      expect(reopenedBuffers).toHaveLength(1);
+      expect(reopenedBuffers[0].every((byte) => byte === 0)).toBe(true);
+      expect(signer?.free).toHaveBeenCalledTimes(1);
+    });
+
+    it('frees encryptionKeys even if reading scopes throws', async () => {
+      const free = vi.fn();
+      const brokenKeys = {
+        get scopes(): string[] {
+          throw new Error('wasm scopes error');
+        },
+        free,
+      };
+      vi.mocked(HomeserverService.getCurrentSessionEncryptionKeys).mockReturnValueOnce(
+        asOpaque<EncryptionKeys>(brokenKeys),
+      );
+
+      await expect(get()).rejects.toThrow('wasm scopes error');
+      expect(free).toHaveBeenCalledTimes(1);
+    });
   });
 });

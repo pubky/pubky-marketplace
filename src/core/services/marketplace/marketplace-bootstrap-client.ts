@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { withBasePath } from '@/config/base-path';
+import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { isAppError } from '@/libs/error/error';
 import { ErrorCategory } from '@/libs/error/error.types';
 import { HttpMethod } from '@/libs/http/http.types';
@@ -14,8 +15,10 @@ import {
   parseRetryAfterMs,
   sleepAbortable,
 } from './marketplace-approval-failure';
+import { buildCanonicalCliGrantProofUri, cliGrantChallengeIdSchema } from './marketplace-cli-grant-proof-uri';
 import type { MarketplaceGrantFlow } from './marketplace-grant-client';
 import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
+import { marketplaceSessionIdSchema } from './marketplace-session-id';
 
 /**
  * Browser purchase bootstrap for every grant-backed Shop sign-in. The Shop session proves write access to its
@@ -24,11 +27,11 @@ import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
  * signer approves it the BFF claims the bearer.
  */
 const challengeSchema = z.object({
-  challenge_id: z.uuid(),
+  challenge_id: cliGrantChallengeIdSchema,
   expires_at: z.iso.datetime({ offset: true }),
   nonce: z.string().min(1),
   proof_document: z.record(z.string(), z.unknown()),
-  proof_uri: z.string().startsWith('pubky://'),
+  proof_uri: z.string().min(1),
   result_cpk: z.string(),
   result_delivery_id: z.string(),
 });
@@ -42,6 +45,10 @@ const pollSchema = z.object({
   status: z.enum(['awaiting', 'verifying', 'connected', 'mismatch', 'expired', 'cancelled', 'failed']),
   state_id: z.uuid().optional(),
   token: z.string().optional(),
+  session_id: marketplaceSessionIdSchema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   pubky: z.string().optional(),
   capabilities: z.string().optional(),
   expires_at: z.string().optional(),
@@ -80,15 +87,21 @@ async function post(path: string, body: unknown, signal?: AbortSignal): Promise<
 }
 
 export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }): Promise<MarketplaceGrantFlow> {
-  const challenge = challengeSchema.parse(await post('/api/marketplace/bootstrap-challenges', { pubky }));
-  if (!challenge.proof_uri.startsWith(`pubky://${pubky}/`)) throw bootstrapFailure('invalid_request');
+  if (!commercePubkySchema.safeParse(pubky).success) throw bootstrapFailure('invalid_request');
+  const parsedChallenge = challengeSchema.safeParse(await post('/api/marketplace/bootstrap-challenges', { pubky }));
+  if (!parsedChallenge.success) throw bootstrapFailure('invalid_request');
+  const challenge = parsedChallenge.data;
+  const canonicalProofUri = buildCanonicalCliGrantProofUri(pubky, challenge.challenge_id);
+  if (!canonicalProofUri || challenge.proof_uri !== canonicalProofUri) {
+    throw bootstrapFailure('invalid_request');
+  }
 
   let verified: z.infer<typeof verifySchema>;
   try {
     try {
       await HomeserverService.request({
         method: HttpMethod.PUT,
-        url: challenge.proof_uri,
+        url: canonicalProofUri,
         bodyJson: challenge.proof_document,
       });
     } catch (error) {
@@ -101,7 +114,7 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
     );
   } finally {
     // Single-use either way: the verify consumed the challenge or refused it.
-    await HomeserverService.delete(challenge.proof_uri).catch(() => {
+    await HomeserverService.delete(canonicalProofUri).catch(() => {
       Logger.warn('Could not delete the purchase bootstrap proof document');
     });
   }
@@ -168,6 +181,10 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
         await sleepAbortable(waitMs, abortController.signal);
       }
       throw bootstrapFailure(cancelled ? 'flow_cancelled' : 'flow_expired');
+    },
+    stop: () => {
+      cancelled = true;
+      abortController.abort();
     },
     cancel: async () => {
       if (cancelled) return;

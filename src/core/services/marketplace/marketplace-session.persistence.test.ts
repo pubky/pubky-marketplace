@@ -56,6 +56,16 @@ function bffDeletes(): string[] {
   return deletes().filter((url) => url.includes('/api/marketplace/session'));
 }
 
+function bffPairs(): Array<{ url: string; bearer: string; body: Record<string, unknown> }> {
+  return fetchSpy.mock.calls
+    .filter(([url, init]) => init?.method === 'POST' && String(url).includes('/api/marketplace/session'))
+    .map(([url, init]) => ({
+      url: String(url),
+      bearer: String((init?.headers as Record<string, string>).authorization),
+      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+    }));
+}
+
 function serviceRevokes(): Array<{ url: string; bearer: string }> {
   return fetchSpy.mock.calls
     .filter(([url, init]) => init?.method === 'DELETE' && String(url).includes('/v1/auth/sessions/'))
@@ -392,5 +402,232 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     expect(stored()).toBe(expired);
     expect(MarketplaceSessionService.restorePersistedSession(PUBKY)).toBeNull();
     expect(stored()).toBeNull();
+  });
+
+  it('pairs a claimed grant session with sessionId on the BFF and revokes its superseded predecessor', () => {
+    thisTabHolds(HOUR);
+    expect(bffPairs()).toEqual([
+      {
+        url: '/api/marketplace/session',
+        bearer: `Bearer ${THIS_TAB.token}`,
+        body: { pubky: PUBKY, session_id: THIS_TAB.sessionId },
+      },
+    ]);
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.establishClaimedGrantSession(
+      { ...OTHER_TAB, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 2 * HOUR) },
+      PUBKY,
+    );
+
+    // Predecessor S1 is revoked immediately at the service; replacement S2 is paired on the BFF bridge.
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+    expect(bffPairs()).toEqual([
+      {
+        url: '/api/marketplace/session',
+        bearer: `Bearer ${OTHER_TAB.token}`,
+        body: { pubky: PUBKY, session_id: OTHER_TAB.sessionId },
+      },
+    ]);
+    expect(bffDeletes()).toEqual([]);
+
+    // Sign-out then revokes the replacement session S2 and drops the bridge unscoped.
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+    ]);
+    expect(bffDeletes()).toEqual(['/api/marketplace/session']);
+  });
+
+  it('does not pair over another tab’s newer persisted session and only unpairs its own superseded session id', () => {
+    const THIRD_TAB = { token: 'C'.repeat(43), sessionId: '33333333-3333-4333-8333-333333333333' };
+    thisTabHolds(HOUR);
+    const newer = otherTabPersists(48 * HOUR);
+    fetchSpy.mockClear();
+
+    MarketplaceSessionService.establishClaimedGrantSession(
+      { ...THIRD_TAB, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 24 * HOUR) },
+      PUBKY,
+    );
+
+    expect(stored()).toBe(newer);
+    expect(bffPairs()).toEqual([]);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+    expect(bffDeletes()).toEqual([`/api/marketplace/session?session_id=${THIS_TAB.sessionId}`]);
+  });
+
+  it('revokes and unpairs a predecessor with sessionId when replaced by a legacy session without one', () => {
+    const LEGACY_TOKEN = 'L'.repeat(43);
+    thisTabHolds(HOUR);
+    fetchSpy.mockClear();
+
+    MarketplaceSessionService.establishClaimedGrantSession(
+      { token: LEGACY_TOKEN, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 2 * HOUR) },
+      PUBKY,
+    );
+
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+    expect(bffDeletes()).toEqual([`/api/marketplace/session?session_id=${THIS_TAB.sessionId}`]);
+    expect(bffPairs()).toEqual([]);
+  });
+
+  it('revokeUninstalledSession revokes a discarded bearer without touching the active session, storage, or BFF bridge', () => {
+    thisTabHolds(HOUR);
+    const persisted = stored();
+    fetchSpy.mockClear();
+
+    MarketplaceSessionService.revokeUninstalledSession({
+      token: OTHER_TAB.token,
+      sessionId: OTHER_TAB.sessionId,
+      expiresAt: iso(Date.now() + HOUR),
+    });
+
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+    ]);
+    expect(bffDeletes()).toEqual([]);
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(THIS_TAB.token);
+    expect(stored()).toBe(persisted);
+
+    // Expired or malformed discarded sessions send no revocation request.
+    fetchSpy.mockClear();
+    MarketplaceSessionService.revokeUninstalledSession({
+      token: OTHER_TAB.token,
+      sessionId: OTHER_TAB.sessionId,
+      expiresAt: iso(Date.now() - 1_000),
+    });
+    MarketplaceSessionService.revokeUninstalledSession({
+      token: OTHER_TAB.token,
+      sessionId: '../sessions',
+      expiresAt: iso(Date.now() + HOUR),
+    });
+    expect(serviceRevokes()).toEqual([]);
+  });
+
+  it('keeps an already-active newer winning session and revokes the stale incoming claim instead (P1-1)', () => {
+    const STALE_CLAIM = { token: 'S'.repeat(43), sessionId: '44444444-4444-4444-8444-444444444444' };
+    const newerBlob = otherTabPersists(48 * HOUR);
+    MarketplaceSessionService.restorePersistedSession(PUBKY);
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+    fetchSpy.mockClear();
+
+    const returned = MarketplaceSessionService.establishClaimedGrantSession(
+      { ...STALE_CLAIM, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 24 * HOUR) },
+      PUBKY,
+    );
+
+    // Winner S2 stays in memory, localStorage, and on the BFF bridge; stale S3 is revoked.
+    expect(returned.pubky).toBe(PUBKY);
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+    expect(stored()).toBe(newerBlob);
+    expect(bffDeletes()).toEqual([]);
+    expect(bffPairs()).toEqual([]);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${STALE_CLAIM.sessionId}`,
+        bearer: `Bearer ${STALE_CLAIM.token}`,
+      },
+    ]);
+  });
+
+  it('never revokes or unpairs a persisted previous session when a wider shorter-lived claim hits kept_newer', () => {
+    const inventoryOnly = captured.previous_request.homeserver_verified;
+    const WIDER_SHORTER = { token: 'W'.repeat(43), sessionId: '55555555-5555-4555-8555-555555555555' };
+    const persistedInventory = JSON.stringify({
+      ...OTHER_TAB,
+      pubky: PUBKY,
+      capabilities: inventoryOnly,
+      expiresAt: iso(Date.now() + 48 * HOUR),
+    });
+    window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, persistedInventory);
+    MarketplaceSessionService.restorePersistedSession(PUBKY);
+    fetchSpy.mockClear();
+
+    MarketplaceSessionService.establishClaimedGrantSession(
+      { ...WIDER_SHORTER, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 24 * HOUR) },
+      PUBKY,
+    );
+
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(WIDER_SHORTER.token);
+    expect(stored()).toBe(persistedInventory);
+    expect(serviceRevokes()).toEqual([]);
+    expect(bffDeletes()).toEqual([]);
+    expect(bffPairs()).toEqual([]);
+  });
+
+  it('adopts a sibling tab’s newer replacement on storage event and on 401 without firing onSessionEnded', async () => {
+    const ended = vi.fn();
+    const replaced = vi.fn();
+    const unbindEnded = MarketplaceSessionService.onSessionEnded(ended);
+    const unbindReplaced = MarketplaceSessionService.onSessionReplaced(replaced);
+    try {
+      // Case 1: storage event adopts sibling tab's newer session directly.
+      thisTabHolds(HOUR);
+      const newerBlob = otherTabPersists(24 * HOUR);
+      fetchSpy.mockClear();
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
+      expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+      expect(replaced).toHaveBeenCalledTimes(1);
+      expect(bffPairs()).toEqual([]);
+
+      // Case 2: 401 on a superseded bearer adopts the replacement in localStorage without emitting rejected.
+      const THIRD_TAB = { token: 'C'.repeat(43), sessionId: '33333333-3333-4333-8333-333333333333' };
+      window.localStorage.setItem(
+        MARKETPLACE_SESSION_STORAGE_KEY,
+        JSON.stringify({ ...THIRD_TAB, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 48 * HOUR) }),
+      );
+      fetchSpy.mockClear();
+      MarketplaceSessionService.clearSessionIfBearer(OTHER_TAB.token, 'rejected');
+      await Promise.resolve();
+
+      expect(MarketplaceSessionService.getActiveSession()?.token).toBe(THIRD_TAB.token);
+      expect(replaced).toHaveBeenCalledTimes(2);
+      expect(ended).not.toHaveBeenCalled();
+      expect(bffDeletes()).toEqual([]);
+    } finally {
+      unbindEnded();
+      unbindReplaced();
+    }
+  });
+
+  it('clears orphaned approval fence records on sign-out and cross-account switch (P3-1)', () => {
+    window.localStorage.setItem(
+      MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY,
+      JSON.stringify({ token: 'fence-1', pubky: PUBKY, authEpoch: 0 }),
+    );
+    MarketplaceSessionService.clearForSignOut();
+    expect(window.localStorage.getItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY)).toBeNull();
+
+    const foreignFence = JSON.stringify({ token: 'fence-2', pubky: 'z'.repeat(52), authEpoch: 0 });
+    window.localStorage.setItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY, foreignFence);
+    MarketplaceSessionService.clearOtherAccounts(PUBKY);
+    expect(window.localStorage.getItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY)).toBeNull();
+
+    const ownFence = JSON.stringify({ token: 'fence-3', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY, ownFence);
+    MarketplaceSessionService.clearOtherAccounts(PUBKY);
+    expect(window.localStorage.getItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY)).toBe(ownFence);
   });
 });

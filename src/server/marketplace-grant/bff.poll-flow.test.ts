@@ -61,6 +61,7 @@ const serviceMocks = vi.hoisted(() => ({
   createReconnectFlow: vi.fn(),
   getGrantStatus: vi.fn(),
   claimGrantResult: vi.fn(),
+  revokeMarketplaceSession: vi.fn(),
 }));
 
 vi.mock('./config', () => ({
@@ -87,6 +88,7 @@ vi.mock('./service', async (importOriginal) => ({
   createReconnectFlow: serviceMocks.createReconnectFlow,
   getGrantStatus: serviceMocks.getGrantStatus,
   claimGrantResult: serviceMocks.claimGrantResult,
+  revokeMarketplaceSession: serviceMocks.revokeMarketplaceSession,
 }));
 
 function makeJsonPostRequest(path: string): Request {
@@ -155,6 +157,7 @@ describe('Grant BFF pollFlow session verification cadence', () => {
     dbMocks.completeClaim.mockResolvedValue(true);
     dbMocks.abandonClaim.mockResolvedValue(undefined);
     serviceMocks.verifyMarketplaceSession.mockResolvedValue(new Date(Date.now() + 3_600_000));
+    serviceMocks.revokeMarketplaceSession.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -283,5 +286,93 @@ describe('Grant BFF pollFlow session verification cadence', () => {
     expect(created.response.status).toBe('awaiting');
     expect(serviceMocks.verifyMarketplaceSession).toHaveBeenCalledTimes(1);
     expect(dbMocks.touchBridge).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards session_id on connected reconnect claims without revoking it', async () => {
+    const claimedSessionId = '66666666-6666-4666-8666-666666666666';
+    const claimedToken = 'R'.repeat(43);
+    const { sessionCookie, flowCookie, bridge, flow } = makeBridgeAndFlow();
+    dbMocks.getBridge.mockResolvedValue(bridge);
+    dbMocks.getFlow.mockResolvedValue(flow);
+    dbMocks.acquireClaim.mockResolvedValue(flow);
+    serviceMocks.getGrantStatus.mockResolvedValue({
+      flow_id: FLOW_ID,
+      status: 'complete',
+      expires_at: '2026-11-27T20:00:00.000Z',
+    });
+    serviceMocks.claimGrantResult.mockResolvedValue({
+      capabilities: '/pub/pubky.app/:rw',
+      expires_at: '2026-11-28T20:00:00.000Z',
+      pubky: PUBKY,
+      session_id: claimedSessionId,
+      token: claimedToken,
+    });
+
+    const result = await pollFlow(
+      makeJsonPostRequest(`/api/marketplace/grant-flows/${STATE_ID}/status`),
+      sessionCookie,
+      flowCookie,
+      STATE_ID,
+    );
+
+    expect(result).toMatchObject({
+      pubky: PUBKY,
+      session_id: claimedSessionId,
+      token: claimedToken,
+      status: 'connected',
+    });
+    expect(serviceMocks.revokeMarketplaceSession).not.toHaveBeenCalled();
+  });
+
+  it('revokes an undelivered claimed session when bridge pubky mismatches or completeClaim fails', async () => {
+    const claimedSessionId = '77777777-7777-4777-8777-777777777777';
+    const claimedToken = 'M'.repeat(43);
+    const { sessionCookie, flowCookie, bridge, flow } = makeBridgeAndFlow();
+    dbMocks.getBridge.mockResolvedValue(bridge);
+    dbMocks.getFlow.mockResolvedValue(flow);
+    dbMocks.acquireClaim.mockResolvedValue(flow);
+    serviceMocks.getGrantStatus.mockResolvedValue({
+      flow_id: FLOW_ID,
+      status: 'complete',
+      expires_at: '2026-11-27T20:00:00.000Z',
+    });
+
+    // Identity mismatch revokes claimed session.
+    serviceMocks.claimGrantResult.mockResolvedValueOnce({
+      capabilities: '/pub/pubky.app/:rw',
+      expires_at: '2026-11-28T20:00:00.000Z',
+      pubky: 'z'.repeat(52),
+      session_id: claimedSessionId,
+      token: claimedToken,
+    });
+    await expect(
+      pollFlow(
+        makeJsonPostRequest(`/api/marketplace/grant-flows/${STATE_ID}/status`),
+        sessionCookie,
+        flowCookie,
+        STATE_ID,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'identity_mismatch' });
+    expect(serviceMocks.revokeMarketplaceSession).toHaveBeenCalledWith(config, claimedToken, claimedSessionId);
+
+    // Lost claim lease / deleted bridge during claim revokes claimed session too.
+    serviceMocks.revokeMarketplaceSession.mockClear();
+    dbMocks.completeClaim.mockResolvedValueOnce(false);
+    serviceMocks.claimGrantResult.mockResolvedValueOnce({
+      capabilities: '/pub/pubky.app/:rw',
+      expires_at: '2026-11-28T20:00:00.000Z',
+      pubky: PUBKY,
+      session_id: claimedSessionId,
+      token: claimedToken,
+    });
+    await expect(
+      pollFlow(
+        makeJsonPostRequest(`/api/marketplace/grant-flows/${STATE_ID}/status`),
+        sessionCookie,
+        flowCookie,
+        STATE_ID,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'fresh_approval_required' });
+    expect(serviceMocks.revokeMarketplaceSession).toHaveBeenCalledWith(config, claimedToken, claimedSessionId);
   });
 });

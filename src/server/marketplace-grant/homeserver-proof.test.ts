@@ -9,6 +9,7 @@ import {
   fetchHomeserverProofDocument,
   type HomeserverProofDeps,
   parseProofDocument,
+  proofUri,
   resetHomeserverProofClientForTests,
   resolveHomeserverZ32Default,
 } from './homeserver-proof';
@@ -145,6 +146,53 @@ describe('CLI homeserver-session proof fetch', () => {
   it('uses a distinct challenge id per call', () => {
     expect(expected.challenge_id).not.toBe(randomUUID());
     expect(expected.nonce_hash).toBe(encodeBase64Url(sha256Bytes(nonce)));
+  });
+
+  it('rejects non-canonical pubky or challenge ids in proofUri and before any lookup/fetch', async () => {
+    expect(proofUri(pubky, challengeId)).toBe(
+      `pubky://${pubky}/pub/pubky.app/marketplace/v1/cli-grant-proofs/${challengeId}`,
+    );
+    expect(() => proofUri('not-a-pubky', challengeId)).toThrow(HomeserverFetchDenied);
+    expect(() => proofUri(pubky, '../shop.json')).toThrow(HomeserverFetchDenied);
+    expect(() => proofUri(pubky, challengeId.toUpperCase())).toThrow(HomeserverFetchDenied);
+
+    const resolveHomeserverZ32 = vi.fn(async () => 'ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy');
+    const fetchProof = vi.fn();
+
+    await expect(
+      fetchHomeserverProofDocument(config, `${pubky}/evil`, challengeId, deps({ resolveHomeserverZ32, fetchProof })),
+    ).rejects.toBeInstanceOf(HomeserverFetchDenied);
+    await expect(
+      fetchHomeserverProofDocument(
+        config,
+        pubky,
+        challengeId.toUpperCase(),
+        deps({ resolveHomeserverZ32, fetchProof }),
+      ),
+    ).rejects.toBeInstanceOf(HomeserverFetchDenied);
+    expect(resolveHomeserverZ32).not.toHaveBeenCalled();
+    expect(fetchProof).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['path prefix', 'https://homeserver.example/prefix'],
+    ['query smuggling', 'https://homeserver.example?foo=1'],
+    ['fragment smuggling', 'https://homeserver.example#frag'],
+    ['userinfo smuggling', 'https://user@homeserver.example'],
+    ['http downgrade', 'http://homeserver.example'],
+  ])('rejects a non-canonical homeserver origin (%s) before checkTarget or fetchProof', async (_label, origin) => {
+    const checkTarget = vi.fn();
+    const fetchProof = vi.fn();
+    await expect(
+      fetchHomeserverProofDocument(
+        config,
+        pubky,
+        challengeId,
+        deps({ homeserverHttpsOrigin: () => origin, checkTarget, fetchProof }),
+      ),
+    ).rejects.toBeInstanceOf(HomeserverFetchDenied);
+    expect(checkTarget).not.toHaveBeenCalled();
+    expect(fetchProof).not.toHaveBeenCalled();
   });
 });
 
