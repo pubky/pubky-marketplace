@@ -15,7 +15,7 @@ The GCP deployment builds the Shop image directly from the pinned `pubky-marketp
 [pubky/shop-migration](https://github.com/pubky/shop-migration) into Artifact Registry; this runbook tags those
 deployed commits as `shop-vX.Y.Z`. Separately, [`release-docker.yml`](../../.github/workflows/release-docker.yml)
 publishes public multi-arch (`linux/amd64`, `linux/arm64`) images to `ghcr.io/pubky/pubky-market-shop` on `v*` and
-`shop-v*` tags (and `workflow_dispatch`) for self-hosted deployments. The
+`shop-v*` tags (and SHA-only `workflow_dispatch` builds) for self-hosted deployments. The
 [embedding guide](../launch/shop-embedding.md) specifies the embedded frontend requirements.
 
 | Item                        | Value                                                                                                                                                                                                                       |
