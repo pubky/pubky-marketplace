@@ -38,6 +38,7 @@ const fixtures = vi.hoisted(async () => {
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/marketplace',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock('@/hooks/useRequireAuth/useRequireAuth', () => ({
