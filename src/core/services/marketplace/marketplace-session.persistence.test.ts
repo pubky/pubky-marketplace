@@ -703,6 +703,163 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     ]);
   });
 
+  it('does not retain a departed account’s displaced session when its pending DELETE fails with 503 after clearOtherAccounts', async () => {
+    const OTHER_PUBKY = 'z'.repeat(52);
+    const ACCOUNT_B = { token: 'D'.repeat(43), sessionId: '66666666-6666-4666-8666-666666666666' };
+
+    // Case 1: A1 displaced -> A1 DELETE pending -> switch to Account B (no B session yet) -> A1 DELETE returns 503 -> B signs out.
+    thisTabHolds(HOUR);
+    const newerBlob = otherTabPersists(24 * HOUR);
+    let resolveA1Delete!: (response: Response) => void;
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveA1Delete = resolve;
+        }),
+    );
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(OTHER_TAB.token);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+
+    // Switch to Account B while A1's DELETE is still pending: A2 is cleared and revoked immediately.
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearOtherAccounts(OTHER_PUBKY);
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+    ]);
+
+    // A1's in-flight DELETE resolves late with 503: must NOT be put back into memory for Account B.
+    resolveA1Delete(new Response(null, { status: 503 }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([]);
+
+    // Case 2: Account B establishes its own session B1 before A1's late 503 resolves -> B sign-out revokes only B1.
+    thisTabHolds(HOUR);
+    const newerBlob2 = otherTabPersists(24 * HOUR);
+    let resolveA1Delete2!: (response: Response) => void;
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveA1Delete2 = resolve;
+        }),
+    );
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob2 }));
+    MarketplaceSessionService.clearOtherAccounts(OTHER_PUBKY);
+    MarketplaceSessionService.establishClaimedGrantSession(
+      { ...ACCOUNT_B, pubky: OTHER_PUBKY, capabilities: parity, expiresAt: iso(Date.now() + HOUR) },
+      OTHER_PUBKY,
+    );
+
+    resolveA1Delete2(new Response(null, { status: 503 }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${ACCOUNT_B.sessionId}`,
+        bearer: `Bearer ${ACCOUNT_B.token}`,
+      },
+    ]);
+
+    // Case 3: Account A -> B -> A round-trip while A1's pre-departure DELETE is pending -> late 503 still ignored.
+    thisTabHolds(HOUR);
+    const newerBlob3 = otherTabPersists(24 * HOUR);
+    let resolveA1Delete3!: (response: Response) => void;
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveA1Delete3 = resolve;
+        }),
+    );
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob3 }));
+    MarketplaceSessionService.clearOtherAccounts(OTHER_PUBKY);
+    MarketplaceSessionService.clearOtherAccounts(PUBKY);
+
+    resolveA1Delete3(new Response(null, { status: 503 }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([]);
+  });
+
+  it('retains a staying account’s pending displaced DELETE 503 across clearOtherAccounts(keepPubky) and invalidates pending callbacks on clearForSignOut', async () => {
+    // Subcase 1: clearOtherAccounts(keepPubky) preserves pending displaced revocations for keepPubky.
+    thisTabHolds(HOUR);
+    const newerBlob = otherTabPersists(24 * HOUR);
+    let resolveA1Delete!: (response: Response) => void;
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveA1Delete = resolve;
+        }),
+    );
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
+    expect(serviceRevokes()).toHaveLength(1);
+
+    // Same account stays across clearOtherAccounts(PUBKY).
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearOtherAccounts(PUBKY);
+    expect(serviceRevokes()).toEqual([]);
+
+    // Late 503 for keepPubky's displaced session A1 IS retained and retried on keepPubky's sign-out.
+    resolveA1Delete(new Response(null, { status: 503 }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${OTHER_TAB.sessionId}`,
+        bearer: `Bearer ${OTHER_TAB.token}`,
+      },
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+
+    // Subcase 2: clearForSignOut() invalidates all pending displaced DELETE callbacks so a late 503 never restores them.
+    thisTabHolds(HOUR);
+    const newerBlob2 = otherTabPersists(24 * HOUR);
+    let resolveA1Delete2!: (response: Response) => void;
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveA1Delete2 = resolve;
+        }),
+    );
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob2 }));
+    MarketplaceSessionService.clearForSignOut();
+
+    resolveA1Delete2(new Response(null, { status: 503 }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    fetchSpy.mockClear();
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([]);
+  });
+
   it('revokes an older same-account persisted session overwritten from empty memory and on live restore displacement', async () => {
     // Tab B starts with empty memory and overwrites Tab A's older same-account record in localStorage.
     otherTabPersists(HOUR);

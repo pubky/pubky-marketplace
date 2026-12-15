@@ -834,6 +834,191 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
     expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).not.toBe(winnerFence);
   });
 
+  it('keeps retry available (status superseded, local-only stop) when another tab takes over and cancels before queued storage events arrive', async () => {
+    signIn('bitkit');
+    const first = pendingFlow();
+    const retryFlow = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(first.flow).mockResolvedValueOnce(retryFlow.flow);
+    const { result } = renderHook(() => useMarketplaceSessionConnect());
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+
+    const tabAFence = window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    expect(tabAFence).not.toBeNull();
+
+    // While Tab A is suspended, Tab B takes the fence and cancels, removing the fence before Tab A wakes.
+    const tabBFence = JSON.stringify({ token: 'tab-b-cancelled-fence', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, tabBFence);
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).toBeNull();
+
+    // Tab A wakes and receives the queued storage events in order after the fence is already gone.
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: MARKETPLACE_APPROVAL_FENCE_KEY,
+          oldValue: tabAFence,
+          newValue: tabBFence,
+        }),
+      );
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: MARKETPLACE_APPROVAL_FENCE_KEY,
+          oldValue: tabBFence,
+          newValue: null,
+        }),
+      );
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
+    expect(first.flow.stop).toHaveBeenCalledOnce();
+    expect(first.flow.cancel).not.toHaveBeenCalled();
+    expect(result.current.authorizationUrl).toBe('');
+
+    // Explicit retry starts a fresh flow for the same signer without closing the dialog.
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+    expect(result.current.authorizationUrl).toBe(URL);
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).not.toBeNull();
+  });
+
+  it('transitions an awaiting Passport flow to superseded with local-only stop when another tab takes over and cancels before storage events arrive', async () => {
+    signIn('passport');
+    const first = pendingFlow();
+    const retry = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(first.flow).mockResolvedValueOnce(retry.flow);
+    const firstPopup = {
+      closed: false,
+      location: { replace: vi.fn() },
+      focus: vi.fn(),
+      postMessage: vi.fn(),
+      close: vi.fn(() => {
+        firstPopup.closed = true;
+      }),
+    };
+    const secondPopup = {
+      closed: false,
+      location: { replace: vi.fn() },
+      focus: vi.fn(),
+      postMessage: vi.fn(),
+      close: vi.fn(() => {
+        secondPopup.closed = true;
+      }),
+    };
+    vi.spyOn(window, 'open')
+      .mockReturnValueOnce(asOpaque<Window>(firstPopup))
+      .mockReturnValueOnce(asOpaque<Window>(secondPopup));
+    const { result } = renderHook(() => useMarketplaceSessionConnect({ signer: 'passport' }));
+
+    act(() => result.current.start());
+    act(() => result.current.startPassport());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+
+    const tabBFence = JSON.stringify({ token: 'tab-b-passport-cancelled', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, tabBFence);
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, oldValue: tabBFence, newValue: null }),
+      );
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
+    expect(firstPopup.close).toHaveBeenCalled();
+    expect(first.flow.stop).toHaveBeenCalledOnce();
+    expect(first.flow.cancel).not.toHaveBeenCalled();
+
+    // Single-click retry re-arms and opens a fresh Passport popup without hitting busy.
+    act(() => {
+      result.current.start();
+      result.current.startPassport();
+    });
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).not.toBeNull();
+  });
+
+  it('stops a still-creating flow locally without remote cancel when superseded after the other tab already cancelled', async () => {
+    const { flow } = pendingFlow();
+    let resolveBegin!: (value: MarketplaceGrantFlow) => void;
+    vi.mocked(beginMarketplaceBootstrapFlow).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveBegin = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useMarketplaceSessionConnect());
+    act(() => result.current.start());
+    await waitFor(() => expect(beginMarketplaceBootstrapFlow).toHaveBeenCalledOnce());
+
+    const tabBFence = JSON.stringify({ token: 'tab-b-begin-cancelled', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, tabBFence);
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, oldValue: tabBFence, newValue: null }),
+      );
+    });
+    await waitFor(() => expect(result.current.status).toBe('superseded'));
+
+    await act(async () => resolveBegin(flow));
+    expect(flow.stop).toHaveBeenCalledOnce();
+    expect(flow.cancel).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('superseded');
+  });
+
+  it('keeps clean idle reset on sign-out or account switch even if the fence was removed, and preserves connected on adopted sessions', async () => {
+    // Subcase 1: cross-tab sign-out removes the fence and bumps AUTH_EPOCH_KEY -> resets to idle (not superseded).
+    const signOutFlow = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(signOutFlow.flow);
+    const { result } = renderHook(() => useMarketplaceSessionConnect());
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+
+    bumpAuthEpoch();
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: null }));
+    });
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+
+    // Subcase 2: cross-tab account switch removes the fence and updates AUTH_PERSIST_KEY -> resets to idle.
+    const switchFlow = pendingFlow();
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(switchFlow.flow);
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('awaiting'));
+
+    writePersistedAuth(OTHER_PUBKY, 'record-b');
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: null }));
+    });
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+
+    // Subcase 3: adopting a valid session from a sibling tab stays connected across fence storage events.
+    window.localStorage.clear();
+    runtime.grantSessions = true;
+    let resolveAdopt!: (value: unknown) => void;
+    vi.mocked(CommerceController.ensureMarketplaceSessionFromGrant).mockReturnValueOnce(
+      asOpaque(
+        new Promise((resolve) => {
+          resolveAdopt = resolve;
+        }),
+      ),
+    );
+    act(() => result.current.start());
+    expect(result.current.status).toBe('creating');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: null }));
+    });
+    await act(async () => resolveAdopt(SESSION));
+    await waitFor(() => expect(result.current.status).toBe('connected'));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_APPROVAL_FENCE_KEY, newValue: null }));
+    });
+    expect(result.current.status).toBe('connected');
+  });
+
   it('transitions an awaiting Passport flow to superseded on cross-tab takeover and recovers on explicit retry', async () => {
     signIn('passport');
     const first = pendingFlow();

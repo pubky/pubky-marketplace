@@ -99,6 +99,11 @@ type DisplacedMarketplaceSession = {
   expiresAtMs?: number;
 };
 
+type PendingDisplacedRevocation = {
+  pubky: string;
+  invalidated: boolean;
+};
+
 /**
  * Holds the Marketplace Transaction Service session for the signed-in browser
  * session: in memory for request use, mirrored to `localStorage` so reloads,
@@ -137,6 +142,7 @@ export class MarketplaceSessionService {
   private static lastSessionPubky: string | null = null;
   private static storageListenerInstalled = false;
   private static signOutGeneration = 0;
+  private static pendingDisplacedRevocations = new Set<PendingDisplacedRevocation>();
   private static unrevokedDisplacedSessions = new Map<string, DisplacedMarketplaceSession>();
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
   private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
@@ -302,6 +308,10 @@ export class MarketplaceSessionService {
     const ended = this.session;
     const persisted = this.persistedBearer();
     this.signOutGeneration += 1;
+    for (const pending of this.pendingDisplacedRevocations) {
+      pending.invalidated = true;
+    }
+    this.pendingDisplacedRevocations.clear();
     const displaced = [...this.unrevokedDisplacedSessions.values()];
     this.unrevokedDisplacedSessions.clear();
     this.session = null;
@@ -333,6 +343,12 @@ export class MarketplaceSessionService {
     this.clearApprovalFenceOfOtherAccounts(keepPubky);
     const stored = this.persistedBearer();
     const departedStored = stored && stored.pubky !== keepPubky ? stored : null;
+    for (const pending of this.pendingDisplacedRevocations) {
+      if (pending.pubky !== keepPubky) {
+        pending.invalidated = true;
+        this.pendingDisplacedRevocations.delete(pending);
+      }
+    }
     const departedDisplaced: DisplacedMarketplaceSession[] = [];
     for (const [token, entry] of this.unrevokedDisplacedSessions) {
       if (entry.pubky !== keepPubky) {
@@ -502,6 +518,7 @@ export class MarketplaceSessionService {
     this.pruneExpiredDisplacedSessions(nowMs);
     if (entry.expiresAtMs !== undefined && entry.expiresAtMs > 0 && entry.expiresAtMs <= nowMs) return;
     if (this.session?.token === entry.token) return;
+    if (this.session && this.session.pubky !== entry.pubky) return;
     this.unrevokedDisplacedSessions.delete(entry.token);
     this.unrevokedDisplacedSessions.set(entry.token, entry);
     while (this.unrevokedDisplacedSessions.size > this.MAX_RETAINED_DISPLACED_SESSIONS) {
@@ -528,15 +545,23 @@ export class MarketplaceSessionService {
       pubky: displaced.pubky,
       expiresAtMs: displaced.expiresAtMs,
     };
+    const pending: PendingDisplacedRevocation = { pubky: entry.pubky, invalidated: false };
+    this.pendingDisplacedRevocations.add(pending);
     const generation = this.signOutGeneration;
-    void revokeHeldMarketplaceSession(entry).then((confirmed) => {
-      if (confirmed) {
-        this.unrevokedDisplacedSessions.delete(entry.token);
-        return;
-      }
-      if (this.signOutGeneration !== generation) return;
-      this.retainDisplacedSession(entry);
-    });
+    void revokeHeldMarketplaceSession(entry).then(
+      (confirmed) => {
+        this.pendingDisplacedRevocations.delete(pending);
+        if (confirmed) {
+          this.unrevokedDisplacedSessions.delete(entry.token);
+          return;
+        }
+        if (pending.invalidated || this.signOutGeneration !== generation) return;
+        this.retainDisplacedSession(entry);
+      },
+      () => {
+        this.pendingDisplacedRevocations.delete(pending);
+      },
+    );
   }
 
   private static ensureStorageSyncListener(): void {

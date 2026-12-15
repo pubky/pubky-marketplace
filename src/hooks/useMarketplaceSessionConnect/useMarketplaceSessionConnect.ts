@@ -196,7 +196,11 @@ export function useMarketplaceSessionConnect(
   const activePassportAbortRef = useRef<AbortController | null>(null);
   const activeGrantFlowRef = useRef<MarketplaceGrantFlow | null>(null);
   const activeApprovalFenceTokenRef = useRef<string | null>(null);
-  const activeFenceGuardRef = useRef<{ isCurrent: () => boolean; isSupersededByOtherTab: () => boolean } | null>(null);
+  const activeFenceGuardRef = useRef<{
+    isCurrent: () => boolean;
+    isSupersededByOtherTab: () => boolean;
+    suppressRemoteCancel?: () => void;
+  } | null>(null);
   const generationRef = useRef(0);
   // Every approval shares one flow cookie per browser, and a cancel response clears it. A flow is
   // created only after the previous one's creation and cancel have settled, or it loses its binding.
@@ -219,10 +223,14 @@ export function useMarketplaceSessionConnect(
   const detachActiveFlow = useCallback((options?: { remoteCancel?: boolean }) => {
     generationRef.current += 1;
     passportRunRef.current = null;
+    const activeGuard = activeFenceGuardRef.current;
+    activeFenceGuardRef.current = null;
+    if (options?.remoteCancel === false) {
+      activeGuard?.suppressRemoteCancel?.();
+    }
     const passportAbort = activePassportAbortRef.current;
     activePassportAbortRef.current = null;
     passportAbort?.abort();
-    activeFenceGuardRef.current = null;
     const fenceToken = activeApprovalFenceTokenRef.current;
     activeApprovalFenceTokenRef.current = null;
     const currentFence = readApprovalFence();
@@ -353,6 +361,7 @@ export function useMarketplaceSessionConnect(
         let grantFlow: MarketplaceGrantFlow | null = null;
         const approvalToken = createApprovalFenceToken();
         let fenceStored = false;
+        let remoteCancelSuppressed = false;
         const ownsFence = () => {
           if (!fenceStored) return true;
           const current = readApprovalFence();
@@ -368,20 +377,15 @@ export function useMarketplaceSessionConnect(
           const current = readApprovalFence();
           return current !== null && current.token !== approvalToken;
         };
-        const supersededBySameAccountTab = () => {
-          if (!fenceStored || generationRef.current !== generation || !isCurrentIdentity()) return false;
-          const current = readApprovalFence();
-          return (
-            current !== null &&
-            current.token !== approvalToken &&
-            current.pubky === expectedPubky &&
-            current.authEpoch === expectedAuthEpoch
-          );
-        };
+        const supersededBySameAccountTab = () =>
+          fenceStored && generationRef.current === generation && isCurrentIdentity() && !ownsFence();
         const isCurrentApproval = () => generationRef.current === generation && isCurrentIdentity() && ownsFence();
         const fenceGuard = {
           isCurrent: isCurrentApproval,
           isSupersededByOtherTab: supersededBySameAccountTab,
+          suppressRemoteCancel: () => {
+            remoteCancelSuppressed = true;
+          },
         };
         const releaseOwnFence = () => {
           clearApprovalFenceIfOwned(approvalToken);
@@ -417,9 +421,9 @@ export function useMarketplaceSessionConnect(
               }
               const flow = await begin();
               if (!isCurrentApproval()) {
-                const takenByOtherTab = fenceTakenByOtherTab();
+                const keepRemoteFlow = remoteCancelSuppressed || fenceTakenByOtherTab() || supersededBySameAccountTab();
                 releaseOwnFence();
-                if (takenByOtherTab) {
+                if (keepRemoteFlow) {
                   flow.stop?.();
                 } else {
                   await flow.cancel();
@@ -487,7 +491,7 @@ export function useMarketplaceSessionConnect(
                     const unclaimed = pendingPassportConnected;
                     pendingPassportConnected = null;
                     revokePassportConnected(unclaimed);
-                    if (fenceTakenByOtherTab()) {
+                    if (remoteCancelSuppressed || fenceTakenByOtherTab() || supersededBySameAccountTab()) {
                       flow.stop?.();
                       return;
                     }
@@ -779,7 +783,7 @@ export function useMarketplaceSessionConnect(
 
   const resetFlow = useCallback(
     (nextStatus: 'idle' | 'superseded') => {
-      detachActiveFlow();
+      detachActiveFlow({ remoteCancel: nextStatus !== 'superseded' });
       removeVisibilityHandler();
       setIsOpeningRing(false);
       setAuthorizationUrl('');

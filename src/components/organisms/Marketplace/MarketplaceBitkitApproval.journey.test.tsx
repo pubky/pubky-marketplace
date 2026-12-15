@@ -263,6 +263,66 @@ describe('#49 Bitkit approval journeys (real hooks)', () => {
     await waitFor(() => expect(MarketplaceSessionService.getActiveSession()?.token).toBe(CLAIMED_TOKEN));
   });
 
+  it('keeps Try again available when Tab B takes over and cancels while Tab A is suspended before queued storage events arrive', async () => {
+    signIn('bitkit');
+    const first = deferredGrantFlow(grantUrl(parityCapture.parity_request.caps));
+    const retry = deferredGrantFlow(grantUrl(parityCapture.parity_request.caps));
+    vi.mocked(beginMarketplaceBootstrapFlow).mockResolvedValueOnce(first.flow).mockResolvedValueOnce(retry.flow);
+    const user = userEvent.setup();
+
+    render(<MarketplaceSessionRequiredCard />);
+    await user.click(screen.getByRole('button', { name: 'Authorize' }));
+    expect(await screen.findByRole('button', { name: 'Authorize with Bitkit' })).toBeEnabled();
+
+    const tabAFence = window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    expect(tabAFence).not.toBeNull();
+
+    // Tab B starts approval for the same account and cancels before Tab A receives the queued storage events.
+    const otherTabFence = JSON.stringify({ token: 'tab-b-cancelled-fence', pubky: PUBKY, authEpoch: 0 });
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, otherTabFence);
+    window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    expect(window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY)).toBeNull();
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: MARKETPLACE_APPROVAL_FENCE_KEY,
+          oldValue: tabAFence,
+          newValue: otherTabFence,
+        }),
+      );
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: MARKETPLACE_APPROVAL_FENCE_KEY,
+          oldValue: otherTabFence,
+          newValue: null,
+        }),
+      );
+    });
+
+    // Tab A transitions to superseded with an enabled Try again button instead of a disabled Authorize button.
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Approval started in another tab. Finish it there, or try again here.',
+    );
+    expect(first.flow.stop).toHaveBeenCalledOnce();
+    expect(first.flow.cancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Authorize with Bitkit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(beginMarketplaceBootstrapFlow).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: 'Authorize with Bitkit' })).toBeEnabled();
+
+    retry.resolve({
+      status: 'connected',
+      token: CLAIMED_TOKEN,
+      pubky: PUBKY,
+      capabilities: parityCapture.parity_request.homeserver_verified,
+      expires_at: FUTURE,
+    });
+    await waitFor(() => expect(MarketplaceSessionService.getActiveSession()?.token).toBe(CLAIMED_TOKEN));
+  });
+
   it.each([
     ['is inventory-only', parityCapture.previous_request.homeserver_verified],
     ['is missing', null],
