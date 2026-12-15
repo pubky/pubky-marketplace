@@ -283,17 +283,27 @@ jobs:
           case "$amd64_img_digest" in sha256:*) ;; *) echo "missing amd64 image digest" >&2; exit 1 ;; esac
           case "$arm64_img_digest" in sha256:*) ;; *) echo "missing arm64 image digest" >&2; exit 1 ;; esac
 
-          # Stage B: Assemble immutable sha-<SOURCE_SHA> index and verify per-subject
-          # attestations + end-to-end pull BEFORE moving any release or mutable tag.
+          # Stage B: Assemble sha-<SOURCE_SHA> index, capture its digest from buildx
+          # metadata, and verify per-subject attestations + end-to-end pull by digest
+          # BEFORE moving any release or mutable tag. Never re-read mutable
+          # sha-<SOURCE_SHA> after creation: a concurrent manual workflow_dispatch for
+          # the same commit can overwrite that tag with different version labels.
+          index_metadata_file="$RUNNER_TEMP/index-metadata.json"
+          rm -f "$index_metadata_file"
           docker buildx imagetools create \
+            --metadata-file "$index_metadata_file" \
             --tag "$image:sha-$SOURCE_SHA" \
             "$image@$amd64_digest" \
             "$image@$arm64_digest"
 
+          index_digest="$(jq -er '.["containerimage.descriptor"].digest' "$index_metadata_file")"
+          if [[ ! "$index_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid multi-arch index digest from metadata: '$index_digest'" >&2
+            exit 1
+          fi
+
           index_file="$RUNNER_TEMP/index.raw.json"
-          docker buildx imagetools inspect "$image:sha-$SOURCE_SHA" --raw > "$index_file"
-          index_digest="$(docker buildx imagetools inspect "$image:sha-$SOURCE_SHA" --format '{{.Manifest.Digest}}')"
-          case "$index_digest" in sha256:*) ;; *) echo "missing multi-arch index digest" >&2; exit 1 ;; esac
+          docker buildx imagetools inspect "$image@$index_digest" --raw > "$index_file"
 
           jq -e \
             --arg amd64_subj "$amd64_img_digest" \
