@@ -124,6 +124,13 @@ export interface MarketplaceListingProps {
   listingId: string;
 }
 
+interface PendingPurchaseIntent {
+  buyerPubky: string;
+  sellerPubky: string;
+  listingId: string;
+  variantId: string;
+}
+
 export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: MarketplaceListingProps) {
   const listingText = useTranslations('MarketplaceListingForm');
   const productText = useTranslations('ProductCopy');
@@ -139,10 +146,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const [isFetchSettled, setIsFetchSettled] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [showSessionRequired, setShowSessionRequired] = useState(false);
-  // The Buy click that opened the approval card. The click is kept until the
-  // marketplace session resolves, so a session that restores in the background
-  // completes the purchase the buyer asked for instead of silently closing the card.
-  const pendingPurchaseRef = useRef<(() => void) | null>(null);
+  // The Buy intent that opened the approval card. Kept as structured IDs so both
+  // dialog approval and background session restore re-validate against the
+  // refreshed listing, availability, region, and variant state before adding.
+  const pendingPurchaseRef = useRef<PendingPurchaseIntent | null>(null);
+  const dialogConnectedCloseRef = useRef(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const adapterMode = getCommerceAdapterMode();
@@ -153,7 +161,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const isOwner = currentUserPubky === sellerPubky;
   const favorite = useCommerceFavorite(`${sellerPubky}:${listingId}`);
   const negotiation = useMarketplaceProjection(sellerPubky, listingId);
-  const publicStock = useMarketplacePublicAvailability(sellerPubky, listingId, negotiation.needsSession);
+  const publicAvailability = useMarketplacePublicAvailability(sellerPubky, listingId, negotiation.needsSession);
+  const publicStock = publicAvailability.stock;
   const soldOutVariants = listingSoldOutVariantIds(negotiation.projection ?? publicStock);
   const listingRating = useListingRating(sellerPubky, listingId);
   // One list for the review section and the rating line under the title, so a reviewer chip changes both.
@@ -248,15 +257,119 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
 
   useEffect(() => {
     pendingPurchaseRef.current = null;
+    dialogConnectedCloseRef.current = false;
   }, [sellerPubky, listingId, currentUserPubky]);
 
   useEffect(() => {
-    if (negotiation.needsSession || negotiation.isLoading || negotiation.projection === null) return;
+    if (negotiation.needsSession || negotiation.isLoading) return;
+
+    if (negotiation.projection === null) {
+      if (negotiation.error !== null && pendingPurchaseRef.current) {
+        pendingPurchaseRef.current = null;
+        setShowSessionRequired(false);
+        toast({
+          variant: 'error',
+          description:
+            negotiation.error === MARKETPLACE_FAILURE_MESSAGES.listingRemoved
+              ? productText('thisListingWasRemoved')
+              : negotiation.error === 'Transaction service is unavailable.'
+                ? ui('transactionUnavailable')
+                : ui('unavailableForCheckout'),
+        });
+      }
+      return;
+    }
+
     setShowSessionRequired(false);
-    const pendingPurchase = pendingPurchaseRef.current;
+    const pending = pendingPurchaseRef.current;
+    if (!pending || region.commerce.checking || !listing) return;
     pendingPurchaseRef.current = null;
-    pendingPurchase?.();
-  }, [negotiation.isLoading, negotiation.needsSession, negotiation.projection]);
+
+    const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
+    if (
+      !activeBuyerPubky ||
+      pending.buyerPubky !== activeBuyerPubky ||
+      pending.sellerPubky !== sellerPubky ||
+      pending.listingId !== listingId
+    ) {
+      return;
+    }
+
+    const currentRecord = listing.record;
+    if (isOwner) {
+      toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
+      return;
+    }
+    if (regionBlocked) {
+      toast({ variant: 'error', description: region.blockedNotice?.message ?? ui('unavailableForCheckout') });
+      return;
+    }
+    if (adapterMode === 'unavailable' || currentRecord.state !== 'active') {
+      const unavailableMessage =
+        currentRecord.state === 'paused'
+          ? ui('pausedNotice')
+          : currentRecord.state === 'ended'
+            ? checkout('listing_ended')
+            : currentRecord.state === 'removed'
+              ? productText('thisListingWasRemoved')
+              : ui('unavailableForCheckout');
+      toast({ variant: 'error', description: unavailableMessage });
+      return;
+    }
+    const currentIsDurable = isDurableCommerceMode(adapterMode);
+    const currentProjectionReserved = currentIsDurable && negotiation.projection.state === 'reserved';
+    if (currentProjectionReserved) {
+      const currentViewerHoldOrder = findViewerPendingHoldOrder(orders.orders, aggregateId, activeBuyerPubky);
+      const currentViewerOfferHold = !currentViewerHoldOrder
+        ? findViewerAcceptedOfferHold(offers.offers, aggregateId, sessionPubky)
+        : null;
+      if (currentViewerHoldOrder || currentViewerOfferHold) {
+        toast({ variant: 'info', description: CHECKOUT_HOLD_COPY.heldForYouCta });
+      } else {
+        toast({ variant: 'error', description: productText('anotherBuyerIsCurrentlyPayingForThisItemIf') });
+      }
+      return;
+    }
+    if (projectionReadsSoldOut(negotiation.projection)) {
+      toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
+      return;
+    }
+    const requestedVariant = currentRecord.variants.find(({ id }) => id === pending.variantId);
+    if (!requestedVariant || !requestedVariant.enabled) {
+      toast({ variant: 'error', description: ui('noAvailableVariantToBuy') });
+      return;
+    }
+    if (isVariantSoldOut(requestedVariant, soldOutVariants, madeToOrderVariants)) {
+      toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
+      return;
+    }
+    void cart.add(`${currentRecord.ownerPubky}:${currentRecord.listingId}`, requestedVariant.id, 1);
+  }, [
+    adapterMode,
+    aggregateId,
+    cart,
+    cartText,
+    checkout,
+    currentUserPubky,
+    isOwner,
+    listing,
+    listingId,
+    madeToOrderVariants,
+    negotiation.error,
+    negotiation.isLoading,
+    negotiation.needsSession,
+    negotiation.projection,
+    offers.offers,
+    orders.orders,
+    productText,
+    region.blockedNotice,
+    region.commerce.checking,
+    regionBlocked,
+    sellerPubky,
+    sessionPubky,
+    soldOutVariants,
+    ui,
+  ]);
 
   useEffect(() => {
     if (!auctionEndsAt) return;
@@ -343,13 +456,14 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const isPurchasable = record.state === 'active';
   const availabilityPending = isDurable && negotiation.isLoading;
   const availabilityNeedsSession = isDurable && negotiation.needsSession;
+  const publicAvailabilityPending = availabilityNeedsSession && publicAvailability.isPending;
   const sessionPending = isAuthPending || (isDurable && isMarketplaceSessionRestoring);
   // Without a session the projection is unreadable, so another buyer's hold
   // comes from the public availability read instead.
   const publicHold = availabilityNeedsSession && publicStock?.state === 'reserved';
   const availabilityReady =
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
-  const buyBusy = sessionPending || availabilityPending || region.commerce.checking;
+  const buyBusy = sessionPending || availabilityPending || publicAvailabilityPending || region.commerce.checking;
   const selectedVariantUnavailable =
     !selectedVariant ||
     !selectedVariant.enabled ||
@@ -386,11 +500,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     requireAuth(revealSessionRequired);
   };
   const onSessionConnected = () => {
-    const pendingPurchase = pendingPurchaseRef.current;
-    pendingPurchaseRef.current = null;
+    dialogConnectedCloseRef.current = true;
     setShowSessionRequired(false);
     void negotiation.refresh();
-    pendingPurchase?.();
   };
   const addSelectedVariantToCart = () => {
     if (isOwner) {
@@ -427,7 +539,15 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         void negotiation.refresh();
         return;
       }
-      pendingPurchaseRef.current = addSelectedVariantToCart;
+      const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
+      if (!activeBuyerPubky) return;
+      pendingPurchaseRef.current = {
+        buyerPubky: activeBuyerPubky,
+        sellerPubky,
+        listingId,
+        variantId: selectedVariant.id,
+      };
+      dialogConnectedCloseRef.current = false;
       revealSessionRequired();
     });
   };
@@ -761,7 +881,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               <MarketplaceSessionConnectDialog
                 open={showSessionRequired}
                 onOpenChange={(open) => {
-                  if (!open) pendingPurchaseRef.current = null;
+                  if (open) {
+                    dialogConnectedCloseRef.current = false;
+                  } else if (dialogConnectedCloseRef.current) {
+                    dialogConnectedCloseRef.current = false;
+                  } else {
+                    pendingPurchaseRef.current = null;
+                  }
                   setShowSessionRequired(open);
                 }}
                 hideTrigger

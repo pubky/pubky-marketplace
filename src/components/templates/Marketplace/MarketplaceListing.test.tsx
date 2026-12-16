@@ -1010,7 +1010,7 @@ describe('MarketplaceListing', () => {
     renderListing();
 
     const purchase = screen.getByRole('button', { name: 'Buy' });
-    expect(purchase).toBeEnabled();
+    await waitFor(() => expect(purchase).toBeEnabled());
     expect(
       screen.queryByText('Connect to see availability before adding this item to your cart.'),
     ).not.toBeInTheDocument();
@@ -1130,7 +1130,7 @@ describe('MarketplaceListing', () => {
     renderListing();
 
     const purchase = screen.getByRole('button', { name: 'Buy' });
-    expect(purchase).toBeEnabled();
+    await waitFor(() => expect(purchase).toBeEnabled());
     expect(screen.getAllByRole('button', { name: 'Buy' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Make offer' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Add to watchlist' })).toBeEnabled();
@@ -1420,8 +1420,8 @@ describe('MarketplaceListing', () => {
 
       renderListing();
 
-      await waitFor(() => expect(publicAvailabilityRead).toHaveBeenCalled());
-      expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(publicAvailabilityRead).toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Make offer' })).toBeEnabled();
       expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: CHECKOUT_HOLD_COPY.holdOwnerCheckPrompt })).not.toBeInTheDocument();
@@ -1432,8 +1432,8 @@ describe('MarketplaceListing', () => {
 
       renderListing();
 
-      await waitFor(() => expect(publicAvailabilityRead).toHaveBeenCalled());
-      expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(publicAvailabilityRead).toHaveBeenCalled();
       expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
     });
 
@@ -1779,7 +1779,7 @@ describe('MarketplaceListing', () => {
       expect(buy).toHaveAttribute('data-buy-ready', 'true');
     });
 
-    it('keeps Buy disabled and busy while account session restoration is in progress, even when availabilityNeedsSession is true', () => {
+    it('keeps Buy disabled and busy while account session restoration is in progress, even when availabilityNeedsSession is true', async () => {
       authState.isRestoringSession = true;
       view.projection = null;
       view.projectionError = 'A marketplace session is required.';
@@ -1797,12 +1797,12 @@ describe('MarketplaceListing', () => {
       authState.isRestoringSession = false;
       rerender(element());
 
-      expect(buy).toBeEnabled();
+      await waitFor(() => expect(buy).toBeEnabled());
       expect(buy).toHaveAttribute('aria-busy', 'false');
       expect(buy).toHaveAttribute('data-buy-ready', 'true');
     });
 
-    it('keeps Buy disabled and busy before auth hydration and while a persisted grant restore is pending', () => {
+    it('keeps Buy disabled and busy before auth hydration and while a persisted grant restore is pending', async () => {
       authState.hasHydrated = false;
       const listing = view.listing!;
       const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
@@ -1829,7 +1829,7 @@ describe('MarketplaceListing', () => {
       view.needsSession = true;
       rerender(element());
 
-      expect(buy).toBeEnabled();
+      await waitFor(() => expect(buy).toBeEnabled());
       expect(buy).toHaveAttribute('aria-busy', 'false');
       expect(buy).toHaveAttribute('data-buy-ready', 'true');
     });
@@ -1868,7 +1868,7 @@ describe('MarketplaceListing', () => {
       expect(buy).toHaveAttribute('data-buy-ready', 'true');
     });
 
-    it('disables Buy when availabilityNeedsSession is true and there is no selectable variant', () => {
+    it('disables Buy when availabilityNeedsSession is true and there is no selectable variant', async () => {
       view.listing = toCommerceListingModel(createCommerceListingFixture({ variants: [] }));
       view.projection = null;
       view.needsSession = true;
@@ -1876,12 +1876,12 @@ describe('MarketplaceListing', () => {
       renderListing();
 
       const buy = screen.getByRole('button', { name: 'Buy' });
+      await waitFor(() => expect(buy).toHaveAttribute('aria-busy', 'false'));
       expect(buy).toBeDisabled();
-      expect(buy).toHaveAttribute('aria-busy', 'false');
       expect(buy).toHaveAttribute('data-buy-ready', 'false');
     });
 
-    it('disables Buy when availabilityNeedsSession is true and every variant is disabled', () => {
+    it('disables Buy when availabilityNeedsSession is true and every variant is disabled', async () => {
       view.listing = toCommerceListingModel(
         createCommerceListingFixture({
           variants: [{ id: 'disabled_01', options: { size: 'M' }, quantity: 3, mediaIds: [], enabled: false }],
@@ -1893,6 +1893,7 @@ describe('MarketplaceListing', () => {
       renderListing();
 
       const buy = screen.getByRole('button', { name: 'Buy' });
+      await waitFor(() => expect(buy).toHaveAttribute('aria-busy', 'false'));
       expect(buy).toBeDisabled();
       expect(buy).toHaveAttribute('data-buy-ready', 'false');
     });
@@ -1908,7 +1909,7 @@ describe('MarketplaceListing', () => {
       renderListing();
 
       const buy = screen.getByRole('button', { name: 'Buy' });
-      expect(buy).toBeEnabled();
+      await waitFor(() => expect(buy).toBeEnabled());
       expect(buy).toHaveAttribute('aria-busy', 'false');
       expect(buy).toHaveAttribute('data-buy-ready', 'true');
 
@@ -1920,6 +1921,240 @@ describe('MarketplaceListing', () => {
         variant: 'info',
         description: 'Sign in to Pubky App to continue.',
       });
+    });
+
+    it('keeps Buy busy while the initial public availability read is pending, then settles for reserved, available, or failed reads', async () => {
+      const makeDeferred = () => {
+        let resolve!: (
+          value: { aggregateId: string; state: 'available' | 'reserved'; serverTime: string } | null,
+        ) => void;
+        let reject!: (error: unknown) => void;
+        const promise = new Promise<{
+          aggregateId: string;
+          state: 'available' | 'reserved';
+          serverTime: string;
+        } | null>((yes, no) => {
+          resolve = yes;
+          reject = no;
+        });
+        return { promise, resolve, reject };
+      };
+
+      // 1. Deferred read resolves as reserved -> stays disabled with hold message.
+      view.projection = null;
+      view.needsSession = true;
+      const reservedDeferred = makeDeferred();
+      publicAvailabilityRead.mockReturnValueOnce(reservedDeferred.promise);
+      renderListing();
+      const firstBuy = screen.getByRole('button', { name: 'Buy' });
+      expect(firstBuy).toBeDisabled();
+      expect(firstBuy).toHaveAttribute('aria-busy', 'true');
+      expect(firstBuy).toHaveAttribute('data-buy-ready', 'false');
+
+      await act(async () => {
+        reservedDeferred.resolve({
+          aggregateId: `listing:${view.listing!.seller_id}_${view.listing!.listing_id}`,
+          state: 'reserved',
+          serverTime: '2026-10-13T07:45:00.000Z',
+        });
+        await reservedDeferred.promise;
+      });
+      expect(firstBuy).toBeDisabled();
+      expect(firstBuy).toHaveAttribute('aria-busy', 'false');
+      expect(firstBuy).toHaveAttribute('data-buy-ready', 'false');
+      cleanup();
+
+      // 2. Deferred read resolves as available -> enables Buy.
+      const availableDeferred = makeDeferred();
+      publicAvailabilityRead.mockReturnValueOnce(availableDeferred.promise);
+      renderListing();
+      const secondBuy = screen.getByRole('button', { name: 'Buy' });
+      expect(secondBuy).toBeDisabled();
+      expect(secondBuy).toHaveAttribute('aria-busy', 'true');
+      expect(secondBuy).toHaveAttribute('data-buy-ready', 'false');
+
+      await act(async () => {
+        availableDeferred.resolve({
+          aggregateId: `listing:${view.listing!.seller_id}_${view.listing!.listing_id}`,
+          state: 'available',
+          serverTime: '2026-10-13T07:45:00.000Z',
+        });
+        await availableDeferred.promise;
+      });
+      expect(secondBuy).toBeEnabled();
+      expect(secondBuy).toHaveAttribute('aria-busy', 'false');
+      expect(secondBuy).toHaveAttribute('data-buy-ready', 'true');
+      cleanup();
+
+      // 3. Deferred read fails -> settles non-busy so signed-out guests can still sign in.
+      authState.currentUserPubky = null;
+      authState.session = null;
+      const failedDeferred = makeDeferred();
+      publicAvailabilityRead.mockReturnValueOnce(failedDeferred.promise);
+      renderListing();
+      const thirdBuy = screen.getByRole('button', { name: 'Buy' });
+      expect(thirdBuy).toBeDisabled();
+      expect(thirdBuy).toHaveAttribute('aria-busy', 'true');
+      expect(thirdBuy).toHaveAttribute('data-buy-ready', 'false');
+
+      await act(async () => {
+        failedDeferred.reject(new Error('offline'));
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(thirdBuy).toBeEnabled());
+      expect(thirdBuy).toHaveAttribute('aria-busy', 'false');
+      expect(thirdBuy).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('rechecks queued purchase intent against the refreshed projection on background restore and blocks reserved or sold-out adds', async () => {
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const user = userEvent.setup();
+
+      // Reserved on background restore: zero cart.add + feedback toast.
+      view.projection = null;
+      view.needsSession = true;
+      const { rerender, unmount } = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+      view.needsSession = false;
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture({
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      rerender(element());
+
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
+      expect(cartAdd).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith({
+        variant: 'error',
+        description: expect.stringContaining('Another buyer is currently paying'),
+      });
+      unmount();
+
+      // Originally requested variant sold out on background restore even while another variant is available.
+      toastSpy.mockClear();
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          variants: [
+            { id: 'size_s', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'size_m', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          ],
+        }),
+      );
+      view.projection = null;
+      view.needsSession = true;
+      const second = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+      view.needsSession = false;
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture({
+        state: 'available',
+        availableQuantity: 2,
+        variants: [
+          { variantId: 'size_s', soldOut: true },
+          { variantId: 'size_m', soldOut: false },
+        ],
+      });
+      second.rerender(element());
+
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
+      expect(cartAdd).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'The selected option is sold out.',
+      });
+    });
+
+    it('waits for the refreshed projection after dialog onConnected before adding, and blocks reserved or sold-out results', async () => {
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const user = userEvent.setup();
+
+      // 1. onConnected fired before projection resolves -> zero adds while pending, zero adds when reserved.
+      view.projection = null;
+      view.needsSession = true;
+      const first = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+      act(() => sessionConnect.onConnected?.());
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
+      expect(projectionRefresh).toHaveBeenCalledTimes(1);
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionLoading = true;
+      view.projection = null;
+      first.rerender(element());
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture({
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      first.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining('Another buyer is currently paying'),
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      first.unmount();
+
+      // 2. onConnected followed by sold-out projection -> zero adds + feedback toast.
+      toastSpy.mockClear();
+      view.projection = null;
+      view.needsSession = true;
+      const second = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      act(() => sessionConnect.onConnected?.());
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture({ state: 'sold', availableQuantity: 0, reservedQuantity: 0 });
+      second.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: 'The selected option is sold out.',
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      second.unmount();
+
+      // 3. onConnected followed by available projection -> exactly one add.
+      toastSpy.mockClear();
+      view.projection = null;
+      view.needsSession = true;
+      const third = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      act(() => sessionConnect.onConnected?.());
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+      third.rerender(element());
+
+      await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
     });
 
     it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {
