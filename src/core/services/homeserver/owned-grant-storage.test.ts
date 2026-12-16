@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { asOpaque } from '@/test-utils/type-assertions';
 import { installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 import {
   forgetOwnedGrant,
   pendingOwnedGrants,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
+  scanPendingOwnedGrants,
   withAbandonedOwnedGrant,
 } from './owned-grant-storage';
 
@@ -167,5 +169,117 @@ describe('removeOwnedDelegatedKey schema compatibility', () => {
     });
     wrongKeyPath.close();
     await expect(removeOwnedDelegatedKey('shop-key')).rejects.toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
+  });
+
+  it('fails closed when a v1 or v2 database contains an unexpected extra object store', async () => {
+    const v1Extra = await openAuthDb(1, (created) => {
+      created.createObjectStore('storedSessions', { keyPath: 'id' });
+      created.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+      created.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = v1Extra.transaction('delegatedGrantKeys', 'readwrite');
+      tx.objectStore('delegatedGrantKeys').put({ keyId: 'shop-key' });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    v1Extra.close();
+
+    await expect(removeOwnedDelegatedKey('shop-key')).rejects.toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
+    const afterV1 = await openAuthDb();
+    try {
+      expect(await readStoreKeys(afterV1, 'delegatedGrantKeys')).toEqual(['shop-key']);
+    } finally {
+      afterV1.close();
+    }
+
+    await deleteAuthDb();
+    const v2Extra = await openAuthDb(2, (created) => {
+      created.createObjectStore('storedSessions', { keyPath: 'id' });
+      created.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+      created.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
+      created.createObjectStore('parentGrants', { keyPath: 'id' });
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = v2Extra.transaction('delegatedGrantKeys', 'readwrite');
+      tx.objectStore('delegatedGrantKeys').put({ keyId: 'shop-key' });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    v2Extra.close();
+
+    await expect(removeOwnedDelegatedKey('shop-key')).rejects.toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
+    const afterV2 = await openAuthDb();
+    try {
+      expect(await readStoreKeys(afterV2, 'delegatedGrantKeys')).toEqual(['shop-key']);
+    } finally {
+      afterV2.close();
+    }
+  });
+
+  it('closes a late IDBDatabase handle when onsuccess fires after onblocked', async () => {
+    const close = vi.fn();
+    const openedDb = asOpaque<IDBDatabase>({ close });
+    const request: {
+      result?: IDBDatabase;
+      error?: DOMException | null;
+      onupgradeneeded: (() => void) | null;
+      onblocked: (() => void) | null;
+      onerror: (() => void) | null;
+      onsuccess: (() => void) | null;
+    } = {
+      onupgradeneeded: null,
+      onblocked: null,
+      onerror: null,
+      onsuccess: null,
+    };
+    const openSpy = vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => asOpaque<IDBOpenDBRequest>(request));
+    try {
+      const pending = removeOwnedDelegatedKey('shop-key');
+      request.onblocked?.();
+      await expect(pending).rejects.toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
+
+      request.result = openedDb;
+      request.onsuccess?.();
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+});
+
+describe('scanPendingOwnedGrants malformed-marker isolation', () => {
+  it('returns valid obligations while preserving malformed markers and reporting errors', () => {
+    const badJsonKey = 'shop-owned-grant-v1:key:bad-json';
+    const badShapeKey = 'shop-owned-grant-v1:record:bad-shape';
+    const wrongNameKey = 'shop-owned-grant-v1:key:wrong-name';
+    localStorage.setItem(badJsonKey, '{not valid json');
+    localStorage.setItem(badShapeKey, JSON.stringify({ version: 2, kind: 'record', id: 'bad-shape', expiresAt: 0 }));
+    localStorage.setItem(wrongNameKey, JSON.stringify({ version: 1, kind: 'key', id: 'other-id', expiresAt: 0 }));
+    rememberOwnedGrant('key', 'valid-key');
+    rememberOwnedGrant('record', 'valid-record');
+    rememberOwnedGrant('retirement', 'valid-retirement');
+
+    const { entries, malformed } = scanPendingOwnedGrants();
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        { version: 1, kind: 'key', id: 'valid-key', expiresAt: 0 },
+        { version: 1, kind: 'record', id: 'valid-record', expiresAt: 0 },
+        { version: 1, kind: 'retirement', id: 'valid-retirement', expiresAt: 0 },
+      ]),
+    );
+    expect(entries).toHaveLength(3);
+    expect(malformed).toHaveLength(3);
+    for (const error of malformed) {
+      expect(error).toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
+    }
+    expect(localStorage.getItem(badJsonKey)).toBe('{not valid json');
+    expect(localStorage.getItem(badShapeKey)).toBe(
+      JSON.stringify({ version: 2, kind: 'record', id: 'bad-shape', expiresAt: 0 }),
+    );
+    expect(localStorage.getItem(wrongNameKey)).toBe(
+      JSON.stringify({ version: 1, kind: 'key', id: 'other-id', expiresAt: 0 }),
+    );
+    expect(() => pendingOwnedGrants()).toThrow(expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }));
   });
 });

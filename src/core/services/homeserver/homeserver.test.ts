@@ -5,6 +5,7 @@ import { AppError } from '@/libs/error/error';
 import {
   AuthErrorCode,
   ClientErrorCode,
+  DatabaseErrorCode,
   NetworkErrorCode,
   ServerErrorCode,
   ValidationErrorCode,
@@ -694,6 +695,99 @@ describe('HomeserverService', () => {
         expect(mockState.grantStoreRemove).toHaveBeenCalledWith('shop-record');
         expect(mockState.grantStoreRemove).not.toHaveBeenCalledWith('app-record');
         expect(mockState.grantStoreClearAll).not.toHaveBeenCalled();
+      });
+
+      it('processes valid key, record, and retirement obligations even when a malformed marker is present, preserving the malformed marker and surfacing its error', async () => {
+        const { rememberOwnedGrant } = await import('@/services/homeserver/owned-grant-storage');
+        const deleteAuthDb = () =>
+          new Promise<void>((resolve) => {
+            const req = indexedDB.deleteDatabase('pubky-auth');
+            req.onsuccess = req.onerror = () => resolve();
+          });
+        await deleteAuthDb();
+        try {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth', 2);
+            req.onupgradeneeded = () => {
+              req.result.createObjectStore('storedSessions', { keyPath: 'id' });
+              req.result.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+              req.result.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('delegatedGrantKeys', 'readwrite');
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'valid-key' });
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'app-key' });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+
+          const badJsonMarker = 'shop-owned-grant-v1:key:malformed-json';
+          const badShapeMarker = 'shop-owned-grant-v1:record:malformed-shape';
+          localStorage.setItem(badJsonMarker, '{not json');
+          localStorage.setItem(
+            badShapeMarker,
+            JSON.stringify({ version: 99, kind: 'record', id: 'bad', expiresAt: 0 }),
+          );
+
+          rememberOwnedGrant('key', 'valid-key');
+          rememberOwnedGrant('record', 'valid-record');
+          HomeserverService.queueGrantRetirement('user:valid-retirement');
+
+          const retiringSession = asOpaque<Session>({
+            grant: {
+              sessionInfo: vi.fn().mockResolvedValue({
+                clientId: 'shop.pubky.app',
+                publicKey: { z32: () => 'user' },
+                grantId: 'valid-retirement',
+              }),
+            },
+            signout: vi.fn().mockResolvedValue(undefined),
+          });
+          mockState.grantStoreRestore.mockResolvedValue(retiringSession);
+          mockState.grantStoreList.mockResolvedValue([]);
+          mockState.grantStoreRemove.mockResolvedValue(undefined);
+
+          await expect(HomeserverService.clearGrantSessions()).rejects.toMatchObject({
+            code: DatabaseErrorCode.INIT_FAILED,
+          });
+
+          // All valid obligations ran and cleared their markers.
+          expect(mockState.grantStoreRemove).toHaveBeenCalledWith('valid-record');
+          expect(retiringSession.signout).toHaveBeenCalledTimes(1);
+          expect(mockState.grantStoreRemove).toHaveBeenCalledWith('user:valid-retirement');
+          expect(localStorage.getItem('shop-owned-grant-v1:key:valid-key')).toBeNull();
+          expect(localStorage.getItem('shop-owned-grant-v1:record:valid-record')).toBeNull();
+          expect(localStorage.getItem('shop-owned-grant-v1:retirement:user:valid-retirement')).toBeNull();
+
+          const after = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          try {
+            const remainingKeys = await new Promise<string[]>((resolve, reject) => {
+              const req = after.transaction('delegatedGrantKeys').objectStore('delegatedGrantKeys').getAllKeys();
+              req.onsuccess = () => resolve(req.result as string[]);
+              req.onerror = () => reject(req.error);
+            });
+            expect(remainingKeys).toEqual(['app-key']);
+          } finally {
+            after.close();
+          }
+
+          // Malformed markers stay preserved so callers can still observe incomplete cleanup.
+          expect(localStorage.getItem(badJsonMarker)).toBe('{not json');
+          expect(localStorage.getItem(badShapeMarker)).toBe(
+            JSON.stringify({ version: 99, kind: 'record', id: 'bad', expiresAt: 0 }),
+          );
+        } finally {
+          localStorage.clear();
+          await deleteAuthDb();
+        }
       });
     });
     it('rejects legacy cookie restoration and redemption without fetching', async () => {

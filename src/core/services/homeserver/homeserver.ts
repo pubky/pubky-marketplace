@@ -83,13 +83,13 @@ import {
   holdOwnedGrant,
   type OwnedGrantFlow,
   type OwnedGrantKey,
-  pendingOwnedGrants,
   releaseOwnedGrantLease,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
   removeOwnedGrantKey,
   retireOwnedGrant,
   saveOwnedGrantFlow,
+  scanPendingOwnedGrants,
   withAbandonedOwnedGrant,
 } from './owned-grant-storage';
 import { watchRelayAcks } from './relay-ack-watch';
@@ -882,7 +882,7 @@ export class HomeserverService {
         forgetOwnedGrant('retirement', id);
       });
     }
-    const pending = pendingOwnedGrants();
+    const { entries: pending, malformed } = scanPendingOwnedGrants();
     const retiring = new Set(pending.filter((entry) => entry.kind === 'retirement').map((entry) => entry.id));
     for (const entry of pending) {
       if (entry.kind === 'record' && retiring.has(entry.id)) continue;
@@ -900,6 +900,7 @@ export class HomeserverService {
         }),
       );
     }
+    if (malformed.length > 0) failure ??= malformed[0];
     if (failure) throw failure;
   }
 
