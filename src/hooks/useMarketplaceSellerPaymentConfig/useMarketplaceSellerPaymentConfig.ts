@@ -42,7 +42,18 @@ export function useMarketplaceSellerPaymentConfig() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [config, setConfig] = useState<SellerPaymentConfigOwnView | null>(null);
-  const [accountClaimed, setAccountClaimed] = useState<boolean | null>(null);
+  const [accountClaimed, setAccountClaimedState] = useState<boolean | null>(null);
+  /**
+   * Paykit's own answer on whether it holds a creator (`true` after it refused a first setup as held, `false` after a
+   * recheck found it gone), kept until the page reloads. A read, save or confirmation that reports the wallet
+   * connected is newer news that Paykit holds the creator, so it drops the answer; a lookup after it sets it again.
+   * Both live in this hook so that order is the order the answers arrived in.
+   */
+  const [paykitCreatorHeld, setPaykitCreatorHeld] = useState<{ creator: string; held: boolean } | null>(null);
+  const setAccountClaimed = useCallback((claimed: boolean | null) => {
+    setAccountClaimedState(claimed);
+    if (claimed === true) setPaykitCreatorHeld(null);
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Reads overlap: a session refresh can still be in flight when the Bitkit
   // step's read returns. The older read must not put the claim back.
@@ -72,7 +83,7 @@ export function useMarketplaceSellerPaymentConfig() {
     setAccountClaimed(claimed);
     setIsLoading(false);
     return claimed;
-  }, []);
+  }, [setAccountClaimed]);
 
   /**
    * Re-reads only the stored configuration (no loading state), so a USDT
@@ -96,12 +107,15 @@ export function useMarketplaceSellerPaymentConfig() {
       Logger.error('Failed to refresh the payment configuration', { error });
       return null;
     }
-  }, []);
+  }, [setAccountClaimed]);
 
-  const commitAccountClaimed = useCallback((claimed: boolean) => {
-    loadGeneration.current += 1;
-    setAccountClaimed(claimed);
-  }, []);
+  const commitAccountClaimed = useCallback(
+    (claimed: boolean) => {
+      loadGeneration.current += 1;
+      setAccountClaimed(claimed);
+    },
+    [setAccountClaimed],
+  );
 
   useEffect(() => {
     let active = true;
@@ -154,7 +168,7 @@ export function useMarketplaceSellerPaymentConfig() {
         setIsSaving(false);
       }
     },
-    [ui],
+    [setAccountClaimed, ui],
   );
 
   return {
@@ -167,5 +181,7 @@ export function useMarketplaceSellerPaymentConfig() {
     refresh: load,
     refreshOwnConfig,
     commitAccountClaimed,
+    paykitCreatorHeld,
+    setPaykitCreatorHeld,
   };
 }

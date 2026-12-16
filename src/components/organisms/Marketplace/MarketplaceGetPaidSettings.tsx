@@ -227,6 +227,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const refreshPaymentConfig = payments.refresh;
   const commitAccountClaimed = payments.commitAccountClaimed;
   const refreshOwnConfig = payments.refreshOwnConfig;
+  const setPaykitCreatorHeld = payments.setPaykitCreatorHeld;
   const { status: usdtCapability, recheck: recheckUsdtCapability } = useUsdtPaymentsCapability();
   // An unreadable `/health` keeps the card, in its "can't be checked right now"
   // state, instead of hiding USDT from a seller who may have it.
@@ -250,11 +251,11 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const [paykitSetupStatus, setPaykitSetupStatus] = useState<PaykitSetupStatus>('idle');
   const [paykitSetupMode, setPaykitSetupMode] = useState<PaykitSetupMode>('setup');
   /**
-   * Paykit's own answer on whether it holds a creator: `true` after it refused a first setup as held, `false` after a
-   * recheck found it gone. Kept across attempts until the page reloads, and it outranks the service's reconnect
-   * history, which only records that Paykit held the seller once.
+   * Paykit's own answer on whether it holds a creator. It outranks the service's reconnect history, which only records
+   * that Paykit held the seller once; a later read that reports the wallet connected outranks it in turn (the hook
+   * drops it then).
    */
-  const [paykitCreatorHeld, setPaykitCreatorHeld] = useState<{ creator: string; held: boolean } | null>(null);
+  const paykitCreatorHeld = payments.paykitCreatorHeld;
   const [paykitSetupProblemState, setPaykitSetupProblem] = useState<{
     problem: PaykitSetupProblem;
     pubky: string | null;
@@ -301,17 +302,15 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   }
 
   /**
-   * A reconnect (Bitcoin or USDT) of a creator Paykit said it held, timed out with no callback: Paykit may have lost
-   * the creator since and refused the page (400). Asks again and returns `true` when it did; only a definite no leaves
-   * the reconnect for a fresh setup, and a check that cannot answer keeps the reconnect.
+   * A reconnect (Bitcoin or USDT) of a creator Paykit held by the latest news (it said so, or a read since reported
+   * the wallet connected) timed out with no callback: Paykit may have lost the creator since and refused the page
+   * (400). Asks again and returns `true` when it did; only a definite no leaves the reconnect for a fresh setup, and a
+   * check that cannot answer keeps the reconnect.
    */
   function recheckHeldCreatorOnTimeout(state: string): boolean {
-    if (
-      getPaykitServerApi() !== 'upstream' ||
-      !currentUserPubky ||
-      paykitCreatorHeld?.creator !== currentUserPubky ||
-      !paykitCreatorHeld.held
-    ) {
+    const lookup = paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
+    const heldByLatestNews = lookup ?? payments.accountClaimed === true;
+    if (getPaykitServerApi() !== 'upstream' || !currentUserPubky || !heldByLatestNews) {
       return false;
     }
     const creator = currentUserPubky;
@@ -342,10 +341,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
     void refreshPaymentConfig().then((claimed) => {
       if (paykitSetupGenerationRef.current !== state) return;
       if (claimed === true) {
+        // Paykit holds the creator now; committing the claim drops an earlier lookup with it.
         commitAccountClaimed(true);
         setPaykitSetupProblem(null);
-        // Paykit holds the creator now, so an earlier `held: false` no longer outranks the service's reconnect action.
-        setPaykitCreatorHeld(null);
         closePaykitSetup();
         toast({
           title: paykitSetupMode === 'bitcoin-reconnect' ? ui('bitkitReconnected') : ui('bitkitSetupConnected'),
@@ -526,21 +524,22 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
 
   const paypalStatus = derivePaypalStatus(payments.config);
   const upstreamPaykit = getPaykitServerApi() === 'upstream';
-  // What Paykit itself said about this seller since the page loaded: `true` held, `false` gone, `undefined` not asked.
+  // What Paykit itself said about this seller since the page loaded and since the last read that reported the wallet
+  // connected: `true` held, `false` gone, `undefined` not asked, or outranked by that read.
   const paykitHeldPerPaykit =
     currentUserPubky !== null && paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
-  // `usdt_setup_action: reconnect` is the same history as Bitcoin's: Paykit saying it no longer holds the creator
-  // outranks it, since `/setup/reconnect?asset=USDT` answers 400 for it. The fresh setup adds the USDT address too.
-  // A wallet the service reads as connected is held again (set up since, here or elsewhere), and `/setup` would be
-  // refused, so the remembered answer no longer applies.
+  // The USDT action is the service's history, like Bitcoin's, and the latest creator answer outranks it either way:
+  // Paykit saying it no longer holds the creator turns `reconnect` into a fresh setup (`/setup/reconnect?asset=USDT`
+  // answers 400 for it; the fresh setup adds the USDT address too), and Paykit saying it holds the creator turns
+  // `setup` into the USDT reconnect (`/setup` answers 422 for it). A later read reporting the wallet connected drops
+  // the answer, so a stale `false` cannot send a held seller back to `/setup`.
   const serviceUsdtReadiness = deriveUsdtSellerReadiness(serverConfig ?? {});
   const usdtReadiness =
-    serviceUsdtReadiness === 'reconnect' &&
-    upstreamPaykit &&
-    paykitHeldPerPaykit === false &&
-    payments.accountClaimed !== true
+    upstreamPaykit && serviceUsdtReadiness === 'reconnect' && paykitHeldPerPaykit === false
       ? 'setup'
-      : serviceUsdtReadiness;
+      : upstreamPaykit && serviceUsdtReadiness === 'setup' && paykitHeldPerPaykit === true
+        ? 'reconnect'
+        : serviceUsdtReadiness;
   const paykitSetupProblem =
     paykitSetupProblemState && paykitSetupProblemState.pubky === currentUserPubky
       ? paykitSetupProblemState.problem
