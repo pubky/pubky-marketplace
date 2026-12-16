@@ -4,7 +4,6 @@ import { asOpaque } from '@/test-utils/type-assertions';
 import { installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 import {
   forgetOwnedGrant,
-  hasAnyOwnedGrantMarker,
   pendingOwnedGrants,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
@@ -350,29 +349,24 @@ describe('scanPendingOwnedGrants malformed-marker isolation', () => {
       getItemSpy.mockRestore();
     }
   });
-});
 
-describe('hasAnyOwnedGrantMarker', () => {
-  it('detects valid and malformed markers of the requested kind only', () => {
-    rememberOwnedGrant('key', 'k1');
-    rememberOwnedGrant('record', 'r1');
-    expect(hasAnyOwnedGrantMarker('retirement')).toBe(false);
-    expect(hasAnyOwnedGrantMarker('key')).toBe(true);
-    expect(hasAnyOwnedGrantMarker('record')).toBe(true);
+  it('treats an empty-ID retirement prefix as unclassifiable and sets blockRecordDeletions', () => {
+    const emptyIdRetirementKey = 'shop-owned-grant-v1:retirement:';
+    localStorage.setItem(emptyIdRetirementKey, '{corrupt');
+    rememberOwnedGrant('record', 'user:rec');
 
-    localStorage.setItem('shop-owned-grant-v1:retirement:user:corrupt', '{not json');
-    expect(hasAnyOwnedGrantMarker('retirement')).toBe(true);
-  });
-
-  it('fails closed when localStorage enumeration throws', () => {
-    const keySpy = vi.spyOn(Storage.prototype, 'key').mockImplementationOnce(() => {
-      throw new Error('storage blocked');
-    });
-    rememberOwnedGrant('key', 'k1');
-    try {
-      expect(hasAnyOwnedGrantMarker('retirement')).toBe(true);
-    } finally {
-      keySpy.mockRestore();
-    }
+    const { entries, malformed, retiringIds, blockRecordDeletions } = scanPendingOwnedGrants();
+    expect(entries).toEqual([{ version: 1, kind: 'record', id: 'user:rec', expiresAt: 0 }]);
+    expect(retiringIds.size).toBe(0);
+    expect(blockRecordDeletions).toBe(true);
+    expect(malformed).toEqual([
+      expect.objectContaining({
+        name: emptyIdRetirementKey,
+        kind: null,
+        id: null,
+        error: expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }),
+      }),
+    ]);
+    expect(localStorage.getItem(emptyIdRetirementKey)).toBe('{corrupt');
   });
 });

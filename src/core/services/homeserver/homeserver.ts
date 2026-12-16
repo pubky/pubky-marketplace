@@ -80,11 +80,11 @@ import {
 import {
   assertOwnedGrantStorageAvailable,
   forgetOwnedGrant,
-  hasAnyOwnedGrantMarker,
   hasOwnedGrantMarker,
   holdOwnedGrant,
   type OwnedGrantFlow,
   type OwnedGrantKey,
+  type PendingOwnedGrantScan,
   releaseOwnedGrantLease,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
@@ -888,6 +888,28 @@ export class HomeserverService {
     }
     const scan = scanPendingOwnedGrants();
     const unresolvedRetirements = new Set(scan.retiringIds);
+    let rescanMalformedError: AppError | undefined;
+    const hasProtectedUncommittedRecord = (): boolean => {
+      for (const id of protectedRecordIds) {
+        try {
+          if (hasOwnedGrantMarker('record', id)) return true;
+        } catch (error) {
+          failure ??= error;
+          return true;
+        }
+      }
+      return false;
+    };
+    const rescanUnderLock = (): PendingOwnedGrantScan | null => {
+      try {
+        const rescan = scanPendingOwnedGrants();
+        if (rescan.malformed.length > 0) rescanMalformedError ??= rescan.malformed[0].error;
+        return rescan;
+      } catch (error) {
+        failure ??= error;
+        return null;
+      }
+    };
     // Run valid retirements first while every delegated proof key is still intact.
     for (const entry of scan.entries) {
       if (entry.kind !== 'retirement' || protectedRecordIds.includes(entry.id)) continue;
@@ -912,19 +934,28 @@ export class HomeserverService {
       }
       await attempt(() =>
         withAbandonedOwnedGrant(entry, async () => {
-          if (hasOwnedGrantMarker('retirement', entry.id)) return;
+          const rescan = rescanUnderLock();
+          if (!rescan || rescan.blockRecordDeletions || rescan.retiringIds.has(entry.id)) return;
           await this.removeGrantSession(entry.id);
           forgetOwnedGrant('record', entry.id);
         }),
       );
     }
-    // Remove abandoned delegated keys only once every retirement has resolved.
-    if (!scan.blockRecordDeletions && unresolvedRetirements.size === 0) {
+    // Remove abandoned delegated keys only once every retirement has resolved and no protected record is uncommitted.
+    if (!scan.blockRecordDeletions && unresolvedRetirements.size === 0 && !hasProtectedUncommittedRecord()) {
       for (const entry of scan.entries) {
         if (entry.kind !== 'key') continue;
         await attempt(() =>
           withAbandonedOwnedGrant(entry, async () => {
-            if (hasAnyOwnedGrantMarker('retirement')) return;
+            const rescan = rescanUnderLock();
+            if (
+              !rescan ||
+              rescan.blockRecordDeletions ||
+              rescan.retiringIds.size > 0 ||
+              hasProtectedUncommittedRecord()
+            ) {
+              return;
+            }
             await removeOwnedDelegatedKey(entry.id);
             forgetOwnedGrant('key', entry.id);
           }),
@@ -932,6 +963,7 @@ export class HomeserverService {
       }
     }
     if (scan.malformed.length > 0) failure ??= scan.malformed[0].error;
+    if (rescanMalformedError) failure ??= rescanMalformedError;
     if (failure) throw failure;
   }
 

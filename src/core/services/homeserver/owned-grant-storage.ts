@@ -118,20 +118,6 @@ export function hasOwnedGrantMarker(kind: OwnedGrantKind, id: string): boolean {
   return localStorage.getItem(key(kind, id)) !== null;
 }
 
-/** True when any marker of `kind` is present (fails closed if storage throws). */
-export function hasAnyOwnedGrantMarker(kind: OwnedGrantKind): boolean {
-  const kindPrefix = `${PREFIX}${kind}:`;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const name = localStorage.key(i);
-      if (name?.startsWith(kindPrefix)) return true;
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 type MarkerKeyInfo = { kind: Obligation['kind']; id: string };
 
 function parseOwnedGrantKeyName(name: string): MarkerKeyInfo | null {
