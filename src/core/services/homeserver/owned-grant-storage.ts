@@ -8,10 +8,11 @@ import { ErrorService } from '@/libs/error/error.types';
 // Public identifiers only. Each entry has its own key so concurrent tabs cannot
 // overwrite another tab's cleanup obligations with a read/modify/write race.
 const PREFIX = 'shop-owned-grant-v1:';
-type Obligation = { version: 1; kind: 'key' | 'record' | 'retirement'; id: string; expiresAt: number };
+export type OwnedGrantKind = 'key' | 'record' | 'retirement';
+type Obligation = { version: 1; kind: OwnedGrantKind; id: string; expiresAt: number };
 const active = new Set<string>();
 const releases = new Map<string, () => void>();
-const key = (kind: Obligation['kind'], id: string) => `${PREFIX}${kind}:${id}`;
+const key = (kind: OwnedGrantKind, id: string) => `${PREFIX}${kind}:${id}`;
 
 function storageFailure(cause?: unknown) {
   return Err.database(DatabaseErrorCode.INIT_FAILED, BROWSER_STORAGE_BLOCKED_MESSAGE, {
@@ -113,8 +114,22 @@ export function retireOwnedGrant(kind: Obligation['kind'], id: string): void {
   }
 }
 
-export function hasOwnedGrantMarker(kind: Obligation['kind'], id: string): boolean {
+export function hasOwnedGrantMarker(kind: OwnedGrantKind, id: string): boolean {
   return localStorage.getItem(key(kind, id)) !== null;
+}
+
+/** True when any marker of `kind` is present (fails closed if storage throws). */
+export function hasAnyOwnedGrantMarker(kind: OwnedGrantKind): boolean {
+  const kindPrefix = `${PREFIX}${kind}:`;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(kindPrefix)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 type MarkerKeyInfo = { kind: Obligation['kind']; id: string };

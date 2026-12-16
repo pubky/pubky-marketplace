@@ -80,6 +80,7 @@ import {
 import {
   assertOwnedGrantStorageAvailable,
   forgetOwnedGrant,
+  hasAnyOwnedGrantMarker,
   hasOwnedGrantMarker,
   holdOwnedGrant,
   type OwnedGrantFlow,
@@ -867,11 +868,13 @@ export class HomeserverService {
     // Each obligation is independent: a temporary failure must not starve
     // unrelated cleanup, nor erase the failed obligation or its proof key.
     let failure: unknown;
-    const attempt = async (clean: () => Promise<void>) => {
+    const attempt = async (clean: () => Promise<void>): Promise<boolean> => {
       try {
         await clean();
+        return true;
       } catch (error) {
         failure ??= error;
+        return false;
       }
     };
     for (const id of new Set(recordIds)) {
@@ -883,25 +886,52 @@ export class HomeserverService {
         forgetOwnedGrant('retirement', id);
       });
     }
-    const { entries: pending, malformed, retiringIds, blockRecordDeletions } = scanPendingOwnedGrants();
-    for (const entry of pending) {
-      if (entry.kind === 'record' && (blockRecordDeletions || retiringIds.has(entry.id))) continue;
-      if (entry.kind !== 'key' && protectedRecordIds.includes(entry.id)) continue;
+    const scan = scanPendingOwnedGrants();
+    const unresolvedRetirements = new Set(scan.retiringIds);
+    // Run valid retirements first while every delegated proof key is still intact.
+    for (const entry of scan.entries) {
+      if (entry.kind !== 'retirement' || protectedRecordIds.includes(entry.id)) continue;
+      const succeeded = await attempt(() =>
+        withAbandonedOwnedGrant(entry, async () => {
+          await this.retireGrantSession(entry.id);
+        }),
+      );
+      if (succeeded) {
+        try {
+          if (!hasOwnedGrantMarker('retirement', entry.id)) unresolvedRetirements.delete(entry.id);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
+    }
+    // Remove abandoned record markers only when no retirement or unclassifiable marker blocks them.
+    for (const entry of scan.entries) {
+      if (entry.kind !== 'record') continue;
+      if (scan.blockRecordDeletions || scan.retiringIds.has(entry.id) || protectedRecordIds.includes(entry.id)) {
+        continue;
+      }
       await attempt(() =>
         withAbandonedOwnedGrant(entry, async () => {
-          if (entry.kind === 'retirement') await this.retireGrantSession(entry.id);
-          else if (entry.kind === 'record') {
-            if (hasOwnedGrantMarker('retirement', entry.id)) return;
-            await this.removeGrantSession(entry.id);
-            forgetOwnedGrant('record', entry.id);
-          } else {
-            await removeOwnedDelegatedKey(entry.id);
-            forgetOwnedGrant('key', entry.id);
-          }
+          if (hasOwnedGrantMarker('retirement', entry.id)) return;
+          await this.removeGrantSession(entry.id);
+          forgetOwnedGrant('record', entry.id);
         }),
       );
     }
-    if (malformed.length > 0) failure ??= malformed[0].error;
+    // Remove abandoned delegated keys only once every retirement has resolved.
+    if (!scan.blockRecordDeletions && unresolvedRetirements.size === 0) {
+      for (const entry of scan.entries) {
+        if (entry.kind !== 'key') continue;
+        await attempt(() =>
+          withAbandonedOwnedGrant(entry, async () => {
+            if (hasAnyOwnedGrantMarker('retirement')) return;
+            await removeOwnedDelegatedKey(entry.id);
+            forgetOwnedGrant('key', entry.id);
+          }),
+        );
+      }
+    }
+    if (scan.malformed.length > 0) failure ??= scan.malformed[0].error;
     if (failure) throw failure;
   }
 
