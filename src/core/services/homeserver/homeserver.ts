@@ -47,7 +47,7 @@ import type {
   THomeserverSignUpParams,
 } from '@/services/homeserver/homeserver.types';
 import { useAuthStore } from '@/stores/auth/auth.store';
-import { extractStatusCode, grantKeyRemovalFailed, handleError } from './error.utils';
+import { extractStatusCode, grantKeyRemovalFailed, handleError, isPubkyErrorLike } from './error.utils';
 import type {
   TGetBlobParams,
   THomeserverFetchParams,
@@ -122,6 +122,17 @@ type HomeserverSdkUserEvent = THomeserverUserEvent & {
 type GrantSessionWithCustomPop = {
   createCustomPop?: (data: unknown) => Promise<{ grant: string; pop: string }>;
 };
+
+/**
+ * SDK 0.20 custom proofs require a root-signed grant and reject child grants
+ * with `AuthenticationError` (`data.reason === 'InvalidGrant'`).
+ */
+function isUnsupportedChildGrantCustomPop(error: unknown): boolean {
+  if (!isPubkyErrorLike(error) || error.name !== 'AuthenticationError') return false;
+  const reason =
+    typeof error.data === 'object' && error.data !== null ? (error.data as { reason?: unknown }).reason : undefined;
+  return reason === 'InvalidGrant' && error.message.includes('child grants');
+}
 
 export class HomeserverService {
   private constructor() {}
@@ -1317,8 +1328,8 @@ export class HomeserverService {
   /**
    * Credentials for an external service that verifies grant proofs offline
    * (the inbox): the session's grant plus a custom proof over `data`.
-   * `null` for cookie sessions and SDKs without custom proofs, which the
-   * caller reports as "needs a grant sign-in".
+   * `null` for cookie sessions, child grants (unsupported by SDK 0.20 custom
+   * proofs), and SDKs without custom proofs.
    */
   static async createInboxCredentials(data: unknown): Promise<THomeserverInboxCredentials | null> {
     const session = useAuthStore.getState().selectSession();
@@ -1327,6 +1338,7 @@ export class HomeserverService {
     try {
       return await grant.createCustomPop(data);
     } catch (error) {
+      if (isUnsupportedChildGrantCustomPop(error)) return null;
       return handleError({ error, additionalContext: { operation: 'createInboxCredentials' } });
     }
   }

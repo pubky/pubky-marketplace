@@ -133,28 +133,33 @@ export function pendingOwnedGrants(): Obligation[] {
 }
 
 /**
- * SDK 0.16 has no public per-flow key removal API. This compatibility adapter
+ * SDK 0.20 has no public per-flow key removal API. This compatibility adapter
  * deletes ONLY a key ID obtained from this Shop flow's saveDelegated(). It
- * never enumerates key records, credentials, or App sessions. Unknown database
+ * never enumerates key records, credentials, or App sessions. Accepts the
+ * pinned SDK 0.20 v2 schema (storedSessions, delegatedGrantKeys, redirectFlows)
+ * and pre-upgrade v1 (storedSessions, delegatedGrantKeys); unknown database
  * versions/schemas fail closed and keep the public cleanup marker.
  */
 export async function removeOwnedDelegatedKey(id: string): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('pubky-auth', 1);
+    const request = indexedDB.open('pubky-auth');
     request.onupgradeneeded = () => {
       request.transaction?.abort();
     };
     request.onblocked = () => reject(storageFailure());
     request.onerror = () => reject(storageFailure(request.error));
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const opened = request.result;
+      opened.onversionchange = () => opened.close();
+      resolve(opened);
+    };
   });
   try {
-    if (
-      db.version !== 1 ||
-      !db.objectStoreNames.contains('delegatedGrantKeys') ||
-      !db.objectStoreNames.contains('storedSessions')
-    )
-      throw storageFailure();
+    const knownSchema =
+      db.objectStoreNames.contains('delegatedGrantKeys') &&
+      db.objectStoreNames.contains('storedSessions') &&
+      (db.version === 1 || (db.version === 2 && db.objectStoreNames.contains('redirectFlows')));
+    if (!knownSchema) throw storageFailure();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction('delegatedGrantKeys', 'readwrite');
       const store = tx.objectStore('delegatedGrantKeys');
@@ -212,7 +217,7 @@ function assertLocalSecretFlowState(saved: string): void {
   const state: unknown = JSON.parse(saved);
   if (!state || typeof state !== 'object') throw storageFailure();
   const value = state as { key_id?: unknown; client_key_secret?: unknown; authorization_url?: unknown };
-  // Pinned SDK 0.16 local pending-flow schema.
+  // Pinned SDK 0.20 local pending-flow schema.
   if (
     value.key_id !== undefined ||
     typeof value.authorization_url !== 'string' ||
@@ -227,7 +232,7 @@ export function delegatedKeyId(saved: string): string {
   const state: unknown = JSON.parse(saved);
   if (!state || typeof state !== 'object') throw storageFailure();
   const value = state as { key_id?: unknown; client_pk?: unknown; authorization_url?: unknown };
-  // Pinned SDK 0.16 pending-flow schema (not the stored credential schema).
+  // Pinned SDK 0.20 pending-flow schema (not the stored credential schema).
   if (
     typeof value.key_id !== 'string' ||
     !value.key_id ||

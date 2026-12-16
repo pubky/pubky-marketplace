@@ -78,7 +78,7 @@ const expectBare = (url: URL) => {
   expect(url.searchParams.has('af')).toBe(false);
 };
 
-describe('SDK 0.16 scoped encryption keys in the grant sign-in link', () => {
+describe('SDK 0.20 scoped encryption keys in the grant sign-in link', () => {
   it('requests a bare grant by default, for every signer', async () => {
     expectBare(await grantUrl());
     expectBare(await grantUrl({ signer: 'passport' }));
