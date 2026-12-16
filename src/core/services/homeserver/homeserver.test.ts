@@ -789,6 +789,145 @@ describe('HomeserverService', () => {
           await deleteAuthDb();
         }
       });
+
+      it('does not delete a record whose same-ID retirement marker is malformed while still cleaning unrelated obligations', async () => {
+        const { rememberOwnedGrant } = await import('@/services/homeserver/owned-grant-storage');
+        const deleteAuthDb = () =>
+          new Promise<void>((resolve) => {
+            const req = indexedDB.deleteDatabase('pubky-auth');
+            req.onsuccess = req.onerror = () => resolve();
+          });
+        await deleteAuthDb();
+        try {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth', 2);
+            req.onupgradeneeded = () => {
+              req.result.createObjectStore('storedSessions', { keyPath: 'id' });
+              req.result.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+              req.result.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('delegatedGrantKeys', 'readwrite');
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'unrelated-key' });
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'app-key' });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+
+          const malformedRetirement = 'shop-owned-grant-v1:retirement:user:retiring';
+          localStorage.setItem(malformedRetirement, '{corrupt retirement');
+          rememberOwnedGrant('record', 'user:retiring');
+          rememberOwnedGrant('record', 'user:unrelated-record');
+          rememberOwnedGrant('key', 'unrelated-key');
+
+          mockState.grantStoreList.mockResolvedValue([]);
+          mockState.grantStoreRemove.mockResolvedValue(undefined);
+
+          await expect(HomeserverService.clearGrantSessions()).rejects.toMatchObject({
+            code: DatabaseErrorCode.INIT_FAILED,
+          });
+
+          // Same-ID record and its malformed retirement marker must remain untouched so remote revocation stays recoverable.
+          expect(mockState.grantStoreRemove).not.toHaveBeenCalledWith('user:retiring');
+          expect(localStorage.getItem('shop-owned-grant-v1:record:user:retiring')).not.toBeNull();
+          expect(localStorage.getItem(malformedRetirement)).toBe('{corrupt retirement');
+
+          // Unrelated obligations still cleaned up.
+          expect(mockState.grantStoreRemove).toHaveBeenCalledWith('user:unrelated-record');
+          expect(localStorage.getItem('shop-owned-grant-v1:record:user:unrelated-record')).toBeNull();
+          expect(localStorage.getItem('shop-owned-grant-v1:key:unrelated-key')).toBeNull();
+
+          const after = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          try {
+            const remainingKeys = await new Promise<string[]>((resolve, reject) => {
+              const req = after.transaction('delegatedGrantKeys').objectStore('delegatedGrantKeys').getAllKeys();
+              req.onsuccess = () => resolve(req.result as string[]);
+              req.onerror = () => reject(req.error);
+            });
+            expect(remainingKeys).toEqual(['app-key']);
+          } finally {
+            after.close();
+          }
+        } finally {
+          localStorage.clear();
+          await deleteAuthDb();
+        }
+      });
+
+      it('fails closed on record deletions when an unclassifiable malformed shop-owned-grant-v1 key is present', async () => {
+        const { rememberOwnedGrant } = await import('@/services/homeserver/owned-grant-storage');
+        const deleteAuthDb = () =>
+          new Promise<void>((resolve) => {
+            const req = indexedDB.deleteDatabase('pubky-auth');
+            req.onsuccess = req.onerror = () => resolve();
+          });
+        await deleteAuthDb();
+        try {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth', 2);
+            req.onupgradeneeded = () => {
+              req.result.createObjectStore('storedSessions', { keyPath: 'id' });
+              req.result.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+              req.result.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('delegatedGrantKeys', 'readwrite');
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'unrelated-key' });
+            tx.objectStore('delegatedGrantKeys').put({ keyId: 'app-key' });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+
+          const unknownMarker = 'shop-owned-grant-v1:corrupt-unknown';
+          localStorage.setItem(unknownMarker, '{corrupt');
+          rememberOwnedGrant('record', 'user:preserved');
+          rememberOwnedGrant('key', 'unrelated-key');
+
+          mockState.grantStoreList.mockResolvedValue([]);
+          mockState.grantStoreRemove.mockResolvedValue(undefined);
+
+          await expect(HomeserverService.clearGrantSessions()).rejects.toMatchObject({
+            code: DatabaseErrorCode.INIT_FAILED,
+          });
+
+          // Record deletion is blocked fail-closed; pending key cleanup still runs.
+          expect(mockState.grantStoreRemove).not.toHaveBeenCalled();
+          expect(localStorage.getItem('shop-owned-grant-v1:record:user:preserved')).not.toBeNull();
+          expect(localStorage.getItem(unknownMarker)).toBe('{corrupt');
+          expect(localStorage.getItem('shop-owned-grant-v1:key:unrelated-key')).toBeNull();
+
+          const after = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('pubky-auth');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          try {
+            const remainingKeys = await new Promise<string[]>((resolve, reject) => {
+              const req = after.transaction('delegatedGrantKeys').objectStore('delegatedGrantKeys').getAllKeys();
+              req.onsuccess = () => resolve(req.result as string[]);
+              req.onerror = () => reject(req.error);
+            });
+            expect(remainingKeys).toEqual(['app-key']);
+          } finally {
+            after.close();
+          }
+        } finally {
+          localStorage.clear();
+          await deleteAuthDb();
+        }
+      });
     });
     it('rejects legacy cookie restoration and redemption without fetching', async () => {
       await expect(HomeserverService.restoreSession({ sessionExport: 'legacy' })).rejects.toMatchObject({

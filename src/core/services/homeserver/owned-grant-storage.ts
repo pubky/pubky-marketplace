@@ -113,10 +113,27 @@ export function retireOwnedGrant(kind: Obligation['kind'], id: string): void {
   }
 }
 
-function parseOwnedGrantMarker(name: string, raw: string | null): Obligation {
+export function hasOwnedGrantMarker(kind: Obligation['kind'], id: string): boolean {
+  return localStorage.getItem(key(kind, id)) !== null;
+}
+
+type MarkerKeyInfo = { kind: Obligation['kind']; id: string };
+
+function parseOwnedGrantKeyName(name: string): MarkerKeyInfo | null {
+  if (!name.startsWith(PREFIX)) return null;
+  const rest = name.slice(PREFIX.length);
+  const colon = rest.indexOf(':');
+  if (colon <= 0) return null;
+  const kind = rest.slice(0, colon);
+  const id = rest.slice(colon + 1);
+  if ((kind !== 'key' && kind !== 'record' && kind !== 'retirement') || !id) return null;
+  return { kind, id };
+}
+
+function parseOwnedGrantMarker(name: string, raw: string): Obligation {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw ?? 'null');
+    parsed = JSON.parse(raw);
   } catch (error) {
     throw storageFailure(error);
   }
@@ -135,47 +152,94 @@ function parseOwnedGrantMarker(name: string, raw: string | null): Obligation {
   ) {
     throw storageFailure();
   }
-  return { version: 1, kind: entry.kind, id: entry.id, expiresAt: entry.expiresAt };
+  const canonical: Obligation = { version: 1, kind: entry.kind, id: entry.id, expiresAt: entry.expiresAt };
+  if (raw !== JSON.stringify(canonical)) throw storageFailure();
+  return canonical;
 }
+
+export type MalformedOwnedGrantMarker = {
+  name: string | null;
+  kind: Obligation['kind'] | null;
+  id: string | null;
+  error: AppError;
+};
 
 export type PendingOwnedGrantScan = {
   entries: Obligation[];
-  malformed: AppError[];
+  malformed: MalformedOwnedGrantMarker[];
+  /** Grant record IDs with any present retirement marker (valid or malformed). */
+  retiringIds: Set<string>;
+  /** True when an unclassifiable marker or storage read error makes record deletion unsafe. */
+  blockRecordDeletions: boolean;
 };
 
 /**
  * Scans all pending Shop cleanup markers independently so one malformed entry
- * cannot starve valid obligations. Malformed entries are left in place and
- * reported so callers know cleanup was incomplete.
+ * cannot starve unrelated obligations. Malformed entries are left in place and
+ * reported with their parsed key identity so retirement precedence fails closed.
  */
 export function scanPendingOwnedGrants(): PendingOwnedGrantScan {
   const entries: Obligation[] = [];
-  const malformed: AppError[] = [];
+  const malformed: MalformedOwnedGrantMarker[] = [];
+  const retiringIds = new Set<string>();
+  let blockRecordDeletions = false;
   const names: string[] = [];
+  const recordMalformed = (name: string, error: unknown) => {
+    const keyInfo = parseOwnedGrantKeyName(name);
+    if (keyInfo?.kind === 'retirement') retiringIds.add(keyInfo.id);
+    else if (!keyInfo) blockRecordDeletions = true;
+    malformed.push({
+      name,
+      kind: keyInfo?.kind ?? null,
+      id: keyInfo?.id ?? null,
+      error: error instanceof AppError ? error : storageFailure(error),
+    });
+  };
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const name = localStorage.key(i);
-      if (name?.startsWith(PREFIX) && !active.has(name)) names.push(name);
+      if (!name?.startsWith(PREFIX)) continue;
+      if (active.has(name)) {
+        const keyInfo = parseOwnedGrantKeyName(name);
+        if (keyInfo?.kind === 'retirement') retiringIds.add(keyInfo.id);
+        continue;
+      }
+      names.push(name);
     }
   } catch (error) {
-    malformed.push(error instanceof AppError ? error : storageFailure(error));
-    return { entries, malformed };
+    malformed.push({
+      name: null,
+      kind: null,
+      id: null,
+      error: error instanceof AppError ? error : storageFailure(error),
+    });
+    return { entries, malformed, retiringIds, blockRecordDeletions: true };
   }
   const now = Date.now();
   for (const name of names) {
+    let raw: string | null;
     try {
-      const entry = parseOwnedGrantMarker(name, localStorage.getItem(name));
+      raw = localStorage.getItem(name);
+    } catch (error) {
+      recordMalformed(name, error);
+      continue;
+    }
+    // Another tab removed this marker between key enumeration and read.
+    if (raw === null) continue;
+    try {
+      const entry = parseOwnedGrantMarker(name, raw);
+      if (entry.kind === 'retirement') retiringIds.add(entry.id);
       if (entry.expiresAt <= now) entries.push(entry);
     } catch (error) {
-      malformed.push(error instanceof AppError ? error : storageFailure(error));
+      recordMalformed(name, error);
     }
   }
-  return { entries, malformed };
+  return { entries, malformed, retiringIds, blockRecordDeletions };
 }
 
 export function pendingOwnedGrants(): Obligation[] {
   const { entries, malformed } = scanPendingOwnedGrants();
-  if (malformed.length > 0) throw malformed[0];
+  if (malformed.length > 0) throw malformed[0].error;
   return entries;
 }
 

@@ -249,18 +249,22 @@ describe('removeOwnedDelegatedKey schema compatibility', () => {
 });
 
 describe('scanPendingOwnedGrants malformed-marker isolation', () => {
-  it('returns valid obligations while preserving malformed markers and reporting errors', () => {
+  it('returns valid obligations while preserving malformed markers, their identities, and retirement blocks', () => {
     const badJsonKey = 'shop-owned-grant-v1:key:bad-json';
     const badShapeKey = 'shop-owned-grant-v1:record:bad-shape';
     const wrongNameKey = 'shop-owned-grant-v1:key:wrong-name';
+    const badRetirementKey = 'shop-owned-grant-v1:retirement:user:retiring';
+    const nonCanonicalKey = 'shop-owned-grant-v1:key:non-canonical';
     localStorage.setItem(badJsonKey, '{not valid json');
     localStorage.setItem(badShapeKey, JSON.stringify({ version: 2, kind: 'record', id: 'bad-shape', expiresAt: 0 }));
     localStorage.setItem(wrongNameKey, JSON.stringify({ version: 1, kind: 'key', id: 'other-id', expiresAt: 0 }));
+    localStorage.setItem(badRetirementKey, '{corrupt retirement');
+    localStorage.setItem(nonCanonicalKey, '{"id":"non-canonical","kind":"key","version":1,"expiresAt":0}');
     rememberOwnedGrant('key', 'valid-key');
     rememberOwnedGrant('record', 'valid-record');
     rememberOwnedGrant('retirement', 'valid-retirement');
 
-    const { entries, malformed } = scanPendingOwnedGrants();
+    const { entries, malformed, retiringIds, blockRecordDeletions } = scanPendingOwnedGrants();
     expect(entries).toEqual(
       expect.arrayContaining([
         { version: 1, kind: 'key', id: 'valid-key', expiresAt: 0 },
@@ -269,11 +273,33 @@ describe('scanPendingOwnedGrants malformed-marker isolation', () => {
       ]),
     );
     expect(entries).toHaveLength(3);
-    expect(malformed).toHaveLength(3);
-    for (const error of malformed) {
-      expect(error).toMatchObject({ code: DatabaseErrorCode.INIT_FAILED });
-    }
+    expect(malformed).toHaveLength(5);
+    expect(blockRecordDeletions).toBe(false);
+    expect(retiringIds).toEqual(new Set(['valid-retirement', 'user:retiring']));
+    expect(malformed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: badRetirementKey,
+          kind: 'retirement',
+          id: 'user:retiring',
+          error: expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }),
+        }),
+        expect.objectContaining({
+          name: badJsonKey,
+          kind: 'key',
+          id: 'bad-json',
+          error: expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }),
+        }),
+        expect.objectContaining({
+          name: nonCanonicalKey,
+          kind: 'key',
+          id: 'non-canonical',
+          error: expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }),
+        }),
+      ]),
+    );
     expect(localStorage.getItem(badJsonKey)).toBe('{not valid json');
+    expect(localStorage.getItem(badRetirementKey)).toBe('{corrupt retirement');
     expect(localStorage.getItem(badShapeKey)).toBe(
       JSON.stringify({ version: 2, kind: 'record', id: 'bad-shape', expiresAt: 0 }),
     );
@@ -281,5 +307,46 @@ describe('scanPendingOwnedGrants malformed-marker isolation', () => {
       JSON.stringify({ version: 1, kind: 'key', id: 'other-id', expiresAt: 0 }),
     );
     expect(() => pendingOwnedGrants()).toThrow(expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }));
+  });
+
+  it('sets blockRecordDeletions when a malformed marker cannot be classified by prefix', () => {
+    const unknownKey = 'shop-owned-grant-v1:unknown-prefix';
+    localStorage.setItem(unknownKey, '{corrupt');
+    rememberOwnedGrant('record', 'user:rec');
+
+    const { entries, malformed, blockRecordDeletions } = scanPendingOwnedGrants();
+    expect(entries).toEqual([{ version: 1, kind: 'record', id: 'user:rec', expiresAt: 0 }]);
+    expect(blockRecordDeletions).toBe(true);
+    expect(malformed).toEqual([
+      expect.objectContaining({
+        name: unknownKey,
+        kind: null,
+        id: null,
+        error: expect.objectContaining({ code: DatabaseErrorCode.INIT_FAILED }),
+      }),
+    ]);
+    expect(localStorage.getItem(unknownKey)).toBe('{corrupt');
+  });
+
+  it('ignores a marker removed concurrently between key enumeration and getItem', () => {
+    rememberOwnedGrant('key', 'raced-key');
+    rememberOwnedGrant('key', 'surviving-key');
+    const racedName = 'shop-owned-grant-v1:key:raced-key';
+    const originalGetItem = Storage.prototype.getItem;
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
+      this: Storage,
+      keyName: string,
+    ) {
+      if (keyName === racedName) return null;
+      return originalGetItem.call(this, keyName);
+    });
+    try {
+      const { entries, malformed, blockRecordDeletions } = scanPendingOwnedGrants();
+      expect(entries).toEqual([{ version: 1, kind: 'key', id: 'surviving-key', expiresAt: 0 }]);
+      expect(malformed).toEqual([]);
+      expect(blockRecordDeletions).toBe(false);
+    } finally {
+      getItemSpy.mockRestore();
+    }
   });
 });

@@ -80,6 +80,7 @@ import {
 import {
   assertOwnedGrantStorageAvailable,
   forgetOwnedGrant,
+  hasOwnedGrantMarker,
   holdOwnedGrant,
   type OwnedGrantFlow,
   type OwnedGrantKey,
@@ -882,15 +883,15 @@ export class HomeserverService {
         forgetOwnedGrant('retirement', id);
       });
     }
-    const { entries: pending, malformed } = scanPendingOwnedGrants();
-    const retiring = new Set(pending.filter((entry) => entry.kind === 'retirement').map((entry) => entry.id));
+    const { entries: pending, malformed, retiringIds, blockRecordDeletions } = scanPendingOwnedGrants();
     for (const entry of pending) {
-      if (entry.kind === 'record' && retiring.has(entry.id)) continue;
+      if (entry.kind === 'record' && (blockRecordDeletions || retiringIds.has(entry.id))) continue;
       if (entry.kind !== 'key' && protectedRecordIds.includes(entry.id)) continue;
       await attempt(() =>
         withAbandonedOwnedGrant(entry, async () => {
           if (entry.kind === 'retirement') await this.retireGrantSession(entry.id);
           else if (entry.kind === 'record') {
+            if (hasOwnedGrantMarker('retirement', entry.id)) return;
             await this.removeGrantSession(entry.id);
             forgetOwnedGrant('record', entry.id);
           } else {
@@ -900,7 +901,7 @@ export class HomeserverService {
         }),
       );
     }
-    if (malformed.length > 0) failure ??= malformed[0];
+    if (malformed.length > 0) failure ??= malformed[0].error;
     if (failure) throw failure;
   }
 
