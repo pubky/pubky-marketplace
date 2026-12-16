@@ -372,21 +372,25 @@ export class LocksGatewayService {
    */
   static async isPaykitCreatorHeld(creator: string): Promise<boolean> {
     const operation = 'LocksGatewayService.isPaykitCreatorHeld';
-    const url = `${withBasePath('/api/paykit-creator')}?${new URLSearchParams({ creator: `pubky${creator}` })}`;
+    // Errors carry the query-free route, so a failed lookup never logs the creator it asked about.
+    const endpoint = withBasePath('/api/paykit-creator');
+    const url = `${endpoint}?${new URLSearchParams({ creator: `pubky${creator}` })}`;
     const response = await safeFetch(
       url,
       { method: 'GET', credentials: 'omit', cache: 'no-store' },
       ErrorService.Paykit,
       operation,
+      endpoint,
     );
-    if (!response.ok) throw httpResponseToError(response, ErrorService.Paykit, operation, url);
+    if (!response.ok) throw httpResponseToError(response, ErrorService.Paykit, operation, endpoint);
     const body = z
       .object({ held: z.boolean() })
-      .safeParse(await parseResponseOrThrow<unknown>(response, ErrorService.Paykit, operation, url));
+      .safeParse(await parseResponseOrThrow<unknown>(response, ErrorService.Paykit, operation, endpoint));
     if (!body.success) {
-      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Paykit creator-held response is invalid', {
+      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Paykit creator-held response is invalid', {
         service: ErrorService.Paykit,
         operation,
+        context: { endpoint, statusCode: response.status },
       });
     }
     return body.data.held;
