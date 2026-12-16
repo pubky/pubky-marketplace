@@ -403,6 +403,7 @@ export class CommerceController {
     if (this.grantSessionFailures.has(session) && !options.retryAfterFailure) return null;
 
     const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
+    useCommerceStore.getState().setIsRestoringMarketplaceSession(true);
     const attempt = (async (): Promise<MarketplaceSessionInfo | null> => {
       try {
         const restored = this.restorePersistedMarketplaceSession(pubky);
@@ -438,7 +439,10 @@ export class CommerceController {
     try {
       return await attempt;
     } finally {
-      if (this.grantSessionMint?.promise === attempt) this.grantSessionMint = null;
+      if (this.grantSessionMint?.promise === attempt) {
+        this.grantSessionMint = null;
+        useCommerceStore.getState().setIsRestoringMarketplaceSession(false);
+      }
     }
   }
 

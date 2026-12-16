@@ -9,6 +9,7 @@ import {
   Flag,
   Hash,
   Heart,
+  Loader2,
   MapPin,
   Package,
   PlaneTakeoff,
@@ -93,6 +94,7 @@ import { MarketplacePaymentMethodBadges } from '@/molecules/MarketplacePaymentMe
 import { MarketplaceReviewFilterRating } from '@/molecules/MarketplaceReviewFilterRating/MarketplaceReviewFilterRating';
 import { MarketplaceSellerIdentity } from '@/molecules/MarketplaceSellerIdentity/MarketplaceSellerIdentity';
 import { MarketplaceSnippetRating } from '@/molecules/MarketplaceSnippetRating/MarketplaceSnippetRating';
+import { toast } from '@/molecules/Toaster/toast';
 import { ChatEntryButton } from '@/organisms/Chat/ChatEntryButton';
 import { DialogReportPost } from '@/organisms/DialogReportPost/DialogReportPost';
 import { MarketplaceAuctionPanel } from '@/organisms/Marketplace/MarketplaceAuctionPanel';
@@ -111,7 +113,9 @@ import { MarketplaceSessionConnectDialog } from '@/organisms/Marketplace/Marketp
 import { MarketplaceSimilarItems } from '@/organisms/Marketplace/MarketplaceSimilarItems';
 import { MarketplaceVariantPicker } from '@/organisms/Marketplace/MarketplaceVariantPicker';
 import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
+import { isAuthSessionPending } from '@/stores/auth/auth.selectors';
 import { useAuthStore } from '@/stores/auth/auth.store';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { MarketplaceListingDetailSkeleton } from './Marketplace.skeleton';
 
 export interface MarketplaceListingProps {
@@ -126,6 +130,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const displayLocale = useLocale();
   const shippingText = useTranslations('ShippingQuote');
   const ui = useTranslations('MarketplaceListing');
+  const cartText = useTranslations('useMarketplaceCart');
   const checkout = useTranslations('CheckoutFailures');
   const [fetchErrorKey, setFetchErrorKey] = useState<'removed' | 'loadFailed' | null>(null);
   // Local cache answers `null` instantly for a listing this device has never
@@ -142,6 +147,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const [nowMs, setNowMs] = useState(() => Date.now());
   const adapterMode = getCommerceAdapterMode();
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const isAuthPending = useAuthStore(isAuthSessionPending);
+  const isMarketplaceSessionRestoring = useCommerceStore((state) => state.isRestoringMarketplaceSession);
   const { requireAuth } = useRequireAuth();
   const isOwner = currentUserPubky === sellerPubky;
   const favorite = useCommerceFavorite(`${sellerPubky}:${listingId}`);
@@ -241,15 +248,15 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
 
   useEffect(() => {
     pendingPurchaseRef.current = null;
-  }, [sellerPubky, listingId]);
+  }, [sellerPubky, listingId, currentUserPubky]);
 
   useEffect(() => {
-    if (negotiation.needsSession) return;
+    if (negotiation.needsSession || negotiation.isLoading || negotiation.projection === null) return;
     setShowSessionRequired(false);
     const pendingPurchase = pendingPurchaseRef.current;
     pendingPurchaseRef.current = null;
     pendingPurchase?.();
-  }, [negotiation.needsSession]);
+  }, [negotiation.isLoading, negotiation.needsSession, negotiation.projection]);
 
   useEffect(() => {
     if (!auctionEndsAt) return;
@@ -292,7 +299,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   }
 
   const record = listing.record;
-  const selectedVariant = record.variants.find(({ id }) => id === selectedVariantId) ?? record.variants[0];
+  const defaultVariantId = firstAvailableVariantId(record.variants, soldOutVariants, madeToOrderVariants);
+  const selectedVariant =
+    record.variants.find(({ id }) => id === selectedVariantId) ??
+    (defaultVariantId ? record.variants.find(({ id }) => id === defaultVariantId) : undefined) ??
+    record.variants[0];
   const price = record.sale.format === 'fixed_price' ? record.sale.unitPrice : record.sale.startingPrice;
   const displayPrice =
     negotiation.projection?.auction?.currentPrice ?? commerceVariantUnitPrice(record, selectedVariant) ?? price;
@@ -332,11 +343,27 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const isPurchasable = record.state === 'active';
   const availabilityPending = isDurable && negotiation.isLoading;
   const availabilityNeedsSession = isDurable && negotiation.needsSession;
+  const sessionPending = isAuthPending || (isDurable && isMarketplaceSessionRestoring);
   // Without a session the projection is unreadable, so another buyer's hold
   // comes from the public availability read instead.
   const publicHold = availabilityNeedsSession && publicStock?.state === 'reserved';
   const availabilityReady =
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
+  const buyBusy = sessionPending || availabilityPending || region.commerce.checking;
+  const selectedVariantUnavailable =
+    !selectedVariant ||
+    !selectedVariant.enabled ||
+    isVariantSoldOut(selectedVariant, soldOutVariants, madeToOrderVariants);
+  const buyDisabled =
+    regionBlocked ||
+    buyBusy ||
+    isOwner ||
+    adapterMode === 'unavailable' ||
+    !isPurchasable ||
+    isSoldOut ||
+    selectedVariantUnavailable ||
+    (availabilityNeedsSession ? publicHold : !availabilityReady || projectionIsReserved);
+  const buyReady = !buyDisabled;
   const stateNotice =
     record.state === 'paused'
       ? ui('pausedNotice')
@@ -366,12 +393,34 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     pendingPurchase?.();
   };
   const addSelectedVariantToCart = () => {
-    if (!selectedVariant) return;
-    if (isOwner) return;
+    if (isOwner) {
+      toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
+      return;
+    }
+    if (!selectedVariant || !selectedVariant.enabled) {
+      toast({ variant: 'error', description: ui('noAvailableVariantToBuy') });
+      return;
+    }
+    if (isVariantSoldOut(selectedVariant, soldOutVariants, madeToOrderVariants)) {
+      toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
+      return;
+    }
     void cart.add(`${record.ownerPubky}:${record.listingId}`, selectedVariant.id, 1);
   };
   const beginPurchase = () => {
     requireAuth(() => {
+      if (isOwner) {
+        toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
+        return;
+      }
+      if (!selectedVariant || !selectedVariant.enabled) {
+        toast({ variant: 'error', description: ui('noAvailableVariantToBuy') });
+        return;
+      }
+      if (isVariantSoldOut(selectedVariant, soldOutVariants, madeToOrderVariants)) {
+        toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
+        return;
+      }
       if (MarketplaceSessionService.getActiveSession()) {
         // The session is already restored; only this render's projection is stale.
         addSelectedVariantToCart();
@@ -578,6 +627,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         href={getMarketplaceCheckoutRoute(viewerHoldOrder.orderId)}
                         overrideDefaults
                         data-cy="marketplace-listing-held-for-you"
+                        data-buy-ready="true"
                       >
                         {ui('buy')}
                       </Link>
@@ -588,6 +638,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         href={getMarketplaceOfferCheckoutRoute(viewerOfferHold.offerId)}
                         overrideDefaults
                         data-cy="marketplace-listing-held-for-you-offer"
+                        data-buy-ready="true"
                       >
                         {ui('buy')}
                       </Link>
@@ -605,27 +656,16 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                     <Button
                       size="default"
                       className="w-fit rounded-full"
-                      disabled={
-                        regionBlocked ||
-                        (availabilityNeedsSession
-                          ? isOwner ||
-                            adapterMode === 'unavailable' ||
-                            !isPurchasable ||
-                            publicHold ||
-                            isSoldOut ||
-                            (selectedVariant !== undefined && soldOutVariants.has(selectedVariant.id))
-                          : isOwner ||
-                            adapterMode === 'unavailable' ||
-                            !isPurchasable ||
-                            !availabilityReady ||
-                            isSoldOut ||
-                            projectionIsReserved ||
-                            !selectedVariant ||
-                            isVariantSoldOut(selectedVariant, soldOutVariants, madeToOrderVariants))
-                      }
+                      disabled={buyDisabled}
+                      aria-busy={buyBusy}
+                      data-buy-ready={String(buyReady)}
                       onClick={availabilityNeedsSession ? beginPurchase : addSelectedVariantToCart}
                     >
-                      <ShoppingCart className="size-4" />
+                      {buyBusy ? (
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      ) : (
+                        <ShoppingCart className="size-4" aria-hidden="true" />
+                      )}
                       {ui('buy')}
                     </Button>
                   )}

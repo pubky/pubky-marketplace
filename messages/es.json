@@ -2927,7 +2927,9 @@
     "pausedNotice": "El vendedor ha retirado este artículo de la venta. Por ahora no se puede comprar.",
     "loadFailed": "No se pudo cargar este anuncio.",
     "unavailableForCheckout": "Por ahora no se puede comprar este artículo.",
-    "transactionUnavailable": "El servicio de transacciones no está disponible."
+    "transactionUnavailable": "El servicio de transacciones no está disponible.",
+    "noAvailableVariantToBuy": "Selecciona una opción disponible antes de comprar.",
+    "selectedVariantSoldOut": "La opción seleccionada está agotada."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mi tienda",
@@ -3440,6 +3442,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "No se pudo cargar el perfil",
     "couldNotSubmitReportTryAgain": "No se ha podido enviar la denuncia. Vuelve a intentarlo."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Restaurando tu sesión. Inténtalo de nuevo en un momento.",
+    "continueInPubkyAppToSignIn": "Inicia sesión en Pubky App para continuar."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "No se pudo cerrar sesión. Inténtalo de nuevo."

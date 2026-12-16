@@ -9,6 +9,7 @@ import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config
 import type { CommerceReputationSnippet } from '@/models/commerce/commerce.schema';
 import type { MarketplaceOffer } from '@/services/marketplace/marketplace';
 import type { GrantSigner } from '@/stores/auth/auth.types';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import {
   COMMERCE_FIXTURE_SELLER,
   createCommerceListingFixture,
@@ -23,6 +24,8 @@ import { MarketplaceListing } from './MarketplaceListing';
 
 const LOCKS_POLICY_URL = `pubky://${COMMERCE_FIXTURE_SELLER}/pub/locks.app/boots_01.json`;
 const cartAdd = vi.hoisted(() => vi.fn());
+const toastSpy = vi.hoisted(() => vi.fn());
+const hostRequest = vi.hoisted(() => vi.fn(() => false));
 const publicAvailabilityRead = vi.hoisted(() => vi.fn());
 const paymentBadgesRead = vi.hoisted(() => vi.fn());
 const projectionRefresh = vi.hoisted(() => vi.fn());
@@ -32,10 +35,14 @@ const listingRating = vi.hoisted((): { value: CommerceReputationSnippet | null |
 }));
 const authState = vi.hoisted(() => ({
   currentUserPubky: 'b'.repeat(52) as string | null,
-  session: { grant: {} },
-  hasProfile: true,
+  session: { grant: {} } as { grant: object } | null,
+  hasProfile: true as boolean | null,
+  hasHydrated: true,
   isRestoringSession: false,
   isLoggingOut: false,
+  sessionExport: null as string | null,
+  grantSessionRecordId: null as string | null,
+  sessionRestoreDeferred: false,
   grantSigner: 'ring' as GrantSigner,
   setShowSignInDialog: vi.fn(),
 }));
@@ -47,6 +54,7 @@ const view = vi.hoisted(() => ({
   listing: null as ReturnType<typeof toCommerceListingModel> | null,
   shop: null as ReturnType<typeof toCommerceShopModel> | null,
   projection: null as ReturnType<typeof createListingProjectionFixture> | null,
+  projectionLoading: false,
   projectionError: null as string | null,
   listingRemoved: false,
   fetchFailure: null as unknown,
@@ -60,6 +68,14 @@ const view = vi.hoisted(() => ({
   offers: [] as MarketplaceOffer[],
   addressCountry: '',
   shippingProfile: null as unknown,
+}));
+
+vi.mock('@/libs/shop-session/bridge', () => ({
+  requestShopHostAction: hostRequest,
+}));
+
+vi.mock('@/molecules/Toaster/toast', () => ({
+  toast: toastSpy,
 }));
 
 vi.mock('@/hooks/useDefaultAddressCountry/useDefaultAddressCountry', () => ({
@@ -186,7 +202,7 @@ vi.mock('@/hooks/useMarketplaceOrders/useMarketplaceOrders', () => ({
 vi.mock('@/hooks/useMarketplaceProjection/useMarketplaceProjection', () => ({
   useMarketplaceProjection: () => ({
     projection: view.projection,
-    isLoading: false,
+    isLoading: view.projectionLoading,
     error: view.projectionError,
     listingRemoved: view.listingRemoved,
     needsSession: view.needsSession,
@@ -239,6 +255,7 @@ describe('MarketplaceListing', () => {
     view.listing = toCommerceListingModel(createCommerceListingFixture());
     view.shop = toCommerceShopModel(createCommerceShopFixture());
     view.projection = createListingProjectionFixture();
+    view.projectionLoading = false;
     view.projectionError = null;
     view.addressCountry = '';
     view.shippingProfile = null;
@@ -271,8 +288,20 @@ describe('MarketplaceListing', () => {
     sessionState.pubky = null;
     listingRating.value = null;
     cartAdd.mockClear();
+    toastSpy.mockClear();
+    hostRequest.mockReset();
+    hostRequest.mockReturnValue(false);
     projectionRefresh.mockClear();
+    useCommerceStore.setState({ isRestoringMarketplaceSession: false });
     authState.currentUserPubky = 'b'.repeat(52);
+    authState.session = { grant: {} };
+    authState.hasProfile = true;
+    authState.hasHydrated = true;
+    authState.isRestoringSession = false;
+    authState.isLoggingOut = false;
+    authState.sessionExport = null;
+    authState.grantSessionRecordId = null;
+    authState.sessionRestoreDeferred = false;
     authState.grantSigner = 'ring';
     authState.setShowSignInDialog.mockClear();
   });
@@ -1484,6 +1513,7 @@ describe('MarketplaceListing', () => {
 
     const link = screen.getByRole('link', { name: 'Buy' });
     expect(link).toHaveAttribute('href', `/marketplace/checkout?order=${ownHold.id}`);
+    expect(link).toHaveAttribute('data-buy-ready', 'true');
     expect(screen.queryByRole('link', { name: CHECKOUT_HOLD_COPY.heldForYouOfferCta })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: CHECKOUT_HOLD_COPY.heldForYouCta })).toBeDisabled();
     expect(
@@ -1532,6 +1562,7 @@ describe('MarketplaceListing', () => {
     expect(document.querySelector('[data-surface="marketplace-listing-purchase"]')).toBeTruthy();
     const link = screen.getByRole('link', { name: 'Buy' });
     expect(link).toHaveAttribute('href', getMarketplaceOfferCheckoutRoute(offer.id));
+    expect(link).toHaveAttribute('data-buy-ready', 'true');
     expect(screen.queryByRole('button', { name: CHECKOUT_HOLD_COPY.heldWhileAnotherPays })).not.toBeInTheDocument();
     expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
   });
@@ -1736,5 +1767,190 @@ describe('MarketplaceListing', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/permission list/i)).not.toBeInTheDocument();
     expect(screen.queryByText(CAPABILITIES)).not.toBeInTheDocument();
+  });
+
+  describe('Buy button readiness and non-silent click handling (#608)', () => {
+    it('exposes ready attributes when listing, variant, and session are settled', () => {
+      renderListing();
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('keeps Buy disabled and busy while account session restoration is in progress, even when availabilityNeedsSession is true', () => {
+      authState.isRestoringSession = true;
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+
+      const { rerender } = render(element());
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'true');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+
+      authState.isRestoringSession = false;
+      rerender(element());
+
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('keeps Buy disabled and busy before auth hydration and while a persisted grant restore is pending', () => {
+      authState.hasHydrated = false;
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+
+      const { rerender } = render(element());
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'true');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+
+      authState.hasHydrated = true;
+      authState.session = null;
+      authState.grantSessionRecordId = 'grant-record-1';
+      rerender(element());
+
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'true');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+
+      // Deferred restore settles as signed-out so the user is never deadlocked.
+      authState.sessionRestoreDeferred = true;
+      view.projection = null;
+      view.needsSession = true;
+      rerender(element());
+
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('keeps Buy disabled and busy while the marketplace grant session is minting or projection is loading', () => {
+      view.projection = null;
+      view.needsSession = true;
+      useCommerceStore.setState({ isRestoringMarketplaceSession: true });
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+
+      const { rerender } = render(element());
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'true');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+
+      act(() => {
+        useCommerceStore.setState({ isRestoringMarketplaceSession: false });
+      });
+      view.needsSession = false;
+      view.projectionLoading = true;
+      rerender(element());
+
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'true');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture();
+      rerender(element());
+
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('disables Buy when availabilityNeedsSession is true and there is no selectable variant', () => {
+      view.listing = toCommerceListingModel(createCommerceListingFixture({ variants: [] }));
+      view.projection = null;
+      view.needsSession = true;
+
+      renderListing();
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+    });
+
+    it('disables Buy when availabilityNeedsSession is true and every variant is disabled', () => {
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          variants: [{ id: 'disabled_01', options: { size: 'M' }, quantity: 3, mediaIds: [], enabled: false }],
+        }),
+      );
+      view.projection = null;
+      view.needsSession = true;
+
+      renderListing();
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+    });
+
+    it('shows visible feedback in embedded mode when a signed-out buyer clicks Buy', async () => {
+      authState.currentUserPubky = null;
+      authState.session = null;
+      view.projection = null;
+      view.needsSession = true;
+      hostRequest.mockReturnValue(true);
+      const user = userEvent.setup();
+
+      renderListing();
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+
+      await user.click(buy);
+
+      expect(hostRequest).toHaveBeenCalledWith('request-login');
+      expect(authState.setShowSignInDialog).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith({
+        variant: 'info',
+        description: 'Sign in to Pubky App to continue.',
+      });
+    });
+
+    it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {
+      view.projection = null;
+      view.needsSession = true;
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const user = userEvent.setup();
+
+      const { rerender } = render(element());
+
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+      // Scope reset transiently clears needsSession while isLoading becomes true and projection is still null.
+      view.needsSession = false;
+      view.projectionLoading = true;
+      view.projection = null;
+      rerender(element());
+
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      // Once the projection actually resolves, the dialog closes and the purchase completes once.
+      view.projectionLoading = false;
+      view.projection = createListingProjectionFixture();
+      rerender(element());
+
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+    });
   });
 });

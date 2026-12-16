@@ -2927,7 +2927,9 @@
     "pausedNotice": "Satıcı bu ilanı yayından kaldırdı. Ürün şu anda satın alınamaz.",
     "loadFailed": "Bu ilan yüklenemedi.",
     "unavailableForCheckout": "Şu anda bu ilandan alışveriş yapılamıyor.",
-    "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor."
+    "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor.",
+    "noAvailableVariantToBuy": "Satın almadan önce mevcut bir seçenek belirleyin.",
+    "selectedVariantSoldOut": "Seçilen seçenek tükendi."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mağaza vitrinim",
@@ -3440,6 +3442,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Profil yüklenemedi",
     "couldNotSubmitReportTryAgain": "Şikâyetiniz gönderilemedi. Tekrar deneyin."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Oturumunuz geri yükleniyor. Kısa süre sonra tekrar deneyin.",
+    "continueInPubkyAppToSignIn": "Devam etmek için Pubky App’e giriş yapın."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Çıkış yapılamadı. Tekrar deneyin."

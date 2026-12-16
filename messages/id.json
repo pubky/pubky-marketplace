@@ -2927,7 +2927,9 @@
     "pausedNotice": "Penjual telah menarik iklan ini. Barang ini belum bisa dibeli.",
     "loadFailed": "Iklan ini tidak dapat dimuat.",
     "unavailableForCheckout": "Barang dalam iklan ini belum bisa dibeli saat ini.",
-    "transactionUnavailable": "Layanan transaksi tidak tersedia."
+    "transactionUnavailable": "Layanan transaksi tidak tersedia.",
+    "noAvailableVariantToBuy": "Pilih opsi yang tersedia sebelum membeli.",
+    "selectedVariantSoldOut": "Opsi yang dipilih sudah terjual habis."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Etalase toko saya",
@@ -3440,6 +3442,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Profil tidak dapat dimuat",
     "couldNotSubmitReportTryAgain": "Tidak dapat mengirimkan laporan. Coba lagi."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Memulihkan sesi Anda. Coba lagi sebentar lagi.",
+    "continueInPubkyAppToSignIn": "Masuk ke Pubky App untuk melanjutkan."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Tidak bisa keluar. Coba lagi."

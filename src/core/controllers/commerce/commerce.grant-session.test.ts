@@ -116,10 +116,23 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     const pending = deferred<MintedGrantSession>();
     mint.mockReturnValue(pending.promise);
     const first = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
     const second = CommerceController.ensureMarketplaceSessionFromGrant();
     pending.resolve(MINTED);
     await expect(Promise.all([first, second])).resolves.toEqual([INFO, INFO]);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
     expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears isRestoringMarketplaceSession when minting fails', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+    pending.reject(new Error('homeserver_proof_invalid'));
+    await expect(attempt).resolves.toBeNull();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
   });
 
   it('revokes and drops a session minted after the account changed', async () => {

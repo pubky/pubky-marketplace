@@ -34,8 +34,8 @@ describe('useMarketplaceProjection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     config.mode = 'sandbox';
-    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false });
-    useCommerceStore.setState({ marketplaceSession: null });
+    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false, isRestoringSession: false });
+    useCommerceStore.setState({ marketplaceSession: null, isRestoringMarketplaceSession: false });
     vi.mocked(CommerceController.getMarketplaceListingProjection).mockResolvedValue({
       aggregateId: 'listing:seller_item',
       sellerPubky: 'y'.repeat(52),
@@ -61,8 +61,8 @@ describe('useMarketplaceProjection', () => {
   });
 
   afterEach(() => {
-    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false });
-    useCommerceStore.setState({ marketplaceSession: null });
+    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false, isRestoringSession: false });
+    useCommerceStore.setState({ marketplaceSession: null, isRestoringMarketplaceSession: false });
   });
 
   it('exposes the authoritative sandbox listing projection', async () => {
@@ -761,5 +761,33 @@ describe('useMarketplaceProjection', () => {
       projection: null,
       isLoading: true,
     });
+  });
+
+  it('waits while account or marketplace session restoration is in flight before polling', async () => {
+    config.mode = 'transaction-service';
+    useAuthStore.setState({ isRestoringSession: true });
+
+    const { result } = renderHook(() => useMarketplaceProjection('y'.repeat(52), 'item'));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
+
+    act(() => {
+      useAuthStore.setState({ isRestoringSession: false });
+      useCommerceStore.setState({ isRestoringMarketplaceSession: true });
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
+
+    act(() => {
+      useCommerceStore.setState({ isRestoringMarketplaceSession: false });
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1);
+    expect(result.current.projection).toMatchObject({ serverRevision: 2 });
   });
 });

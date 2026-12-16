@@ -2927,7 +2927,9 @@
     "pausedNotice": "The seller has unlisted this item. It cannot be purchased right now.",
     "loadFailed": "This listing could not be loaded.",
     "unavailableForCheckout": "This listing isn't available for checkout right now.",
-    "transactionUnavailable": "Transaction service is unavailable."
+    "transactionUnavailable": "Transaction service is unavailable.",
+    "noAvailableVariantToBuy": "Select an available option before buying.",
+    "selectedVariantSoldOut": "The selected option is sold out."
   },
   "MarketplaceMyShop": {
     "myStorefront": "My storefront",
@@ -3440,6 +3442,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Could not load profile",
     "couldNotSubmitReportTryAgain": "Could not submit report. Try again."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Restoring your session. Try again in a moment.",
+    "continueInPubkyAppToSignIn": "Sign in to Pubky App to continue."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Could not sign out. Try again."

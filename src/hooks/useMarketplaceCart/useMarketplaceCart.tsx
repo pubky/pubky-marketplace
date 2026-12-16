@@ -138,7 +138,8 @@ export function useMarketplaceCart() {
 
   const add = async (listingId: string, variantId: string, quantity = 1) => {
     const mutation = requireAuth(async () => {
-      if (currentUserPubky && listingId.startsWith(`${currentUserPubky}:`)) {
+      const activeUserPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
+      if (activeUserPubky && listingId.startsWith(`${activeUserPubky}:`)) {
         toast({ variant: 'error', description: ui('youCannotBuyYourOwnListing') });
         return;
       }
