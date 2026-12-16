@@ -1,0 +1,324 @@
+import type { Session } from '@synonymdev/pubky';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthController } from '@/controllers/auth/auth';
+import { ShopHostSessionProvider } from '@/providers/ShopHostSessionProvider/ShopHostSessionProvider';
+import type { MarketplaceListingProjection } from '@/services/marketplace/marketplace';
+import { marketplaceSessionRequired } from '@/services/marketplace/marketplace-approval-failure';
+import { isAuthSessionPending } from '@/stores/auth/auth.selectors';
+import { useAuthStore } from '@/stores/auth/auth.store';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
+import {
+  COMMERCE_FIXTURE_SELLER,
+  createCommerceListingFixture,
+  createCommerceShopFixture,
+} from '@/test/fixtures/commerce/commerce';
+import { toCommerceListingModel, toCommerceShopModel } from '@/test/fixtures/commerce/listing-models';
+import { createListingProjectionFixture } from '@/test/fixtures/commerce/projections';
+import { asOpaque } from '@/test-utils/type-assertions';
+import { MarketplaceListing } from './MarketplaceListing';
+
+const mocks = vi.hoisted(() => ({
+  embedded: true,
+  hosted: true,
+  pathname: `/marketplace/listing/${'a'.repeat(52)}/boots_01`,
+  cartAdd: vi.fn(),
+  toast: vi.fn(),
+  requestHostAction: vi.fn(() => true),
+  getProjection: vi.fn<() => Promise<MarketplaceListingProjection>>(),
+  listing: null as ReturnType<typeof toCommerceListingModel> | null,
+  shop: null as ReturnType<typeof toCommerceShopModel> | null,
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => mocks.pathname,
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>()),
+  getEmbeddedFlag: () => mocks.embedded,
+  getFrameAncestors: () => (mocks.embedded ? ["'self'"] : []),
+  getMarketplaceGrantFlowEnabled: () => true,
+}));
+
+vi.mock('@/libs/shop-session/bridge', () => ({
+  getShopHostWindow: () => (mocks.hosted ? window : null),
+  parseShopHostSession: () => null,
+  requestShopHostAction: mocks.requestHostAction,
+  publishShopHostPath: vi.fn(),
+  shopWrapperReturnPath: () => null,
+}));
+
+vi.mock('@/molecules/Toaster/toast', () => ({
+  toast: mocks.toast,
+}));
+
+vi.mock('@/config/commerce', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/config/commerce')>();
+  return { ...actual, getCommerceAdapterMode: () => 'transaction-service', getCommercePollIntervalMs: () => 60_000 };
+});
+
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: (querier: () => unknown) => querier(),
+}));
+
+vi.mock('@/controllers/commerce/commerce', () => ({
+  CommerceController: {
+    getListing: () => mocks.listing,
+    getShop: () => mocks.shop,
+    refreshShopOrGetCached: () => Promise.resolve(null),
+    getOrFetchListing: () => Promise.resolve(null),
+    isListingConfirmedRemoved: () => Promise.resolve(false),
+    getPublicListingAvailability: () => Promise.resolve({ state: 'available' as const }),
+    fetchSellerPaymentBadges: () => Promise.resolve(null),
+    fetchShippingProfile: () => Promise.resolve(null),
+    hasFullHomeserverGrant: () => true,
+    canRegisterListings: () => false,
+    ensureListingRegistered: vi.fn(async () => {}),
+    getMarketplaceListingProjection: () => mocks.getProjection(),
+    syncListingRegistration: vi.fn(),
+    cacheMarketplaceListingProjection: vi.fn(),
+  },
+}));
+
+vi.mock('@/hooks/useDefaultAddressCountry/useDefaultAddressCountry', () => ({
+  useDefaultAddressCountry: () => '',
+}));
+vi.mock('@/hooks/useMarketplaceCartCount/useMarketplaceCartCount', () => ({
+  useMarketplaceCartCount: () => 0,
+}));
+vi.mock('@/hooks/useMarketplaceActivityUnread/useMarketplaceActivityUnread', () => ({
+  useMarketplaceActivityUnread: () => 0,
+}));
+vi.mock('@/hooks/useCommerceFavorite/useCommerceFavorite', () => ({
+  useCommerceFavorite: () => ({ isFavorite: false, isMutating: false, toggle: vi.fn() }),
+}));
+vi.mock('@/hooks/useMarketplaceCart/useMarketplaceCart', () => ({
+  useMarketplaceCart: () => ({
+    items: [],
+    itemCount: 0,
+    subtotals: [],
+    isLoading: false,
+    add: mocks.cartAdd,
+    update: vi.fn(),
+    remove: vi.fn(),
+    clear: vi.fn(),
+  }),
+}));
+vi.mock('@/hooks/useMarketplaceSessionConnect/useMarketplaceSessionConnect', () => ({
+  useMarketplaceSessionConnect: () => ({
+    status: 'awaiting',
+    authorizationUrl: 'pubkyauth://signin_grant?caps=%2Fpub%2Fpubky.app%2Fmarketplace-service%2Fv1%2F%3Arw',
+    errorMessage: null,
+    requestsFullGrant: false,
+    requestsGrantReconnect: false,
+    requestsGrantBootstrap: true,
+    requestsPassport: false,
+    approvalSigner: 'Pubky Ring',
+    start: vi.fn(),
+    cancel: vi.fn(),
+    copyAuthUrl: vi.fn(async () => {}),
+    openInRing: vi.fn(),
+    isOpeningRing: false,
+  }),
+}));
+vi.mock('@/services/marketplace/marketplace-session', () => ({
+  MarketplaceSessionService: { getActiveSession: () => null },
+}));
+vi.mock('@/hooks/useMarketplaceOffers/useMarketplaceOffers', () => ({
+  useMarketplaceOffers: () => ({ offers: [], isLoading: false, error: null, needsSession: false, refresh: vi.fn() }),
+}));
+vi.mock('@/hooks/useMarketplaceOrders/useMarketplaceOrders', () => ({
+  useMarketplaceOrders: () => ({ orders: [], isLoading: false, error: null, needsSession: false, refresh: vi.fn() }),
+}));
+vi.mock('@/hooks/useMarketplaceReviews/useMarketplaceReviews', () => ({
+  useListingRating: () => null,
+  useMarketplaceReviews: () => ({ filterSummary: null }),
+}));
+vi.mock('@/hooks/useMeasurementSystem/useMeasurementSystem', () => ({
+  useMeasurementSystem: () => 'metric',
+}));
+vi.mock('@/hooks/useIndicativeBtcRate/useIndicativeBtcRate', () => ({
+  useIndicativeBtcRate: () => null,
+}));
+vi.mock('@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl', async () => {
+  return await import('@/test/mocks/marketplace-media-hooks');
+});
+vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
+  MarketplaceContentLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
+}));
+vi.mock('@/organisms/Marketplace/MarketplaceCommunityTags', () => ({
+  MarketplaceCommunityTags: () => null,
+}));
+vi.mock('@/organisms/Marketplace/MarketplaceMessageDialog', () => ({
+  MarketplaceMessageDialog: () => <button type="button">Message seller</button>,
+}));
+vi.mock('@/organisms/Marketplace/MarketplaceReviewsSection', () => ({
+  MarketplaceReviewsSection: () => <section aria-label="Reviews" />,
+}));
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.setPointerCapture = vi.fn();
+});
+
+describe('MarketplaceListing hosted handshake timeout and real projection composition', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    AuthController.setHostSessionMode(false);
+    useAuthStore.getState().reset();
+    useAuthStore.setState({ hasHydrated: true });
+    useCommerceStore.setState({ marketplaceSession: null, isRestoringMarketplaceSession: false });
+    mocks.embedded = true;
+    mocks.hosted = true;
+    mocks.requestHostAction.mockReturnValue(true);
+    mocks.listing = toCommerceListingModel(createCommerceListingFixture());
+    mocks.shop = toCommerceShopModel(createCommerceShopFixture());
+    mocks.pathname = `/marketplace/listing/${COMMERCE_FIXTURE_SELLER}/${mocks.listing.listing_id}`;
+    mocks.getProjection.mockRejectedValue(
+      marketplaceSessionRequired('A marketplace session is required.', 'getListing'),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    AuthController.setHostSessionMode(false);
+    localStorage.clear();
+  });
+
+  it('unblocks projection polling, Buy readiness, and requireAuth after a hosted handshake timeout with a persisted standalone grant', async () => {
+    localStorage.setItem(
+      AUTH_PERSIST_KEY,
+      JSON.stringify({
+        state: {
+          currentUserPubky: 'old-standalone-user',
+          sessionExport: null,
+          grantSessionRecordId: 'standalone-grant-1',
+          grantSigner: 'bitkit',
+          hasProfile: true,
+          hasHydrated: false,
+        },
+        version: 0,
+      }),
+    );
+    await useAuthStore.persist.rehydrate();
+    expect(useAuthStore.getState().isRestoringSession).toBe(true);
+    expect(isAuthSessionPending(useAuthStore.getState())).toBe(true);
+
+    vi.useFakeTimers();
+    const listing = mocks.listing!;
+    render(
+      <ShopHostSessionProvider>
+        <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />
+      </ShopHostSessionProvider>,
+    );
+
+    // No host snapshot arrives within 10s -> hosted handshake times out to temporary-error
+    // and ShopHostSessionProvider renders the public listing route underneath.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    vi.useRealTimers();
+
+    expect(isAuthSessionPending(useAuthStore.getState())).toBe(false);
+    expect(useAuthStore.getState().grantSessionRecordId).toBe('standalone-grant-1');
+    expect(JSON.parse(localStorage.getItem(AUTH_PERSIST_KEY)!).state.grantSessionRecordId).toBe('standalone-grant-1');
+
+    // Real useMarketplaceProjection polls and resolves to needsSession=true, enabling Buy.
+    await waitFor(() => {
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+    });
+    expect(mocks.getProjection).toHaveBeenCalled();
+
+    mocks.requestHostAction.mockClear();
+    mocks.toast.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+
+    expect(mocks.requestHostAction).toHaveBeenCalledWith('request-login');
+    expect(mocks.toast).toHaveBeenCalledWith({
+      variant: 'info',
+      description: 'Sign in to Pubky App to continue.',
+    });
+    expect(mocks.toast).not.toHaveBeenCalledWith({
+      variant: 'info',
+      description: 'Restoring your session. Try again in a moment.',
+    });
+  });
+
+  it('composes real useMarketplaceProjection with pendingPurchaseRef across a transient reload while approval is open', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    let resolveReload!: (value: MarketplaceListingProjection) => void;
+    const readyProjection = createListingProjectionFixture();
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveReload = resolve;
+          }),
+      );
+
+    const listing = mocks.listing!;
+    render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+    // Updating marketplaceSession resets the real projection hook's scope:
+    // needsSession flips false while isLoading=true and projection=null.
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+    });
+
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+    expect(mocks.cartAdd).not.toHaveBeenCalled();
+
+    // Once the real projection resolves, the dialog closes and the queued purchase runs once.
+    await act(async () => {
+      resolveReload(readyProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(mocks.cartAdd).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
+    expect(mocks.cartAdd).toHaveBeenCalledWith(
+      `${listing.seller_id}:${listing.listing_id}`,
+      listing.record.variants[0]!.id,
+      1,
+    );
+  });
+});

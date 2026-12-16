@@ -790,4 +790,76 @@ describe('useMarketplaceProjection', () => {
     expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1);
     expect(result.current.projection).toMatchObject({ serverRevision: 2 });
   });
+
+  it('ignores a deferred account-A projection resolving after switching to account B', async () => {
+    const seller = 'y'.repeat(52);
+    const accountA = 'a'.repeat(52);
+    const accountB = 'b'.repeat(52);
+    useAuthStore.setState({ currentUserPubky: accountA });
+
+    let resolveA!: (value: MarketplaceListingProjection) => void;
+    let resolveB!: (value: MarketplaceListingProjection) => void;
+    const projectionA: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 10,
+      state: 'available',
+      availableQuantity: 1,
+      reservedQuantity: 0,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+      viewerBid: {
+        maximumAmount: { amountMinor: 9_900, currency: 'USD', exponent: 2 },
+        minimumNextBid: { amountMinor: 10_400, currency: 'USD', exponent: 2 },
+        isLeading: true,
+      },
+    };
+    const projectionB: MarketplaceListingProjection = {
+      ...projectionA,
+      serverRevision: 20,
+      viewerBid: undefined,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveA = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveB = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      useAuthStore.setState({ currentUserPubky: accountB });
+    });
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2));
+
+    // Account A's late response arrives while account B is active and still loading.
+    await act(async () => {
+      resolveA(projectionA);
+      await Promise.resolve();
+    });
+    expect(result.current.projection).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      resolveB(projectionB);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(projectionB);
+  });
 });

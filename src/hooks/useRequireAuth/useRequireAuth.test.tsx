@@ -8,7 +8,7 @@ vi.mock('@/libs/shop-session/bridge', () => ({ requestShopHostAction: host.reque
 vi.mock('@/molecules/Toaster/toast', () => ({ toast: toastSpy }));
 const mockCurrentUserPubky = vi.hoisted(() => ({
   value: null as string | null,
-  session: { grant: {} } as { grant: object } | null,
+  session: { grant: {} } as { grant?: object } | null,
   hasProfile: true as boolean | null,
   hasHydrated: true,
   isRestoringSession: false,
@@ -185,5 +185,42 @@ it.each([
   expect(toastSpy).toHaveBeenCalledWith({
     variant: 'info',
     description: 'Restoring your session. Try again in a moment.',
+  });
+});
+
+it('treats hasProfile=false with a live grant session as unauthenticated (not restoring) and requests sign-in', () => {
+  mockCurrentUserPubky.value = 'incomplete-profile-pubky';
+  mockCurrentUserPubky.session = { grant: {} };
+  mockCurrentUserPubky.hasProfile = false;
+  const action = vi.fn();
+
+  const { result } = renderHook(() => useRequireAuth());
+
+  expect(result.current.isAuthenticated).toBe(false);
+  act(() => result.current.requireAuth(action));
+
+  expect(action).not.toHaveBeenCalled();
+  expect(mockSetShowSignInDialog).toHaveBeenCalledWith(true);
+  expect(toastSpy).not.toHaveBeenCalled();
+});
+
+it('treats a non-null grantless session as unauthenticated (not restoring) and requests sign-in', () => {
+  mockCurrentUserPubky.value = 'cookie-only-pubky';
+  mockCurrentUserPubky.session = {};
+  mockCurrentUserPubky.hasProfile = true;
+  host.request.mockReturnValue(true);
+  const action = vi.fn();
+
+  const { result } = renderHook(() => useRequireAuth());
+
+  expect(result.current.isAuthenticated).toBe(false);
+  act(() => result.current.requireAuth(action));
+
+  expect(action).not.toHaveBeenCalled();
+  expect(host.request).toHaveBeenCalledWith('request-login');
+  expect(mockSetShowSignInDialog).not.toHaveBeenCalled();
+  expect(toastSpy).toHaveBeenCalledWith({
+    variant: 'info',
+    description: 'Sign in to Pubky App to continue.',
   });
 });

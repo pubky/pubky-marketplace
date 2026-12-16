@@ -148,6 +148,46 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(useCommerceStore.getState().marketplaceSession).toBeNull();
   });
 
+  it('tracks isRestoringMarketplaceSession for the newer account when B finishes before stale A', async () => {
+    signIn(PUBKY);
+    const pendingA = deferred<MintedGrantSession>();
+    const pendingB = deferred<MintedGrantSession>();
+    const mintedB: MintedGrantSession = {
+      token: 'b'.repeat(43),
+      sessionId: '33333333-3333-4333-8333-333333333333',
+      pubky: OTHER_PUBKY,
+      capabilities: CAPS,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    const infoB = {
+      pubky: OTHER_PUBKY,
+      capabilities: CAPS,
+      expiresAt: mintedB.expiresAt,
+      issuedAt: '2026-10-15T00:05:00.000Z',
+    };
+    mint.mockReturnValueOnce(pendingA.promise).mockReturnValueOnce(pendingB.promise);
+    install.mockImplementation((minted: MintedGrantSession) => (minted.pubky === OTHER_PUBKY ? infoB : INFO));
+
+    const attemptA = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+
+    signIn(OTHER_PUBKY);
+    const attemptB = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+
+    pendingB.resolve(mintedB);
+    await expect(attemptB).resolves.toEqual(infoB);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(infoB);
+
+    // Late resolution of stale A revokes A without clobbering B's session or restoring state.
+    pendingA.resolve(MINTED);
+    await expect(attemptA).resolves.toBeNull();
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(infoB);
+  });
+
   it('revokes a minted session the replacement guard refuses', async () => {
     signIn();
     install.mockImplementation(() => {
