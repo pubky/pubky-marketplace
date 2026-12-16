@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
@@ -10,6 +11,7 @@ import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export function useCommerceFavorite(listingCompositeId: string) {
+  const ui = useTranslations('useCommerceFavorite');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const { requireAuth } = useRequireAuth();
   const router = useRouter();
@@ -29,15 +31,15 @@ export function useCommerceFavorite(listingCompositeId: string) {
           await CommerceController.commitCreateFavorite(listingCompositeId);
         }
         toast({
-          title: favorite ? 'Removed from your watchlist' : 'Added to your watchlist',
+          title: favorite ? ui('removedFromYourWatchlist') : ui('addedToYourWatchlist'),
           action: {
-            label: 'Watchlist',
-            altText: 'Open watchlist',
+            label: ui('watchlist'),
+            altText: ui('openWatchlist'),
             onClick: () => router.push(MARKETPLACE_ROUTES.WATCHLIST),
           },
         });
       } catch {
-        toast({ variant: 'error', description: 'Could not update this favorite.' });
+        toast({ variant: 'error', description: ui('couldNotUpdateThisFavorite') });
       } finally {
         setIsMutating(false);
       }

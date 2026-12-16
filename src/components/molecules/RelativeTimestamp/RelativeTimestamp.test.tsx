@@ -1,15 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as intl from 'next-intl';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/atoms/Tooltip/Tooltip';
 import { RelativeTimestamp } from './RelativeTimestamp';
 
 const TEST_DATE = new Date('2025-06-01T12:00:00Z');
-const EXPECTED_EXACT_LABEL = TEST_DATE.toLocaleString(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-});
 
 vi.mock('@/atoms/Typography/Typography', () => {
   return {
@@ -61,13 +58,15 @@ describe('RelativeTimestamp', () => {
   it('shows exact date in tooltip on desktop after hover', async () => {
     const user = userEvent.setup();
 
-    renderWithTooltip(<RelativeTimestamp timeAgo="2h" date={TEST_DATE} isMobile={false} />);
-
-    await user.hover(screen.getByText('2h'));
-
-    await waitFor(() => {
-      expect(screen.getByRole('tooltip')).toHaveTextContent(EXPECTED_EXACT_LABEL);
-    });
+    const selectedLocale = vi.spyOn(intl, 'useLocale').mockReturnValue('pt-BR');
+    try {
+      renderWithTooltip(<RelativeTimestamp timeAgo="2h" date={TEST_DATE} isMobile={false} />);
+      await user.hover(screen.getByText('2h'));
+      const expected = TEST_DATE.toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'medium' });
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(expected);
+    } finally {
+      selectedLocale.mockRestore();
+    }
   });
 
   it('does not show tooltip when date is missing', async () => {

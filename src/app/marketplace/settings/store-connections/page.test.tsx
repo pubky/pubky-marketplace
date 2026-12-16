@@ -21,12 +21,13 @@ const notFound = vi.hoisted(() =>
 vi.mock('next/navigation', () => ({ notFound }));
 
 describe('store connections routes', () => {
-  it('render the Store connections page for every seller, with no runtime setting in the way', () => {
+  it('render the Store connections page for every seller, with no runtime setting in the way', async () => {
     render(<StoreConnectionsPage />);
     expect(screen.getByText('store connections page')).toBeInTheDocument();
     expect(notFound).not.toHaveBeenCalled();
-    expect(generateMetadata().title).toBe('Store connections | Pubky Market');
-    expect(generateMetadata().alternates?.canonical).toContain(MARKETPLACE_ROUTES.SETTINGS_STORE_CONNECTIONS);
+    const metadata = await generateMetadata();
+    expect(metadata.title).toBe('Store connections | Pubky Market');
+    expect(metadata.alternates?.canonical).toContain(MARKETPLACE_ROUTES.SETTINGS_STORE_CONNECTIONS);
   });
 
   it('render the catalog of a store without asking a setting first', async () => {

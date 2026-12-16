@@ -1,6 +1,7 @@
+import { useTranslations } from 'next-intl';
 import { ProgressSteps } from '@/molecules/ProgressSteps/ProgressSteps';
 
-const CHECKOUT_STEPS = ['Cart', 'Checkout', 'Payment'] as const;
+const CHECKOUT_STEPS = ['cart', 'checkout', 'payment'] as const;
 
 export function MarketplaceCheckoutSteps({
   currentStep,
@@ -9,13 +10,17 @@ export function MarketplaceCheckoutSteps({
   currentStep: 1 | 2 | 3;
   completed?: boolean;
 }) {
+  const ui = useTranslations('MarketplaceCheckoutSteps');
   return (
     <div
       role="group"
       aria-label={
         completed
-          ? 'Checkout complete'
-          : `Checkout progress: step ${currentStep} of 3, ${CHECKOUT_STEPS[currentStep - 1]}`
+          ? ui('checkoutComplete')
+          : ui('checkoutProgressStepCurrentstepOf3Value2', {
+              currentStep: String(currentStep),
+              value2: ui(CHECKOUT_STEPS[currentStep - 1]),
+            })
       }
       className="w-full md:w-[200px] lg:w-[320px] xl:w-[416px]"
     >

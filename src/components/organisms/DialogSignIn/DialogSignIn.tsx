@@ -14,6 +14,7 @@
  */
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { AUTH_ROUTES } from '@/app/routes';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
@@ -25,6 +26,7 @@ import { useIsShopHosted } from '@/providers/ShopHostSessionProvider/ShopHostSes
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export function DialogSignIn() {
+  const ui = useTranslations('DialogSignIn');
   const hosted = useIsShopHosted();
   const showSignInDialog = useAuthStore((state) => state.showSignInDialog);
   const setShowSignInDialog = useAuthStore((state) => state.setShowSignInDialog);
@@ -34,8 +36,8 @@ export function DialogSignIn() {
     <Dialog open={showSignInDialog} onOpenChange={setShowSignInDialog}>
       <DialogContent className="w-[576px] gap-6">
         <DialogHeader className="gap-2">
-          <DialogTitle>{'Sign in to Pubky'}</DialogTitle>
-          <DialogDescription>{'Use your existing account to continue.'}</DialogDescription>
+          <DialogTitle>{ui('signInToPubky')}</DialogTitle>
+          <DialogDescription>{ui('useYourExistingAccountToContinue')}</DialogDescription>
         </DialogHeader>
 
         <Container className="flex flex-col gap-4 sm:flex-row">
@@ -43,14 +45,14 @@ export function DialogSignIn() {
           <Card className="flex flex-1 flex-col gap-3 rounded-md py-6 sm:gap-6">
             <Container className="gap-2 px-6">
               <Typography as="h3" size="md" className="font-bold">
-                {'Already have a pubky?'}
+                {ui('alreadyHaveAPubky')}
               </Typography>
             </Container>
 
             <Container className="flex flex-1 items-center justify-center">
               <Image
                 src="/images/sign-in.webp"
-                alt={'Already have a pubky?'}
+                alt={ui('alreadyHaveAPubky')}
                 width={202}
                 height={202}
                 className="h-[87px] w-auto max-w-[202px] sm:h-auto sm:w-full"
@@ -61,7 +63,7 @@ export function DialogSignIn() {
               <Button asChild variant="secondary" className="w-full gap-2 font-bold text-foreground">
                 <Link href={AUTH_ROUTES.SIGN_IN} onClick={handleClose}>
                   <ArrowRight className="size-4" />
-                  {'Sign In'}
+                  {ui('signIn')}
                 </Link>
               </Button>
             </Container>

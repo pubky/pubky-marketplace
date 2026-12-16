@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidArbitrumAddress, USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { isValidArbitrumAddress, USDT_REFUND_VALIDATION } from '@/libs/commerce/usdt-refund';
 
 export const CONFIRM_REFUND_DESTINATION_FIELDS = {
   SOURCE: 'source',
@@ -22,16 +22,16 @@ export const confirmRefundDestinationFormSchema = z
   .superRefine((data, context) => {
     if (data.source === 'another') {
       if (data.address.length === 0) {
-        context.addIssue({ code: 'custom', path: ['address'], message: USDT_REFUND_COPY.addressRequired });
+        context.addIssue({ code: 'custom', path: ['address'], message: USDT_REFUND_VALIDATION.addressRequired });
       } else if (!isValidArbitrumAddress(data.address)) {
-        context.addIssue({ code: 'custom', path: ['address'], message: USDT_REFUND_COPY.addressInvalid });
+        context.addIssue({ code: 'custom', path: ['address'], message: USDT_REFUND_VALIDATION.addressInvalid });
       }
     }
     if (!data.networkConfirmed) {
       context.addIssue({
         code: 'custom',
         path: ['networkConfirmed'],
-        message: USDT_REFUND_COPY.networkConfirmationRequired,
+        message: USDT_REFUND_VALIDATION.networkConfirmationRequired,
       });
     }
   });

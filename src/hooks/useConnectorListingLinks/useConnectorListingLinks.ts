@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import type { ListingLinkResult } from '@/application/connectors/connectors';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -31,15 +32,8 @@ export type ListingLinksState =
   | { status: 'ready'; unlinked: UnlinkedListingRow[]; products: ConnectorCatalogProduct[] }
   | { status: 'failed'; message: string };
 
-const CHECK_FAILED = 'Your listings could not be checked against the store. Try again in a moment.';
-const LINK_FAILED = 'The listing could not be linked. Try again in a moment.';
-
 function isLive(connection: LinkConnection | null): connection is LinkConnection {
   return connection !== null && (connection.status === 'connected' || connection.status === 'needs_attention');
-}
-
-function resentCopy(resent: number): string {
-  return resent > 0 ? ` ${resent} ${resent === 1 ? 'order that was' : 'orders that were'} not sent went again.` : '';
 }
 
 /**
@@ -51,6 +45,9 @@ function resentCopy(resent: number): string {
  * is shown, and every link made is announced.
  */
 export function useConnectorListingLinks(connection: LinkConnection | null) {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const ui = useTranslations('useConnectorListingLinks');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const [state, setState] = useState<ListingLinksState>({ status: 'idle' });
   const [linkingId, setLinkingId] = useState<string | null>(null);
@@ -70,8 +67,8 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
     if (result.linked.length > 0) {
       const count = result.linked.length;
       toast({
-        title: `${count} ${count === 1 ? 'listing' : 'listings'} linked to ${store}`,
-        description: `Matched by SKU or product handle, so stock and orders now sync.${resentCopy(result.resent)}`,
+        title: ui('listingsLinked', { count, store }),
+        description: ui('matchedAndResent', { count: result.resent }),
       });
     }
   };
@@ -85,7 +82,7 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
       apply(result, listings);
       return true;
     } catch (error) {
-      setState({ status: 'failed', message: connectorErrorMessage(error, CHECK_FAILED) });
+      setState({ status: 'failed', message: connectorErrorMessage(error, errorText('checkListings'), refusalText) });
       return false;
     }
   };
@@ -105,24 +102,27 @@ export function useConnectorListingLinks(connection: LinkConnection | null) {
     if (!isLive(connection) || state.status !== 'ready') return false;
     const mappings = mappingsFromPicks(listing, product, picks);
     if (!mappings) {
-      toast({ variant: 'warning', description: 'Choose a different store variant for each variant of the listing.' });
+      toast({ variant: 'warning', description: ui('chooseADifferentStoreVariantForEachVariant') });
       return false;
     }
     setLinkingId(listing.listingId);
     try {
       const { linked, resent } = await ConnectorsController.commitLinkListing(connection.id, mappings);
       if (!linked) {
-        toast({ variant: 'warning', description: 'This listing is not registered for checkout yet. Try again later.' });
+        toast({ variant: 'warning', description: ui('thisListingIsNotRegisteredForCheckoutYet') });
         return false;
       }
       setState({
         ...state,
         unlinked: state.unlinked.filter((row) => row.listing.listingId !== listing.listingId),
       });
-      toast({ title: `Linked to ${product.title}`, description: `Stock and orders now sync.${resentCopy(resent)}` });
+      toast({
+        title: ui('linkedToTitle', { title: String(product.title) }),
+        description: ui('syncAndResend', { count: resent }),
+      });
       return true;
     } catch (error) {
-      toast({ variant: 'error', description: connectorErrorMessage(error, LINK_FAILED) });
+      toast({ variant: 'error', description: connectorErrorMessage(error, errorText('linkListing'), refusalText) });
       return false;
     } finally {
       setLinkingId(null);

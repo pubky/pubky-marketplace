@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
   type ConnectorCatalogProduct,
@@ -14,8 +15,6 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 /** A catalog this big is paged in full so that search and "select all" see every product. */
 const MAX_CATALOG_PAGES = 100;
-const LOAD_FAILED = 'The store catalog could not be loaded. Check the connection and try again.';
-const LOAD_MORE_FAILED = 'The rest of the products could not be loaded yet.';
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
@@ -30,6 +29,10 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * refuses to drop them.
  */
 export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> | null) {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const syncText = useTranslations('StoreSync');
+  const ui = useTranslations('useConnectorCatalog');
   const connectionId = connection?.id ?? null;
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const [products, setProducts] = useState<ConnectorCatalogProduct[]>([]);
@@ -87,7 +90,7 @@ export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> 
       if (!isCurrent()) return;
       if (!answered) throw pageError;
       resumeFrom.current = page;
-      setLoadMoreError(connectorErrorMessage(pageError, LOAD_MORE_FAILED));
+      setLoadMoreError(connectorErrorMessage(pageError, errorText('moreProducts'), refusalText));
     }
   };
 
@@ -113,7 +116,7 @@ export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> 
     } catch (loadError) {
       if (!isCurrent()) return;
       setNeedsSession(isMarketplaceSessionRequiredError(loadError));
-      setError(connectorErrorMessage(loadError, LOAD_FAILED));
+      setError(connectorErrorMessage(loadError, errorText('catalog'), refusalText));
     } finally {
       if (isCurrent()) {
         setIsLoading(false);
@@ -174,13 +177,13 @@ export function useConnectorCatalog(connection: Pick<ConnectorConnection, 'id'> 
       const nextSet = new Set(next);
       setSaved(nextSet);
       setChosen(nextSet);
-      toast({ description: 'Your choice is saved.' });
+      toast({ description: ui('yourChoiceIsSaved') });
       return true;
     } catch (saveError) {
       toast({
         variant: 'error',
-        title: 'Could not save your choice',
-        description: connectorErrorMessage(saveError, 'Try again in a moment.'),
+        title: ui('couldNotSaveYourChoice'),
+        description: connectorErrorMessage(saveError, syncText('retryLater'), refusalText),
       });
       return false;
     } finally {

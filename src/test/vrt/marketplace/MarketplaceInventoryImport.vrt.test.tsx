@@ -464,7 +464,7 @@ describe('MarketplaceInventoryImport VRT', () => {
             title: 'New and paused listings will be saved as paused. Configure a payment method before publishing',
             body: 'Buyers cannot pay for a published listing until you add at least one payment method.',
             keptLive: {
-              line: 'kept live; fix payment method to keep publishing',
+              line: '3 listings are live: kept live; fix payment method to keep publishing',
               titles: ['Vintage leather boots', 'Wool hat'],
               total: 3,
             },
@@ -492,7 +492,7 @@ describe('MarketplaceInventoryImport VRT', () => {
             title: 'New and paused listings will be saved as paused. Configure a payment method before publishing',
             body: 'Buyers cannot pay for a published listing until you add at least one payment method.',
             keptLive: {
-              line: 'kept live; fix payment method to keep publishing',
+              line: '3 listings are live: kept live; fix payment method to keep publishing',
               titles: ['Vintage leather boots', 'Wool hat'],
               total: 3,
             },

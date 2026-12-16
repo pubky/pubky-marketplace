@@ -2,6 +2,7 @@
 
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ROOT_ROUTES } from '@/app/routes';
 import { Container } from '@/atoms/Container/Container';
 import { PageHeader } from '@/atoms/PageHeader/PageHeader';
@@ -31,6 +32,7 @@ async function handleRouteLogout(setViewState: Dispatch<SetStateAction<LogoutVie
 }
 
 export function Logout() {
+  const ui = useTranslations('Logout');
   const router = useRouter();
   const isHydrated = useAuthStore((state) => state.hasHydrated);
   const session = useAuthStore((state) => state.session);
@@ -70,8 +72,8 @@ export function Logout() {
   const renderLoadingState = () => (
     <Container size="container" className="mb-6">
       <PageHeader>
-        <PageTitle size="large">{'Signing you out...'}</PageTitle>
-        <PageSubtitle>{"We're ending your session securely."}</PageSubtitle>
+        <PageTitle size="large">{ui('signingYouOut')}</PageTitle>
+        <PageSubtitle>{ui('weReEndingYourSessionSecurely')}</PageSubtitle>
       </PageHeader>
       <ContentCard layout="column">
         <Container className="items-center justify-center gap-4 py-10">
@@ -85,8 +87,8 @@ export function Logout() {
     <>
       <Container size="container" className="mb-6">
         <PageHeader>
-          <PageTitle size="large">{"We couldn't sign you out yet"}</PageTitle>
-          <PageSubtitle>{'Please try again to finish signing out securely.'}</PageSubtitle>
+          <PageTitle size="large">{ui('weCouldnTSignYouOutYet')}</PageTitle>
+          <PageSubtitle>{ui('pleaseTryAgainToFinishSigningOutSecurely')}</PageSubtitle>
         </PageHeader>
       </Container>
       <div className="onboarding-nav mt-auto w-full lg:mt-0">

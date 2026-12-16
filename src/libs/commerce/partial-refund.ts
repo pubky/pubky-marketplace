@@ -1,4 +1,5 @@
 import { formatBitcoinAwareMoney } from '@/libs/commerce/bitcoin-payment-code';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import {
   type CommerceMoney,
@@ -39,6 +40,7 @@ export function satsRefundIsFull(order: RefundOrder): boolean | null {
  * amount.
  */
 export function partialRefundLabel(
+  copy: CommerceFlowContext,
   order: RefundOrder | null | undefined,
   capMinor: number = order?.total.amountMinor ?? 0,
 ): string | null {
@@ -46,16 +48,19 @@ export function partialRefundLabel(
   if (!order || !refund) return null;
   if (refund.amountUnit === 'sat') {
     if (satsRefundIsFull(order) !== false) return null;
-    const refunded = formatBitcoinAmount(refund.amountMinor);
+    const refunded = formatBitcoinAmount(refund.amountMinor, copy.locale);
     return order.refundCap?.unit === 'sat'
-      ? `Refunded ${refunded} of ${formatBitcoinAmount(order.refundCap.amountMinor)}`
-      : `Partly refunded ${refunded}`;
+      ? copy.text('refundedOf', {
+          amount: refunded,
+          total: formatBitcoinAmount(order.refundCap.amountMinor, copy.locale),
+        })
+      : copy.text('partlyRefunded', { amount: refunded });
   }
   const partial = order.state === PARTIAL_REFUND_ORDER_STATE || refund.amountMinor < capMinor;
   if (!partial) return null;
-  const refunded = formatBitcoinAwareMoney({ ...order.total, amountMinor: refund.amountMinor });
-  const total = formatBitcoinAwareMoney({ ...order.total, amountMinor: capMinor });
-  return `Refunded ${refunded} of ${total}`;
+  const refunded = formatBitcoinAwareMoney({ ...order.total, amountMinor: refund.amountMinor }, copy.locale);
+  const total = formatBitcoinAwareMoney({ ...order.total, amountMinor: capMinor }, copy.locale);
+  return copy.text('refundedOf', { amount: refunded, total });
 }
 
 /**

@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { ToggleGroup } from 'radix-ui';
 import { Bitkit, PubkyIcon } from '@/icons';
 import { cn } from '@/libs/utils/utils';
@@ -19,6 +20,7 @@ export function SignerToggle({
   className?: string;
   disabledReasons?: Partial<Record<SignerOption, string>>;
 }) {
+  const ui = useTranslations('SignerToggle');
   return (
     <ToggleGroup.Root
       type="single"
@@ -59,7 +61,7 @@ export function SignerToggle({
               aria-hidden="true"
             />
           )}
-          {option === 'ring' ? 'Pubky Ring' : 'Bitkit'}
+          {option === 'ring' ? ui('pubkyRing') : ui('bitkit')}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>

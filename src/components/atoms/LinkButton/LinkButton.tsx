@@ -15,7 +15,7 @@ export const LinkButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
       ref={ref}
       type={type}
       className={cn(
-        'inline cursor-pointer rounded-sm text-sm font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'inline cursor-pointer rounded-sm text-sm font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [.light_&]:focus-visible:ring-ring',
         className,
       )}
       {...props}

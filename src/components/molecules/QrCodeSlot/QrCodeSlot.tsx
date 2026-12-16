@@ -1,4 +1,5 @@
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { QRCodeSVG } from 'qrcode.react';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
@@ -9,7 +10,7 @@ import { cn } from '@/libs/utils/utils';
 import type { QrCodeSlotProps } from './QrCodeSlot.types';
 
 const DEFAULT_QR_SIZE = 176;
-const HOVER_OPACITY = 'transition-opacity group-hover:opacity-90 group-active:opacity-80';
+export const QR_HOVER_OPACITY = 'transition-opacity group-hover:opacity-90 group-active:opacity-80';
 
 export function QrCodeSlot({
   isLoading,
@@ -23,6 +24,7 @@ export function QrCodeSlot({
   expiredReloadAction,
   logo = 'ring',
 }: QrCodeSlotProps) {
+  const ui = useTranslations('QrCodeSlot');
   if (isLoading || (!url && !isExpired)) {
     return (
       <Container className="items-center gap-2">
@@ -42,7 +44,7 @@ export function QrCodeSlot({
           alt=""
           width={size}
           height={size}
-          className={cn('rounded-md', fillWidth && 'h-auto w-full', HOVER_OPACITY)}
+          className={cn('rounded-md', fillWidth && 'h-auto w-full', QR_HOVER_OPACITY)}
         />
         <Button
           asChild
@@ -78,13 +80,13 @@ export function QrCodeSlot({
       <QRCodeSVG
         value={url}
         size={size}
-        className={cn(fillWidth && 'h-auto w-full', activeQrHasHoverEffect && HOVER_OPACITY)}
+        className={cn(fillWidth && 'h-auto w-full', activeQrHasHoverEffect && QR_HOVER_OPACITY)}
       />
       {logo && (
         <span
           className={cn(
             'absolute top-1/2 left-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#05050A]',
-            activeQrHasHoverEffect && HOVER_OPACITY,
+            activeQrHasHoverEffect && QR_HOVER_OPACITY,
           )}
         >
           {logo === 'both' ? (
@@ -93,18 +95,18 @@ export function QrCodeSlot({
                 size={18}
                 className="size-[18px] text-white [&_path]:fill-current"
                 role="img"
-                aria-label="Pubky Ring"
+                aria-label={ui('pubkyRing')}
               />
-              <Bitkit size={18} className="size-[18px]" role="img" aria-label="Bitkit" />
+              <Bitkit size={18} className="size-[18px]" role="img" aria-label={ui('bitkit')} />
             </span>
           ) : logo === 'bitkit' ? (
-            <Bitkit size={24} className="size-6" role="img" aria-label="Bitkit" />
+            <Bitkit size={24} className="size-6" role="img" aria-label={ui('bitkit')} />
           ) : (
             <PubkyIcon
               size={24}
               className="size-6 text-white [&_path]:fill-current"
               role="img"
-              aria-label="Pubky Ring"
+              aria-label={ui('pubkyRing')}
             />
           )}
         </span>

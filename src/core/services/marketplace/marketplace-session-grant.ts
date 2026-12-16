@@ -126,18 +126,28 @@ export const MARKETPLACE_DISCLOSURE_SIGN_IN =
 export const MARKETPLACE_DISCLOSURE_RING_SIGN_IN =
   "Approving signs you in to Pubky Market, gives the marketplace the same access, including your private Shop data, and keeps Pubky App's social and Locks access working.";
 
+const DISCLOSURES = {
+  privateData: MARKETPLACE_DISCLOSURE_PRIVATE_DATA,
+  inventory: MARKETPLACE_DISCLOSURE_INVENTORY,
+  signIn: MARKETPLACE_DISCLOSURE_SIGN_IN,
+  ringSignIn: MARKETPLACE_DISCLOSURE_RING_SIGN_IN,
+} as const;
+
 /**
  * The one sentence Shop shows beside a QR whose approval produces a
  * marketplace session, chosen from the capabilities the QR actually requests.
  * Null for any other request, which no marketplace surface may show.
  */
-export function marketplaceApprovalDisclosure(authorizationUrl: string): string | null {
+export function marketplaceApprovalDisclosure(
+  authorizationUrl: string,
+  translate: (key: keyof typeof DISCLOSURES) => string = (key) => DISCLOSURES[key],
+): string | null {
   const caps = capsParam(authorizationUrl);
   if (caps === null) return null;
-  if (matchesCapabilitySet(caps, [MARKETPLACE_SESSION_GRANT])) return MARKETPLACE_DISCLOSURE_PRIVATE_DATA;
-  if (matchesCapabilitySet(caps, [MARKETPLACE_PREVIOUS_SESSION_GRANT])) return MARKETPLACE_DISCLOSURE_INVENTORY;
-  if (matchesCapabilitySet(caps, [RING_COOKIE_CAPABILITIES])) return MARKETPLACE_DISCLOSURE_RING_SIGN_IN;
-  if (matchesCapabilitySet(caps, [CAPABILITIES])) return MARKETPLACE_DISCLOSURE_SIGN_IN;
+  if (matchesCapabilitySet(caps, [MARKETPLACE_SESSION_GRANT])) return translate('privateData');
+  if (matchesCapabilitySet(caps, [MARKETPLACE_PREVIOUS_SESSION_GRANT])) return translate('inventory');
+  if (matchesCapabilitySet(caps, [RING_COOKIE_CAPABILITIES])) return translate('ringSignIn');
+  if (matchesCapabilitySet(caps, [CAPABILITIES])) return translate('signIn');
   return null;
 }
 

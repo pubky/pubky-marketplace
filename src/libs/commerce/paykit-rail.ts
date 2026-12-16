@@ -1,3 +1,5 @@
+import type { BitcoinText } from '@/libs/commerce/bitcoin-buyer-status';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { PAYMENT_ASSETS, type PaymentAsset } from '@/libs/commerce/payment-options';
 import type { MarketplaceHealth } from '@/libs/commerce/pickup';
 
@@ -141,9 +143,9 @@ export function buyerCancelOffered(
 const ASSET_WORD: Record<PaymentAsset, string> = { BTC: 'Bitcoin', USDT: 'USDT' };
 
 /** "Bitcoin", "USDT", "Bitcoin or USDT"; "Bitkit" when no asset is known. */
-export function paykitAssetsLabel(assets: readonly PaymentAsset[]): string {
+export function paykitAssetsLabel(assets: readonly PaymentAsset[], locale?: string): string {
   const words = PAYMENT_ASSETS.filter((asset) => assets.includes(asset)).map((asset) => ASSET_WORD[asset]);
-  return words.length === 0 ? 'Bitkit' : words.join(' or ');
+  return words.length === 0 ? 'Bitkit' : new Intl.ListFormat(locale ?? 'en-US', { type: 'disjunction' }).format(words);
 }
 
 /**
@@ -191,8 +193,15 @@ export function sharedPaykitAssets(assetSets: readonly (readonly PaymentAsset[])
  * never reads like the submit button: "Bitcoin via Bitkit", "Bitcoin or USDT
  * via Bitkit". The two parts render on separate lines to fit a half-width tile.
  */
-export function paykitPickerLabel(assets: readonly PaymentAsset[]): { assets: string; wallet: string } {
-  return { assets: paykitAssetsLabel(assets.length > 0 ? assets : ['BTC']), wallet: 'via Bitkit' };
+export function paykitPickerLabel(
+  assets: readonly PaymentAsset[],
+  text: CommerceFlowContext['text'],
+): { assets: string; wallet: string } {
+  const hasUsdt = assets.includes('USDT');
+  return {
+    assets: hasUsdt ? (assets.includes('BTC') ? text('assetChoices') : 'USDT') : 'Bitcoin',
+    wallet: text('viaBitkit'),
+  };
 }
 
 /**
@@ -213,20 +222,19 @@ export const CHECKOUT_SUBMIT_LABEL: Record<'paykit' | 'paypal', string> = {
  * on-chain wording; an entry that also offers USDT says the buyer chooses the
  * asset in Bitkit.
  */
-export function paykitRequirementCopy(assets: readonly PaymentAsset[]): string {
-  if (assets.includes('USDT') && assets.includes('BTC')) {
-    return 'Paykit payments require Bitkit. You choose Bitcoin or USDT there.';
-  }
-  if (assets.includes('USDT')) return 'Paykit payments require Bitkit. You pay in USDT there.';
-  return 'Bitcoin payments require Bitkit. Market currently supports on-chain bitcoin payments only.';
+export function paykitRequirementCopy(assets: readonly PaymentAsset[], text: CommerceFlowContext['text']): string {
+  if (!assets.includes('USDT')) return text('paykitBitcoin');
+  return text(assets.includes('BTC') ? 'paykitBoth' : 'paykitUsdt');
 }
 
 /** The neutral status before any payment is seen: the buyer has not chosen an asset yet. */
-export function paykitAwaitingTitle(assets: readonly PaymentAsset[]): string {
+export function paykitAwaitingTitle(assets: readonly PaymentAsset[], t?: BitcoinText, locale?: string): string {
+  if (t) return t('awaitTitle', { assets: paykitAssetsLabel(assets, locale) });
   return `Pay in Bitkit (${paykitAssetsLabel(assets)})`;
 }
 
-export function paykitAwaitingBody(assets: readonly PaymentAsset[]): string {
+export function paykitAwaitingBody(assets: readonly PaymentAsset[], t?: BitcoinText, locale?: string): string {
+  if (t) return assets.length > 1 ? t('awaitChoice', { assets: paykitAssetsLabel(assets, locale) }) : t('awaitBody');
   return assets.length > 1
     ? `Open Bitkit, approve the payment request and choose ${paykitAssetsLabel(assets)}. This page updates when the payment is seen.`
     : 'Open Bitkit and approve the payment request. This page updates when the payment is seen.';

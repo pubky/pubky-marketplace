@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { englishPaymentCopy } from '@/test-utils/english-commerce-flow';
 import { USDT_RECHECKING_NEXT_STEP_COPY, USDT_SELLER_REVIEW_COPY, usdtSellerReviewCopy } from './usdt-buyer-status';
 
 describe('USDT seller review and re-check copy', () => {
   const review = (reviewReason?: string | null) =>
-    usdtSellerReviewCopy({ state: 'manual_review', reviewReason: reviewReason ?? null });
+    usdtSellerReviewCopy(englishPaymentCopy.text, { state: 'manual_review', reviewReason: reviewReason ?? null });
 
   it('keys the seller review line to why the payment needs a decision', () => {
     expect(review('late_settlement')).toBe(USDT_SELLER_REVIEW_COPY.late_settlement);
@@ -19,7 +20,7 @@ describe('USDT seller review and re-check copy', () => {
     expect(review('unpinned_legacy')).toBeNull();
     expect(review(null)).toBeNull();
     expect(review('something_new')).toBeNull();
-    expect(usdtSellerReviewCopy(null)).toBeNull();
+    expect(usdtSellerReviewCopy(englishPaymentCopy.text, null)).toBeNull();
   });
 
   it('names USDT, keeps the marketplace-holds-no-funds statement, and never says Bitcoin or verified', () => {

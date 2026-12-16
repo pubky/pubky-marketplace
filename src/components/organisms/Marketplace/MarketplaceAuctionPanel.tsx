@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Clock3, Gavel } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -41,6 +43,8 @@ export function MarketplaceAuctionPanel({
   isSignedIn: boolean;
   auctionPhase?: AuctionPhase;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceAuctionPanel');
   const [history, setHistory] = useState<MarketplaceBidHistory | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState<number | null>(null);
@@ -106,30 +110,35 @@ export function MarketplaceAuctionPanel({
                 <Clock3 className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 {auctionPhase !== 'ended' ? (
                   <Typography as="p" className="text-sm leading-5 font-semibold">
-                    Ends in <span className="font-semibold tabular-nums">{formatDropCountdown(remainingMs)}</span>
-                    <span className="text-muted-foreground"> · {formatDateTime(new Date(endsAt))}</span>
+                    {ui('endsIn')}{' '}
+                    <span className="font-semibold tabular-nums">
+                      {formatDropCountdown(remainingMs, displayLocale)}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {formatDateTime(new Date(endsAt), { locale: displayLocale })}
+                    </span>
                   </Typography>
                 ) : (
                   <Typography as="p" className="text-sm leading-5 font-semibold">
-                    Auction ended
+                    {ui('auctionEnded')}
                   </Typography>
                 )}
               </div>
             )}
             {auctionPhase === 'ended' && endsAt && (
               <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-                {formatDateTime(new Date(endsAt))}
+                {formatDateTime(new Date(endsAt), { locale: displayLocale })}
               </Typography>
             )}
             {auctionPhase === 'ended' && (
               <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-                Bidding is closed for this auction.
+                {ui('biddingIsClosedForThisAuction')}
               </Typography>
             )}
             {auctionPhase !== 'ended' && remainingMs !== null && (
               <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-                A bid in the final window extends the end time (anti-sniping) — the countdown updates from the
-                marketplace&rsquo;s clock, which is the only clock the auction runs on.
+                {ui('aBidInTheFinalWindowExtendsThe')}
               </Typography>
             )}
           </div>
@@ -138,24 +147,24 @@ export function MarketplaceAuctionPanel({
           <div className="col-span-2 grid grid-cols-subgrid items-start">
             <Gavel className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <Typography as="h3" className="text-sm leading-5 font-semibold">
-              Bid history
+              {ui('bidHistory')}
             </Typography>
           </div>
           {!isSignedIn ? (
             <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-              Sign in to see the bid history.
+              {ui('signInToSeeTheBidHistory')}
             </Typography>
           ) : historyError ? (
             <Typography as="p" role="status" className="text-sm leading-5 font-medium text-muted-foreground">
-              Bid history unavailable
+              {ui('bidHistoryUnavailable')}
             </Typography>
           ) : history === null ? (
             <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-              Loading bid history…
+              {ui('loadingBidHistory')}
             </Typography>
           ) : history.bids.length === 0 ? (
             <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-              No bids
+              {ui('noBids')}
             </Typography>
           ) : (
             <ol className="grid gap-1">
@@ -168,10 +177,12 @@ export function MarketplaceAuctionPanel({
                     {/* The visible price after this bid — proxy maximums are
                     secret and never served. Older bids may predate the
                     recorded progression. */}
-                    {bid.visibleAmount ? formatCommerceMoney(bid.visibleAmount) : 'amount not recorded'}
+                    {bid.visibleAmount
+                      ? formatCommerceMoney(bid.visibleAmount, displayLocale)
+                      : ui('amountNotRecorded')}
                     <span className="text-sm leading-5 font-medium text-muted-foreground">
                       {' '}
-                      · {formatDateTime(new Date(bid.createdAt), { includeSeconds: true })}
+                      · {formatDateTime(new Date(bid.createdAt), { includeSeconds: true, locale: displayLocale })}
                     </span>
                   </span>
                 </li>
@@ -180,8 +191,7 @@ export function MarketplaceAuctionPanel({
           )}
           {isSignedIn && history !== null && (
             <Typography as="p" className="text-sm leading-5 font-medium text-muted-foreground">
-              Amounts are the visible price after each bid (proxy bidding) — each bidder&rsquo;s private maximum stays
-              secret, including from the seller.
+              {ui('amountsAreTheVisiblePriceAfterEachBid')}
             </Typography>
           )}
         </div>

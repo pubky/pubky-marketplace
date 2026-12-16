@@ -1,13 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { type FieldErrors, useForm, type UseFormReturn, useWatch } from 'react-hook-form';
+import type { ZodError } from 'zod';
 import { COMMERCE_CONTRACT_VERSION, getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { isAuctionSaleEnded } from '@/libs/commerce/auction-phase';
 import { type CommerceDropRecord, commerceDropRecordSchema } from '@/libs/commerce/marketplace-records';
+import { AuthErrorCode } from '@/libs/error/error.codes';
+import { ErrorService } from '@/libs/error/error.types';
+import { toAppError } from '@/libs/error/error.utils';
+import { Logger } from '@/libs/logger/logger';
 import type { CommerceListingModelSchema } from '@/models/commerce/commerce.schema';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -36,7 +42,7 @@ export interface UseDropStudioResult {
   /** Self-heal one listing: `ensureListingRegistered`, then `listing.sync`, then re-read. */
   registerListing: (listingId: string) => Promise<void>;
   publishStatus: DropPublishStatus;
-  /** Readable violations from the record contract (specs builder is the final validator). */
+  /** Localized form, record or homeserver failures for the publish flow. */
   publishErrors: string[];
   /** The published drop's id once the record PUT succeeded (two-truth: sync may still be pending/failed). */
   publishedDropId: string | null;
@@ -46,6 +52,8 @@ export interface UseDropStudioResult {
 }
 
 export function useDropStudio(): UseDropStudioResult {
+  const ui = useTranslations('useDropStudio');
+  const home = useTranslations('DropStudioHome');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isDurable = isDurableCommerceMode(getCommerceAdapterMode());
   const [catalog, setCatalog] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
@@ -80,7 +88,7 @@ export function useDropStudio(): UseDropStudioResult {
   }, [catalogRefresh, currentUserPubky]);
 
   const form = useForm<DropStudioData>({
-    resolver: zodResolver(dropStudioSchema),
+    resolver: useLocalizedFormResolver(dropStudioSchema),
     defaultValues: dropStudioDefaults,
     mode: 'onBlur',
     reValidateMode: 'onBlur',
@@ -129,7 +137,7 @@ export function useDropStudio(): UseDropStudioResult {
       setRegistration((previous) => ({ ...previous, [listingId]: projection ? 'registered' : 'unregistered' }));
     } catch {
       setRegistration((previous) => ({ ...previous, [listingId]: 'unknown' }));
-      toast({ variant: 'error', description: 'Could not register this listing with the transaction service.' });
+      toast({ variant: 'error', description: ui('couldNotRegisterThisListingWithTheTransaction') });
     }
   };
 
@@ -143,22 +151,27 @@ export function useDropStudio(): UseDropStudioResult {
       const response = await CommerceController.syncDropRegistration(owner, dropId);
       setPublishStatus((previous) => ({ ...previous, sync: response.ok ? 'ok' : 'failed' }));
       if (!response.ok) {
-        toast({ variant: 'error', description: 'The record is on your homeserver, but service registration failed.' });
+        toast({ variant: 'error', description: ui('theRecordIsOnYourHomeserverButService') });
       }
     } catch {
       setPublishStatus((previous) => ({ ...previous, sync: 'failed' }));
-      toast({ variant: 'error', description: 'The record is on your homeserver, but service registration failed.' });
+      toast({ variant: 'error', description: ui('theRecordIsOnYourHomeserverButService') });
     }
   };
 
   const publish = async (): Promise<void> => {
     if (!currentUserPubky || !isDurable) return;
+    setPublishStatus({ record: 'idle', sync: 'idle' });
+    setPublishErrors([]);
     await form.handleSubmit(
       async (data) => {
-        setPublishErrors([]);
         const built = buildDropRecord(currentUserPubky, data, listings);
         if (!built.ok) {
-          setPublishErrors(built.errors);
+          Logger.warn('[useDropStudio] Drop record failed contract validation', {
+            issues: built.issues.map(({ code, path, message }) => ({ code, path, message })),
+          });
+          const listingIssue = built.issues.some(({ path }) => path[0] === 'listingIds' || path[0] === 'media');
+          setPublishErrors([ui(listingIssue ? 'checkDropListings' : 'prepareFailed')]);
           return;
         }
         setPublishStatus({ record: 'publishing', sync: 'idle' });
@@ -166,11 +179,18 @@ export function useDropStudio(): UseDropStudioResult {
           await CommerceController.publishDrop(built.record);
         } catch (publishError) {
           setPublishStatus({ record: 'failed', sync: 'idle' });
-          setPublishErrors([
-            publishError instanceof Error && publishError.name === 'AppError'
-              ? publishError.message
-              : 'Could not publish the drop record to your homeserver.',
-          ]);
+          const error = toAppError(publishError, ErrorService.Homeserver, 'publishDrop');
+          if (
+            error.code === AuthErrorCode.UNAUTHORIZED ||
+            error.code === AuthErrorCode.SESSION_EXPIRED ||
+            error.context?.statusCode === 401
+          ) {
+            setPublishErrors([home('signInToComposeAndRunDrops')]);
+          } else if (error.code === AuthErrorCode.FORBIDDEN && error.operation === 'assertCanSellHere') {
+            setPublishErrors([ui('onlyStoreSeller')]);
+          } else {
+            setPublishErrors([ui('publishFailed')]);
+          }
           return;
         }
         // The record is now a fact on the homeserver — remember it for the
@@ -178,7 +198,7 @@ export function useDropStudio(): UseDropStudioResult {
         rememberOwnDrop(currentUserPubky, built.record.dropId);
         setPublishedDropId(built.record.dropId);
         setPublishStatus({ record: 'ok', sync: 'idle' });
-        toast({ title: 'Drop record published', description: 'The seller-signed announcement is on your homeserver.' });
+        toast({ title: ui('dropRecordPublished'), description: ui('theSellerSignedAnnouncementIsOnYourHomeserver') });
         await runSync(currentUserPubky, built.record.dropId);
       },
       (errors) => {
@@ -224,12 +244,12 @@ function focusDropStudioField(fieldName: string | undefined): void {
   if (control instanceof HTMLElement) control.focus();
 }
 
-type BuildDropRecordResult = { ok: true; record: CommerceDropRecord } | { ok: false; errors: string[] };
+type BuildDropRecordResult = { ok: true; record: CommerceDropRecord } | { ok: false; issues: ZodError['issues'] };
 
 /**
  * Builds the canonical drop record from validated form data and parses it
  * through the SAME contract schema reads use — any violation comes back as
- * readable per-field messages instead of a failed PUT. Teaser media is the
+ * structured issues before the PUT. Teaser media is the
  * first image of each bundled listing (selection order, capped at the
  * record's 10-asset bound): drops announce existing listings, so their own
  * photography is the honest teaser without a second upload pipeline.
@@ -269,10 +289,5 @@ export function buildDropRecord(
     stockDisplay: data.stockDisplay,
   });
   if (parsed.success) return { ok: true, record: parsed.data };
-  return {
-    ok: false,
-    errors: parsed.error.issues.map((issue) =>
-      issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message,
-    ),
-  };
+  return { ok: false, issues: parsed.error.issues };
 }

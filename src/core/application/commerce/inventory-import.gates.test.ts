@@ -424,6 +424,7 @@ describe('re-importing a listing that is live while a gate blocks', () => {
     expect(record).toMatchObject({ state: 'active', title: 'Field guide, printed', fulfillmentMethods: ['digital'] });
     expect(record?.package).toBeUndefined();
     expect(record?.shippingOptions).toEqual([]);
+    expect(published).toMatchObject({ keptLive: 1, keptLiveReason: 'no-delivery-key', skippedChanges: 1 });
     expect(published.status === 'complete' && published.message).toBe(
       '1 listing was kept live; fix delivery key to keep publishing. 1 change was skipped.',
     );

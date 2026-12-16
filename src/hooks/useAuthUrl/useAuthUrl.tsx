@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@synonymdev/pubky';
+import { useTranslations } from 'next-intl';
 import { AuthController } from '@/controllers/auth/auth';
 import { SIGN_IN_FAILED_MESSAGE, SIGN_IN_LINK_FAILED_MESSAGE, signInErrorCopy } from '@/libs/auth/sign-in-error-copy';
 import { AuthErrorCode } from '@/libs/error/error.codes';
@@ -37,6 +38,7 @@ const isAuthFlowCanceled = (error: unknown): boolean =>
  * @returns URL state, loading/expired flags, and fetch/copy actions
  */
 export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
+  const ui = useTranslations('useAuthUrl');
   const autoFetch = options.autoFetch ?? true;
   const withPrivKeys = options.withPrivKeys;
 
@@ -97,7 +99,7 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
 
           toast({
             variant: 'error',
-            description: 'Authorization failed. Try again.',
+            description: ui('authorizationFailedTryAgain'),
           });
         });
 
@@ -118,7 +120,7 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
         setIsLoading(false);
       }
     }
-  }, [withPrivKeys]);
+  }, [withPrivKeys, ui]);
 
   const copyAuthUrl = useCallback(async (): Promise<void> => {
     if (!url) return;

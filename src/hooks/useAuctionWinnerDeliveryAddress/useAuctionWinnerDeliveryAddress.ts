@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -12,6 +11,7 @@ import {
   useDeliveryKeyGate,
 } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
 import { checkDestinationCountry } from '@/hooks/useMarketplaceSellerShipsTo/useMarketplaceSellerShipsTo';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import type { BindDeliveryAddress } from '@/libs/commerce/payment-methods';
 import { commerceDeliveryAddressValueSchema } from '@/libs/commerce/postal-address';
 import type { CommerceDeliveryAddressModelSchema } from '@/models/commerce/commerce.schema';
@@ -89,7 +89,7 @@ export function useAuctionWinnerDeliveryAddress({
     blocked: deliveryKeyBlock,
   } = useDeliveryKeyGate();
   const form = useForm<AuctionWinnerAddressData>({
-    resolver: zodResolver(auctionWinnerAddressSchema),
+    resolver: useLocalizedFormResolver(auctionWinnerAddressSchema),
     defaultValues: auctionWinnerAddressDefaults,
     mode: 'onTouched',
   });

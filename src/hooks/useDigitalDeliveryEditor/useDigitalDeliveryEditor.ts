@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
   useDigitalFilePicker,
   type UseDigitalFilePickerResult,
 } from '@/hooks/useDigitalFilePicker/useDigitalFilePicker';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
   classifyDigitalDeliverySetupRefusal,
   DIGITAL_DELIVERY_SETUP_COPY,
@@ -76,8 +77,9 @@ export function useDigitalDeliveryEditor({
   enabled: boolean;
   maxBytes: number | null;
 }): UseDigitalDeliveryEditorResult {
+  const ui = useTranslations('useDigitalDeliveryEditor');
   const form = useForm<DigitalDeliveryFormData>({
-    resolver: zodResolver(digitalDeliveryFormSchema),
+    resolver: useLocalizedFormResolver(digitalDeliveryFormSchema),
     defaultValues: digitalDeliveryFormDefaults,
     mode: 'onChange',
   });
@@ -179,7 +181,7 @@ export function useDigitalDeliveryEditor({
       picker.reset();
       const read = await load();
       toast({
-        description: (read && digitalDeliveryVersionLine(read)) ?? 'Delivery saved.',
+        description: (read && digitalDeliveryVersionLine(read)) ?? ui('deliverySaved'),
       });
       return true;
     } finally {
@@ -200,7 +202,7 @@ export function useDigitalDeliveryEditor({
         return false;
       }
       await load();
-      toast({ description: 'Delivery removed. Buyers cannot check out until you set it again.' });
+      toast({ description: ui('deliveryRemovedBuyersCannotCheckOutUntilYou') });
       return true;
     } catch {
       setError(DIGITAL_DELIVERY_SETUP_COPY.failed);

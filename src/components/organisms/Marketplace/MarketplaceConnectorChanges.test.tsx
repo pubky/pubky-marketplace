@@ -174,12 +174,12 @@ describe('MarketplaceConnectorChanges', () => {
     render(<MarketplaceConnectorChanges connection={connection} changes={changes} />);
 
     expect(screen.getByTestId('store-changes-behind')).toHaveTextContent('More changes are waiting behind these');
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss these 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss this change' }));
     expect(changes.dismissAll).not.toHaveBeenCalled();
     await userEvent.click(await screen.findByRole('button', { name: 'Keep reviewing' }));
     expect(changes.dismissAll).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss these 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss this change' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Dismiss and continue' }));
     expect(changes.dismissAll).toHaveBeenCalledTimes(1);
   });
@@ -189,7 +189,7 @@ describe('MarketplaceConnectorChanges', () => {
     render(<MarketplaceConnectorChanges connection={connection} changes={changes} />);
 
     expect(screen.getByTestId('store-changes-behind')).toHaveTextContent('could not be checked yet');
-    expect(screen.queryByRole('button', { name: /^Dismiss these/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Dismiss (this|these)/ })).not.toBeInTheDocument();
   });
 
   it('disables every row action while the whole review is being dismissed', () => {
@@ -203,7 +203,7 @@ describe('MarketplaceConnectorChanges', () => {
 
     expect(screen.getByRole('button', { name: 'Apply price' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Dismiss these 1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Dismiss this change' })).toBeDisabled();
   });
 
   it('offers Continue when a visit reached its budget, even with nothing left to review', async () => {

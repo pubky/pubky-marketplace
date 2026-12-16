@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { READER_WALLET_SETUP_COPY } from '@/libs/commerce/failure-messages';
+import { PUBKY_52_STAGING_FIXTURE } from '@/test-utils/pubky';
 import { renderForVRT } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { toast, type ToastOptions } from './toast';
@@ -8,6 +9,13 @@ import { dispatch, getSnapshot } from './toast.store';
 import { Toaster } from './Toaster';
 
 const scenes = [
+  {
+    name: 'public-pubky-copy',
+    options: {
+      title: 'Pubky copied to clipboard',
+      description: PUBKY_52_STAGING_FIXTURE,
+    },
+  },
   {
     name: 'cart-undo',
     options: {

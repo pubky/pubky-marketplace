@@ -1,4 +1,5 @@
 import type { LucideProps } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ComponentType } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
 import { BTCIcon, PaypalIcon, Tether } from '@/icons';
@@ -25,13 +26,14 @@ export function MarketplacePaymentMethodBadges({
   className?: string;
   testId?: string;
 }) {
+  const ui = useTranslations('MarketplacePaymentMethodBadges');
   if (methods.length === 0) return null;
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)} data-testid={testId}>
       <span className="text-xs text-muted-foreground" aria-hidden="true">
-        Accepts
+        {ui('accepts')}
       </span>
-      <ul aria-label="Accepted payment methods" className="flex flex-wrap items-center gap-1.5">
+      <ul aria-label={ui('acceptedPaymentMethods')} className="flex flex-wrap items-center gap-1.5">
         {methods.map((method) => {
           const Icon = BADGE_ICONS[method];
           return (

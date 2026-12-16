@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { RegionAvailability } from '@/hooks/useRegionAvailability/useRegionAvailability';
 import type { CommerceBlockSource } from '@/libs/commerce/commerce-availability';
-import { BUYER_COUNTRY_DIGITAL_INFO, BUYER_COUNTRY_PROMPT } from '@/libs/commerce/eu-region';
+import { BUYER_COUNTRY_DIGITAL_INFO } from '@/libs/commerce/eu-region';
 import { countryDisplayName } from '@/libs/commerce/ships-to';
 import { BuyerCountryField } from './BuyerCountryField';
 import { CommerceBlockedNotice } from './CommerceBlockedNotice';
@@ -29,6 +30,8 @@ export function RegionAvailabilityNotice({
   /** Commerce is blocked in this region: the one line replaces everything else. */
   blocked?: { message: string; info: string; source?: CommerceBlockSource | null } | null;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('RegionAvailabilityNotice');
   const [editing, setEditing] = useState(false);
   if (blocked) {
     return (
@@ -65,14 +68,14 @@ export function RegionAvailabilityNotice({
           )}
           {showsCountry && (
             <Typography as="p" className="text-sm" data-testid={`${testIdPrefix}-region-country`}>
-              {BUYER_COUNTRY_PROMPT}: {countryDisplayName(region.buyerCountry ?? '')} ·{' '}
+              {productText('countryYouLiveIn')}: {countryDisplayName(region.buyerCountry ?? '')} ·{' '}
               <Button
                 type="button"
                 variant="link"
                 className="h-auto border-0 p-0 text-sm shadow-none"
                 onClick={() => setEditing(true)}
               >
-                Change
+                {ui('change')}
               </Button>
             </Typography>
           )}

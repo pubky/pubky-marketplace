@@ -1,11 +1,11 @@
 'use client';
 
 import { ExternalLink } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Switch } from '@/atoms/Switch/Switch';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ListingGroupSync } from '@/hooks/useListingStoreSync/useListingStoreSync';
 import type { ConnectorSyncGroup } from '@/libs/commerce/connectors';
-import { SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
 
 export interface MarketplaceListingStoreFollowProps {
   group: ConnectorSyncGroup;
@@ -32,9 +32,11 @@ export function MarketplaceListingStoreFollow({
   saving,
   onToggle,
 }: MarketplaceListingStoreFollowProps) {
-  const label = SYNC_GROUP_LABELS[group];
+  const syncText = useTranslations('StoreSync');
+  const ui = useTranslations('MarketplaceListingStoreFollow');
+  const label = syncText(group);
   const switchId = `store-follow-${group}-${domain}`;
-  const own = state.overridden ? 'Set for this listing only.' : 'Set for the whole connection.';
+  const own = state.overridden ? syncText('scopeListing') : syncText('scopeConnection');
 
   return (
     <div
@@ -44,12 +46,15 @@ export function MarketplaceListingStoreFollow({
     >
       <div className="grid gap-1">
         <Typography as="label" htmlFor={switchId} className="text-sm font-semibold">
-          {label}: {state.follows ? `follow ${domain}` : `not synced with ${domain}`}
+          {label}:{' '}
+          {state.follows
+            ? ui('followDomain', { domain: String(domain) })
+            : ui('notSyncedWithDomain', { domain: String(domain) })}
         </Typography>
         <Typography as="p" className="text-xs text-muted-foreground">
           {state.follows ? (
             <>
-              They are read-only here, so a change in your store never collides with one made here.{' '}
+              {ui('theyAreReadOnlyHereSoAChange')}{' '}
               {editInStoreUrl && (
                 <a
                   href={editInStoreUrl}
@@ -57,14 +62,16 @@ export function MarketplaceListingStoreFollow({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 underline"
                 >
-                  Edit in Shopify
+                  {ui('editInShopify')}
                   <ExternalLink className="size-3" aria-hidden="true" />
                 </a>
               )}{' '}
-              Or turn this off to edit them here. {own}
+              {ui('orTurnThisOffToEditThemHere')} {own}
             </>
           ) : (
-            <>Changes made in your store are not applied to them. Turn this on to follow your store. {own}</>
+            <>
+              {ui('changesMadeInYourStoreAreNotApplied')} {own}
+            </>
           )}
         </Typography>
       </div>
@@ -73,7 +80,7 @@ export function MarketplaceListingStoreFollow({
         checked={state.follows}
         disabled={saving}
         onCheckedChange={onToggle}
-        aria-label={`${label} follow ${domain}`}
+        aria-label={ui('labelFollowDomain', { label: String(label), domain: String(domain) })}
       />
     </div>
   );

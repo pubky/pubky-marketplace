@@ -1,6 +1,8 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
+import messages from '../../../messages/en-US.json';
 import {
   consumeListingComposerReturnTo,
   evaluateDeliveryKeyGate,
@@ -406,7 +408,12 @@ describe('listing publish-block copy', () => {
       expect(LISTING_PUBLISH_BLOCK_COPY[reason].title.length).toBeGreaterThan(0);
       expect(LISTING_PUBLISH_BLOCK_COPY[reason].body.length).toBeGreaterThan(0);
       expect(LISTING_PUBLISH_BLOCK_COPY[reason].checklist.length).toBeGreaterThan(0);
-      expect(listingPublishBlockToast(reason)).toEqual({
+      expect(
+        listingPublishBlockToast(
+          reason,
+          createTranslator({ locale: 'en-US', messages: messages.ListingPublishBlock as Record<string, string> }),
+        ),
+      ).toEqual({
         variant: 'error',
         description:
           reason === 'paykit-unreachable'

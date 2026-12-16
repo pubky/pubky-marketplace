@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Store } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { APP_ROUTES, getMarketplaceShopRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -14,7 +15,6 @@ import { useChatIdentity } from '@/hooks/useChatIdentity/useChatIdentity';
 import { useFillViewport } from '@/hooks/useFillViewport/useFillViewport';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
 import { useKeyboardViewport } from '@/hooks/useKeyboardViewport/useKeyboardViewport';
-import { CHAT_COPY } from '@/libs/chat/copy';
 import { cn } from '@/libs/utils/utils';
 import type { ChatContext } from '@/models/chat/chat.schema';
 import { ChatComposer } from '@/organisms/Chat/ChatComposer';
@@ -35,6 +35,8 @@ function contextFromQuery(params: URLSearchParams | null): ChatContext | undefin
 
 /** `/messages/[pubky]`: the thread with one peer. */
 export function ChatConversation({ peerPubky }: { peerPubky: string }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('ChatConversation');
   const searchParams = useSearchParams();
   const context = contextFromQuery(searchParams);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -61,18 +63,18 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
   const awaitingFirstReply = !thread.messages.some((message) => message.direction === 'received');
   const composerDisabled = !currentUserPubky || identityState === 'needs_reauth' || thread.isSelf || storeRestricted;
   const disabledReason = thread.isSelf
-    ? 'This is you.'
+    ? ui('self')
     : storeRestricted
-      ? CHAT_COPY.storeRestrictedReason
+      ? productText('messagesAboutSellingArenTAvailableHere')
       : identityState === 'needs_reauth'
-        ? 'Sign in again to send messages.'
+        ? ui('reauth')
         : undefined;
   const emptyHint =
     identityState === 'needs_reauth' || storeRestricted
       ? undefined
       : peerNotEnabled
-        ? `${name} hasn't set up messages yet. You can write now; it's delivered once they sign in.`
-        : `Say hello to ${name}.`;
+        ? ui('peerNotReady', { name })
+        : ui('sayHello', { name });
 
   return (
     <MarketplaceContentLayout
@@ -108,7 +110,7 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             pinned ? 'static' : 'sticky top-(--header-offset-mobile) z-10 lg:static',
           )}
         >
-          <Button asChild variant="ghost" size="icon" className="rounded-full" aria-label="All messages">
+          <Button asChild variant="ghost" size="icon" className="rounded-full" aria-label={ui('allMessages')}>
             <Link href={APP_ROUTES.MESSAGES} overrideDefaults>
               <ArrowLeft className="size-5" aria-hidden="true" />
             </Link>
@@ -119,7 +121,7 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             <Button asChild variant="ghost" size="sm" className="rounded-full text-muted-foreground">
               <Link href={getMarketplaceShopRoute(peerPubky)} overrideDefaults>
                 <Store className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Storefront</span>
+                <span className="hidden sm:inline">{ui('storefront')}</span>
               </Link>
             </Button>
           ) : null}
@@ -128,7 +130,7 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
         {context ? (
           <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
             <Typography as="span" size="xs" className="shrink-0 text-muted-foreground">
-              About
+              {ui('about')}
             </Typography>
             <ChatContextChip context={context} peerPubky={peerPubky} />
           </div>
@@ -137,10 +139,10 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
         {!currentUserPubky ? (
           <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-border p-6">
             <Typography as="p" className="text-muted-foreground">
-              {CHAT_COPY.inboxSignedOutTitle}
+              {productText('signInToSeeYourMessages')}
             </Typography>
             <Button type="button" className="rounded-full" onClick={() => setShowSignInDialog(true)}>
-              Sign in
+              {ui('signIn')}
             </Button>
           </div>
         ) : (
@@ -152,10 +154,10 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
                 data-testid="chat-store-restricted"
               >
                 <Typography as="h2" size="sm" className="font-medium">
-                  {CHAT_COPY.storeRestrictedTitle}
+                  {productText('messagesAboutSellingArenTAvailableHere2')}
                 </Typography>
                 <Typography as="p" size="sm" className="text-muted-foreground">
-                  {CHAT_COPY.storeRestrictedBody}
+                  {productText('thisStoreSellsThroughItsOwnSellerConversationsAbout')}
                 </Typography>
               </div>
             ) : (
@@ -170,7 +172,7 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             )}
             {peerNotEnabled && thread.messages.length > 0 ? (
               <Typography as="p" size="xs" className="px-1 text-muted-foreground" data-testid="chat-peer-not-enabled">
-                {name} hasn&apos;t set up messages yet. New messages wait until they sign in.
+                {ui('peerPending', { name })}
               </Typography>
             ) : null}
             <ChatComposer
@@ -178,11 +180,11 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
               context={context}
               disabled={composerDisabled}
               disabledReason={disabledReason}
-              placeholder={`Message ${name}`}
+              placeholder={ui('messageName', { name: String(name) })}
             />
             {!pinned && inboxStatus === 'disabled' && awaitingFirstReply && !peerNotEnabled && !storeRestricted ? (
               <Typography as="p" size="xs" className="px-1 text-muted-foreground" data-testid="chat-no-inbox-note">
-                {CHAT_COPY.noInboxFirstContact}
+                {productText('noMessageInboxIsSetUpHereSoSomeone')}
               </Typography>
             ) : null}
             {pinned ? null : <ChatPrivacyNote />}

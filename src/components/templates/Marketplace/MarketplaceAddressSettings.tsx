@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { APP_ROUTES, matchMarketplaceDropRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -14,7 +14,6 @@ import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
-import { MARKETPLACE_DELIVERY_ADDRESS_DISCLOSURE } from '@/config/commerce-copy';
 import { useDefaultAddressCountry } from '@/hooks/useDefaultAddressCountry/useDefaultAddressCountry';
 import {
   bareDeliveryAddressId,
@@ -25,6 +24,7 @@ import {
   marketplaceAddressFormDefaults,
   marketplaceAddressFormSchema,
 } from '@/hooks/useMarketplaceAddressBook/useMarketplaceAddressBook.types';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import type { CommerceDeliveryAddressModelSchema } from '@/models/commerce/commerce.schema';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
 import { MarketplaceAddressFields } from '@/molecules/MarketplaceAddressFields/MarketplaceAddressFields';
@@ -32,6 +32,8 @@ import { SettingsSectionContent } from '@/molecules/Settings/SettingsSectionCont
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
 
 export function MarketplaceAddressSettings() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceAddressSettings');
   const router = useRouter();
   const searchParams = useSearchParams();
   const { addresses, isLoading, save, remove, setDefault } = useMarketplaceAddressBook();
@@ -41,7 +43,7 @@ export function MarketplaceAddressSettings() {
   // null: list only; 'new': creating; otherwise the composite id being edited.
   const [editingId, setEditingId] = useState<string | null>(null);
   const form = useForm<MarketplaceAddressFormData>({
-    resolver: zodResolver(marketplaceAddressFormSchema),
+    resolver: useLocalizedFormResolver(marketplaceAddressFormSchema),
     defaultValues: marketplaceAddressFormDefaults,
     mode: 'onChange',
   });
@@ -83,22 +85,22 @@ export function MarketplaceAddressSettings() {
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground"
         >
           <ArrowLeft className="size-4" />
-          Market
+          {ui('market')}
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Badge className="mb-4">Saved address book on this device</Badge>
+            <Badge className="mb-4">{ui('savedAddressBookOnThisDevice')}</Badge>
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Delivery addresses
+              {ui('deliveryAddresses')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-xl text-muted-foreground">
-              {MARKETPLACE_DELIVERY_ADDRESS_DISCLOSURE}
+              {productText('yourAddressIsEncryptedOnThisDeviceToThe')}
             </Typography>
           </div>
           {editingId === null && (
             <Button className="rounded-full" onClick={beginCreate}>
               <Plus className="size-4" />
-              Add address
+              {ui('addAddress')}
             </Button>
           )}
         </div>
@@ -107,18 +109,23 @@ export function MarketplaceAddressSettings() {
           <Card className="rounded-md p-0 shadow-lg">
             <CardContent className="grid gap-6 p-6">
               <Typography as="h2" className="text-xl font-semibold">
-                {editingId === 'new' ? 'New address' : 'Edit address'}
+                {editingId === 'new' ? ui('newAddress') : ui('editAddress')}
               </Typography>
               <SettingsSectionContent>
-                <ControlledInputField name="label" control={form.control} label="Label" placeholder="Home" />
-                <ControlledInputField name="name" control={form.control} label="Recipient" />
+                <ControlledInputField
+                  name="label"
+                  control={form.control}
+                  label={ui('label')}
+                  placeholder={ui('home')}
+                />
+                <ControlledInputField name="name" control={form.control} label={ui('recipient')} />
                 <MarketplaceAddressFields control={form.control} setValue={form.setValue} />
                 <div className="flex gap-2">
                   <Button className="rounded-full" onClick={() => void submit()}>
-                    Save address
+                    {ui('saveAddress')}
                   </Button>
                   <Button variant="secondary" className="rounded-full" onClick={() => setEditingId(null)}>
-                    Cancel
+                    {ui('cancel')}
                   </Button>
                 </div>
               </SettingsSectionContent>
@@ -138,7 +145,7 @@ export function MarketplaceAddressSettings() {
                       <Typography as="h2" className="font-semibold">
                         {address.label}
                       </Typography>
-                      {address.is_default && <Badge variant="secondary">Default</Badge>}
+                      {address.is_default && <Badge variant="secondary">{ui('default')}</Badge>}
                     </div>
                     <Typography as="p" className="mt-1 text-sm text-muted-foreground">
                       {address.name} · {address.line1}
@@ -155,14 +162,14 @@ export function MarketplaceAddressSettings() {
                         onClick={() => void setDefault(address)}
                       >
                         <Star className="size-4" />
-                        Make default
+                        {ui('makeDefault')}
                       </Button>
                     )}
                     <Button
                       size="icon"
                       variant="ghost"
                       className="rounded-full"
-                      aria-label={`Edit ${address.label}`}
+                      aria-label={ui('editLabel', { label: String(address.label) })}
                       onClick={() => beginEdit(address)}
                     >
                       <Pencil className="size-4" />
@@ -171,7 +178,7 @@ export function MarketplaceAddressSettings() {
                       size="icon"
                       variant="ghost"
                       className="rounded-full"
-                      aria-label={`Delete ${address.label}`}
+                      aria-label={ui('deleteLabel', { label: String(address.label) })}
                       onClick={() => void remove(address)}
                     >
                       <Trash2 className="size-4" />
@@ -185,10 +192,10 @@ export function MarketplaceAddressSettings() {
           <div className="flex min-h-48 flex-col items-center justify-center rounded-md text-center">
             <MapPin className="mb-3 size-10 text-muted-foreground" />
             <Heading level={2} size="md">
-              No saved addresses
+              {ui('noSavedAddresses')}
             </Heading>
             <Typography as="p" className="mt-2 max-w-md text-sm text-muted-foreground">
-              Save an address here or during checkout, and the cart&apos;s address picker will offer it next time.
+              {ui('saveAnAddressHereOrDuringCheckoutAnd')}
             </Typography>
           </div>
         ) : null}

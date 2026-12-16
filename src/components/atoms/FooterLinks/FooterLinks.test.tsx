@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { FooterLinks } from './FooterLinks';
 
 describe('FooterLinks', () => {
-  it('renders a Typography paragraph with the default classes by default', () => {
+  it('renders the muted legal text at full opacity', () => {
     render(<FooterLinks>Footer text</FooterLinks>);
     const footer = screen.getByTestId('typography');
     expect(footer.tagName).toBe('P');
     expect(footer).toHaveTextContent('Footer text');
-    expect(footer).toHaveClass('leading-light', 'text-sm', 'font-medium', 'text-muted-foreground', 'opacity-80');
+    expect(footer).toHaveClass('leading-light', 'text-sm', 'font-medium', 'text-muted-foreground');
+    expect(footer).not.toHaveClass('opacity-80');
   });
 
   it('merges a custom className with the default classes', () => {

@@ -80,18 +80,20 @@ export function isDestinationAllowed(countryCode: string, allowed: readonly stri
   return allowed.some((code) => canonicalCountryCode(code) === country);
 }
 
-/** The English name of a country code, or the code itself when the runtime knows no name for it. */
-export function countryDisplayName(code: string): string {
+/** The localized name of a country code, or the code itself when the runtime knows no name for it. */
+export function countryDisplayName(code: string, locale = 'en'): string {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(code) ?? code;
+    return new Intl.DisplayNames([locale], { type: 'region', fallback: 'none' }).of(code) ?? code;
   } catch {
     return code;
   }
 }
 
 /** "Switzerland", "Switzerland and Liechtenstein", "Austria, Germany, and Switzerland". */
-export function formatShipsToCountries(codes: readonly string[]): string {
-  return new Intl.ListFormat('en', { type: 'conjunction' }).format(codes.map(countryDisplayName));
+export function formatShipsToCountries(codes: readonly string[], locale = 'en'): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(
+    codes.map((code) => countryDisplayName(code, locale)),
+  );
 }
 
 /**

@@ -1,5 +1,6 @@
 import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import { DIGITAL_REGION_MESSAGE, REGION_UNAVAILABLE_MESSAGE, SELLER_LIMIT_MESSAGE } from '@/libs/commerce/eu-region';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { PAYKIT_OUTAGE_COPY } from '@/libs/commerce/paykit-rail';
 import {
   BUYING_FROM_BLOCKED_SHOP_MESSAGE,
@@ -72,8 +73,6 @@ export const MARKETPLACE_FAILURE_MESSAGES = {
   dropNotStarted: "This drop hasn't started yet.",
   dropEnded: 'This drop has ended.',
   dropPerBuyerLimit: "You have reached this drop's per-buyer limit.",
-  shippingRates: 'Shipping rates are unavailable.',
-  shippingLabel: 'The shipping label could not be purchased.',
   paymentSettings: 'Payment settings are unavailable.',
   bitcoinOfferUnavailable: 'Bitcoin is temporarily unavailable. Other payment methods are unaffected.',
   messagingStart: 'Could not start marketplace messaging.',
@@ -103,17 +102,20 @@ type MarketplaceFailureCode = string | null | undefined;
 /** The browser's flow cookie binds a different approval, so this one can only be restarted. */
 export const APPROVAL_OTHER_TAB = 'This approval belongs to another tab. Start again here.';
 
-const CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
-  ['INVALID_RESPONSE', MARKETPLACE_FAILURE_MESSAGES.invalidResponse],
-  ['SESSION_EXPIRED', MARKETPLACE_FAILURE_MESSAGES.session],
-  ['UNAUTHORIZED', MARKETPLACE_FAILURE_MESSAGES.session],
-  ['shop_session_missing', MARKETPLACE_FAILURE_MESSAGES.sessionMissing],
-  ['shop_session_expired', MARKETPLACE_FAILURE_MESSAGES.sessionCookieExpired],
-  ['flow_expired', MARKETPLACE_FAILURE_MESSAGES.sessionTimeout],
-  ['flow_binding_missing', APPROVAL_OTHER_TAB],
-  ['flow_binding_denied', APPROVAL_OTHER_TAB],
-  ['COMMERCE_UNAVAILABLE_IN_REGION', COMMERCE_BLOCKED_MESSAGE],
-  ['SELLER_UNAVAILABLE_IN_REGION', SELLING_BLOCKED_MESSAGE],
+const CODE_MESSAGES: ReadonlyMap<string, { key: string; message: string }> = new Map([
+  ['INVALID_RESPONSE', { key: 'service_invalidResponse', message: MARKETPLACE_FAILURE_MESSAGES.invalidResponse }],
+  ['SESSION_EXPIRED', { key: 'service_session', message: MARKETPLACE_FAILURE_MESSAGES.session }],
+  ['UNAUTHORIZED', { key: 'service_session', message: MARKETPLACE_FAILURE_MESSAGES.session }],
+  ['shop_session_missing', { key: 'service_sessionMissing', message: MARKETPLACE_FAILURE_MESSAGES.sessionMissing }],
+  [
+    'shop_session_expired',
+    { key: 'service_sessionCookieExpired', message: MARKETPLACE_FAILURE_MESSAGES.sessionCookieExpired },
+  ],
+  ['flow_expired', { key: 'service_sessionTimeout', message: MARKETPLACE_FAILURE_MESSAGES.sessionTimeout }],
+  ['flow_binding_missing', { key: 'otherTab', message: APPROVAL_OTHER_TAB }],
+  ['flow_binding_denied', { key: 'otherTab', message: APPROVAL_OTHER_TAB }],
+  ['COMMERCE_UNAVAILABLE_IN_REGION', { key: 'commerceBlocked', message: COMMERCE_BLOCKED_MESSAGE }],
+  ['SELLER_UNAVAILABLE_IN_REGION', { key: 'sellingBlocked', message: SELLING_BLOCKED_MESSAGE }],
 ]);
 
 const DROP_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
@@ -123,30 +125,46 @@ const DROP_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["INVALID_STATE:You have reached this drop's per-buyer limit.", MARKETPLACE_FAILURE_MESSAGES.dropPerBuyerLimit],
 ]);
 
-const CHECKOUT_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
-  ['INSUFFICIENT_INVENTORY:Checkout quantity is unavailable.', MARKETPLACE_FAILURE_MESSAGES.listingSoldOut],
+const CHECKOUT_REFUSAL_MESSAGES: ReadonlyMap<string, { key: string; message: string }> = new Map([
+  [
+    'INSUFFICIENT_INVENTORY:Checkout quantity is unavailable.',
+    { key: 'service_listingSoldOut', message: MARKETPLACE_FAILURE_MESSAGES.listingSoldOut },
+  ],
   [
     'INVALID_COMMAND:Checkout aggregate identity or revision is invalid.',
-    'Checkout could not be started. Review your cart and try again.',
+    { key: 'checkoutInvalid', message: 'Checkout could not be started. Review your cart and try again.' },
   ],
-  ['NOT_FOUND:A checkout listing is unavailable.', 'A listing in your cart is no longer available.'],
-  ['UNAUTHORIZED:A buyer cannot purchase their own listing.', 'You cannot purchase your own listing.'],
+  [
+    'NOT_FOUND:A checkout listing is unavailable.',
+    { key: 'cartListingMissing', message: 'A listing in your cart is no longer available.' },
+  ],
+  [
+    'UNAUTHORIZED:A buyer cannot purchase their own listing.',
+    { key: 'ownListing', message: 'You cannot purchase your own listing.' },
+  ],
   [
     'INVALID_STATE:Only fixed-price listings can enter checkout.',
-    'Only fixed-price listings can be purchased through checkout.',
+    { key: 'fixedPriceOnly', message: 'Only fixed-price listings can be purchased through checkout.' },
   ],
   [
     "INVALID_STATE:Another buyer's payment is holding this item. If it isn't completed in time, the item restocks.",
-    'Another buyer is currently paying for this item. If payment does not complete, it will become available again.',
+    {
+      key: 'anotherBuyerPaying',
+      message:
+        'Another buyer is currently paying for this item. If payment does not complete, it will become available again.',
+    },
   ],
-  ['INVALID_STATE:This listing has sold out.', MARKETPLACE_FAILURE_MESSAGES.listingSoldOut],
+  [
+    'INVALID_STATE:This listing has sold out.',
+    { key: 'service_listingSoldOut', message: MARKETPLACE_FAILURE_MESSAGES.listingSoldOut },
+  ],
   [
     'INVALID_STATE:Only available fixed-price listings can enter checkout.',
-    'This listing is not available for checkout.',
+    { key: 'listingNotAvailable', message: 'This listing is not available for checkout.' },
   ],
   [
     "UPSTREAM_UNAVAILABLE:The seller's homeserver could not be reached. Try again shortly.",
-    "We couldn't reach the seller's shop. Try again in a moment.",
+    { key: 'sellerUnavailable', message: "We couldn't reach the seller's shop. Try again in a moment." },
   ],
 ]);
 
@@ -206,9 +224,13 @@ export function marketplaceBootstrapFailureMessage(
   );
 }
 
-export function marketplaceCheckoutRefusalMessage(code: MarketplaceFailureCode, message: unknown): string | null {
+export function classifyMarketplaceCheckoutRefusal(code: MarketplaceFailureCode, message: unknown) {
   if (typeof code !== 'string' || typeof message !== 'string') return null;
   return CHECKOUT_REFUSAL_MESSAGES.get(`${code}:${message}`) ?? null;
+}
+
+export function marketplaceCheckoutRefusalMessage(code: MarketplaceFailureCode, message: unknown): string | null {
+  return classifyMarketplaceCheckoutRefusal(code, message)?.message ?? null;
 }
 
 export function marketplaceDropRefusalMessage(code: MarketplaceFailureCode, message: unknown): string | null {
@@ -247,7 +269,12 @@ function marketplaceInvalidResponseDetails(error: unknown): string[] {
   return raw.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
 }
 
-export function marketplaceFailureMessage(code: MarketplaceFailureCode, fallback: string, error?: unknown): string {
+export function marketplaceFailureMessage(
+  code: MarketplaceFailureCode,
+  fallback: string,
+  error?: unknown,
+  text?: (key: string) => string,
+): string {
   if (
     isAppError(error) &&
     error.category === ErrorCategory.Validation &&
@@ -258,10 +285,11 @@ export function marketplaceFailureMessage(code: MarketplaceFailureCode, fallback
   if (code === 'INVALID_RESPONSE') {
     const details = marketplaceInvalidResponseDetails(error);
     if (details.length > 0) {
-      return `${MARKETPLACE_FAILURE_MESSAGES.invalidResponse} (${details.join('; ')})`;
+      return `${text?.('service_invalidResponse') ?? MARKETPLACE_FAILURE_MESSAGES.invalidResponse} (${details.join('; ')})`;
     }
   }
-  return (code && CODE_MESSAGES.get(code)) || fallback;
+  const known = code ? CODE_MESSAGES.get(code) : undefined;
+  return known ? (text?.(known.key) ?? known.message) : fallback;
 }
 
 /**
@@ -483,19 +511,33 @@ export function marketplaceBidFailureMessage(code: MarketplaceFailureCode): stri
   return (code && BID_CODE_MESSAGES.get(code)) || MARKETPLACE_FAILURE_MESSAGES.bid;
 }
 
-export function marketplaceOfferCheckoutFailureMessage(code: MarketplaceFailureCode): string {
-  if (code === 'AWARD_EXPIRED') return MARKETPLACE_FAILURE_MESSAGES.offerExpired;
-  if (code === 'AWARD_ALREADY_CONVERTED' || code === 'REVISION_CONFLICT') {
-    return MARKETPLACE_FAILURE_MESSAGES.offerAlreadyConverted;
+export function marketplaceOfferCheckoutFailureMessage(
+  code: MarketplaceFailureCode,
+  text: CommerceFlowContext['text'],
+): string {
+  switch (code) {
+    case 'AWARD_EXPIRED':
+      return text('offerExpired');
+    case 'AWARD_ALREADY_CONVERTED':
+    case 'REVISION_CONFLICT':
+      return text('offerConverted');
+    case 'AWARD_QUANTITY_MISMATCH':
+      return text('offerQuantity');
+    case 'AWARD_VARIANT_MISMATCH':
+      return text('offerVariant');
+    case 'AWARD_LISTING_CHANGED':
+      return text('offerChanged');
+    case 'AWARD_HOLD_MISSING':
+      return text('offerHoldMissing');
+    case 'INVALID_STATE':
+      return text('acceptedOnly');
+    case 'COMMERCE_UNAVAILABLE_IN_REGION':
+      return text('commerceBlocked');
+    case 'SELLER_UNAVAILABLE_IN_REGION':
+      return text('sellingBlocked');
+    default:
+      return text('checkoutFailed');
   }
-  if (code === 'AWARD_QUANTITY_MISMATCH') return 'The checkout quantity does not match the accepted offer.';
-  if (code === 'AWARD_VARIANT_MISMATCH') return 'The checkout variant does not match the accepted offer.';
-  if (code === 'AWARD_LISTING_CHANGED') return 'The listing snapshot does not match the offer terms.';
-  if (code === 'AWARD_HOLD_MISSING') return 'The inventory reserved for this accepted offer is no longer held.';
-  if (code === 'INVALID_STATE') return 'Only an accepted offer can enter offer checkout.';
-  if (code === 'COMMERCE_UNAVAILABLE_IN_REGION') return COMMERCE_BLOCKED_MESSAGE;
-  if (code === 'SELLER_UNAVAILABLE_IN_REGION') return SELLING_BLOCKED_MESSAGE;
-  return MARKETPLACE_FAILURE_MESSAGES.checkout;
 }
 
 export function marketplaceErrorCode(error: unknown): string | null {
@@ -504,27 +546,25 @@ export function marketplaceErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-const SHIPPO_REASON_MESSAGES: ReadonlyMap<string, string> = new Map([
-  [SHIPPO_FAILURE_REASONS.keyInvalid, 'Shippo rejected your API token. Update it in Shipping settings and try again.'],
-  [
-    SHIPPO_FAILURE_REASONS.rejected,
-    'Shippo refused this request. Check the parcel and the ship-from address in Shipping settings, or add tracking by hand.',
-  ],
-  [SHIPPO_FAILURE_REASONS.unavailable, 'Shippo could not be reached. Try again in a moment.'],
+const SHIPPING_FAILURE_KEYS: ReadonlyMap<string, string> = new Map([
+  [SHIPPO_FAILURE_REASONS.keyInvalid, 'shippoKeyInvalid'],
+  [SHIPPO_FAILURE_REASONS.rejected, 'shippoRejected'],
+  [SHIPPO_FAILURE_REASONS.unavailable, 'shippoUnavailable'],
+  ['shippo_setup_required', 'shippoSetupRequired'],
+  ['shippo_token_missing', 'shippoTokenMissing'],
+  ['shippo_origin_missing', 'shippoOriginMissing'],
+  ['shippo_parcel_invalid', 'shippoParcelInvalid'],
+  ['shippo_rate_required', 'shippoRateRequired'],
 ]);
 
-/**
- * Seller toast for a Shippo call made from this browser: static copy keyed by
- * the failure reason, never Shippo's own text (it can quote the address) and
- * never the error message.
- */
-export function shippingFailureMessage(error: unknown, fallback: string): string {
+/** Use client-owned wording. A Shippo error can contain the buyer's address. */
+export function shippingFailureMessage(error: unknown, fallback: string, text: (key: string) => string): string {
   if (isAppError(error)) {
     const reason = error.context?.reason;
-    const mapped = typeof reason === 'string' ? SHIPPO_REASON_MESSAGES.get(reason) : undefined;
-    if (mapped) return mapped;
+    const key = typeof reason === 'string' ? SHIPPING_FAILURE_KEYS.get(reason) : undefined;
+    if (key) return text(key);
   }
-  return marketplaceFailureMessage(marketplaceErrorCode(error), fallback, error);
+  return marketplaceFailureMessage(marketplaceErrorCode(error), fallback, undefined, text);
 }
 
 /**
@@ -551,35 +591,52 @@ const LISTING_NOT_ACTIVE_REASON_MESSAGES: ReadonlyMap<string, string> = new Map(
 export function marketplaceRegionRefusalMessage(
   error: { code?: unknown; reason?: unknown },
   audience: 'buyer' | 'seller' = 'buyer',
+  text?: (key: string) => string,
 ): string | null {
   switch (error.code) {
     case 'COMMERCE_UNAVAILABLE_IN_REGION':
-      return error.reason === 'buyer_region_unknown' ? COMMERCE_UNKNOWN_REGION_MESSAGE : COMMERCE_BLOCKED_MESSAGE;
+      return error.reason === 'buyer_region_unknown'
+        ? (text?.('regionUnknown') ?? COMMERCE_UNKNOWN_REGION_MESSAGE)
+        : (text?.('commerceBlocked') ?? COMMERCE_BLOCKED_MESSAGE);
     case 'SELLER_UNAVAILABLE_IN_REGION':
       switch (error.reason) {
         case 'private_seller_reconfirmation_required':
-          return SELLER_LIMIT_MESSAGE;
+          return text?.('sellerLimit') ?? SELLER_LIMIT_MESSAGE;
         case 'seller_region_blocked':
-          return audience === 'seller' ? SELLING_BLOCKED_COUNTRY_MESSAGE : BUYING_FROM_BLOCKED_SHOP_MESSAGE;
+          return audience === 'seller'
+            ? SELLING_BLOCKED_COUNTRY_MESSAGE
+            : (text?.('blockedSeller') ?? BUYING_FROM_BLOCKED_SHOP_MESSAGE);
         case 'seller_ip_blocked':
-          return SELLING_BLOCKED_MESSAGE;
+          return text?.('sellingBlocked') ?? SELLING_BLOCKED_MESSAGE;
         default:
-          return REGION_UNAVAILABLE_MESSAGE;
+          return text?.('euUnavailable') ?? REGION_UNAVAILABLE_MESSAGE;
       }
     case 'SELLER_ANNUAL_LIMIT_REACHED':
-      return SELLER_LIMIT_MESSAGE;
+      return text?.('sellerLimit') ?? SELLER_LIMIT_MESSAGE;
     case 'DIGITAL_UNAVAILABLE_IN_REGION':
       return error.reason === 'buyer_region_unknown'
-        ? 'We couldn’t confirm where you’re connecting from, so digital items aren’t available right now. Try again in a moment.'
-        : `${DIGITAL_REGION_MESSAGE}.`;
+        ? (text?.('digitalLocation') ??
+            'We couldn’t confirm where you’re connecting from, so digital items aren’t available right now. Try again in a moment.')
+        : (text?.('digitalRegion') ?? `${DIGITAL_REGION_MESSAGE}.`);
     default:
       return null;
   }
 }
 
 /** Copy for a `LISTING_NOT_ACTIVE` refusal, or null for any other failure. */
-export function marketplaceListingNotActiveMessage(error: { code?: unknown; reason?: unknown }): string | null {
+export function marketplaceListingNotActiveMessage(
+  error: { code?: unknown; reason?: unknown },
+  text?: (key: string) => string,
+): string | null {
   if (error.code !== 'LISTING_NOT_ACTIVE') return null;
+  if (text) {
+    const reason = error.reason;
+    return text(
+      typeof reason === 'string' && reason !== 'listing_not_active' && LISTING_NOT_ACTIVE_REASON_MESSAGES.has(reason)
+        ? reason
+        : 'listingInactive',
+    );
+  }
   return (
     (typeof error.reason === 'string' ? LISTING_NOT_ACTIVE_REASON_MESSAGES.get(error.reason) : undefined) ??
     LISTING_NOT_FOR_SALE
@@ -595,18 +652,27 @@ export const SHIPPING_CHANGED_MESSAGE =
  * shipping terms that cannot be read, a profile changed since the quote, and a destination the seller's
  * shop does not ship to. `null` for any other refusal.
  */
-export function marketplaceShippingRefusalMessage(error: {
-  code?: unknown;
-  reason?: unknown;
-  message?: unknown;
-}): string | null {
+export function marketplaceShippingRefusalMessage(
+  error: {
+    code?: unknown;
+    reason?: unknown;
+    message?: unknown;
+  },
+  text?: (key: string) => string,
+): string | null {
   switch (error.code) {
     case 'SHIPPING_CHANGED':
-      return SHIPPING_CHANGED_MESSAGE;
+      return text?.('SHIPPING_CHANGED') ?? SHIPPING_CHANGED_MESSAGE;
     case 'SHIPPING_UNAVAILABLE_TO_COUNTRY':
-      return 'A seller in your cart does not ship to that country. Choose another address or remove their items.';
+      return (
+        text?.('SHIPPING_UNAVAILABLE_TO_COUNTRY') ??
+        'A seller in your cart does not ship to that country. Choose another address or remove their items.'
+      );
     case 'SHIPPING_UNAVAILABLE':
-      return 'A seller’s shipping prices could not be read or applied right now. Nothing was reserved. Try again in a moment.';
+      return (
+        text?.('SHIPPING_UNAVAILABLE') ??
+        'A seller’s shipping prices could not be read or applied right now. Nothing was reserved. Try again in a moment.'
+      );
     default:
       return null;
   }

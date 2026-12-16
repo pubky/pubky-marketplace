@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Heading } from '@/atoms/Heading/Heading';
 import { useMarketplaceCatalog } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog';
 import type { MarketplaceCatalogFilters } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
@@ -25,6 +26,7 @@ export function MarketplaceSimilarItems({
   sellerPubky: string;
   listingId: string;
 }) {
+  const ui = useTranslations('MarketplaceSimilarItems');
   const { listings, shopsBySeller, isLoading } = useMarketplaceCatalog([], [], {
     ...SIMILAR_ITEM_FILTERS,
     categoryId,
@@ -37,7 +39,7 @@ export function MarketplaceSimilarItems({
     >
       <div id="similar-items-heading">
         <Heading level={2} size="lg" className="font-medium text-muted-foreground">
-          Similar items
+          {ui('similarItems')}
         </Heading>
       </div>
       {similar.length > 0 ? (
@@ -53,7 +55,7 @@ export function MarketplaceSimilarItems({
         </div>
       ) : (
         <p className="text-sm font-medium text-muted-foreground" role="status">
-          {isLoading ? 'Loading similar items…' : 'No similar items yet'}
+          {isLoading ? ui('loadingSimilarItems') : ui('noSimilarItemsYet')}
         </p>
       )}
     </section>

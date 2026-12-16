@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, LoaderCircle, Package, Save, Search } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -31,6 +32,8 @@ function safeImage(product: ConnectorCatalogProduct): string | null {
 }
 
 function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; catalog: Catalog }) {
+  const locale = useLocale();
+  const ui = useTranslations('MarketplaceConnectorCatalogPicker');
   const id = product.providerProductId;
   const locked = catalog.isLocked(id);
   const checked = catalog.chosen.has(id);
@@ -48,7 +51,7 @@ function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; ca
         checked={checked}
         disabled={locked}
         onCheckedChange={() => catalog.toggle(id)}
-        aria-label={`Also publish ${product.title} on Pubky`}
+        aria-label={ui('alsoPublishTitleOnPubky', { title: String(product.title) })}
         className="mt-1"
       />
       <div className="size-16 shrink-0 overflow-hidden rounded-md bg-background">
@@ -66,18 +69,22 @@ function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; ca
           {product.title}
         </label>
         <Typography as="p" className="text-xs text-muted-foreground">
-          {[productPriceLabel(product), productVariantLabel(product), productStockLabel(product)]
+          {[
+            productPriceLabel(product, { locale, text: ui }),
+            productVariantLabel(product, ui),
+            productStockLabel(product, ui),
+          ]
             .filter(Boolean)
             .join(' · ')}
         </Typography>
         <Typography as="p" className="text-xs text-muted-foreground">
-          {checked ? 'Also publish on Pubky' : 'Not published on Pubky'}
+          {checked ? ui('alsoPublishOnPubky') : ui('notPublishedOnPubky')}
         </Typography>
       </div>
       {locked && (
         <Badge variant="secondary" className="bg-brand/20 text-brand">
           <CheckCircle2 aria-hidden="true" />
-          Published
+          {ui('published')}
         </Badge>
       )}
     </li>
@@ -91,6 +98,7 @@ function ProductRow({ product, catalog }: { product: ConnectorCatalogProduct; ca
  * exists.
  */
 export function MarketplaceConnectorCatalogPicker({ catalog, actions }: MarketplaceConnectorCatalogPickerProps) {
+  const ui = useTranslations('MarketplaceConnectorCatalogPicker');
   if (catalog.isLoading) {
     return (
       <div className="grid gap-3" data-testid="connector-catalog-loading">
@@ -114,14 +122,14 @@ export function MarketplaceConnectorCatalogPicker({ catalog, actions }: Marketpl
               type="search"
               value={catalog.search}
               onChange={(event) => catalog.setSearch(event.target.value)}
-              placeholder="Search products or SKUs"
-              aria-label="Search store products"
+              placeholder={ui('searchProductsOrSkus')}
+              aria-label={ui('searchStoreProducts')}
               className="pl-9"
             />
           </div>
           <Typography as="p" className="text-sm text-muted-foreground" data-testid="connector-selected-count">
-            {catalog.chosenCount} selected of {catalog.products.length}
-            {catalog.isLoadingMore ? ', loading more' : ''}
+            {catalog.chosenCount} {ui('selectedOf')} {catalog.products.length}
+            {catalog.isLoadingMore ? ui('loadingMore') : ''}
           </Typography>
         </div>
 
@@ -131,7 +139,9 @@ export function MarketplaceConnectorCatalogPicker({ catalog, actions }: Marketpl
             className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 p-3 text-sm"
             data-testid="connector-catalog-load-more-error"
           >
-            <span>{catalog.loadMoreError} The products shown so far are kept.</span>
+            <span>
+              {catalog.loadMoreError} {ui('theProductsShownSoFarAreKept')}
+            </span>
             <Button
               type="button"
               variant="secondary"
@@ -140,17 +150,17 @@ export function MarketplaceConnectorCatalogPicker({ catalog, actions }: Marketpl
               disabled={catalog.isLoadingMore}
               onClick={() => void catalog.resumeLoading()}
             >
-              Load the rest
+              {ui('loadTheRest')}
             </Button>
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={catalog.selectVisible}>
-            Select all shown
+            {ui('selectAllShown')}
           </Button>
           <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={catalog.clearVisible}>
-            Clear shown
+            {ui('clearShown')}
           </Button>
           <Button
             type="button"
@@ -164,7 +174,7 @@ export function MarketplaceConnectorCatalogPicker({ catalog, actions }: Marketpl
             ) : (
               <Save className="size-4" aria-hidden="true" />
             )}
-            Save choice
+            {ui('saveChoice')}
           </Button>
           {actions}
         </div>
@@ -176,8 +186,8 @@ export function MarketplaceConnectorCatalogPicker({ catalog, actions }: Marketpl
             data-testid="connector-catalog-empty"
           >
             {catalog.products.length === 0
-              ? 'No products found in this store yet.'
-              : `No products match "${catalog.search.trim()}".`}
+              ? ui('noProductsFoundInThisStoreYet')
+              : ui('noProductsMatchValue1', { value1: String(catalog.search.trim()) })}
           </Typography>
         ) : (
           <ul className="grid list-none gap-3 p-0">

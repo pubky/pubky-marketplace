@@ -134,6 +134,10 @@ describe('asset-bearing order fields', () => {
 });
 
 describe('formatUsdt', () => {
+  it('preserves all six fractional digits when localizing the largest safe amount', () => {
+    expect(formatUsdt(Number.MAX_SAFE_INTEGER, { locale: 'pt-BR', grouped: true })).toBe('9.007.199.254,740991 USDT');
+    expect(formatUsdt(Number.MAX_SAFE_INTEGER)).toBe('9007199254.740991 USDT');
+  });
   it.each([
     [25_000_000, '25.000000 USDT'],
     [1, '0.000001 USDT'],

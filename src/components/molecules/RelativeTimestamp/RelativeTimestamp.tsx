@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipPortal, TooltipTrigger } from '@/atoms/Tooltip/Tooltip';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -28,6 +29,7 @@ export function RelativeTimestamp({
   leading,
   triggerClassName,
 }: RelativeTimestampProps) {
+  const locale = useLocale();
   const label = (
     <>
       {leading}
@@ -42,7 +44,7 @@ export function RelativeTimestamp({
     return label;
   }
 
-  const exactTimeLabel = formatDateTime(date, { includeSeconds: true });
+  const exactTimeLabel = formatDateTime(date, { includeSeconds: true, locale });
 
   return (
     <Tooltip>

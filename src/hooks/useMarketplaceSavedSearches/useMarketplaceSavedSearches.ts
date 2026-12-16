@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import {
   COMMERCE_SAVED_SEARCH_CHECK_MAX,
   COMMERCE_WATCH_CHECK_MIN_INTERVAL_MS,
@@ -132,6 +133,7 @@ async function runSavedSearchChecks(): Promise<void> {
  * badge clears exactly when the user has actually seen the results.
  */
 export function useMarketplaceSavedSearches() {
+  const productText = useTranslations('ProductCopy');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const enabled = Boolean(currentUserPubky) && getCommerceAdapterMode() !== 'unavailable';
 
@@ -224,13 +226,16 @@ export function useMarketplaceSavedSearches() {
     }
   }, []);
 
-  const deleteSearch = useCallback(async (id: string): Promise<void> => {
-    try {
-      await CommerceController.commitDeleteSavedSearch(id);
-    } catch {
-      toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.savedSearchDelete });
-    }
-  }, []);
+  const deleteSearch = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        await CommerceController.commitDeleteSavedSearch(id);
+      } catch {
+        toast({ variant: 'error', description: productText('couldNotDeleteThisSavedSearch') });
+      }
+    },
+    [productText],
+  );
 
   return { searches, isSignedIn: Boolean(currentUserPubky), saveCurrentSearch, applySearch, deleteSearch };
 }

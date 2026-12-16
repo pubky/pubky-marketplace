@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { englishPaymentCopy } from '@/test-utils/english-commerce-flow';
 import {
   LOCKS_ADMISSION_COPY,
   LOCKS_STALLED_GRACE_MS,
@@ -118,7 +119,7 @@ describe('locksAdmissionView', () => {
   ] as const)('maps the failed message %j to static copy', (message, failure, copy) => {
     const view = locksAdmissionView({ ...base, status: 'failed', failure_message: message });
     expect(view).toEqual({ kind: 'failed', failure });
-    expect(locksAdmissionFailureCopy(failure)).toBe(copy);
+    expect(locksAdmissionFailureCopy(failure, englishPaymentCopy.text)).toBe(copy);
     expect(copy).not.toBe(message);
     expect(copy).not.toMatch(/[<>]/);
   });
@@ -140,8 +141,8 @@ describe('locksAdmissionView', () => {
     it.each(LOCKS_TERMINAL_REASONS)('maps %s to its own static copy', (reason) => {
       const view = locksAdmissionView({ ...base, status: 'expired', terminal_reason: reason });
       expect(view).toEqual({ kind: 'expired', reason });
-      expect(locksTerminalReasonCopy(reason)).toBe(LOCKS_TERMINAL_REASON_COPY[reason]);
-      expect(locksTerminalReasonCopy(reason)).not.toContain(reason);
+      expect(locksTerminalReasonCopy(reason, englishPaymentCopy.text)).toBe(LOCKS_TERMINAL_REASON_COPY[reason]);
+      expect(locksTerminalReasonCopy(reason, englishPaymentCopy.text)).not.toContain(reason);
     });
 
     it('gives every reason distinct copy', () => {
@@ -172,7 +173,7 @@ describe('locksAdmissionView', () => {
       const view = locksAdmissionView({ ...base, status: 'failed', failure_message: message });
       expect(view.kind).toBe('failed');
       if (view.kind !== 'failed') throw new Error('Expected a failed task');
-      const copy = locksAdmissionFailureCopy(view.failure);
+      const copy = locksAdmissionFailureCopy(view.failure, englishPaymentCopy.text);
       expect(copy).not.toMatch(/nothing was charged|could not be created/i);
       expect(copy).toMatch(/check your wallet/i);
       expect(copy).toBe(LOCKS_ADMISSION_COPY.failed);

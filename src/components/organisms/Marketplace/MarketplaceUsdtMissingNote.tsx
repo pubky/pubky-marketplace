@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useMarketplaceSellerSummary } from '@/hooks/useMarketplaceSellerSummary/useMarketplaceSellerSummary';
 import type { UsdtMissingOptionExplanation } from '@/libs/commerce/usdt-missing-option';
@@ -26,12 +27,13 @@ function joinList(parts: ReactNode[]): ReactNode {
  * picker itself is unchanged.
  */
 export function MarketplaceUsdtMissingNote({ explanation }: { explanation: UsdtMissingOptionExplanation }) {
+  const ui = useTranslations('MarketplaceUsdtMissingNote');
   const { sellersWithoutUsdt } = explanation;
   return (
     <Typography as="p" className="text-xs text-muted-foreground" data-testid="marketplace-checkout-usdt-missing-note">
-      USDT isn&apos;t available for this cart:{' '}
+      {ui('usdtIsnTAvailableForThisCart')}{' '}
       {joinList(sellersWithoutUsdt.map((sellerPubky) => <SellerName key={sellerPubky} sellerPubky={sellerPubky} />))}{' '}
-      {sellersWithoutUsdt.length === 1 ? "doesn't" : "don't"} accept USDT.
+      {sellersWithoutUsdt.length === 1 ? ui('doesnT') : ui('donT')} {ui('acceptUsdt')}
     </Typography>
   );
 }

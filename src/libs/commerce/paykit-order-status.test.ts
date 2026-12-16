@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
+import { englishPaymentCopy } from '@/test-utils/english-commerce-flow';
 import {
   bitcoinPaidConfirmation,
   bitcoinPaymentHasBeenSeen,
@@ -29,7 +30,7 @@ describe('a single-bind Paykit order before any payment', () => {
 
   it('is neither a Bitcoin nor a USDT order, so no rail copy applies yet', () => {
     expect(usdtSettlementPhase(order, payment)).toBeNull();
-    expect(usdtPhaseCopy(order, payment, true)).toBeNull();
+    expect(usdtPhaseCopy(englishPaymentCopy.text, order, payment, true)).toBeNull();
     expect(usdtAmountLabel(order)).toBeNull();
     expect(isUsdtFulfilmentBlocked(order)).toBe(false);
     expect(isUsdtPaymentReviewOrder(order)).toBe(false);
@@ -100,7 +101,7 @@ describe('a single-bind Paykit order paid in USDT', () => {
   it('reads every USDT table off the observed asset', () => {
     expect(usdtSettlementPhase(order, payment)).toBe('received');
     expect(usdtAmountLabel(order)).toBe('137.000000 USDT');
-    expect(usdtPaidAsLine(order)).toBe('$137.00, paid as 137.000000 USDT');
+    expect(usdtPaidAsLine(englishPaymentCopy, order)).toBe('$137.00, paid as 137.000000 USDT');
     expect(bitcoinPaidConfirmation(order, payment)).toBeNull();
     expect(isUsdtPaymentReviewOrder(order)).toBe(true);
     expect(paymentReviewRail(order)).toBe('usdt');

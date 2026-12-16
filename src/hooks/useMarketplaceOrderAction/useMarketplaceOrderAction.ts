@@ -1,7 +1,8 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { orderRefundEntry, orderReturnEntry } from '@/libs/commerce/bitcoin-payment-code';
 import { buyerSellerRatings, reviewListingAggregateId, reviewsOfReviewer } from '@/libs/commerce/order-reviews';
 import { resolveTrackingCarrierName } from '@/libs/commerce/order-tracking';
@@ -9,14 +10,13 @@ import { orderCommandPayloadIssues } from '@/libs/commerce/transaction-commands'
 import { isUsdtRefundOrder, normalizeArbitrumTxHash } from '@/libs/commerce/usdt-refund';
 import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
+import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import {
   formatOrderMajor,
-  majorToMinor,
   type MarketplaceOrderActionData,
   marketplaceOrderActionDefaults,
   marketplaceOrderActionSchemaFor,
-  ORDER_COMMAND_UNSENDABLE_COPY,
   paypalRefundedMinor,
   type ReviewItemDraft,
 } from './useMarketplaceOrderAction.types';
@@ -25,6 +25,8 @@ export function useMarketplaceOrderAction(
   order: MarketplaceOrder,
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>,
 ) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('useMarketplaceOrderAction');
   const refundedMinor = paypalRefundedMinor(order);
   const refundEntry = orderRefundEntry(order);
   const returnEntry = orderReturnEntry(order);
@@ -37,7 +39,7 @@ export function useMarketplaceOrderAction(
         ? 'bitcoin'
         : 'other';
   const form = useForm<MarketplaceOrderActionData>({
-    resolver: zodResolver(marketplaceOrderActionSchemaFor(refundEntry, refundedMinor, rail)),
+    resolver: useLocalizedFormResolver(marketplaceOrderActionSchemaFor(refundEntry, returnEntry, refundedMinor, rail)),
     defaultValues: marketplaceOrderActionDefaults,
     mode: 'onChange',
   });
@@ -67,7 +69,7 @@ export function useMarketplaceOrderAction(
     const issues = orderCommandPayloadIssues(kind, order.id, payload);
     if (!issues) return await actOnOrder(order, kind, payload);
     Logger.error('[useMarketplaceOrderAction] The Shop refused its own order command', { kind, issues });
-    form.setError('root', { message: ORDER_COMMAND_UNSENDABLE_COPY });
+    form.setError('root', { message: productText('thisCouldNotBeSentTheShopRefusedThe') });
     return false;
   };
 
@@ -91,23 +93,29 @@ export function useMarketplaceOrderAction(
             ...(data.trackingNumber ? { trackingNumber: data.trackingNumber } : {}),
           });
           break;
-        case 'return':
+        case 'return': {
+          const amountMinor = parseMajorAmountToMinor(data.amount, returnEntry.exponent);
+          if (amountMinor === null) break;
           succeeded = await send('return.request', {
             reason: data.reason,
-            requestedAmountMinor: majorToMinor(data.amount, returnEntry.exponent),
+            requestedAmountMinor: amountMinor,
           });
           break;
-        case 'refund':
+        }
+        case 'refund': {
+          const amountMinor = parseMajorAmountToMinor(data.amount, refundEntry.exponent);
+          if (amountMinor === null) break;
           // The record replaces PayPal's running sum, so it carries the
           // recorded total, never below what PayPal already refunded.
           succeeded = await send('refund.record_external', {
-            amountMinor: refundedMinor + majorToMinor(data.amount, refundEntry.exponent),
+            amountMinor: refundedMinor + amountMinor,
             transactionId: isUsdt ? normalizeArbitrumTxHash(data.transactionId) : data.transactionId,
             // Named only from the cap the service projected: one that predates
             // the unit refuses a payload field it does not know.
             ...(order.refundCap ? { amountUnit: order.refundCap.unit } : {}),
           });
           break;
+        }
         case 'review':
           if (data.reviewItems.length > 0) {
             succeeded = await send('review.create', {
@@ -153,7 +161,7 @@ export function useMarketplaceOrderAction(
             seller.seller !== undefined &&
             (rated?.shipping !== seller.seller.shipping || rated?.communication !== seller.seller.communication);
           if (changed.length === 0 && !sellerChanged) {
-            toast({ variant: 'info', description: 'Nothing changed in your review.' });
+            toast({ variant: 'info', description: ui('nothingChangedInYourReview') });
             succeeded = true;
             break;
           }

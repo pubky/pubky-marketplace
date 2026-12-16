@@ -1,6 +1,7 @@
 'use client';
 
 import { BellRing, CalendarPlus, LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useCommerceShopFollow } from '@/hooks/useCommerceShopFollow/useCommerceShopFollow';
@@ -17,6 +18,7 @@ export interface DropRemindMeProps {
 }
 
 export function DropRemindMe({ record, projection, dropUrl }: DropRemindMeProps) {
+  const ui = useTranslations('DropRemindMe');
   const follow = useCommerceShopFollow(record.ownerPubky);
 
   const downloadCalendarFile = () => {
@@ -24,8 +26,8 @@ export function DropRemindMe({ record, projection, dropUrl }: DropRemindMeProps)
     const endsAtIso = projection?.endsAt ?? record.endsAt ?? null;
     const ics = buildDropCalendarIcs({
       uid: `${record.ownerPubky}:${record.dropId}`,
-      title: `Drop: ${record.title}`,
-      description: `${record.title} starts. ${dropUrl}`,
+      title: ui('dropTitle', { title: String(record.title) }),
+      description: ui('titleStartsDropurl', { title: String(record.title), dropUrl: String(dropUrl) }),
       startsAtMs: Date.parse(startsAtIso),
       endsAtMs: endsAtIso ? Date.parse(endsAtIso) : null,
       url: dropUrl,
@@ -40,11 +42,11 @@ export function DropRemindMe({ record, projection, dropUrl }: DropRemindMeProps)
   };
 
   return (
-    <section aria-label="Remind me" className="flex flex-col gap-3 rounded-md bg-card p-6">
+    <section aria-label={ui('remindMe')} className="flex flex-col gap-3 rounded-md bg-card p-6">
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="sm" className="rounded-full" onClick={downloadCalendarFile}>
           <CalendarPlus className="size-4" />
-          Add to calendar (.ics)
+          {ui('addToCalendarIcs')}
         </Button>
         <Button
           variant={follow.isFollowing ? 'default' : 'secondary'}
@@ -55,13 +57,12 @@ export function DropRemindMe({ record, projection, dropUrl }: DropRemindMeProps)
           onClick={() => void follow.toggle()}
         >
           {follow.isMutating ? <LoaderCircle className="size-4 animate-spin" /> : <BellRing className="size-4" />}
-          {follow.isFollowing ? 'Watching this seller' : 'Watch this seller'}
+          {follow.isFollowing ? ui('watchingThisSeller') : ui('watchThisSeller')}
         </Button>
       </div>
       <Typography as="p" className="text-xs text-muted-foreground">
-        The calendar alert fires from your own calendar
-        {projection ? ' at the service-enforced start time' : ' at the seller’s stated start time (not yet registered)'}
-        .
+        {ui('theCalendarAlertFiresFromYourOwnCalendar')}
+        {projection ? ' ' + ui('atTheServiceEnforcedStartTime') : ' ' + ui('atTheSellerSStatedStartTimeNot')}.
       </Typography>
     </section>
   );

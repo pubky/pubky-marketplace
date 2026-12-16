@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useIsShopHosted } from '@/providers/ShopHostSessionProvider/ShopHostSessionProvider';
 
 export const SIGN_OUT_COPY = {
@@ -10,6 +11,12 @@ export const SIGN_OUT_COPY = {
 
 /** The session owner determines which application handles sign-out. */
 export function useSignOutCopy(): { title: string; description: string } {
+  const productText = useTranslations('ProductCopy');
   const hosted = useIsShopHosted();
-  return { title: SIGN_OUT_COPY.title, description: hosted ? SIGN_OUT_COPY.host : SIGN_OUT_COPY.grant };
+  return {
+    title: productText('signOut'),
+    description: hosted
+      ? productText('signsYouOutOfPubkyAppAndTheShop')
+      : productText('signsYouOutOfTheShopInThisBrowser'),
+  };
 }

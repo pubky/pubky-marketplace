@@ -2,6 +2,7 @@
 
 import { type CSSProperties, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceDropRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -15,9 +16,9 @@ import type { CommerceLayout } from '@/stores/commerce/commerce.types';
 import { DropCountdown } from './DropCountdown';
 
 const BUCKET_BADGES: Record<DropStreamBucket, string> = {
-  upcoming: 'Upcoming',
-  live: 'Start time passed',
-  ended: 'End time passed',
+  upcoming: 'upcoming',
+  live: 'startTimePassed',
+  ended: 'endTimePassed',
 };
 
 /**
@@ -40,6 +41,8 @@ export function DropCard({
   index?: number;
   shopName?: string;
 }) {
+  const labels = useTranslations('MarketplaceUiLabels');
+  const ui = useTranslations('DropCard');
   const [mediaFailed, setMediaFailed] = useState(false);
   const [hoverRotation, setHoverRotation] = useState(0);
   const mediaUrl = useMarketplaceFirstMediaUrl(entry.media_urls);
@@ -56,7 +59,7 @@ export function DropCard({
         } as CSSProperties
       }
       onMouseEnter={() => setHoverRotation(Math.random() * 14 - 7)}
-      aria-label={`View ${entry.title}`}
+      aria-label={ui('viewTitle', { title: String(entry.title) })}
     >
       <Card
         className={cn(
@@ -87,10 +90,10 @@ export function DropCard({
           )}
           <Badge className="absolute top-3 left-3 gap-1 bg-background/85 text-foreground shadow-sm backdrop-blur-md">
             <CalendarClock aria-hidden="true" className="size-3" />
-            Drop
+            {ui('drop')}
           </Badge>
           <Badge className="absolute right-3 bottom-3 bg-background/85 text-foreground shadow-sm backdrop-blur-md">
-            {BUCKET_BADGES[bucket]}
+            {labels(BUCKET_BADGES[bucket])}
           </Badge>
         </div>
         <CardContent className="flex min-w-0 flex-1 flex-col gap-3 p-6">
@@ -109,17 +112,17 @@ export function DropCard({
               startsAt={entry.starts_at}
               endsAt={entry.ends_at ?? null}
               clockOffsetMs={null}
-              phaseLabel="Starts in (estimate)"
+              phaseLabel={labels('startsInEstimate')}
               compact
             />
           )}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
             <Typography as="span" className="text-xs text-secondary-foreground">
-              View drop
+              {ui('viewDrop')}
             </Typography>
             {entry.total_quantity != null && (
               <Badge variant="secondary" className="ml-auto shrink-0">
-                {entry.total_quantity} {entry.total_quantity === 1 ? 'edition' : 'editions'}
+                {entry.total_quantity} {entry.total_quantity === 1 ? ui('edition') : ui('editions')}
               </Badge>
             )}
           </div>

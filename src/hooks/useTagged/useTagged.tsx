@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { TagKind } from '@/application/tag/tag.types';
 import { TagController } from '@/controllers/tag/tag';
 import { UserController } from '@/controllers/user/user';
@@ -24,6 +25,7 @@ import type { UseTaggedOptions, UseTaggedResult } from './useTagged.types';
  * writes are reverted back out of IndexedDB.
  */
 export function useTagged(userId: string | null | undefined, options: UseTaggedOptions = {}): UseTaggedResult {
+  const ui = useTranslations('useTagged');
   const { enablePagination = true, enableStats = true, viewerId: customViewerId } = options;
 
   // selectCurrentUserPubky() throws an error when user is not authenticated;
@@ -175,18 +177,18 @@ export function useTagged(userId: string | null | undefined, options: UseTaggedO
         });
 
         toast({
-          title: `Tag added: ${label}`,
+          title: ui('tagAddedLabel', { label: String(label) }),
         });
         return { success: true };
       } catch {
         toast({
           variant: 'error',
-          description: `Could not add tag: ${label}`,
+          description: ui('couldNotAddTagLabel', { label: String(label) }),
         });
         return { success: false, error: 'Failed to add tag' };
       }
     },
-    [userId, viewerId, allTags],
+    [userId, viewerId, allTags, ui],
   );
 
   const handleTagToggle = useCallback(
@@ -229,7 +231,7 @@ export function useTagged(userId: string | null | undefined, options: UseTaggedO
           await TagController.commitDelete(params);
 
           toast({
-            title: `Tag removed: ${tag.label}`,
+            title: ui('tagRemovedLabel', { label: String(tag.label) }),
           });
         } else {
           // TagController.commitCreate updates IndexedDB first and rolls back on homeserver failure.
@@ -243,7 +245,7 @@ export function useTagged(userId: string | null | undefined, options: UseTaggedO
           });
 
           toast({
-            title: `Tag added: ${tag.label}`,
+            title: ui('tagAddedLabel', { label: String(tag.label) }),
           });
         }
       } catch {
@@ -257,11 +259,13 @@ export function useTagged(userId: string | null | undefined, options: UseTaggedO
         }
         toast({
           variant: 'error',
-          description: userIsTagger ? `Could not remove tag: ${tag.label}` : `Could not add tag: ${tag.label}`,
+          description: userIsTagger
+            ? ui('couldNotRemoveTagLabel', { label: String(tag.label) })
+            : ui('couldNotAddTagLabel', { label: String(tag.label) }),
         });
       }
     },
-    [userId, viewerId, allTags, tagOrder],
+    [userId, viewerId, allTags, tagOrder, ui],
   );
 
   // Use actual total count from stats to determine if there are more tags

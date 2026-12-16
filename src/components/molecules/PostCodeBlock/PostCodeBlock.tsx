@@ -2,6 +2,7 @@
 
 import { ClassAttributes, HTMLAttributes, useEffect, useState } from 'react';
 import { Check, Clipboard } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ExtraProps } from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -12,6 +13,7 @@ import { cn, copyToClipboard } from '@/libs/utils/utils';
 
 type PostCodeBlockProps = ClassAttributes<HTMLElement> & HTMLAttributes<HTMLElement> & ExtraProps;
 export const PostCodeBlock = (props: PostCodeBlockProps) => {
+  const ui = useTranslations('PostCodeBlock');
   const [copied, setCopied] = useState(false);
   const { children, className, node: _node, ref: _ref, ...rest } = props;
   const lang = /language-(\w+)/.exec(className || '')?.[1];
@@ -54,7 +56,7 @@ export const PostCodeBlock = (props: PostCodeBlockProps) => {
           {copied ? <Check size={16} /> : <Clipboard size={16} />}
 
           <Typography size="sm" className="[.light_&]:text-white">
-            {copied ? 'Copied!' : 'Copy'}
+            {copied ? ui('copied') : ui('copy')}
           </Typography>
         </Button>
       </Container>

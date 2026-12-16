@@ -1,6 +1,7 @@
 'use client';
 
 import { Hash } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useMarketplaceDropEdition } from '@/hooks/useMarketplaceDropEdition/useMarketplaceDropEdition';
@@ -12,12 +13,13 @@ import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
  * payment confirmation — so an order without one renders nothing.
  */
 export function DropEditionBadge({ order }: { order: MarketplaceOrder }) {
+  const ui = useTranslations('DropEditionBadge');
   const { edition } = useMarketplaceDropEdition(order);
   if (edition === null) return null;
   return (
     <Badge variant="outline">
       <Hash className="mr-1 size-3" />
-      Edition {edition}
+      {ui('edition')} {edition}
     </Badge>
   );
 }
@@ -30,13 +32,14 @@ export function DropEditionBadge({ order }: { order: MarketplaceOrder }) {
  * that already-verified fact and never re-verifies in the UI.
  */
 export function DropEditionReceiptLine({ order }: { order: MarketplaceOrder }) {
+  const ui = useTranslations('DropEditionBadge');
   const { edition, of } = useMarketplaceDropEdition(order);
   if (edition === null) return null;
   return (
     <Typography as="p" className="text-sm text-muted-foreground">
       <Hash className="mr-1 inline size-3.5 text-brand" aria-hidden="true" />
-      Edition {edition}
-      {of !== null ? ` of ${of}` : ''} · verified offline before publishing
+      {ui('edition')} {edition}
+      {of !== null ? ui('ofOf', { of: String(of) }) : ''} {ui('verifiedOfflineBeforePublishing')}
     </Typography>
   );
 }

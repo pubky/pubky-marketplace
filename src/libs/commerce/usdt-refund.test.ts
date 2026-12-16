@@ -1,3 +1,4 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import {
   REFUND_FIXTURE_ADDRESS,
@@ -5,6 +6,10 @@ import {
   REFUND_FIXTURE_TX_HASH,
   USDT_REFUND_REFUSAL_REASONS,
 } from '@/test/fixtures/commerce/usdt-refund.wire';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
+import english from '../../../messages/en-US.json';
+import brazilian from '../../../messages/pt-BR.json';
+import portuguese from '../../../messages/pt-PT.json';
 import { formatCommerceMoney } from './format';
 import {
   formatUsdtParity,
@@ -15,8 +20,8 @@ import {
   normalizeArbitrumTxHash,
   refundDestinationSchema,
   sameArbitrumAddress,
-  USDT_REFUND_COPY,
   USDT_REFUND_REFUSAL_COPY,
+  USDT_REFUND_VALIDATION,
   USDT_SELLER_REFUND_REFUSAL_COPY,
   usdtParityMillionths,
   usdtRefundCap,
@@ -273,15 +278,15 @@ describe('a USDT refund of what was received', () => {
       refundDestination: destination,
       externalRefund: { amountMinor: 2_400, transactionId: REFUND_FIXTURE_TX_HASH },
     });
-    expect(usdtRefundRecordLine(whole)).toBe(
-      `The seller recorded a refund of 24.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${REFUND_FIXTURE_TX_HASH}). ${USDT_REFUND_COPY.notChecked}`,
+    expect(usdtRefundRecordLine(englishCommerceFlow, whole)).toBe(
+      `The seller recorded a refund of 24.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${REFUND_FIXTURE_TX_HASH}). The Shop hasn't checked it on Arbitrum.`,
     );
     const part = received(24_000_000, {
       state: 'refunded_external',
       refundDestination: destination,
       externalRefund: { amountMinor: 1_000, transactionId: REFUND_FIXTURE_TX_HASH },
     });
-    expect(usdtRefundRecordLine(part)).toContain('a refund of 10.000000 USDT ($10.00 of $24.00)');
+    expect(usdtRefundRecordLine(englishCommerceFlow, part)).toContain('a refund of 10.000000 USDT ($10.00 of $24.00)');
   });
 });
 
@@ -303,10 +308,10 @@ describe('refusal copy', () => {
       'Enter the Arbitrum transaction hash (0x followed by 64 characters).',
     );
     expect(usdtRefundRefusalMessage({ reason: 'refund_rail_unknown' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.railUnknown,
+      english.CheckoutFailures.refund_refund_rail_unknown,
     );
     expect(usdtRefundRefusalMessage({ reason: 'refund_amount_unrecordable' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.amountUnrecordable,
+      english.CheckoutFailures.refund_refund_amount_unrecordable,
     );
   });
 
@@ -317,20 +322,24 @@ describe('refusal copy', () => {
       expect(usdtRefundRefusalMessage({ message: reason })).toBeNull();
     }
     expect(usdtRefundRefusalMessage({ reason: 'invalid_refund_destination' }, { seller: true })).toBe(
-      USDT_REFUND_COPY.addressInvalid,
+      USDT_REFUND_VALIDATION.addressInvalid,
     );
   });
 
   it('tells the seller what to do about the two rail and amount refusals, never the raw token', () => {
-    expect(USDT_REFUND_COPY.railUnknown).toContain('Resolve the order as paid or abandoned first');
-    expect(USDT_REFUND_COPY.amountUnrecordable).toContain('Contact the marketplace operator');
+    expect(english.CheckoutFailures.refund_refund_rail_unknown).toContain(
+      'Resolve the order as paid or abandoned first',
+    );
+    expect(english.CheckoutFailures.refund_refund_amount_unrecordable).toContain('Contact the marketplace operator');
     for (const reason of ['refund_rail_unknown', 'refund_amount_unrecordable']) {
       expect(usdtRefundRefusalMessage({ reason }, { seller: true })).not.toContain(reason);
     }
   });
 
   it('also reads a message that is exactly the reason token, and never echoes other service text', () => {
-    expect(usdtRefundRefusalMessage({ message: 'invalid_refund_reference' })).toBe(USDT_REFUND_COPY.referenceRequired);
+    expect(usdtRefundRefusalMessage({ message: 'invalid_refund_reference' })).toBe(
+      USDT_REFUND_VALIDATION.referenceRequired,
+    );
     expect(usdtRefundRefusalMessage({ message: `Rejected ${REFUND_FIXTURE_ADDRESS}` })).toBeNull();
     expect(usdtRefundRefusalMessage({ reason: 'something_else', message: 'x' })).toBeNull();
     expect(usdtRefundRefusalMessage({})).toBeNull();
@@ -338,6 +347,32 @@ describe('refusal copy', () => {
 });
 
 describe('recorded refund copy', () => {
+  it.each([
+    { locale: 'pt-BR', messages: brazilian, reported: 'registrou um reembolso', unchecked: 'não verificou' },
+    { locale: 'pt-PT', messages: portuguese, reported: 'registou um reembolso', unchecked: 'não verificou' },
+  ])(
+    'distinguishes a seller-reported refund from independently verified funds in $locale',
+    ({ locale, messages, reported, unchecked }) => {
+      const copy = {
+        locale,
+        text: createTranslator({ locale, messages: messages.CommerceFlow as Record<string, string> }),
+      };
+      const refund = { amountMinor: 2_500, transactionId: REFUND_FIXTURE_TX_HASH };
+      const data = { state: 'refunded_external', refundDestination: destination };
+      const recorded = usdtRefundRecordLine(copy, order({ ...data, externalRefund: refund }));
+      expect(recorded).toContain(reported);
+      expect(recorded).toContain(unchecked);
+      expect(recorded).toContain('25,000000 USDT');
+      expect(recorded).toContain(REFUND_FIXTURE_ADDRESS);
+      expect(recorded).toContain(REFUND_FIXTURE_TX_HASH);
+      const verified = usdtRefundRecordLine(
+        copy,
+        order({ ...data, externalRefund: { ...refund, receivedUnits: 25_000_000 } }),
+      );
+      expect(verified).toContain('Verificado na Arbitrum.');
+    },
+  );
+
   const recorded = order({
     state: 'refunded_external',
     refundDestination: destination,
@@ -345,14 +380,14 @@ describe('recorded refund copy', () => {
   });
 
   it('says what the seller recorded and that the Shop has not checked it', () => {
-    expect(usdtRefundRecordLine(recorded)).toBe(
+    expect(usdtRefundRecordLine(englishCommerceFlow, recorded)).toBe(
       `The seller recorded a refund of 25.000000 USDT to ${REFUND_FIXTURE_ADDRESS} (transaction ${REFUND_FIXTURE_TX_HASH}). The Shop hasn't checked it on Arbitrum.`,
     );
   });
 
   it('says a refund was checked on Arbitrum when the buyer received it in full', () => {
     expect(
-      usdtRefundRecordLine({
+      usdtRefundRecordLine(englishCommerceFlow, {
         ...recorded,
         externalRefund: { amountMinor: 2_500, transactionId: REFUND_FIXTURE_TX_HASH, receivedUnits: 25_000_000 },
       }),
@@ -363,7 +398,7 @@ describe('recorded refund copy', () => {
 
   it('flags a refund Arbitrum shows short of what the seller recorded', () => {
     expect(
-      usdtRefundRecordLine({
+      usdtRefundRecordLine(englishCommerceFlow, {
         ...recorded,
         total: usd(100),
         externalRefund: { amountMinor: 100, transactionId: REFUND_FIXTURE_TX_HASH, receivedUnits: 970_435 },
@@ -375,7 +410,7 @@ describe('recorded refund copy', () => {
 
   it('groups the digits of a large refund amount, as a receipt does', () => {
     expect(
-      usdtRefundRecordLine({
+      usdtRefundRecordLine(englishCommerceFlow, {
         ...recorded,
         total: { amountMinor: 125_000, currency: 'USD', exponent: 2 },
         externalRefund: { amountMinor: 125_000, transactionId: REFUND_FIXTURE_TX_HASH },
@@ -391,7 +426,7 @@ describe('recorded refund copy', () => {
 
   it('names a partial amount', () => {
     expect(
-      usdtRefundRecordLine({
+      usdtRefundRecordLine(englishCommerceFlow, {
         ...recorded,
         externalRefund: { amountMinor: 1_000, transactionId: REFUND_FIXTURE_TX_HASH },
       }),
@@ -399,20 +434,19 @@ describe('recorded refund copy', () => {
   });
 
   it('is empty for a non-USDT order or an unrecorded refund', () => {
-    expect(usdtRefundRecordLine({ ...recorded, paymentAsset: null })).toBeNull();
-    expect(usdtRefundRecordLine(order())).toBeNull();
+    expect(usdtRefundRecordLine(englishCommerceFlow, { ...recorded, paymentAsset: null })).toBeNull();
+    expect(usdtRefundRecordLine(englishCommerceFlow, order())).toBeNull();
   });
 
   it('never claims the refund was verified or confirmed on-chain', () => {
     const everyString = [
-      ...Object.values(USDT_REFUND_COPY),
+      ...Object.values(english.MarketplaceUsdtRefundAddress),
       ...USDT_REFUND_REFUSAL_COPY.values(),
-      usdtRefundRecordLine(recorded) ?? '',
+      usdtRefundRecordLine(englishCommerceFlow, recorded) ?? '',
     ];
     for (const copy of everyString) {
       expect(copy.toLowerCase()).not.toMatch(/verified|verifies|proven|(?:confirmed|settled) on arbitrum/);
     }
-    expect(USDT_REFUND_COPY.recordedBySeller).toBe('Recorded by the seller');
   });
 });
 
@@ -442,12 +476,12 @@ describe('a USDT refund on an order priced in another currency', () => {
   it('names the USDT amount of a refund, never the satoshi price as parity', () => {
     expect(formatUsdtRefundAmount(paid, 41_250_000)).toBe('41.250000 USDT');
     expect(formatUsdtRefundAmount(paid, 41_250_000, { grouped: true })).toBe('41.250000 USDT');
-    expect(usdtRefundRecordLine(paid)).toContain('a refund of 41.250000 USDT to ');
+    expect(usdtRefundRecordLine(englishCommerceFlow, paid)).toContain('a refund of 41.250000 USDT to ');
   });
 
   it('names a partial refund in USDT of the amount paid', () => {
     expect(
-      usdtRefundRecordLine({
+      usdtRefundRecordLine(englishCommerceFlow, {
         ...paid,
         externalRefund: { amountMinor: 10_000_000, transactionId: REFUND_FIXTURE_TX_HASH },
       }),

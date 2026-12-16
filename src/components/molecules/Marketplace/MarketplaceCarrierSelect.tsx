@@ -1,12 +1,12 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { type Control, Controller, type FieldValues, type Path } from 'react-hook-form';
 import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
-import { CARRIER_CHOICE_COPY } from '@/libs/commerce/carrier-choice';
-import { SHIPPING_CARRIERS } from '@/libs/commerce/carriers';
+import { OTHER_CARRIER_ID, SHIPPING_CARRIERS } from '@/libs/commerce/carriers';
 
 /**
  * The carrier picker shared by the ship form and the tracking dialog. It starts
@@ -22,6 +22,8 @@ export function MarketplaceCarrierSelect<T extends FieldValues>({
   name: Path<T>;
   id: string;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceCarrierSelect');
   return (
     <Controller
       name={name}
@@ -29,7 +31,7 @@ export function MarketplaceCarrierSelect<T extends FieldValues>({
       render={({ field, fieldState }) => (
         <div className="grid gap-2">
           <Label htmlFor={id} className={FORM_LABEL_CLASSES}>
-            Carrier
+            {ui('carrier')}
           </Label>
           <Select value={field.value} onValueChange={field.onChange}>
             <SelectTrigger
@@ -39,12 +41,12 @@ export function MarketplaceCarrierSelect<T extends FieldValues>({
               aria-invalid={fieldState.error ? true : undefined}
               onBlur={field.onBlur}
             >
-              <SelectValue placeholder={CARRIER_CHOICE_COPY.placeholder} />
+              <SelectValue placeholder={productText('selectCarrier')} />
             </SelectTrigger>
             <SelectContent>
               {SHIPPING_CARRIERS.map((carrier) => (
                 <SelectItem key={carrier.id} value={carrier.id}>
-                  {carrier.name}
+                  {carrier.id === OTHER_CARRIER_ID ? ui('otherCarrier') : carrier.name}
                 </SelectItem>
               ))}
             </SelectContent>

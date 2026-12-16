@@ -1,13 +1,15 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { MarketplaceAccountSettings } from '@/organisms/Marketplace/MarketplaceAccountSettings';
 import { SellingUnavailableGate } from '@/organisms/Marketplace/SellingUnavailableGate';
 import { MarketplacePaymentSettings } from '@/templates/Marketplace/MarketplacePaymentSettings';
 
-export function generateMetadata() {
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceSettingsPage');
   return gatedMarketplaceMetadata(
-    'Shop settings | Pubky Market',
-    'Manage your Market account, delivery addresses and payment settings.',
+    ui('shopSettingsPubkyMarket'),
+    ui('manageYourMarketAccountDeliveryAddressesAndPayment'),
     MARKETPLACE_ROUTES.SETTINGS,
   );
 }

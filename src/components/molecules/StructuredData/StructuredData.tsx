@@ -1,7 +1,7 @@
+import { useTranslations } from 'next-intl';
 import { getShopBaseUrl } from '@/config/base-path';
 import { getGithubLink, getNexusScoutLink, getTelegramLink, getTwitterLink } from '@/config/externalLinks';
 import { getAuthor, getSiteName } from '@/config/metadata';
-import { MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
 import { escapeForInlineScript } from '@/libs/runtime-config/runtime-config';
 
 /**
@@ -12,6 +12,7 @@ import { escapeForInlineScript } from '@/libs/runtime-config/runtime-config';
  * over web technologies, described via its `documentation` link.
  */
 export function StructuredData() {
+  const productText = useTranslations('ProductCopy');
   const siteUrl = getShopBaseUrl();
   const nexusScoutUrl = getNexusScoutLink();
 
@@ -23,7 +24,7 @@ export function StructuredData() {
         '@id': `${siteUrl}/#website`,
         name: getSiteName(),
         url: siteUrl,
-        description: MARKETPLACE_STATIC_SEO.description,
+        description: productText('buyAndSellOnPubkyListingsAndShopsPublished'),
         publisher: { '@id': `${siteUrl}/#organisation` },
       },
       {

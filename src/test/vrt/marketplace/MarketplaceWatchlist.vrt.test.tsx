@@ -224,9 +224,18 @@ vi.mock('@/hooks/useUserProfile/useUserProfile', () => ({
   }),
 }));
 
-vi.mock('@/hooks/useRelativeTime/useRelativeTime', () => {
-  const result = { formatRelativeTime: (date: Date) => formatStableRelative(date.getTime()) };
-  return { useRelativeTime: () => result };
+vi.mock('@/hooks/useRelativeTime/useRelativeTime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/useRelativeTime/useRelativeTime')>();
+  return {
+    useRelativeTime: () => {
+      const { formatRelativeTime } = actual.useRelativeTime();
+      return {
+        // Alert fixtures keep their stable labels. Clocked durations use the real compact formatter.
+        formatRelativeTime: (date: Date, nowMs?: number) =>
+          nowMs === undefined ? formatStableRelative(date.getTime()) : formatRelativeTime(date, nowMs),
+      };
+    },
+  };
 });
 
 vi.mock('@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl', async () => {
@@ -256,6 +265,7 @@ describe('Marketplace watchlist — visual regression', () => {
     await setView({ entries, watchAlerts, serviceItems });
 
     const screen = await renderForVRT(<MarketplaceWatchlist />, { viewport: VRT_VIEWPORT_DESKTOP });
+    await expect.element(screen.getByText('Checked 1h ago', { exact: true })).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('watchlist-populated-desktop');
   });
 
@@ -264,6 +274,7 @@ describe('Marketplace watchlist — visual regression', () => {
     await setView({ entries, watchAlerts, serviceItems });
 
     const screen = await renderForVRT(<MarketplaceWatchlist />, { viewport: VRT_VIEWPORT_MOBILE });
+    await expect.element(screen.getByText('Checked 1h ago', { exact: true })).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('watchlist-populated-mobile');
   });
 

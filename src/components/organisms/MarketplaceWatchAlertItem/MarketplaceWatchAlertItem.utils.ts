@@ -1,3 +1,4 @@
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { formatDateTime } from '@/libs/utils/dateTime';
 import type { MarketplaceWatchAlertFeedItem } from '@/pipes/marketplaceWatch/marketplaceWatchAlert.types';
@@ -8,14 +9,14 @@ import type { MarketplaceWatchAlertFeedItem } from '@/pipes/marketplaceWatch/mar
  * only for the alert kind the detector reserves for proven participation,
  * and state transitions are named from their actual endpoints.
  */
-export function getWatchAlertHeadline(item: MarketplaceWatchAlertFeedItem): string {
+export function getWatchAlertHeadlineKey(item: MarketplaceWatchAlertFeedItem) {
   switch (item.kind) {
     case 'ending_soon':
-      return 'Auction ending soon';
+      return 'auctionEndingSoon';
     case 'new_bid':
-      return 'New bid on a watched auction';
+      return 'newBid';
     case 'outbid':
-      return 'You were outbid';
+      return 'outbid';
     case 'price_change':
       return priceChangeHeadline(item);
     case 'state_change':
@@ -24,50 +25,59 @@ export function getWatchAlertHeadline(item: MarketplaceWatchAlertFeedItem): stri
 }
 
 /** Secondary detail line: the observed values behind the headline, when present. */
-export function getWatchAlertDetail(item: MarketplaceWatchAlertFeedItem): string | null {
+export function getWatchAlertDetail(
+  item: MarketplaceWatchAlertFeedItem,
+  { text, locale }: CommerceFlowContext,
+): string | null {
   switch (item.kind) {
     case 'ending_soon':
-      return item.endsAt ? `Ends ${formatWatchAlertDate(item.endsAt)}` : null;
+      return item.endsAt ? text('endsOn', { date: formatDateTime(new Date(item.endsAt), { locale }) }) : null;
     case 'new_bid':
     case 'outbid': {
       if (!item.currentAmount) return null;
-      const bidCount = item.bidCount !== null ? ` · ${item.bidCount} ${item.bidCount === 1 ? 'bid' : 'bids'}` : '';
-      return `Current bid ${formatCommerceMoney(item.currentAmount)}${bidCount}`;
+      const amount = formatCommerceMoney(item.currentAmount, locale);
+      return item.bidCount === null
+        ? text('currentBid', { amount })
+        : text('currentBidWithCount', { amount, count: item.bidCount });
     }
     case 'price_change':
       return item.previousAmount && item.currentAmount
-        ? `${formatCommerceMoney(item.previousAmount)} to ${formatCommerceMoney(item.currentAmount)}`
+        ? text('priceChange', {
+            previous: formatCommerceMoney(item.previousAmount, locale),
+            current: formatCommerceMoney(item.currentAmount, locale),
+          })
         : null;
     case 'state_change':
-      return item.previousState && item.nextState ? `Was ${item.previousState}, now ${item.nextState}` : null;
+      return item.previousState && item.nextState
+        ? text('stateChange', {
+            previous: text('listingState', { state: item.previousState }),
+            current: text('listingState', { state: item.nextState }),
+          })
+        : null;
   }
 }
 
-function priceChangeHeadline(item: MarketplaceWatchAlertFeedItem): string {
+function priceChangeHeadline(item: MarketplaceWatchAlertFeedItem) {
   if (item.previousAmount && item.currentAmount) {
-    return item.currentAmount.amountMinor < item.previousAmount.amountMinor ? 'Price dropped' : 'Price increased';
+    return item.currentAmount.amountMinor < item.previousAmount.amountMinor ? 'priceDropped' : 'priceIncreased';
   }
-  return 'Price changed';
+  return 'priceChanged';
 }
 
-function stateChangeHeadline(item: MarketplaceWatchAlertFeedItem): string {
+function stateChangeHeadline(item: MarketplaceWatchAlertFeedItem) {
   switch (item.nextState) {
     case 'sold':
-      return 'Sold out';
+      return 'soldOut';
     case 'ended':
-      return 'Listing ended';
+      return 'listingEnded';
     case 'removed':
-      return 'Listing removed';
+      return 'listingRemoved';
     case 'paused':
-      return 'Unlisted by the seller';
+      return 'unlisted';
     case 'active':
     case 'available':
-      return 'Relisted';
+      return 'relisted';
     default:
-      return 'Listing state changed';
+      return 'stateChanged';
   }
-}
-
-function formatWatchAlertDate(isoDate: string): string {
-  return formatDateTime(new Date(isoDate));
 }

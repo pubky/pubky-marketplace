@@ -88,14 +88,17 @@ export const BUYER_COUNTRY_PROMPT = 'Country you live in';
  * The refusal for one seller and one buyer country under the fence, or null.
  * `limitReached` is the seller's annual-limit state from the service.
  */
-export function fenceRefusal(input: {
-  buyerCountry: string | null;
-  declaration: SellerDeclaration;
-  limitReached?: boolean;
-}): string | null {
-  if (input.limitReached) return SELLER_LIMIT_MESSAGE;
+export function fenceRefusal(
+  input: {
+    buyerCountry: string | null;
+    declaration: SellerDeclaration;
+    limitReached?: boolean;
+  },
+  messages = { limitReached: SELLER_LIMIT_MESSAGE, unavailable: REGION_UNAVAILABLE_MESSAGE },
+): string | null {
+  if (input.limitReached) return messages.limitReached;
   if (isPrivateSellerOnlyCountry(input.buyerCountry) && sellerUnavailableToPrivateOnlyBuyers(input.declaration)) {
-    return REGION_UNAVAILABLE_MESSAGE;
+    return messages.unavailable;
   }
   return null;
 }

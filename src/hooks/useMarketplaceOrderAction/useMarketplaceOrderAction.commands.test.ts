@@ -7,8 +7,8 @@ import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { createOrderFixture, ORDER_FIXTURE_SELLER } from '@/test/fixtures/commerce/orders';
+import english from '../../../messages/en-US.json';
 import { useMarketplaceOrderAction } from './useMarketplaceOrderAction';
-import { ORDER_COMMAND_UNSENDABLE_COPY } from './useMarketplaceOrderAction.types';
 
 // Not a transactional mode, so the orders hook loads nothing: the test drives
 // only the command path, from the dialog's hook through the real
@@ -250,6 +250,6 @@ describe('useMarketplaceOrderAction refund through the Shop command contract', (
 
     expect(succeeded).toBe(false);
     expect(execute).not.toHaveBeenCalled();
-    expect(result.current.rootError).toBe(ORDER_COMMAND_UNSENDABLE_COPY);
+    expect(result.current.rootError).toBe(english.ProductCopy.thisCouldNotBeSentTheShopRefusedThe);
   });
 });

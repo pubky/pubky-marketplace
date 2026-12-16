@@ -3,6 +3,7 @@ import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
   isReaderWalletSetupNeeded,
   MARKETPLACE_FAILURE_MESSAGES,
@@ -544,11 +545,13 @@ describe('marketplaceOfferCheckoutFailureMessage', () => {
     ['AWARD_HOLD_MISSING', 'The inventory reserved for this accepted offer is no longer held.'],
     ['INVALID_STATE', 'Only an accepted offer can enter offer checkout.'],
   ] as const)('maps %s to static copy', (code, expected) => {
-    expect(marketplaceOfferCheckoutFailureMessage(code)).toBe(expected);
+    expect(marketplaceOfferCheckoutFailureMessage(code, englishCommerceFlow.text)).toBe(expected);
   });
 
   it('uses the static checkout fallback for unknown codes', () => {
-    expect(marketplaceOfferCheckoutFailureMessage('UNEXPECTED')).toBe(MARKETPLACE_FAILURE_MESSAGES.checkout);
+    expect(marketplaceOfferCheckoutFailureMessage('UNEXPECTED', englishCommerceFlow.text)).toBe(
+      MARKETPLACE_FAILURE_MESSAGES.checkout,
+    );
   });
 });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -13,6 +14,7 @@ import { usePassportSignIn } from '@/hooks/usePassportSignIn/usePassportSignIn';
  * Google user up, so sign-up surfaces offer it with an `intro` line.
  */
 export function PassportSignInButton({ intro }: { intro?: string } = {}) {
+  const ui = useTranslations('PassportSignInButton');
   const passport = usePassportSignIn();
   if (!passport.isAvailable) return null;
   return (
@@ -35,13 +37,13 @@ export function PassportSignInButton({ intro }: { intro?: string } = {}) {
           <>
             <Loader2 className="mr-2 size-4 animate-spin motion-reduce:animate-none" />
             <Typography as="span" overrideDefaults aria-live="polite">
-              {'Waiting for Pubky Passport...'}
+              {ui('waitingForPubkyPassport')}
             </Typography>
           </>
         ) : (
           <>
             <Image src="/images/sign-in/google.svg" alt="" width={16} height={16} />
-            Continue with Google
+            {ui('continueWithGoogle')}
           </>
         )}
       </Button>

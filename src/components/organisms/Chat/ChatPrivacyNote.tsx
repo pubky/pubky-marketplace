@@ -1,13 +1,15 @@
 'use client';
 
 import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useChatPrivacyNote } from '@/hooks/useChatPrivacyNote/useChatPrivacyNote';
-import { CHAT_COPY } from '@/libs/chat/copy';
 
 /** One honest line about v0 key custody, shown until the account dismisses it. */
 export function ChatPrivacyNote() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('ChatPrivacyNote');
   const { showNote, dismissNote } = useChatPrivacyNote();
   if (!showNote) return null;
   return (
@@ -17,13 +19,13 @@ export function ChatPrivacyNote() {
       className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 py-1.5 pr-1.5 pl-3"
     >
       <Typography as="p" size="xs" className="flex-1 leading-snug text-muted-foreground">
-        {CHAT_COPY.privacyNote}
+        {productText('messagesAreEncryptedButStoredOnYourHomeserverKeep')}
       </Typography>
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="Dismiss privacy note"
+        aria-label={ui('dismissPrivacyNote')}
         onClick={dismissNote}
         className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
       >

@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from 'react';
 import { Package } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Image } from '@/atoms/Image/Image';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -35,6 +36,7 @@ export function MarketplaceProductSummary({
   /** The thumbnail link's name: where `href` leads. */
   linkLabel?: string;
 }) {
+  const ui = useTranslations('MarketplaceProductSummary');
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const thumbnail = (
     <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand/15">
@@ -42,7 +44,7 @@ export function MarketplaceProductSummary({
       {imageUrl && imageUrl !== failedImage && (
         <Image
           src={imageUrl}
-          alt={`${title} thumbnail`}
+          alt={ui('titleThumbnail', { title: String(title) })}
           fill
           sizes="80px"
           className="object-cover object-center"
@@ -79,7 +81,7 @@ export function MarketplaceProductSummary({
         {details && <div className="text-sm text-muted-foreground">{details}</div>}
         {quantity !== undefined && (
           <Typography as="p" className="text-sm text-muted-foreground">
-            Quantity {quantity}
+            {ui('quantity')} {quantity}
           </Typography>
         )}
         {price && (

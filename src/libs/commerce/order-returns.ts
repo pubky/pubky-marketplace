@@ -1,5 +1,5 @@
 import { COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS } from '@/config/commerce';
-import { formatTermDays } from '@/libs/commerce/seller-delivery-terms';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 
 /**
  * Whether the buyer may still request a return, from the listing's return
@@ -48,16 +48,17 @@ export function orderReturnClosure(
  * the order from completing. A final sale takes no return, so it says nothing
  * of one.
  */
-export function deliveredCompletionNote(order: {
-  returnPolicy?: OrderReturnPolicy | null;
-  autoCompleteDays?: number | null;
-}): string {
-  const autoCompleteDays = order.autoCompleteDays ?? COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS;
-  const completes = `Completes automatically ${formatTermDays(autoCompleteDays)} after delivery`;
+export function deliveredCompletionNote(
+  copy: CommerceFlowContext,
+  order: {
+    returnPolicy?: OrderReturnPolicy | null;
+    autoCompleteDays?: number | null;
+  },
+): string {
+  const days = order.autoCompleteDays ?? COMMERCE_DEFAULT_AUTO_COMPLETE_DAYS;
   const policy = order.returnPolicy;
-  if (policy && !policy.acceptsReturns) return `${completes}.`;
-  const windowDays = policy?.returnWindowDays ?? null;
-  if (windowDays === null) return `${completes} unless a return is requested.`;
-  const afterCompletion = windowDays > autoCompleteDays ? ', even after the order completes' : '';
-  return `${completes} unless a return is requested. A return can be requested within ${formatTermDays(windowDays)} of delivery${afterCompletion}.`;
+  if (policy && !policy.acceptsReturns) return copy.text('finalCompletion', { days });
+  const window = policy?.returnWindowDays;
+  if (window == null) return copy.text('standardCompletion', { days });
+  return copy.text(window > days ? 'longReturnWindow' : 'withinReturnWindow', { days, window });
 }

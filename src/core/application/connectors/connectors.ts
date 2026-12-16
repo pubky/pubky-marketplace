@@ -323,14 +323,7 @@ export class ConnectorsApplication {
         };
       }
     }
-    const health = connectionHealth(connection);
-    if (fresh && fresh.missingScopes.length > 0 && health.state !== 'needs_attention') {
-      health.state = 'needs_attention';
-      health.missingScopes = fresh.missingScopes;
-      health.reasons.unshift(
-        `Missing permissions: ${fresh.missingScopes.join(', ')}. Add them to the app and install it again.`,
-      );
-    }
+    const health = connectionHealth(connection, { checkedMissingScopes: fresh?.missingScopes });
     try {
       const page = await MarketplaceConnectorsService.catalog(actor, connectionId);
       return { connection, health, productCount: page.products.length, catalogReadable: true, store };

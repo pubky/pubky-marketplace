@@ -1,11 +1,13 @@
 'use client';
 
 import { KeyRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Typography } from '@/atoms/Typography/Typography';
 import { MarketplaceInventoryGrantDialog } from './MarketplaceInventoryGrantDialog';
 
 export function MarketplaceInventoryGrantBanner({ onConnected }: { onConnected?: () => void }) {
+  const ui = useTranslations('MarketplaceInventoryGrantBanner');
   return (
     <div
       role="alert"
@@ -15,10 +17,10 @@ export function MarketplaceInventoryGrantBanner({ onConnected }: { onConnected?:
       <KeyRound className="size-10 text-muted-foreground" />
       <div>
         <Heading level={2} size="md">
-          Inventory access required
+          {ui('inventoryAccessRequired')}
         </Heading>
         <Typography as="p" className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-          Approve inventory access in your Pubky signer.
+          {ui('approveInventoryAccessInYourPubkySigner')}
         </Typography>
       </div>
       <MarketplaceInventoryGrantDialog onConnected={onConnected} />

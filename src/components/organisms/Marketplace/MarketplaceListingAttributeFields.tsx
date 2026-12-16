@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Controller, type UseFormReturn, useWatch } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -8,6 +9,7 @@ import { Label } from '@/atoms/Label/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/atoms/Select/Select';
 import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES, FORM_REQUIRED_LABEL_CLASSES } from '@/config/forms';
+import { isStoreMode } from '@/config/store-mode';
 import {
   COMMERCE_BRAND_SUGGESTIONS,
   type CommerceAttributeField,
@@ -18,6 +20,7 @@ import {
   type CreateMarketplaceListingData,
   listingAttributeFormField,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { cn } from '@/libs/utils/utils';
 
 /** Radix selects cannot hold an empty-string item, so optional selects map this sentinel to "". */
@@ -36,6 +39,7 @@ export interface MarketplaceListingAttributeFieldsProps {
  * express are preserved outside the form (see `partitionListingAttributes`).
  */
 export function MarketplaceListingAttributeFields({ form, isPublishing }: MarketplaceListingAttributeFieldsProps) {
+  const ui = useTranslations('MarketplaceListingAttributeFields');
   const categoryId = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.CATEGORY });
   const fields = categoryId ? commerceAttributeFieldsFor(categoryId) : [];
   if (fields.length === 0) return null;
@@ -44,10 +48,10 @@ export function MarketplaceListingAttributeFields({ form, isPublishing }: Market
     <div className="flex flex-col gap-4" data-cy="marketplace-listing-attributes">
       <div>
         <Typography as="h3" className="font-semibold">
-          Item specifics
+          {ui('itemSpecifics')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground">
-          Details buyers expect for this category. Only filled-in fields are published.
+          {ui('detailsBuyersExpectForThisCategoryOnlyFilled')}
         </Typography>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
@@ -60,7 +64,7 @@ export function MarketplaceListingAttributeFields({ form, isPublishing }: Market
 }
 
 function AttributeField({
-  field,
+  field: sourceField,
   form,
   isPublishing,
 }: {
@@ -68,6 +72,15 @@ function AttributeField({
   form: UseFormReturn<CreateMarketplaceListingData>;
   isPublishing: boolean;
 }) {
+  const taxonomy = useMarketplaceTaxonomy();
+  const field = {
+    ...sourceField,
+    label: taxonomy.attribute(sourceField.key),
+    options: sourceField.options?.map((option) => ({
+      ...option,
+      label: taxonomy.value(sourceField.key, option.value),
+    })),
+  };
   const formField = listingAttributeFormField(field.key);
   if (!formField) return null;
 
@@ -91,17 +104,19 @@ interface AttributeInputProps {
 }
 
 function AttributeSelect({ field, form, formField, isPublishing }: AttributeInputProps) {
+  const ui = useTranslations('MarketplaceListingAttributeFields');
   const inputId = `marketplace-attribute-${field.key}`;
+  const required = field.required && !isStoreMode();
   return (
     <Container className="gap-2">
       <Label
         htmlFor={inputId}
         // A required item specific (Size on sized apparel) blocks publishing like the fields marked in the form.
-        className={cn(FORM_LABEL_CLASSES, field.required && FORM_REQUIRED_LABEL_CLASSES)}
-        data-required={field.required || undefined}
+        className={cn(FORM_LABEL_CLASSES, required && FORM_REQUIRED_LABEL_CLASSES)}
+        data-required={required || undefined}
       >
         {field.label}
-        {!field.required && ' (optional)'}
+        {!required && ` ${ui('optional')}`}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_SIZE}
@@ -118,12 +133,16 @@ function AttributeSelect({ field, form, formField, isPublishing }: AttributeInpu
                 id={inputId}
                 className="w-full"
                 aria-invalid={!!fieldState.error}
-                aria-required={field.required || undefined}
+                aria-required={required || undefined}
               >
-                <SelectValue placeholder={field.required ? `Choose a ${field.label.toLowerCase()}` : 'Not specified'} />
+                <SelectValue
+                  placeholder={
+                    required ? ui('chooseAValue1', { value1: String(field.label.toLowerCase()) }) : ui('notSpecified')
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
-                {!field.required && <SelectItem value={NOT_SPECIFIED}>Not specified</SelectItem>}
+                {!required && <SelectItem value={NOT_SPECIFIED}>{ui('notSpecified')}</SelectItem>}
                 {(field.options ?? []).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -144,10 +163,11 @@ function AttributeSelect({ field, form, formField, isPublishing }: AttributeInpu
 }
 
 function AttributeMultiSelect({ field, form, formField, isPublishing }: AttributeInputProps) {
+  const ui = useTranslations('MarketplaceListingAttributeFields');
   return (
     <Container className="gap-2 sm:col-span-2">
       <Label className={FORM_LABEL_CLASSES}>
-        {field.label} (optional, up to {field.maxValues})
+        {ui('optionalLimit', { label: field.label, limit: field.maxValues ?? 1 })}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_COLORS}
@@ -202,12 +222,13 @@ function AttributeMultiSelect({ field, form, formField, isPublishing }: Attribut
 }
 
 function AttributeBrandInput({ field, form, formField, isPublishing }: AttributeInputProps) {
+  const ui = useTranslations('MarketplaceListingAttributeFields');
   const inputId = `marketplace-attribute-${field.key}`;
   const datalistId = `${inputId}-suggestions`;
   return (
     <Container className="gap-2">
       <Label htmlFor={inputId} className={FORM_LABEL_CLASSES}>
-        {field.label} (optional)
+        {field.label} {ui('optional')}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_BRAND}
@@ -219,7 +240,7 @@ function AttributeBrandInput({ field, form, formField, isPublishing }: Attribute
               id={inputId}
               list={datalistId}
               value={controller.value}
-              placeholder="Start typing for suggestions, or enter any brand"
+              placeholder={ui('startTypingForSuggestionsOrEnterAnyBrand')}
               disabled={isPublishing}
               aria-invalid={!!fieldState.error}
               onChange={(event) => controller.onChange(event.target.value)}
@@ -242,23 +263,24 @@ function AttributeBrandInput({ field, form, formField, isPublishing }: Attribute
 }
 
 function AttributeTextInput({ field, form, formField, isPublishing }: AttributeInputProps) {
+  const ui = useTranslations('MarketplaceListingAttributeFields');
   const inputId = `marketplace-attribute-${field.key}`;
   const placeholder =
     field.key === 'model'
-      ? 'e.g. AE-1 Program'
+      ? ui('eGAe1Program')
       : field.key === 'medium'
-        ? 'e.g. Oil on canvas'
+        ? ui('eGOilOnCanvas')
         : field.key === 'author'
-          ? 'e.g. Ursula K. Le Guin'
+          ? ui('eGUrsulaKLeGuin')
           : field.key === 'format'
-            ? 'e.g. Hardcover, LP, Blu-ray'
+            ? ui('eGHardcoverLpBluRay')
             : field.key === 'material'
-              ? 'e.g. Sterling silver'
+              ? ui('eGSterlingSilver')
               : '';
   return (
     <Container className="gap-2">
       <Label htmlFor={inputId} className={FORM_LABEL_CLASSES}>
-        {field.label} (optional)
+        {field.label} {ui('optional')}
       </Label>
       <Controller
         name={formField as typeof CREATE_MARKETPLACE_LISTING_FIELDS.ATTR_MODEL}

@@ -167,23 +167,37 @@ describe('useOrderTracking', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
   });
 
-  it('shows the service refusal and a thrown failure as error toasts', async () => {
-    commit.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'INVALID_STATE', message: 'The order was delivered.' },
-    } as never);
+  it.each([
+    [
+      { code: 'INVALID_STATE', reason: 'order_not_shipped', message: 'State changed' },
+      'Tracking can be updated only while the order is shipped.',
+    ],
+    [
+      { code: 'INVALID_STATE', message: 'Tracking can only change while the order is shipped and not yet delivered.' },
+      'Tracking can be updated only while the order is shipped.',
+    ],
+    [
+      { code: 'INVALID_STATE', reason: 'tracking_update_limit', message: 'Limit reached' },
+      'This shipment has reached the limit of recorded tracking changes.',
+    ],
+    [{ code: 'UNAUTHORIZED', message: 'Only the seller may update tracking.' }, 'Only the seller may update tracking.'],
+    [{ code: 'NOT_FOUND', message: 'Order missing' }, 'The order was not found.'],
+    [{ code: 'INVALID_STATE', message: 'Unknown private service detail' }, 'Could not update this order.'],
+  ] as const)('shows the localized explanation for a tracking refusal: %s', async (error, description) => {
+    commit.mockResolvedValueOnce({ ok: false, error });
     const { result } = renderHook(() => withErrors(useOrderTracking(shippedWithoutNumber, vi.fn())));
     await act(async () => {
       result.current.form.setValue('trackingNumber', 'X-1234');
-    });
-
-    await act(async () => {
       expect(await result.current.submit()).toBe(false);
     });
-    expect(toast).toHaveBeenLastCalledWith({ variant: 'error', description: 'The order was delivered.' });
+    expect(toast).toHaveBeenLastCalledWith({ variant: 'error', description });
+  });
 
+  it('shows an error toast if the request fails', async () => {
     commit.mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => withErrors(useOrderTracking(shippedWithoutNumber, vi.fn())));
     await act(async () => {
+      result.current.form.setValue('trackingNumber', 'X-1234');
       expect(await result.current.submit()).toBe(false);
     });
     expect(toast).toHaveBeenLastCalledWith({ variant: 'error', description: 'Could not save tracking.' });

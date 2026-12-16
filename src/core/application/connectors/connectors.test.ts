@@ -355,7 +355,7 @@ describe('ConnectorsApplication', () => {
       const check = await ConnectorsApplication.checkConnection(ACTOR, ID);
 
       expect(check.health).toMatchObject({ state: 'needs_attention', missingScopes: ['write_orders'] });
-      expect(check.health?.reasons[0]).toContain('Missing permissions: write_orders');
+      expect(check.health?.reasons).toEqual([{ code: 'missingScopes', values: { scopes: 'write_orders' } }]);
     });
 
     it('shows a connection that needs attention as the service lists it', async () => {
@@ -376,6 +376,9 @@ describe('ConnectorsApplication', () => {
       const check = await ConnectorsApplication.checkConnection(ACTOR, ID);
 
       expect(check.health?.missingScopes).toEqual(['read_inventory', 'write_orders']);
+      expect(check.health?.reasons).toEqual([
+        { code: 'missingScopes', values: { scopes: 'read_inventory, write_orders' } },
+      ]);
     });
 
     it('re-reads the connection when the store rejects the key during the check', async () => {

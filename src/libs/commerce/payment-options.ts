@@ -128,7 +128,7 @@ const USDT_UNIT = 10 ** USDT_EXPONENT;
  * USDT") for receipts and summaries; an amount the buyer must send or the
  * seller must copy into a wallet stays ungrouped.
  */
-export function formatUsdt(millionths: number, options: { grouped?: boolean } = {}): string {
+export function formatUsdt(millionths: number, options: { grouped?: boolean; locale?: string } = {}): string {
   if (!Number.isSafeInteger(millionths) || millionths < 0) {
     throw Err.validation(
       ValidationErrorCode.INVALID_INPUT,
@@ -137,6 +137,19 @@ export function formatUsdt(millionths: number, options: { grouped?: boolean } = 
     );
   }
   const whole = Math.floor(millionths / USDT_UNIT);
+  if (options.locale) {
+    // Format the decimal string exactly: converting millionths to a floating-point amount loses
+    // precision near Number.MAX_SAFE_INTEGER. Keep wallet-copy values without a locale canonical.
+    const fraction = new Intl.NumberFormat(options.locale, {
+      useGrouping: false,
+      minimumIntegerDigits: USDT_EXPONENT,
+    }).format(millionths % USDT_UNIT);
+    const parts = new Intl.NumberFormat(options.locale, {
+      useGrouping: Boolean(options.grouped),
+      minimumFractionDigits: 1,
+    }).formatToParts(whole);
+    return parts.map((part) => (part.type === 'fraction' ? fraction : part.value)).join('') + ' USDT';
+  }
   const fraction = String(millionths % USDT_UNIT).padStart(USDT_EXPONENT, '0');
   return `${options.grouped ? groupThousands(whole) : whole}.${fraction} USDT`;
 }

@@ -1,12 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from '@/molecules/Toaster/toast';
 import { MarketplaceBuyerBitkitConnectDialog } from './MarketplaceBuyerBitkitConnectDialog';
 
-const copy = vi.hoisted(() => vi.fn());
-vi.mock('@/hooks/useCopyToClipboard/useCopyToClipboard', () => ({
-  useCopyToClipboard: () => ({ copyToClipboard: copy }),
-}));
+vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
 
 const props = {
   open: true,
@@ -36,7 +34,9 @@ describe('MarketplaceBuyerBitkitConnectDialog', () => {
       'https://get.bitkit.to/PlayStore',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Copy pubky' }));
-    expect(copy).toHaveBeenCalledWith(props.buyerPubky);
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toBe(props.buyerPubky);
+    expect(toast).toHaveBeenCalledExactlyOnceWith({ title: 'Pubky copied to clipboard', description: copied });
     await user.click(within(dialog).getByRole('button', { name: 'Check connection' }));
     expect(props.onRecheck).toHaveBeenCalledTimes(1);
     expect(props.onOpenChange).not.toHaveBeenCalled();

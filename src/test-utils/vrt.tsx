@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -7,6 +8,7 @@ import { TooltipProvider } from '@/atoms/Tooltip/Tooltip';
 import { THEME_STORAGE_KEY } from '@/config/theme';
 import { TOOLTIP_DELAY_MS } from '@/config/ui';
 import { applyResolvedTheme } from '@/libs/theme/theme';
+import messages from '../../messages/en-US.json';
 import { injectMarketplaceZeroMotion } from './vrt.marketplace-zero-motion';
 import type { VrtViewport } from './vrt.viewports';
 
@@ -137,13 +139,15 @@ function VRTProviders({ children, viewport, queryClient, disableHover }: VRTProv
   };
 
   return (
-    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
-      <QueryClientProvider client={queryClient}>
-        <div data-testid={VRT_ROOT_TESTID} style={rootStyle}>
-          {children}
-        </div>
-      </QueryClientProvider>
-    </TooltipProvider>
+    <NextIntlClientProvider locale="en-US" messages={messages} timeZone="UTC">
+      <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+        <QueryClientProvider client={queryClient}>
+          <div data-testid={VRT_ROOT_TESTID} style={rootStyle}>
+            {children}
+          </div>
+        </QueryClientProvider>
+      </TooltipProvider>
+    </NextIntlClientProvider>
   );
 }
 

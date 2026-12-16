@@ -1,6 +1,7 @@
 'use client';
 
 import { Key, Loader2, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { cn } from '@/libs/utils/utils';
@@ -111,6 +112,7 @@ export function SignerAuthOption({
 
 /** One signer's deeplink button in the stacked mobile layout. */
 export function SignerAuthorizeButton({ copy, auth, testId, onAuthorize }: SignerAuthorizeButtonProps) {
+  const ui = useTranslations('SignerAuthOption');
   const { url, isLoading, isExpired, isOpeningRing, onAuthorizeClick } = auth;
   const isMobileLaunching = isLoading || isOpeningRing;
   return (
@@ -126,18 +128,18 @@ export function SignerAuthorizeButton({ copy, auth, testId, onAuthorize }: Signe
         <>
           <Loader2 className="mr-2 size-4 animate-spin" />
           <Typography as="span" overrideDefaults aria-live="polite">
-            {isOpeningRing ? copy.openingLabel : 'Generating...'}
+            {isOpeningRing ? copy.openingLabel : ui('generating')}
           </Typography>
         </>
       ) : isExpired ? (
         <>
           <RefreshCw className="mr-2 size-4" />
-          {'Click to reload'}
+          {ui('clickToReload')}
         </>
       ) : (
         <>
           <Key className="mr-2 size-4" />
-          {`Authorize with ${copy.name}`}
+          {ui('authorizeWithName', { name: String(copy.name) })}
         </>
       )}
     </Button>

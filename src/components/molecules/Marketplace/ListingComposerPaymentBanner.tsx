@@ -1,14 +1,17 @@
 'use client';
 
 import { Banknote } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplacePaymentSettingsRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
-import { LISTING_COMPOSER_PAYMENT_COPY, rememberListingComposerReturnTo } from '@/libs/commerce/listing-publish-guards';
+import { rememberListingComposerReturnTo } from '@/libs/commerce/listing-publish-guards';
 
 /** Shown above the listing composer while the seller has no payment method; drafts stay available. */
 export function ListingComposerPaymentBanner() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('ListingComposerPaymentBanner');
   const settingsHref = getMarketplacePaymentSettingsRoute(MARKETPLACE_ROUTES.SELL);
 
   return (
@@ -21,10 +24,10 @@ export function ListingComposerPaymentBanner() {
         <Banknote className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
         <div>
           <Typography as="p" className="font-semibold">
-            {LISTING_COMPOSER_PAYMENT_COPY.title}
+            {productText('addAPaymentMethodToPublish')}
           </Typography>
           <Typography as="p" className="text-sm text-muted-foreground">
-            {LISTING_COMPOSER_PAYMENT_COPY.body}
+            {productText('youCanPrepareAndSaveDraftsNow')}
           </Typography>
         </div>
       </div>
@@ -34,7 +37,7 @@ export function ListingComposerPaymentBanner() {
           overrideDefaults
           onClick={() => rememberListingComposerReturnTo(MARKETPLACE_ROUTES.SELL)}
         >
-          Payment settings
+          {ui('paymentSettings')}
         </Link>
       </Button>
     </div>

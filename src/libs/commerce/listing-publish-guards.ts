@@ -76,14 +76,16 @@ export const LISTING_PUBLISH_BLOCK_COPY: Record<
 
 export type SellerPaymentMethodGateReason = 'unsigned' | 'no-method' | 'paykit-unreachable' | 'unverified';
 
-export function listingPublishBlockToast(reason: ListingPublishBlockReason): {
+export function listingPublishBlockToast(
+  reason: ListingPublishBlockReason,
+  translate: (key: string) => string,
+): {
   variant: 'error';
   description: string;
 } {
   return {
     variant: 'error',
-    description:
-      reason === 'paykit-unreachable' ? PAYKIT_OUTAGE_COPY.tryAgain : LISTING_PUBLISH_BLOCK_COPY[reason].title,
+    description: translate(reason === 'paykit-unreachable' ? 'paykitRetry' : `${reason}Title`),
   };
 }
 

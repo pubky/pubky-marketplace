@@ -1,12 +1,14 @@
+import { getTranslations } from 'next-intl/server';
 import { getSiteName } from '@/config/metadata';
-import { Metadata } from '@/molecules/Metadata/Metadata';
+import { localizedMetadata } from '@/i18n/metadata';
 
 export { NotFound as default } from '@/templates/Public/NotFound/NotFound';
 
-export function generateMetadata() {
-  return Metadata({
-    title: `Page Not Found - ${getSiteName()}`,
-    description: 'The page you are looking for does not exist.',
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteNotfound');
+  return localizedMetadata({
+    title: ui('pageNotFoundValue1', { value1: String(getSiteName()) }),
+    description: ui('thePageYouAreLookingForDoesNot'),
     robots: false,
   });
 }

@@ -126,6 +126,30 @@ describe('MarketplaceReputationHeader counted figures', () => {
     expect(screen.getByText('5 reviews counted: verified purchases from attestors this app trusts')).toBeVisible();
   });
 
+  it('keeps the displayed ratings and buyer counts consistent with the original storefront', () => {
+    const figures = bucket({
+      buyers: 1000,
+      orders: 1000,
+      sumBuyerMeans: 4550,
+      weightedSum: 9100,
+      weightTotal: 2000,
+      sellerBuyers: 1000,
+      sumSellerBuyerMeans: 4550,
+    });
+    reputation.value = rated({ buckets: { [TEST_TRUSTED_ATTESTOR.pubky]: figures }, scoped: figures });
+
+    render(<MarketplaceReputationHeader sellerPubky={SELLER} variant="full" />);
+
+    expect(screen.getByRole('img', { name: 'Rated 4.5 out of 5' })).toBeVisible();
+    expect(screen.getByTestId('marketplace-reputation-seller-rating')).toHaveTextContent(
+      '4.5seller rating · 1000 buyers',
+    );
+    expect(screen.getByTestId('marketplace-reputation-products')).toHaveTextContent(
+      'Products rated 4.5 · 1000 buyers · 1000 orders',
+    );
+    expect(screen.getByTestId('marketplace-reputation-weighted')).toHaveTextContent('Weighted by purchase value: 4.5');
+  });
+
   describe('count line ignores unfiltered review totals', () => {
     function basisLine(overrides: Partial<CommerceReputationSummary>): string | null {
       reputation.value = rated(overrides);

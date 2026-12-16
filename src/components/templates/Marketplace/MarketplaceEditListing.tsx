@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, PencilLine, Store, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingEditRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
@@ -25,6 +26,7 @@ export interface MarketplaceEditListingProps {
 }
 
 export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEditListingProps) {
+  const ui = useTranslations('MarketplaceEditListing');
   const router = useRouter();
   const storeSync = useListingStoreSync(listingId);
   const editing = useEditMarketplaceListing(sellerPubky, listingId, {
@@ -59,16 +61,16 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
   const deleting = useDeleteMarketplaceListings({ onDeleted: () => router.push(MARKETPLACE_ROUTES.DASHBOARD) });
   const deleteSection = editing.ownedListing && (
     <section
-      aria-label="Delete this listing"
+      aria-label={ui('deleteThisListing')}
       className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-destructive/40 p-6"
       data-testid="edit-listing-delete"
     >
       <div className="min-w-0 flex-1">
         <Heading level={2} size="md">
-          Delete this listing
+          {ui('deleteThisListing')}
         </Heading>
         <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-          Removes it from your homeserver for good. To stop sales but keep it, unlist it from the listing page instead.
+          {ui('removesItFromYourHomeserverForGoodTo')}
         </Typography>
       </div>
       <Button
@@ -84,7 +86,7 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
         }}
       >
         <Trash2 className="size-4" aria-hidden="true" />
-        Delete listing
+        {ui('deleteListing')}
       </Button>
       <MarketplaceListingDeleteDialog controller={deleting} />
     </section>
@@ -118,21 +120,21 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
               <Store className="mb-4 size-12 text-muted-foreground" />
               <Heading level={1} size="lg">
                 {editing.status === 'not-owner'
-                  ? 'Only the seller can edit this listing'
+                  ? ui('onlyTheSellerCanEditThisListing')
                   : editing.status === 'unsupported'
-                    ? 'This listing cannot be edited here'
-                    : 'Listing unavailable'}
+                    ? ui('thisListingCannotBeEditedHere')
+                    : ui('listingUnavailable')}
               </Heading>
               <Typography as="p" className="mt-2 max-w-md text-muted-foreground">
                 {editing.status === 'not-owner'
-                  ? 'This listing was published with a different pubky.'
+                  ? ui('thisListingWasPublishedWithADifferentPubky')
                   : editing.status === 'unsupported'
-                    ? 'This listing uses digital delivery settings or a pricing asset the in-app studio cannot author, so editing it here could break its payment-locked content or silently rewrite its price.'
-                    : 'This listing could not be loaded from your device or the network.'}
+                    ? ui('thisListingUsesDigitalDeliverySettingsOrA')
+                    : ui('thisListingCouldNotBeLoadedFromYour')}
               </Typography>
               <Button asChild className="mt-6 rounded-full">
                 <Link href={listingRoute} overrideDefaults>
-                  Back to listing
+                  {ui('backToListing')}
                 </Link>
               </Button>
               {editing.status === 'unsupported' && deleteSection && (
@@ -154,17 +156,16 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          Back to listing
+          {ui('backToListing')}
         </Link>
 
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Edit listing
+            {ui('editListing')}
           </Heading>
           <Typography as="p" className="mt-3 flex max-w-2xl items-center gap-2 text-muted-foreground">
             <PencilLine className="size-4 shrink-0 text-brand" />
-            Saving publishes a new owner-signed revision of the same listing. Photos already uploaded are reused, not
-            re-uploaded.
+            {ui('savingPublishesANewOwnerSignedRevisionOf')}
           </Typography>
         </div>
 
@@ -174,9 +175,7 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
             className="flex flex-col gap-3 rounded-md border border-destructive/40 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
             data-testid="edit-listing-store-sync-failed"
           >
-            <span>
-              Saving is paused: your store connection could not be checked, and this listing may follow your store.
-            </span>
+            <span>{ui('savingIsPausedYourStoreConnectionCouldNot')}</span>
             <Button
               type="button"
               variant="secondary"
@@ -184,7 +183,7 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
               className="w-fit rounded-full"
               onClick={storeSync.retry}
             >
-              Try again
+              {ui('tryAgain')}
             </Button>
           </div>
         )}
@@ -225,7 +224,7 @@ export function MarketplaceEditListing({ sellerPubky, listingId }: MarketplaceEd
         />
         <Button asChild variant="ghost" className="rounded-full">
           <Link href={listingRoute} overrideDefaults>
-            Cancel and go back
+            {ui('cancelAndGoBack')}
           </Link>
         </Button>
         {deleteSection}

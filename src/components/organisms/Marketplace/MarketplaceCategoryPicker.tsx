@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Container } from '@/atoms/Container/Container';
 import { Label } from '@/atoms/Label/Label';
@@ -8,10 +9,11 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { FORM_LABEL_CLASSES, FORM_REQUIRED_LABEL_CLASSES } from '@/config/forms';
 import {
   commerceCategoryChildren,
-  commerceCategoryPathLabels,
+  commerceCategoryLabel,
   type CommerceTaxonomyNode,
   resolveCommerceCategory,
 } from '@/config/taxonomy/taxonomy';
+import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import { cn } from '@/libs/utils/utils';
 
 export interface MarketplaceCategoryPickerProps {
@@ -38,6 +40,8 @@ export function MarketplaceCategoryPicker({
   error,
   markRequired = false,
 }: MarketplaceCategoryPickerProps) {
+  const ui = useTranslations('MarketplaceCategoryPicker');
+  const taxonomy = useMarketplaceTaxonomy();
   const resolved = value ? resolveCommerceCategory(value) : null;
   // Legacy nodes are not offered by the selects, so the cascade renders from
   // their deepest non-legacy ancestor while the stored id stays untouched.
@@ -67,15 +71,15 @@ export function MarketplaceCategoryPicker({
         className={cn(FORM_LABEL_CLASSES, markRequired && FORM_REQUIRED_LABEL_CLASSES)}
         data-required={markRequired || undefined}
       >
-        Category
+        {ui('category')}
       </Label>
       {isLegacyOrUnknown && (
         <div className="flex flex-wrap items-center gap-2">
           <Typography as="span" className="text-sm text-muted-foreground">
-            Published as
+            {ui('publishedAs')}
           </Typography>
           <Badge variant="outline" data-cy="marketplace-category-published-as">
-            {commerceCategoryPathLabels(value).join(' › ')}
+            {resolved ? resolved.path.map(({ id }) => taxonomy.category(id)).join(' › ') : commerceCategoryLabel(value)}
           </Badge>
         </div>
       )}
@@ -91,15 +95,15 @@ export function MarketplaceCategoryPicker({
               theme="secondary"
               id={`marketplace-category-level-${depth}`}
               className="w-full"
-              aria-label={depth === 0 ? 'Category' : `Category level ${depth + 1}`}
+              aria-label={depth === 0 ? ui('category') : ui('categoryLevelValue1', { value1: String(depth + 1) })}
               aria-invalid={!!error}
             >
-              <SelectValue placeholder={depth === 0 ? 'Choose a category' : 'Narrow it down (optional)'} />
+              <SelectValue placeholder={depth === 0 ? ui('chooseACategory') : ui('narrowItDownOptional')} />
             </SelectTrigger>
             <SelectContent>
               {level.options.map((option) => (
                 <SelectItem key={option.id} value={option.id}>
-                  {option.label}
+                  {taxonomy.category(option.id)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -108,7 +112,7 @@ export function MarketplaceCategoryPicker({
       </div>
       {hasNarrowerOptions && (
         <Typography as="p" className="text-sm text-muted-foreground">
-          You can keep narrowing the category — specific categories are easier for buyers to find.
+          {ui('youCanKeepNarrowingTheCategorySpecificCategories')}
         </Typography>
       )}
       {error && (

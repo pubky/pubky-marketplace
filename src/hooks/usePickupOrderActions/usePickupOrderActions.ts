@@ -1,12 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
-import { CHECKOUT_CANCEL_PAYMENT_SEEN_COPY } from '@/libs/commerce/paykit-rail';
 import { classifyMarketplacePickupRefusal, pickupRefusalToastDescription } from '@/libs/commerce/pickup';
 import { buildMarketplaceOrderAggregateId, isMarketplaceRevisionConflict } from '@/libs/commerce/transaction-commands';
-import { PAYMENT_NOT_FINAL_COPY } from '@/libs/commerce/usdt-buyer-status';
 import { isPaymentNotFinalRefusal } from '@/libs/commerce/usdt-settlement-contract';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
@@ -46,6 +44,9 @@ export function usePickupOrderActions(
   order: MarketplaceOrder,
   onChanged: () => Promise<void> | void,
 ): UsePickupOrderActionsResult {
+  const productText = useTranslations('ProductCopy');
+  const failures = useTranslations('CheckoutFailures');
+  const ui = useTranslations('usePickupOrderActions');
   const [isActing, setIsActing] = useState(false);
 
   const run = async <T>(action: () => Promise<T>): Promise<T | false> => {
@@ -54,9 +55,9 @@ export function usePickupOrderActions(
       return await action();
     } catch (actionError) {
       if (isMarketplaceSessionRequiredError(actionError)) {
-        toast({ variant: 'error', description: actionError.message });
+        toast({ variant: 'error', description: failures('service_session') });
       } else {
-        toast({ variant: 'error', description: MARKETPLACE_FAILURE_MESSAGES.order });
+        toast({ variant: 'error', description: productText('couldNotUpdateThisOrder') });
       }
       return false;
     } finally {
@@ -72,19 +73,19 @@ export function usePickupOrderActions(
           await onChanged();
           toast({
             variant: 'error',
-            description: 'This order changed since you loaded it. The latest state was reloaded — retry from there.',
+            description: ui('thisOrderChangedSinceYouLoadedItThe'),
           });
           return false;
         }
         toast({
           variant: 'error',
           description: isPaymentNotFinalRefusal(response)
-            ? PAYMENT_NOT_FINAL_COPY
-            : pickupRefusalToastDescription(response.error.message),
+            ? productText('waitToShipThisUsdtPaymentIsnTFinal')
+            : pickupRefusalToastDescription(response.error.message, failures),
         });
         return false;
       }
-      toast({ title: 'Ready for pickup', description: 'The buyer was notified that the order is ready to collect.' });
+      toast({ title: ui('readyForPickup'), description: ui('theBuyerWasNotifiedThatTheOrderIs') });
       await onChanged();
       return true;
     });
@@ -97,7 +98,7 @@ export function usePickupOrderActions(
           await onChanged();
           toast({
             variant: 'error',
-            description: 'This order changed since you loaded it. The latest state was reloaded — retry from there.',
+            description: ui('thisOrderChangedSinceYouLoadedItThe'),
           });
           return false;
         }
@@ -109,12 +110,12 @@ export function usePickupOrderActions(
         toast({
           variant: 'error',
           description: isPaymentNotFinalRefusal(response)
-            ? PAYMENT_NOT_FINAL_COPY
-            : pickupRefusalToastDescription(response.error.message),
+            ? productText('waitToShipThisUsdtPaymentIsnTFinal')
+            : pickupRefusalToastDescription(response.error.message, failures),
         });
         return false;
       }
-      toast({ title: 'Handover confirmed', description: 'The pickup is complete — the order is delivered.' });
+      toast({ title: ui('handoverConfirmed'), description: ui('thePickupIsCompleteTheOrderIsDelivered') });
       await onChanged();
       return 'confirmed';
     }).then((outcome) => outcome ?? false);
@@ -135,7 +136,7 @@ export function usePickupOrderActions(
           await onChanged();
           toast({
             variant: 'error',
-            description: 'This order changed since you loaded it. The latest state was reloaded — retry from there.',
+            description: ui('thisOrderChangedSinceYouLoadedItThe'),
           });
           return false;
         }
@@ -143,10 +144,10 @@ export function usePickupOrderActions(
         // refusal and re-read as `useMarketplaceOrders.actOnOrder` (#347).
         if (order.state === 'pending_payment' && response.error.code === 'INVALID_STATE') {
           await onChanged();
-          toast({ variant: 'error', description: CHECKOUT_CANCEL_PAYMENT_SEEN_COPY });
+          toast({ variant: 'error', description: productText('weVeSeenAPaymentForThisOrderSo') });
           return false;
         }
-        toast({ variant: 'error', description: pickupRefusalToastDescription(response.error.message) });
+        toast({ variant: 'error', description: pickupRefusalToastDescription(response.error.message, failures) });
         return false;
       }
       await onChanged();

@@ -1,5 +1,4 @@
-import { PAYMENT_RECEIVED_REVIEW_COPY, PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY } from './bitcoin-buyer-status';
-import { CHECKOUT_HOLD_COPY } from './checkout-hold';
+import type { CommerceFlowContext } from './flow-copy';
 import { formatCommerceMoney } from './format';
 import { isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from './payment-options';
@@ -180,40 +179,51 @@ export const USDT_PHASE_BADGE_LABEL: Record<UsdtSettlementPhase, string> = {
 };
 
 /** One sentence for the order's USDT phase, for the viewing party. Null when the order is not USDT. */
-export function usdtPhaseCopy(order: UsdtStatusOrder, payment: UsdtStatusPayment, isBuyer: boolean): string | null {
+export function usdtPhaseCopy(
+  text: CommerceFlowContext['text'],
+  order: UsdtStatusOrder,
+  payment: UsdtStatusPayment,
+  isBuyer: boolean,
+): string | null {
   const phase = usdtSettlementPhase(order, payment);
   if (phase === null) return null;
-  if (phase === 'review') return isBuyer ? usdtBuyerReviewCopy(payment) : null;
-  if (phase === 'abandoned' && order.refundDestination) {
-    return USDT_ABANDONED_ADDRESS_CONFIRMED_COPY[isBuyer ? 'buyer' : 'seller'];
+  if (phase === 'review') {
+    if (!isBuyer) return null;
+    switch (payment?.reviewReason) {
+      case 'refund_required':
+        return text('BitcoinStatus.refundBuyer');
+      case 'upstream_inconsistent':
+        return text('ProductCopy.thePaymentProviderReportedAnInconsistentPaymentStatusThe');
+      case 'amount_mismatch':
+        return text('PaymentDetails.buyerMismatch');
+      default:
+        return text('BitcoinStatus.reviewReceived');
+    }
   }
-  return (isBuyer ? USDT_BUYER_PHASE_COPY : USDT_SELLER_PHASE_COPY)[phase];
+  if (phase === 'abandoned' && order.refundDestination) {
+    return text(isBuyer ? 'PaymentDetails.confirmedBuyer' : 'PaymentDetails.confirmedSeller');
+  }
+  return text(`PaymentDetails.${isBuyer ? 'buyer' : 'seller'}_${phase}`);
 }
 
-/**
- * The seller's reason-keyed line for a USDT payment in manual review, or null
- * for a reason that has none (`refund_required` has its own copy, and an
- * unknown or missing reason keeps the generic review line).
- */
-export function usdtSellerReviewCopy(payment: UsdtStatusPayment): string | null {
-  const reason = payment?.reviewReason;
-  return reason === 'late_settlement' || reason === 'amount_mismatch' || reason === 'upstream_inconsistent'
-    ? USDT_SELLER_REVIEW_COPY[reason]
-    : null;
-}
-
-function usdtBuyerReviewCopy(payment: UsdtStatusPayment): string {
-  if (payment?.reviewReason === 'refund_required') return CHECKOUT_HOLD_COPY.refundRequiredBuyer;
-  if (payment?.reviewReason === 'upstream_inconsistent') return PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
-  if (payment?.reviewReason === 'amount_mismatch') return USDT_AMOUNT_MISMATCH_COPY;
-  return PAYMENT_RECEIVED_REVIEW_COPY;
+/** The reason-specific seller guidance is omitted when the generic review screen owns the next step. */
+export function usdtSellerReviewCopy(text: CommerceFlowContext['text'], payment: UsdtStatusPayment): string | null {
+  switch (payment?.reviewReason) {
+    case 'late_settlement':
+    case 'amount_mismatch':
+      return text(`PaymentDetails.sellerReview_${payment.reviewReason}`);
+    case 'upstream_inconsistent':
+      return text('ProductCopy.thePaymentProviderReportedAnInconsistentStateForThis');
+    default:
+      return null;
+  }
 }
 
 /** The USDT amount the order was bound at, or null when the service sent none. */
-export function usdtAmountLabel(order: UsdtStatusOrder): string | null {
+export function usdtAmountLabel(order: UsdtStatusOrder, locale?: string): string | null {
   const minor = order.paymentAmountMinor;
   if (minor === null || minor === undefined || !isUsdtOrder(order)) return null;
-  return formatUsdt(minor);
+  return formatUsdt(minor, { locale });
 }
 
 /**
@@ -221,10 +231,13 @@ export function usdtAmountLabel(order: UsdtStatusOrder): string | null {
  * order carries both amounts. It is a record, so the USDT figure is grouped
  * like the dollar figure beside it; the amount to pay stays ungrouped.
  */
-export function usdtPaidAsLine(order: UsdtStatusOrder): string | null {
+export function usdtPaidAsLine(copy: CommerceFlowContext, order: UsdtStatusOrder): string | null {
   const minor = order.paymentAmountMinor;
   if (minor === null || minor === undefined || !isUsdtOrder(order) || !order.total) return null;
-  return `${formatCommerceMoney(order.total)}, paid as ${formatUsdt(minor, { grouped: true })}`;
+  return copy.text('PaymentDetails.paidAs', {
+    total: formatCommerceMoney(order.total, copy.locale),
+    amount: formatUsdt(minor, { grouped: true, locale: copy.locale }),
+  });
 }
 
 /**
@@ -233,11 +246,13 @@ export function usdtPaidAsLine(order: UsdtStatusOrder): string | null {
  * differ from the quote. Null when the observation carries none, rather than
  * repeating the quote as if it had been paid.
  */
-export function usdtReceivedLine(order: UsdtStatusOrder): string | null {
+export function usdtReceivedLine(copy: CommerceFlowContext, order: UsdtStatusOrder): string | null {
   const observation = order.paykitObservation;
   if (!isUsdtOrder(order) || observation?.asset !== 'USDT' || observation.observedUnits == null) return null;
   const units = Number(observation.observedUnits);
-  return Number.isSafeInteger(units) && units >= 0 ? `${formatUsdt(units, { grouped: true })} received` : null;
+  return Number.isSafeInteger(units) && units >= 0
+    ? copy.text('PaymentDetails.receivedAmount', { amount: formatUsdt(units, { grouped: true, locale: copy.locale }) })
+    : null;
 }
 
 const USDT_MILLIONTHS_PER_CENT = 10 ** (USDT_EXPONENT - 2);

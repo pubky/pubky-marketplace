@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Zap } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
@@ -44,6 +46,7 @@ function DropClaimSizePicker({
   selectedVariantId: string | undefined;
   onSelect: (variantId: string | undefined) => void;
 }) {
+  const ui = useTranslations('DropClaimPanel');
   const stock = useMarketplacePublicAvailability(sellerPubky, listing.listingId, true);
   const soldOut = soldOutVariantIds(stock?.variants);
   const chosenSoldOut = selectedVariantId !== undefined && soldOut.has(selectedVariantId);
@@ -56,7 +59,7 @@ function DropClaimSizePicker({
       selectedVariantId={selectedVariantId}
       onSelect={onSelect}
       soldOutVariantIds={soldOut}
-      placeholder="Choose a size"
+      placeholder={ui('chooseASize')}
       showHeading={false}
       className="mt-2 w-48 max-w-full"
     />
@@ -99,6 +102,8 @@ export function DropClaimPanel({
   /** The seller's shop record, or null while it is unread or unreadable (the service then decides). */
   shop?: { sellerStatus?: string; location?: { countryCode?: string } } | null;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('DropClaimPanel');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const { requireAuth } = useRequireAuth();
   const [listings, setListings] = useState<HydratedDropListing[] | null>(null);
@@ -139,14 +144,13 @@ export function DropClaimPanel({
   );
 
   return (
-    <section aria-label="Claim" className="flex flex-col gap-3 rounded-md bg-brand/5 p-4">
+    <section aria-label={ui('claim')} className="flex flex-col gap-3 rounded-md bg-brand/5 p-4">
       <Heading level={2} size="sm" className="flex items-center gap-2 text-base">
         <Zap className="size-4 text-brand" />
-        Claim
+        {ui('claim')}
       </Heading>
       <Typography as="p" className="text-sm text-muted-foreground">
-        A drop order is one unit of one listing per checkout. First come, first served — the service answers reserved or
-        refused, immediately.
+        {ui('aDropOrderIsOneUnitOfOne')}
       </Typography>
       {!isOwner && (currentUserPubky || region.blockedNotice) && (
         <RegionAvailabilityNotice
@@ -166,7 +170,7 @@ export function DropClaimPanel({
           onClick={() => requireAuth(() => undefined)}
         >
           <Zap className="size-4" />
-          Sign in to buy
+          {ui('signInToBuy')}
         </Button>
       ) : (
         <ul className="flex flex-col gap-3">
@@ -190,16 +194,16 @@ export function DropClaimPanel({
                   )}
                   <div className="min-w-0 flex-1">
                     <Typography as="p" className="truncate text-sm font-semibold">
-                      {listing?.title ?? `Listing ${listingId}`}
+                      {listing?.title ?? ui('listingListingid', { listingId: String(listingId) })}
                     </Typography>
                     {price ? (
                       <Typography as="p" className="text-sm text-brand">
-                        {formatCommerceMoney(price)}{' '}
+                        {formatCommerceMoney(price, displayLocale)}{' '}
                         <MarketplaceIndicativePrice money={price} className="text-xs font-normal" />
                       </Typography>
                     ) : listing ? null : (
                       <Typography as="p" className="text-xs text-muted-foreground">
-                        The listing record could not be loaded; claiming still works.
+                        {ui('theListingRecordCouldNotBeLoadedClaiming')}
                       </Typography>
                     )}
                     {needsSize && !isClaimed && !isOwner && !allowanceSpent && (
@@ -219,30 +223,33 @@ export function DropClaimPanel({
                           overrideDefaults
                         >
                           <CheckCircle2 className="size-4 text-brand" />
-                          Claimed — Continue checkout
+                          {ui('claimedContinueCheckout')}
                         </Link>
                       </Button>
                       {claimDeadline && (
                         <Typography as="p" className="text-right text-xs text-muted-foreground">
-                          Complete payment by{' '}
-                          {new Date(claimDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                          {ui('completePaymentBy')}{' '}
+                          {new Date(claimDeadline).toLocaleTimeString(displayLocale, {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
                         </Typography>
                       )}
                     </div>
                   ) : isOwner || allowanceSpent ? (
                     <Button size="sm" className="rounded-full" disabled>
                       {allowanceSpent ? <CheckCircle2 className="size-4" /> : <Zap className="size-4" />}
-                      {isOwner ? 'You cannot claim from your own drop' : 'Per-buyer limit reached'}
+                      {isOwner ? ui('youCannotClaimFromYourOwnDrop') : ui('perBuyerLimitReached')}
                     </Button>
                   ) : needsSize && !chosenSize ? (
                     <Button size="sm" className="rounded-full" disabled>
                       <Zap className="size-4" />
-                      Choose a size
+                      {ui('chooseASize')}
                     </Button>
                   ) : regionBlocked ? (
                     <Button size="sm" className="rounded-full" disabled>
                       <Zap className="size-4" />
-                      Claim one
+                      {ui('claimOne')}
                     </Button>
                   ) : (
                     <Button asChild size="sm" className="rounded-full">
@@ -258,7 +265,7 @@ export function DropClaimPanel({
                         overrideDefaults
                       >
                         <Zap className="size-4" />
-                        Claim one
+                        {ui('claimOne')}
                       </Link>
                     </Button>
                   )}
@@ -275,7 +282,7 @@ export function DropClaimPanel({
       )}
       {remainingAllowance === 0 && currentUserPubky && (
         <Typography as="p" role="status" className="text-sm font-medium text-muted-foreground">
-          You have reached this drop&apos;s per-buyer limit.
+          {ui('youHaveReachedThisDropSPerBuyer')}
         </Typography>
       )}
       <MarketplaceDeliveryKeyChangeDialog change={claim.pendingKeyChange} onDecision={claim.decideKeyChange} />

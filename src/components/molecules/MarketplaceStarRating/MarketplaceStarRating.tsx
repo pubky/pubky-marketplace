@@ -1,6 +1,6 @@
 import { Star } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
-import { formatCountedBasis } from '@/libs/commerce/review-counting';
 import { cn } from '@/libs/utils/utils';
 
 export interface MarketplaceStarRatingProps {
@@ -23,16 +23,22 @@ export interface MarketplaceStarRatingProps {
  * which must simply not render this component without real data.
  */
 export function MarketplaceStarRating({ rating, basis, size = 'sm', className }: MarketplaceStarRatingProps) {
+  const ui = useTranslations('MarketplaceStarRating');
   const starSize = size === 'sm' ? 'size-3.5' : 'size-4.5';
   const textSize = size === 'sm' ? 'text-[11px]' : 'text-sm';
   const clamped = Math.min(5, Math.max(0, rating));
-  const basisText = basis ? formatCountedBasis(basis) : null;
+  const displayRating = Number(clamped.toFixed(1));
+  const basisText = basis ? ui('basis', { ...basis, separator: ' · ' }) : null;
 
   return (
     <div
       className={cn('flex items-center gap-1.5', className)}
       role="img"
-      aria-label={`Rated ${clamped.toFixed(1)} out of 5${basis ? ` from ${formatCountedBasis(basis, ', ')}` : ''}`}
+      aria-label={
+        basis
+          ? ui('ratingWithBasis', { rating: displayRating, basis: ui('basis', { ...basis, separator: ', ' }) })
+          : ui('rating', { rating: displayRating })
+      }
     >
       <div className="relative inline-flex" aria-hidden="true">
         <div className="flex gap-0.5">
@@ -49,7 +55,7 @@ export function MarketplaceStarRating({ rating, basis, size = 'sm', className }:
         </div>
       </div>
       <Typography as="span" className={cn(textSize, 'font-semibold text-foreground')}>
-        {clamped.toFixed(1)}
+        {ui('ratingNumber', { rating: displayRating })}
       </Typography>
       {basisText !== null && (
         <Typography as="span" className={cn(textSize, 'ml-1 text-muted-foreground')}>

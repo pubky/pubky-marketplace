@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import {
   getMarketplacePaymentSettingsRoute,
   getMarketplaceShippingSettingsRoute,
@@ -9,7 +10,6 @@ import { Button } from '@/atoms/Button/Button';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
-  LISTING_PUBLISH_BLOCK_COPY,
   type ListingPublishBlockReason,
   rememberListingComposerReturnTo,
 } from '@/libs/commerce/listing-publish-guards';
@@ -34,6 +34,8 @@ export function ListingPublishGuardNotice({
   /** Called when the seller follows a settings link, before the composer unmounts. */
   onLeaveForSettings?: () => void;
 }) {
+  const ui = useTranslations('ListingPublishGuardNotice');
+  const block = useTranslations('ListingPublishBlock');
   if (reason === 'paykit-unreachable') {
     return (
       <PaykitOutageNotice
@@ -44,7 +46,6 @@ export function ListingPublishGuardNotice({
       />
     );
   }
-  const copy = LISTING_PUBLISH_BLOCK_COPY[reason];
   const needsSession = reason === 'session' || reason === 'unverified';
   const composerPath = returnTo ?? MARKETPLACE_ROUTES.SELL;
   const leaveForSettings = () => {
@@ -65,27 +66,27 @@ export function ListingPublishGuardNotice({
       tabIndex={-1}
     >
       <Typography as="p" className="font-semibold">
-        {copy.title}
+        {block(`${reason}Title`)}
       </Typography>
       <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-        {copy.body}
+        {block(`${reason}Body`)}
       </Typography>
       {reason === 'no-method' ? (
         <Button asChild variant="link" className="mt-2 h-auto p-0">
           <Link href={getMarketplacePaymentSettingsRoute(composerPath)} overrideDefaults onClick={leaveForSettings}>
-            Payment settings
+            {ui('paymentSettings')}
           </Link>
         </Button>
       ) : reason === 'no-delivery-key' ? (
         <Button asChild variant="link" className="mt-2 h-auto p-0">
           <Link href={getMarketplaceShippingSettingsRoute(composerPath)} overrideDefaults onClick={leaveForSettings}>
-            Create delivery key
+            {ui('createDeliveryKey')}
           </Link>
         </Button>
       ) : needsSession ? (
         <div className="mt-3">
           <MarketplaceSessionConnectDialog
-            triggerLabel="Enable selling"
+            triggerLabel={block('enableSelling')}
             intent="sell"
             onConnected={onSessionConnected}
           />

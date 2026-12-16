@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import {
   APP_ROUTES,
   getMarketplaceHomeRoute,
@@ -68,6 +69,7 @@ interface RouteGuardProviderProps {
  * - NEEDS_PROFILE_CREATION users → profile creation route
  */
 export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
+  const ui = useTranslations('RouteGuardProvider');
   const hosted = useIsShopHosted();
   const router = useRouter();
   const pathname = usePathname();
@@ -262,12 +264,12 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       ) {
         storeRouteGuardReturnTo(guardedLocation(pathname));
         if (status === AuthStatus.UNAUTHENTICATED) {
-          toast({ variant: 'info', description: 'Sign in to open that page.' });
+          toast({ variant: 'info', description: ui('signInToOpenThatPage') });
         }
       }
       router.push(redirectTo);
     }
-  }, [status, pathname, router, isLoading, isRouteAccessible, isPublicRoute]);
+  }, [status, pathname, router, isLoading, isRouteAccessible, isPublicRoute, ui]);
 
   // A store's selling tools exist only for the store seller; the proxy cannot see who is signed in.
   const storeSeller = getStoreSeller();
@@ -290,7 +292,7 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
           <Spinner className="mx-auto" />
-          <p className="mt-2 text-muted-foreground">{isLoading || wasDbReset ? 'Loading...' : 'Redirecting...'}</p>
+          <p className="mt-2 text-muted-foreground">{isLoading || wasDbReset ? ui('loading') : ui('redirecting')}</p>
         </div>
       </div>
     );

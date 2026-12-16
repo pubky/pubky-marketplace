@@ -14,6 +14,7 @@ export interface ControlledInputFieldProps<T extends FieldValues> {
   markRequired?: boolean;
   /** Placeholder text for the input */
   placeholder?: string;
+  decimal?: boolean;
   /** Maximum character length */
   maxLength?: number;
   /** Input border style variant */

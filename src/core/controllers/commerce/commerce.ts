@@ -938,7 +938,8 @@ export class CommerceController {
    */
   static async sweepOwnAuctionReserves(): Promise<number> {
     if (!this.sellsHere()) return 0;
-    return await CommerceApplication.sweepOwnAuctionReserves(this.getCurrentUserPubky());
+    const actorPubky = this.getCurrentUserPubky();
+    return await CommerceApplication.sweepOwnAuctionReserves(actorPubky, actorPubky);
   }
 
   /**
@@ -950,7 +951,15 @@ export class CommerceController {
    */
   static async publishOrderReceipts(orders: MarketplaceOrder[]): Promise<void> {
     const sellerSide = this.sellsHere();
-    const status = await CommerceApplication.publishOrderReceipts(this.getCurrentUserPubky(), orders, { sellerSide });
+    const ownerPubky = this.getCurrentUserPubky();
+    const sessionBefore = useCommerceStore.getState().marketplaceSession;
+    const status = await CommerceApplication.publishOrderReceipts(ownerPubky, orders, { sellerSide });
+    if (
+      useAuthStore.getState().currentUserPubky !== ownerPubky ||
+      useCommerceStore.getState().marketplaceSession !== sessionBefore
+    ) {
+      return;
+    }
     useCommerceStore.getState().setReceiptsPublicationStatus(status === 'skipped' ? 'idle' : status);
   }
 
@@ -1690,8 +1699,17 @@ export class CommerceController {
    * order ids it confirmed; a signed-out or opted-out session confirms nothing,
    * and so does any seller other than the store seller signed in to a store.
    */
-  static async autoConfirmSellerPayments(): Promise<string[]> {
-    if (!this.sellsHere() || !isDurableCommerceMode(getCommerceAdapterMode())) return [];
+  static async autoConfirmSellerPayments(options?: {
+    onPassComplete?: (summary: { checkedOrders: boolean; hasRemainingSellerConfirmed: boolean }) => void;
+  }): Promise<string[]> {
+    if (!this.sellsHere() || !isDurableCommerceMode(getCommerceAdapterMode())) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
+    if (!CommerceApplication.hasActiveMarketplaceSession()) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
     const pubky = useAuthStore.getState().currentUserPubky;
     const scope = captureAuthScope();
     const isEnabled = () =>
@@ -1699,13 +1717,18 @@ export class CommerceController {
       !scope.aborted &&
       useAuthStore.getState().currentUserPubky === pubky &&
       useSellerPaymentConfirmStore.getState().autoConfirmByPubky[pubky] !== false;
-    if (!pubky || !isEnabled()) return [];
+    if (!pubky || !isEnabled()) {
+      options?.onPassComplete?.({ checkedOrders: false, hasRemainingSellerConfirmed: false });
+      return [];
+    }
     const pass = new AbortController();
     const deadline = setTimeout(() => pass.abort(), SELLER_AUTO_CONFIRM_PASS_TIMEOUT_MS);
     const endPass = () => pass.abort();
     scope.addEventListener('abort', endPass, { once: true });
     try {
-      return await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal);
+      return options?.onPassComplete
+        ? await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal, options.onPassComplete)
+        : await CommerceApplication.autoConfirmSellerPayments(pubky, isEnabled, pass.signal);
     } finally {
       clearTimeout(deadline);
       scope.removeEventListener('abort', endPass);
@@ -2537,7 +2560,11 @@ export class CommerceController {
     await this.withPending(`${owner}:${id}`, () => CommerceApplication.commitDeleteListing(owner, id));
   }
 
-  static async commitCreateMedia(mediaId: unknown, bytes: Uint8Array): Promise<string> {
+  static async commitCreateMedia(
+    mediaId: unknown,
+    bytes: Uint8Array,
+    options?: { expectedOwner?: unknown },
+  ): Promise<string> {
     this.assertSellsHere();
     const id = CommerceRecordNormalizer.entityId(mediaId);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > IMAGE_MAX_UPLOAD_SIZE) {
@@ -2547,7 +2574,12 @@ export class CommerceController {
         context: { byteLength: bytes?.byteLength ?? 0 },
       });
     }
-    return await CommerceApplication.commitCreateMedia(this.getCurrentUserPubky(), id, bytes);
+    const owner =
+      options?.expectedOwner === undefined
+        ? this.getCurrentUserPubky()
+        : CommerceRecordNormalizer.pubky(options.expectedOwner);
+    if (options?.expectedOwner !== undefined) this.assertCurrentUserOwns(owner);
+    return await CommerceApplication.commitCreateMedia(owner, id, bytes);
   }
 
   static async getMarketplaceMediaOwnerHomeserver(ownerPubky: unknown): Promise<string | null> {

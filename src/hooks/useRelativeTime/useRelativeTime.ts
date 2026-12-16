@@ -1,4 +1,7 @@
 'use client';
+
+import { useTranslations } from 'next-intl';
+
 const DAYS_PER_WEEK = 7;
 const WEEKS_PER_MONTH = 4;
 const DAYS_PER_YEAR = 365;
@@ -18,6 +21,7 @@ const MAX_REMAINDER_MONTHS = 11;
  * // Returns: "4s", "5m", "2h", "3d", "5w", "6M", "1Y 1M", "2Y", etc.
  */
 export function useRelativeTime() {
+  const t = useTranslations('RelativeTime');
   function formatRelativeTime(date: Date, nowMs: number = Date.now()): string {
     const diffSeconds = Math.max(0, Math.floor((nowMs - date.getTime()) / 1000));
     const diffMins = Math.floor(diffSeconds / 60);
@@ -26,22 +30,22 @@ export function useRelativeTime() {
     const diffWeeks = Math.floor(diffDays / DAYS_PER_WEEK);
     const diffMonths = Math.floor(diffWeeks / WEEKS_PER_MONTH);
 
-    if (diffSeconds < 60) return `${diffSeconds}s`;
-    if (diffMins < 60) return `${diffMins}m`;
-    if (diffHours < 24) return `${diffHours}h`;
-    if (diffDays < 7) return `${diffDays}d`;
-    if (diffWeeks < 8) return `${diffWeeks}w`;
+    if (diffSeconds < 60) return t('second', { count: diffSeconds });
+    if (diffMins < 60) return t('minute', { count: diffMins });
+    if (diffHours < 24) return t('hour', { count: diffHours });
+    if (diffDays < 7) return t('day', { count: diffDays });
+    if (diffWeeks < 8) return t('week', { count: diffWeeks });
     // Keep years at 365 days while using the same four-week month approximation
     // on both sides of the year boundary.
     if (diffDays < DAYS_PER_YEAR) {
-      return `${Math.min(diffMonths, MAX_REMAINDER_MONTHS)}M`;
+      return t('month', { count: Math.min(diffMonths, MAX_REMAINDER_MONTHS) });
     }
 
     const diffYears = Math.floor(diffDays / DAYS_PER_YEAR);
     const remainderWeeks = Math.floor((diffDays % DAYS_PER_YEAR) / DAYS_PER_WEEK);
     const remainderMonths = Math.min(Math.floor(remainderWeeks / WEEKS_PER_MONTH), MAX_REMAINDER_MONTHS);
-    if (remainderMonths === 0) return `${diffYears}Y`;
-    return `${diffYears}Y ${remainderMonths}M`;
+    if (remainderMonths === 0) return t('year', { count: diffYears });
+    return [t('year', { count: diffYears }), t('month', { count: remainderMonths })].join(' ');
   }
 
   return { formatRelativeTime };

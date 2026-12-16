@@ -17,7 +17,7 @@ describe('Button', () => {
   it('renders different variants correctly', () => {
     const { rerender } = render(<Button variant={ButtonVariant.SECONDARY}>Secondary</Button>);
     let button = screen.getByRole('button');
-    expect(button).toHaveClass('bg-secondary', 'text-secondary-foreground');
+    expect(button).toHaveClass('border-transparent', 'bg-secondary', 'text-secondary-foreground');
 
     rerender(<Button variant={ButtonVariant.OUTLINE}>Outline</Button>);
     button = screen.getByRole('button');
@@ -198,6 +198,19 @@ describe('Button - Attributes and refs', () => {
     const button = screen.getByRole('button');
     expect(button).toHaveAttribute('tabIndex', '0');
     expect(button).toHaveClass('focus-visible:border-brand', 'focus-visible:ring-ring');
+  });
+
+  it('retains a visible light-mode focus border on enabled destructive buttons', () => {
+    render(<Button variant={ButtonVariant.DESTRUCTIVE}>Delete listing</Button>);
+    const button = screen.getByRole('button', { name: 'Delete listing' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveClass('[.light_&]:border-transparent', '[.light_&]:focus-visible:border-ring');
+  });
+
+  it('uses a full-strength focus ring in light mode for borderless ghost buttons', () => {
+    render(<Button variant={ButtonVariant.GHOST}>Menu</Button>);
+    const button = screen.getByRole('button', { name: 'Menu' });
+    expect(button).toHaveClass('border-none', 'focus-visible:ring-ring/50', '[.light_&]:focus-visible:ring-ring');
   });
 
   it('handles hover states correctly', () => {

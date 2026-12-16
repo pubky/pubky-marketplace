@@ -61,7 +61,12 @@ describe('useSellerDigitalDelivery (digital delivery design §4.3, §6 F6–F8, 
 
   it('reads the delivery evidence on a paid order and again after a mark (§3 "Seller\u2019s orders")', async () => {
     const { result } = renderHook(() => useSellerDigitalDelivery(order));
-    await waitFor(() => expect(result.current.evidence).toEqual({ status: 'ready', lines: [] }));
+    await waitFor(() =>
+      expect(result.current.evidence).toMatchObject({
+        status: 'ready',
+        record: { orderId: order.id, emailedAt: null },
+      }),
+    );
 
     vi.mocked(CommerceController.fetchOrderDigitalEvidence).mockResolvedValue({
       orderId: order.id,
@@ -76,9 +81,9 @@ describe('useSellerDigitalDelivery (digital delivery design §4.3, §6 F6–F8, 
     });
 
     await waitFor(() =>
-      expect(result.current.evidence).toEqual({
+      expect(result.current.evidence).toMatchObject({
         status: 'ready',
-        lines: [expect.stringMatching(/^Marked emailed Sep 26, /)],
+        record: { orderId: order.id, emailedAt: '2026-09-26T13:05:00.000Z' },
       }),
     );
     expect(CommerceController.fetchOrderDigitalEvidence).toHaveBeenCalledTimes(2);
@@ -101,7 +106,12 @@ describe('useSellerDigitalDelivery (digital delivery design §4.3, §6 F6–F8, 
     await waitFor(() => expect(result.current.evidence).toEqual({ status: 'failed' }));
     act(() => result.current.retryEvidence());
 
-    await waitFor(() => expect(result.current.evidence).toEqual({ status: 'ready', lines: [] }));
+    await waitFor(() =>
+      expect(result.current.evidence).toMatchObject({
+        status: 'ready',
+        record: { orderId: order.id, emailedAt: null },
+      }),
+    );
     expect(CommerceController.fetchOrderDigitalEvidence).toHaveBeenCalledTimes(2);
   });
 

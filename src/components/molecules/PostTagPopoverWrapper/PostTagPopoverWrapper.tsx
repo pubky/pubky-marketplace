@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Container } from '@/atoms/Container/Container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/atoms/Popover/Popover';
@@ -28,6 +29,7 @@ export function PostTagPopoverWrapper({
   tagLabel,
   children,
 }: PostTagPopoverWrapperProps) {
+  const ui = useTranslations('PostTagPopoverWrapper');
   const [open, setOpen] = useState(false);
   const [showAllTaggers, setShowAllTaggers] = useState(false);
   const isMobile = useIsMobile();
@@ -79,7 +81,7 @@ export function PostTagPopoverWrapper({
                 <Button
                   overrideDefaults
                   className="z-0 -ml-2 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-medium shadow-sm transition-opacity hover:opacity-80"
-                  aria-label={`Show all ${taggersCount} taggers`}
+                  aria-label={ui('showAllTaggerscountTaggers', { taggersCount: String(taggersCount) })}
                 >
                   +{overflowCount}
                 </Button>

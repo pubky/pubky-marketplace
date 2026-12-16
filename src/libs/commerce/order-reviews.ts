@@ -1,4 +1,5 @@
 import { COMMERCE_REVIEW_EDIT_WINDOW_SECONDS } from '@/config/commerce';
+import type { CommerceFlowContext } from './flow-copy';
 
 /** The slice of an order the review helpers read: its parties, lines and the service's review views. */
 export type OrderReviewSource = {
@@ -123,8 +124,21 @@ export function isReviewWindowClosedRefusal(response: unknown): boolean {
 }
 
 /** A review date as the Shop shows it (UTC, so every device reads the same day). */
-export function formatReviewDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
+export function formatReviewDate(iso: string, locale = 'en-US'): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(iso),
   );
+}
+
+/** A held review publishes when the other party reviews or the service's deadline is reached. */
+export function pendingReviewMessage(
+  reviewerRole: 'buyer' | 'seller',
+  releaseAt: string | null,
+  copy: CommerceFlowContext,
+  usage: 'status' | 'toast',
+): string {
+  const role = reviewerRole === 'buyer' ? 'reviewBuyer' : 'reviewSeller';
+  const prefix = usage === 'status' ? `${role}Pending` : role;
+  if (releaseAt === null) return copy.text(`${prefix}Wait`);
+  return copy.text(`${prefix}Until`, { date: formatReviewDate(releaseAt, copy.locale) });
 }

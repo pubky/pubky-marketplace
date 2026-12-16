@@ -1,22 +1,71 @@
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@/libs/logger/logger';
+import { createCommerceListingFixture, createCommerceShopFixture } from '@/test/fixtures/commerce/commerce';
 import { asOpaque } from '@/test-utils/type-assertions';
 
-vi.mock('sharp', () => ({
-  default: vi.fn(() => ({
-    resize: vi.fn().mockReturnThis(),
-    png: vi.fn().mockReturnThis(),
-    toBuffer: vi.fn().mockResolvedValue(Buffer.from('png')),
-  })),
+const { timeoutMock, resizeMock, pngMock, toBufferMock, pubkyClientFetchMock } = vi.hoisted(() => ({
+  timeoutMock: vi.fn(),
+  resizeMock: vi.fn(),
+  pngMock: vi.fn(),
+  toBufferMock: vi.fn<() => Promise<Buffer>>(() => Promise.resolve(Buffer.from('png'))),
+  pubkyClientFetchMock: vi.fn(),
 }));
 
-const { fetchImageAsDataUri, OG_IMAGE_MAX_BYTES } = await import('./ogData');
+vi.mock('sharp', () => ({
+  default: vi.fn(() => {
+    const pipeline = {
+      timeout: timeoutMock.mockImplementation(() => pipeline),
+      resize: resizeMock.mockImplementation(() => pipeline),
+      png: pngMock.mockImplementation(() => pipeline),
+      toBuffer: toBufferMock,
+    };
+    return pipeline;
+  }),
+}));
+
+vi.mock('@synonymdev/pubky', () => ({
+  Client: class {
+    fetch = pubkyClientFetchMock;
+  },
+  resolvePubky: vi.fn((url: string) => `https://resolved.example/${url}`),
+}));
+
+vi.mock('./ogImageResponse', () => ({
+  ogImageResponse: vi.fn(
+    (_element: unknown, headers: Record<string, string>) => new Response('og', { status: 200, headers }),
+  ),
+}));
+
+const {
+  fetchImageAsDataUri,
+  fetchImageAsDataUriResult,
+  OG_IMAGE_DECODE_TIMEOUT_SECONDS,
+  OG_IMAGE_MAX_BYTES,
+  OG_IMAGE_MAX_INPUT_PIXELS,
+  OG_SHARP_MAX_CONCURRENCY,
+  resetOgImageDecodeStateForTests,
+} = await import('./ogData');
+const {
+  fetchOgMediaAsDataUri,
+  fetchOgMediaResult,
+  MEDIA_FETCH_TIMEOUT_MS,
+  OG_COMMERCE_CACHE_HEADERS,
+  OG_NO_STORE_CACHE_HEADERS,
+  resetOgCommerceCacheForTests,
+} = await import('./ogCommerceData');
+const { renderListingOg } = await import('./renderListingOg');
+const { renderShopOg } = await import('./renderShopOg');
 
 describe('fetchImageAsDataUri', () => {
   afterEach(() => {
+    resetOgCommerceCacheForTests();
+    resetOgImageDecodeStateForTests();
     vi.clearAllMocks();
     vi.restoreAllMocks();
+    vi.useRealTimers();
+    pubkyClientFetchMock.mockReset();
+    toBufferMock.mockImplementation(() => Promise.resolve(Buffer.from('png')));
   });
 
   it('returns null for a nullish / empty url without fetching', async () => {
@@ -280,5 +329,180 @@ describe('fetchImageAsDataUri', () => {
     const result = await fetchImageAsDataUri('https://cdn.test/a.png');
 
     expect(result).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('passes explicit limitInputPixels and libvips timeout options to sharp', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+
+    await expect(fetchImageAsDataUri('https://cdn.test/options.png')).resolves.toMatch(/^data:image\/png;base64,/);
+
+    expect(vi.mocked(sharp)).toHaveBeenCalledWith(expect.any(Buffer), {
+      limitInputPixels: OG_IMAGE_MAX_INPUT_PIXELS,
+    });
+    expect(timeoutMock).toHaveBeenCalledWith({ seconds: OG_IMAGE_DECODE_TIMEOUT_SECONDS });
+  });
+
+  it('keeps mediaInFlight occupied on timeout until a slow Sharp decode settles, preventing duplicate decodes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const deferred = Promise.withResolvers<Buffer>();
+    toBufferMock.mockImplementationOnce(() => deferred.promise);
+
+    const url = 'https://cdn.test/slow-sharp-same-uri.png';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+      );
+
+    const first = fetchOgMediaAsDataUri(url);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sharp)).toHaveBeenCalledTimes(1);
+
+    // Media deadline fires while Sharp is still decoding.
+    await vi.advanceTimersByTimeAsync(MEDIA_FETCH_TIMEOUT_MS);
+    await expect(first).resolves.toBeNull();
+
+    // Repeated callers for the same URI while Sharp is still active must NOT spawn a 2nd fetch or 2nd Sharp decode.
+    await expect(fetchOgMediaAsDataUri(url)).resolves.toBeNull();
+    await expect(fetchOgMediaAsDataUri(url)).resolves.toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sharp)).toHaveBeenCalledTimes(1);
+
+    // Once Sharp finally settles, mediaInFlight cleans up (without caching the timed-out result) and a later request succeeds.
+    deferred.resolve(Buffer.from('late-png'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(fetchOgMediaAsDataUri(url)).resolves.toMatch(/^data:image\/png;base64,/);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(sharp)).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds concurrent Sharp decodes across distinct URIs, fails fast without caching saturation misses, and recovers when slots free', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const deferreds = Array.from({ length: OG_SHARP_MAX_CONCURRENCY }, () => Promise.withResolvers<Buffer>());
+    for (const deferred of deferreds) {
+      toBufferMock.mockImplementationOnce(() => deferred.promise);
+    }
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+
+    const activeLoads = deferreds.map((_d, index) => fetchOgMediaAsDataUri(`https://cdn.test/concurrent-${index}.png`));
+    await vi.waitFor(() => expect(vi.mocked(sharp)).toHaveBeenCalledTimes(OG_SHARP_MAX_CONCURRENCY));
+
+    // A distinct URI beyond the concurrency cap fails fast to null without spawning a 5th Sharp decode or caching null.
+    const overflowUrl = 'https://cdn.test/overflow-uri.png';
+    await expect(fetchOgMediaAsDataUri(overflowUrl)).resolves.toBeNull();
+    expect(vi.mocked(sharp)).toHaveBeenCalledTimes(OG_SHARP_MAX_CONCURRENCY);
+
+    // Free the active slots and verify the previously rejected URI now decodes and succeeds.
+    for (const deferred of deferreds) deferred.resolve(Buffer.from('ok-png'));
+    await expect(Promise.all(activeLoads)).resolves.toEqual(
+      Array.from({ length: OG_SHARP_MAX_CONCURRENCY }, () => expect.stringMatching(/^data:image\/png;base64,/)),
+    );
+
+    await expect(fetchOgMediaAsDataUri(overflowUrl)).resolves.toMatch(/^data:image\/png;base64,/);
+    expect(vi.mocked(sharp)).toHaveBeenCalledTimes(OG_SHARP_MAX_CONCURRENCY + 1);
+  });
+
+  it('classifies Sharp timeout vs corrupt decode and propagates saturation/timeout to Cache-Control: no-store in renderListingOg and renderShopOg', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const seller = '8mmmaouyode95qf7scbt4moytceiga4we5i3fwra71xapmwguwdy';
+
+    // Direct classification checks in ogData.ts: libvips timeout -> degraded(timeout); corrupt image -> missing; 404 -> missing.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+    toBufferMock.mockRejectedValueOnce(new Error('pngload_buffer: timeout: 42% complete'));
+    await expect(fetchImageAsDataUriResult('https://cdn.test/libvips-timeout.png')).resolves.toEqual({
+      kind: 'degraded',
+      reason: 'timeout',
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+    toBufferMock.mockRejectedValueOnce(new Error('Input buffer contains unsupported image format'));
+    await expect(fetchImageAsDataUriResult('https://cdn.test/corrupt.png')).resolves.toEqual({ kind: 'missing' });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+    await expect(fetchOgMediaResult('https://cdn.test/missing-404.png')).resolves.toEqual({ kind: 'missing' });
+
+    // End-to-end: saturate all 4 Sharp slots, then render a listing OG card and a shop OG card -> both emit Cache-Control: no-store.
+    vi.mocked(sharp).mockClear();
+    const deferreds = Array.from({ length: OG_SHARP_MAX_CONCURRENCY }, () => Promise.withResolvers<Buffer>());
+    for (const deferred of deferreds) {
+      toBufferMock.mockImplementationOnce(() => deferred.promise);
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+
+    const saturatingLoads = deferreds.map((_d, index) => fetchOgMediaResult(`https://cdn.test/saturate-${index}.png`));
+    await vi.waitFor(() => expect(vi.mocked(sharp)).toHaveBeenCalledTimes(OG_SHARP_MAX_CONCURRENCY));
+
+    const listing = createCommerceListingFixture({
+      ownerPubky: seller,
+      listingId: 'aa540efdabb144c0babc304c5d19f1d3',
+    });
+    listing.media = [{ ...listing.media[0], url: `pubky://${seller}/pub/pubky.app/marketplace/v1/media/cover` }];
+    const shop = createCommerceShopFixture({
+      ownerPubky: seller,
+      avatarUrl: `pubky://${seller}/pub/pubky.app/marketplace/v1/media/avatar`,
+      bannerUrl: undefined,
+    });
+
+    pubkyClientFetchMock.mockImplementation(async (url: string) => {
+      if (url.includes(`/listings/${listing.listingId}`)) {
+        return new Response(JSON.stringify(listing), { status: 200 });
+      }
+      if (url.includes('/shop')) {
+        return new Response(JSON.stringify(shop), { status: 200 });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } });
+    });
+
+    const saturatedListingRes = await renderListingOg({ sellerPubky: seller, listingId: listing.listingId });
+    expect(saturatedListingRes.headers.get('cache-control')).toBe(OG_NO_STORE_CACHE_HEADERS['cache-control']);
+
+    const saturatedShopRes = await renderShopOg({ sellerPubky: seller });
+    expect(saturatedShopRes.headers.get('cache-control')).toBe(OG_NO_STORE_CACHE_HEADERS['cache-control']);
+
+    // Release slots: subsequent renders decode cleanly and emit public cache headers.
+    for (const deferred of deferreds) deferred.resolve(Buffer.from('ok-png'));
+    await Promise.all(saturatingLoads);
+
+    const healthyListingRes = await renderListingOg({ sellerPubky: seller, listingId: listing.listingId });
+    expect(healthyListingRes.headers.get('cache-control')).toBe(OG_COMMERCE_CACHE_HEADERS['cache-control']);
+
+    const healthyShopRes = await renderShopOg({ sellerPubky: seller });
+    expect(healthyShopRes.headers.get('cache-control')).toBe(OG_COMMERCE_CACHE_HEADERS['cache-control']);
+
+    // End-to-end media timeout also emits Cache-Control: no-store for both listing and shop OG cards.
+    resetOgCommerceCacheForTests();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const hungSharpListing = Promise.withResolvers<Buffer>();
+    const hungSharpShop = Promise.withResolvers<Buffer>();
+    toBufferMock
+      .mockImplementationOnce(() => hungSharpListing.promise)
+      .mockImplementationOnce(() => hungSharpShop.promise);
+
+    const timedOutListingPromise = renderListingOg({ sellerPubky: seller, listingId: listing.listingId });
+    const timedOutShopPromise = renderShopOg({ sellerPubky: seller });
+    await vi.advanceTimersByTimeAsync(MEDIA_FETCH_TIMEOUT_MS);
+
+    const timedOutListingRes = await timedOutListingPromise;
+    const timedOutShopRes = await timedOutShopPromise;
+    expect(timedOutListingRes.headers.get('cache-control')).toBe(OG_NO_STORE_CACHE_HEADERS['cache-control']);
+    expect(timedOutShopRes.headers.get('cache-control')).toBe(OG_NO_STORE_CACHE_HEADERS['cache-control']);
+
+    hungSharpListing.resolve(Buffer.from('late'));
+    hungSharpShop.resolve(Buffer.from('late'));
+    await vi.advanceTimersByTimeAsync(0);
   });
 });

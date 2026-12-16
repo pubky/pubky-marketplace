@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -28,6 +29,7 @@ export interface MarketplaceReviewTagPickerProps {
  * labels.
  */
 export function MarketplaceReviewTagPicker({ viewerPubky, labels, onApply }: MarketplaceReviewTagPickerProps) {
+  const productText = useTranslations('ProductCopy');
   const [draft, setDraft] = useState<string[]>(() => normalizeReviewTagLabels(labels));
   const [entry, setEntry] = useState('');
   const suggestions = useViewerTagLabels(viewerPubky);
@@ -48,10 +50,11 @@ export function MarketplaceReviewTagPicker({ viewerPubky, labels, onApply }: Mar
     <div className="flex flex-col gap-3" data-testid="marketplace-review-tag-picker">
       <div className="flex flex-col gap-1">
         <Typography as="p" overrideDefaults className="text-sm font-medium text-foreground">
-          {REVIEW_FILTER_COPY.tagged.title}
+          {productText('reviewersYouTagged')}
         </Typography>
         <Typography as="p" overrideDefaults className="text-xs text-muted-foreground">
-          {REVIEW_FILTER_COPY.tagged.hint} {REVIEW_FILTER_COPY.tagged.limit(MARKETPLACE_REVIEW_TAG_LABELS_MAX)}
+          {productText('showReviewsFromPeopleYouTaggedWithAnyOf')}{' '}
+          {REVIEW_FILTER_COPY.tagged.limit(MARKETPLACE_REVIEW_TAG_LABELS_MAX)}
         </Typography>
       </div>
       <form
@@ -65,17 +68,17 @@ export function MarketplaceReviewTagPicker({ viewerPubky, labels, onApply }: Mar
           value={entry}
           onChange={(event) => setEntry(sanitizeTagInput(event.target.value))}
           maxLength={TAG_MAX_LENGTH}
-          placeholder={REVIEW_FILTER_COPY.tagged.inputPlaceholder}
-          aria-label={REVIEW_FILTER_COPY.tagged.inputLabel}
+          placeholder={productText('addATag')}
+          aria-label={productText('addATag')}
           disabled={isFull}
           data-testid="marketplace-review-tag-input"
         />
         <Button type="submit" size="sm" variant="secondary" disabled={isFull || entry.trim().length === 0}>
-          {REVIEW_FILTER_COPY.tagged.add}
+          {productText('add')}
         </Button>
       </form>
       {draft.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label={REVIEW_FILTER_COPY.tagged.title}>
+        <ul className="flex flex-wrap gap-1.5" aria-label={productText('reviewersYouTagged')}>
           {draft.map((label) => (
             <li key={label}>
               <Badge variant="secondary" className="gap-1 pr-1" data-testid="marketplace-review-tag-selected">
@@ -96,7 +99,7 @@ export function MarketplaceReviewTagPicker({ viewerPubky, labels, onApply }: Mar
       {suggestions.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <Typography as="p" overrideDefaults className="text-xs font-medium text-muted-foreground">
-            {REVIEW_FILTER_COPY.tagged.suggestionsHeading}
+            {productText('tagsYouUse')}
           </Typography>
           <ul className="flex flex-wrap gap-1.5">
             {suggestions.map((label) => (
@@ -120,10 +123,10 @@ export function MarketplaceReviewTagPicker({ viewerPubky, labels, onApply }: Mar
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={() => onApply([])}>
-          {REVIEW_FILTER_COPY.tagged.clear}
+          {productText('clear')}
         </Button>
         <Button type="button" size="sm" onClick={() => onApply(draft)} data-testid="marketplace-review-tag-apply">
-          {REVIEW_FILTER_COPY.tagged.apply}
+          {productText('apply')}
         </Button>
       </div>
     </div>

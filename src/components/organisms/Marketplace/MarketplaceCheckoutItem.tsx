@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Link } from '@/atoms/Link/Link';
 import { useMarketplaceOrderItemMedia } from '@/hooks/useMarketplaceOrderItemMedia/useMarketplaceOrderItemMedia';
@@ -19,6 +21,9 @@ export function MarketplaceCheckoutItem({
   /** Once the order exists, the item opens it; a small link keeps the listing reachable (#363). */
   orderHref?: string;
 }) {
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceCheckoutItem');
+  const orders = useTranslations('MarketplaceOffers');
   const coverUrl = useMarketplaceOrderItemMedia(line.listingAggregateId);
   const listing = parseListingAggregateId(line.listingAggregateId);
   const variantDetails = line.variantOptions?.map(({ name, value }) => `${name}: ${value}`);
@@ -29,11 +34,11 @@ export function MarketplaceCheckoutItem({
       inset
       title={line.title}
       href={orderHref ?? listingHref}
-      linkLabel={orderHref ? 'View order' : undefined}
+      linkLabel={orderHref ? orders('viewOrder') : undefined}
       details={
         orderHref && listingHref ? (
           <Link href={listingHref} overrideDefaults className="underline-offset-4 hover:text-brand hover:underline">
-            View listing
+            {ui('viewListing')}
           </Link>
         ) : undefined
       }
@@ -42,7 +47,7 @@ export function MarketplaceCheckoutItem({
       quantity={line.quantity}
       price={
         <>
-          {formatCommerceMoney(line.subtotal)}
+          {formatCommerceMoney(line.subtotal, displayLocale)}
           {showEstimate && <MarketplaceIndicativePrice money={line.subtotal} className="font-normal" />}
         </>
       }

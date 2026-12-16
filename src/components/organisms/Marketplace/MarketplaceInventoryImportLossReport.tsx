@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import type { ImportLossGroup, ImportLossSummary } from '@/pipes/commerce/import-loss-report';
@@ -20,6 +21,7 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 }
 
 export function MarketplaceInventoryImportLossReport({ summary, onDownload }: InventoryImportLossReportProps) {
+  const ui = useTranslations('MarketplaceInventoryImportLossReport');
   const headline = `${summary.listingsImported} of ${plural(summary.listingsRead, 'listing')} ready${
     summary.listingsSkipped > 0 ? `, ${summary.listingsSkipped} skipped` : ''
   }.`;
@@ -28,10 +30,10 @@ export function MarketplaceInventoryImportLossReport({ summary, onDownload }: In
   );
 
   return (
-    <section className="flex flex-col gap-3" aria-label="Loss report" data-testid="inventory-import-loss-report">
+    <section className="flex flex-col gap-3" aria-label={ui('lossReport')} data-testid="inventory-import-loss-report">
       <div className="flex flex-col gap-1">
         <Typography as="h3" className="text-base font-semibold">
-          Loss report
+          {ui('lossReport')}
         </Typography>
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="inventory-import-loss-headline">
           {headline}
@@ -39,7 +41,7 @@ export function MarketplaceInventoryImportLossReport({ summary, onDownload }: In
       </div>
       {summary.groups.length === 0 ? (
         <Typography as="p" className="text-sm text-muted-foreground">
-          Nothing was left behind.
+          {ui('nothingWasLeftBehind')}
         </Typography>
       ) : (
         severities.map((severity) => (
@@ -58,7 +60,9 @@ export function MarketplaceInventoryImportLossReport({ summary, onDownload }: In
                     </span>
                     <span className="text-muted-foreground">{group.detail}</span>
                     {group.examples.length > 0 && (
-                      <span className="text-xs text-muted-foreground">e.g. {group.examples.join(', ')}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {ui('eG')} {group.examples.join(', ')}
+                      </span>
                     )}
                   </li>
                 ))}
@@ -68,7 +72,7 @@ export function MarketplaceInventoryImportLossReport({ summary, onDownload }: In
       )}
       <div>
         <Button variant="secondary" className="rounded-full" onClick={onDownload}>
-          Download loss report
+          {ui('downloadLossReport')}
         </Button>
       </div>
     </section>

@@ -1,6 +1,8 @@
 'use client';
 
 import { Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
+import { useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -14,9 +16,8 @@ import { useMarketplaceCart } from '@/hooks/useMarketplaceCart/useMarketplaceCar
 import { useMarketplaceCartStock } from '@/hooks/useMarketplaceCartStock/useMarketplaceCartStock';
 import { useMarketplaceFirstMediaUrls } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
 import { useMarketplaceOffers } from '@/hooks/useMarketplaceOffers/useMarketplaceOffers';
-import { cartLineStockLabel, SOLD_OUT_COPY } from '@/libs/commerce/cart-stock';
+import { cartLineStockLabel } from '@/libs/commerce/cart-stock';
 import { getMarketplaceCheckoutRoute, getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
-import { DIGITAL_CHECKOUT_COPY } from '@/libs/commerce/digital';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { commerceListingFulfillmentMethods, commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
 import { formatDateTime } from '@/libs/utils/dateTime';
@@ -32,6 +33,9 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceCartSkeleton } from './MarketplaceCart.skeleton';
 
 export function MarketplaceCart() {
+  const productText = useTranslations('ProductCopy');
+  const displayLocale = useLocale();
+  const ui = useTranslations('MarketplaceCart');
   const cart = useMarketplaceCart();
   const commerce = useCommerceAvailability();
   const cartMediaUris = cart.items.map((item) =>
@@ -55,10 +59,10 @@ export function MarketplaceCart() {
         <div className="grid items-end gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-              Cart
+              {ui('cart')}
             </Heading>
             <Typography as="p" className="mt-2 text-muted-foreground">
-              {cart.itemCount} {cart.itemCount === 1 ? 'item' : 'items'} in your cart.
+              {cart.itemCount} {cart.itemCount === 1 ? ui('item') : ui('items')} {ui('inYourCart')}
             </Typography>
           </div>
           <div className="w-full justify-self-end md:w-auto">
@@ -90,11 +94,11 @@ export function MarketplaceCart() {
                     <section
                       key={item.id}
                       className="grid gap-3"
-                      aria-label="Accepted offer checkout"
+                      aria-label={ui('acceptedOfferCheckout')}
                       data-surface="marketplace-award-cart-group"
                     >
                       <Heading level={2} size="sm" className="text-xl font-semibold">
-                        Accepted offer
+                        {ui('acceptedOffer')}
                       </Heading>
                       <Card className="rounded-md p-0">
                         <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -109,7 +113,7 @@ export function MarketplaceCart() {
                               price={
                                 award && (
                                   <>
-                                    {formatCommerceMoney(award.unitPrice)}
+                                    {formatCommerceMoney(award.unitPrice, displayLocale)}
                                     <MarketplaceIndicativePrice money={award.unitPrice} className="font-normal" />
                                   </>
                                 )
@@ -118,34 +122,34 @@ export function MarketplaceCart() {
                             {award && (
                               <>
                                 <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                                  {formatCommerceMoney(award.unitPrice)} × {award.quantity} +{' '}
-                                  {formatCommerceMoney(award.shipping)} shipping ={' '}
-                                  {formatCommerceMoney(award.merchandiseTotal)}
+                                  {formatCommerceMoney(award.unitPrice, displayLocale)} × {award.quantity} +{' '}
+                                  {formatCommerceMoney(award.shipping, displayLocale)} {ui('shipping')}{' '}
+                                  {formatCommerceMoney(award.merchandiseTotal, displayLocale)}
                                 </Typography>
                                 <Typography as="p" className="text-sm text-muted-foreground">
-                                  Buy by {formatDateTime(new Date(award.convertBy))}
+                                  {ui('buyBy')} {formatDateTime(new Date(award.convertBy), { locale: displayLocale })}
                                 </Typography>
                               </>
                             )}
                             <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                              Quantity and variant are fixed at the accepted offer.
+                              {ui('quantityAndVariantAreFixedAtTheAccepted')}
                             </Typography>
                           </div>
                           {commerce.held ? (
                             <Button className="rounded-full" disabled>
-                              Checkout
+                              {ui('checkout')}
                             </Button>
                           ) : (
                             <Button asChild className="rounded-full">
                               <Link href={getMarketplaceOfferCheckoutRoute(item.awardId)} overrideDefaults>
-                                Checkout
+                                {ui('checkout')}
                               </Link>
                             </Button>
                           )}
                           <Button
                             size="icon"
                             variant="secondary"
-                            aria-label={`Remove ${item.listing.record.title}`}
+                            aria-label={ui('removeTitle', { title: String(item.listing.record.title) })}
                             onClick={() => void cart.remove(item.listingId, item.variantId, item.awardId ?? undefined)}
                           >
                             <Trash2 className="size-4" />
@@ -159,7 +163,7 @@ export function MarketplaceCart() {
                   <section
                     key={group.sellerPubky}
                     className="grid gap-3"
-                    aria-label={`Cart items from ${group.sellerPubky}`}
+                    aria-label={ui('cartItemsFromSellerpubky', { sellerPubky: String(group.sellerPubky) })}
                   >
                     {group.items.map((item) => {
                       const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
@@ -196,7 +200,7 @@ export function MarketplaceCart() {
                               price={
                                 price && (
                                   <>
-                                    {formatCommerceMoney(price)}{' '}
+                                    {formatCommerceMoney(price, displayLocale)}{' '}
                                     <MarketplaceIndicativePrice money={price} className="font-normal" />
                                   </>
                                 )
@@ -208,7 +212,9 @@ export function MarketplaceCart() {
                                   <Button
                                     size="icon"
                                     variant="ghost"
-                                    aria-label={`Decrease ${item.listing.record.title} quantity`}
+                                    aria-label={ui('decreaseTitleQuantity', {
+                                      title: String(item.listing.record.title),
+                                    })}
                                     disabled={item.quantity <= 1}
                                     onClick={() => void cart.update(item.listingId, item.variantId, item.quantity - 1)}
                                   >
@@ -220,7 +226,9 @@ export function MarketplaceCart() {
                                   <Button
                                     size="icon"
                                     variant="ghost"
-                                    aria-label={`Increase ${item.listing.record.title} quantity`}
+                                    aria-label={ui('increaseTitleQuantity', {
+                                      title: String(item.listing.record.title),
+                                    })}
                                     disabled={!variant || item.quantity >= variant.quantity}
                                     onClick={() => void cart.update(item.listingId, item.variantId, item.quantity + 1)}
                                   >
@@ -232,7 +240,7 @@ export function MarketplaceCart() {
                                 className="col-start-3 justify-self-end"
                                 size="icon"
                                 variant="secondary"
-                                aria-label={`Remove ${item.listing.record.title}`}
+                                aria-label={ui('removeTitle', { title: String(item.listing.record.title) })}
                                 onClick={() => void cart.remove(item.listingId, item.variantId)}
                               >
                                 <Trash2 className="size-4" />
@@ -253,14 +261,14 @@ export function MarketplaceCart() {
                 data-testid="marketplace-cart-summary"
               >
                 <CardContent className="grid min-w-0 gap-6 p-6">
-                  <section className="grid min-w-0 gap-6" aria-label="Total">
+                  <section className="grid min-w-0 gap-6" aria-label={ui('total')}>
                     <Heading level={2} size="sm" className="text-xl font-semibold">
-                      Total
+                      {ui('total')}
                     </Heading>
                     <SettingsSectionContent>
                       <div className="grid gap-6">
                         <div className="flex justify-between">
-                          <Typography as="span">Items</Typography>
+                          <Typography as="span">{ui('items2')}</Typography>
                           <div className="flex flex-col items-end">
                             {cart.subtotals.map((subtotal) => (
                               <Typography
@@ -268,7 +276,7 @@ export function MarketplaceCart() {
                                 as="span"
                                 className="flex flex-col items-end font-bold"
                               >
-                                {formatCommerceMoney(subtotal)}
+                                {formatCommerceMoney(subtotal, displayLocale)}
                                 <MarketplaceIndicativePrice money={subtotal} className="font-normal" />
                               </Typography>
                             ))}
@@ -277,14 +285,14 @@ export function MarketplaceCart() {
                         <hr className="m-0 border-border" />
                         <div className="grid gap-1">
                           <Typography as="p" className="text-foreground">
-                            {allDigital ? 'Delivery' : 'Shipping'}
+                            {allDigital ? ui('delivery') : ui('shipping2')}
                           </Typography>
                           <Typography as="p" className="text-xs text-muted-foreground">
                             {allDigital
-                              ? DIGITAL_CHECKOUT_COPY.noShippingDigital
+                              ? productText('noShippingForDigitalItems')
                               : digitalOnlyCount > 0
-                                ? DIGITAL_CHECKOUT_COPY.shippingMixedWithDigital
-                                : 'Shipping is calculated at checkout.'}
+                                ? productText('shippingIsCalculatedAtCheckoutForItemsThatShip')
+                                : ui('shippingIsCalculatedAtCheckout')}
                           </Typography>
                         </div>
                       </div>
@@ -296,7 +304,7 @@ export function MarketplaceCart() {
                             aria-describedby="marketplace-cart-sold-out-reason"
                             data-testid="marketplace-cart-checkout"
                           >
-                            Checkout
+                            {ui('checkout')}
                           </Button>
                           <Typography
                             id="marketplace-cart-sold-out-reason"
@@ -304,12 +312,12 @@ export function MarketplaceCart() {
                             role="status"
                             className="text-xs text-muted-foreground"
                           >
-                            {SOLD_OUT_COPY.cartBlocked}
+                            {productText('removeSoldOutItemsToCheckOut')}
                           </Typography>
                         </div>
                       ) : commerce.held ? (
                         <Button className="w-full rounded-full" disabled data-testid="marketplace-cart-checkout">
-                          Checkout
+                          {ui('checkout')}
                         </Button>
                       ) : (
                         <Button asChild className="w-full rounded-full">
@@ -318,7 +326,7 @@ export function MarketplaceCart() {
                             overrideDefaults
                             data-testid="marketplace-cart-checkout"
                           >
-                            Checkout
+                            {ui('checkout')}
                           </Link>
                         </Button>
                       )}
@@ -331,8 +339,8 @@ export function MarketplaceCart() {
         ) : (
           <MarketplaceEmptyState
             icon={ShoppingCart}
-            title="Your cart is empty"
-            description="Items you add from listings appear here, saved on this device."
+            title={ui('yourCartIsEmpty')}
+            description={ui('itemsYouAddFromListingsAppearHereSaved')}
             surface="marketplace-cart"
           />
         )}

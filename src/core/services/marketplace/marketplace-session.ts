@@ -77,6 +77,11 @@ export type MarketplaceSessionEndedEvent = {
   issuedAt: string;
 };
 
+type MarketplaceSessionReplacedEvent = {
+  previousPubky: string;
+  nextPubky: string;
+};
+
 type StoredMarketplaceSession = {
   token: string;
   sessionId?: string;
@@ -119,8 +124,9 @@ export class MarketplaceSessionService {
   private constructor() {}
 
   private static session: StoredMarketplaceSession | null = null;
+  private static lastSessionPubky: string | null = null;
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
-  private static sessionReplacedListeners = new Set<() => void>();
+  private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
 
   /**
    * Fires after the in-memory session is dropped (TTL margin, 401/mismatch, or
@@ -138,7 +144,7 @@ export class MarketplaceSessionService {
    * session replaces a live one. Unlike {@link onSessionEnded} nothing ended
    * for the user, so listeners only drop what they hold for the old session.
    */
-  static onSessionReplaced(listener: () => void): () => void {
+  static onSessionReplaced(listener: (event: MarketplaceSessionReplacedEvent) => void): () => void {
     this.sessionReplacedListeners.add(listener);
     return () => {
       this.sessionReplacedListeners.delete(listener);
@@ -230,6 +236,7 @@ export class MarketplaceSessionService {
   static clearSession(reason: MarketplaceSessionEndedReason = 'cleared'): void {
     const ended = this.session;
     this.session = null;
+    if (reason === 'cleared') this.lastSessionPubky = null;
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     if (!ended) return;
@@ -259,6 +266,7 @@ export class MarketplaceSessionService {
     const ended = this.session;
     const persisted = this.persistedBearer();
     this.session = null;
+    this.lastSessionPubky = null;
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     this.removePersistedSession();
@@ -279,6 +287,9 @@ export class MarketplaceSessionService {
   static clearOtherAccounts(keepPubky: string): void {
     const departedMemory = this.session && this.session.pubky !== keepPubky ? this.session : null;
     if (departedMemory) this.clearSession('cleared');
+    if (this.lastSessionPubky !== null && this.lastSessionPubky !== keepPubky) {
+      this.lastSessionPubky = null;
+    }
     const stored = this.persistedBearer();
     const departedStored = stored && stored.pubky !== keepPubky ? stored : null;
     revokeHeldMarketplaceSessions([departedMemory, departedStored]);
@@ -338,10 +349,16 @@ export class MarketplaceSessionService {
   }
 
   private static installSession(next: StoredMarketplaceSession): StoredMarketplaceSession {
-    if (this.session) {
-      for (const listener of [...this.sessionReplacedListeners]) listener();
+    const previousPubky = this.session?.pubky ?? this.lastSessionPubky;
+    if (this.session || (previousPubky !== null && previousPubky !== next.pubky)) {
+      const event: MarketplaceSessionReplacedEvent = {
+        previousPubky: previousPubky!,
+        nextPubky: next.pubky,
+      };
+      for (const listener of [...this.sessionReplacedListeners]) listener(event);
     }
     this.session = next;
+    this.lastSessionPubky = next.pubky;
     return next;
   }
 

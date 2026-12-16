@@ -63,28 +63,30 @@ Single source of truth for all project standards, conventions, and architectural
 | Chat                                                  | `chat/README.md`                                                                  |
 | Observability                                         | `sentry.md`                                                                       |
 | Writing tests or changing visual baselines            | `component-testing.md`, `visual-regression-testing.md`                            |
+| User-facing copy or translations                      | [`localization.md`](localization.md)                                              |
 | Commits, branches, PRs                                | `commit-message.md`                                                               |
 | Release                                               | `ecommerce/onboarding.md`, `ecommerce/release.md`                                 |
 | Architectural decisions                               | `adr-guidelines.md`, `adr/`                                                       |
 
 ### Documentation Files
 
-| File                           | Description                                                                       |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `development-workflow.md`      | Scope, reuse, verification, code quality, definition of done                      |
-| `architecture.md`              | Layering, dependency boundaries, anti-patterns and ADR index                      |
-| `local-first.md`               | Local-first writes, controller naming, `useLocalFirstQuery` reads and limitations |
-| `data-patterns.md`             | Composite IDs, streams, TTL, normalization and schema changes                     |
-| `error-handling.md`            | AppError, Err factories and boundary exceptions                                   |
-| `components.md`                | Shadcn, atomic design, Figma, icons, forms and current Market toast conventions   |
-| `component-testing.md`         | Behavior and prop-contract unit tests                                             |
-| `visual-regression-testing.md` | Linux VRT, fixtures, CI and reviewed baseline updates                             |
-| `skeleton-architecture.md`     | Loader placement, naming and testing                                              |
-| `z-index.md`                   | Layering conventions                                                              |
-| `commit-message.md`            | Commit, branch and PR conventions                                                 |
-| `environment.md`               | Build-time and runtime configuration, paths, embedding and storage                |
-| `sentry.md`                    | Capture boundaries, privacy, filtering and source maps                            |
-| `adr-guidelines.md`            | When and how to record architectural decisions                                    |
+| File                                 | Description                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `development-workflow.md`            | Scope, reuse, verification, code quality, definition of done                      |
+| `architecture.md`                    | Layering, dependency boundaries, anti-patterns and ADR index                      |
+| `local-first.md`                     | Local-first writes, controller naming, `useLocalFirstQuery` reads and limitations |
+| `data-patterns.md`                   | Composite IDs, streams, TTL, normalization and schema changes                     |
+| `error-handling.md`                  | AppError, Err factories and boundary exceptions                                   |
+| `components.md`                      | Shadcn, atomic design, Figma, icons, forms and current Market toast conventions   |
+| [`localization.md`](localization.md) | Translating features, regional vocabulary and reviewing buyer and seller flows    |
+| `component-testing.md`               | Behavior and prop-contract unit tests                                             |
+| `visual-regression-testing.md`       | Linux VRT, fixtures, CI and reviewed baseline updates                             |
+| `skeleton-architecture.md`           | Loader placement, naming and testing                                              |
+| `z-index.md`                         | Layering conventions                                                              |
+| `commit-message.md`                  | Commit, branch and PR conventions                                                 |
+| `environment.md`                     | Build-time and runtime configuration, paths, embedding and storage                |
+| `sentry.md`                          | Capture boundaries, privacy, filtering and source maps                            |
+| `adr-guidelines.md`                  | When and how to record architectural decisions                                    |
 
 #### Shop (marketplace)
 
@@ -94,12 +96,6 @@ Single source of truth for all project standards, conventions, and architectural
 | `ecommerce/RUNNING.md`    | Running the marketplace locally in every mode, and the live test suites |
 | `ecommerce/release.md`    | Release train, VRT baselines, signed-in production proof, tags          |
 | `ecommerce/status.md`     | What is real and what is simulated                                      |
-
-#### Migrations
-
-| File                                     | Description                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `migrations/2305-i18n-conflict-guide.md` | Resolving branch conflicts against the i18n removal (delete after the open-PR wave clears) |
 
 ### Architecture Decision Records
 

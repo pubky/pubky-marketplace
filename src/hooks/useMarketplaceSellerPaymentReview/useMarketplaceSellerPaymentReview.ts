@@ -1,21 +1,14 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
 import {
-  REASON_TOO_LONG_COPY,
   sellerPaymentConfirmationInputSchema,
   sellerPaymentResolutionInputSchema,
-  sellerPaymentReviewReasonCopy,
   sellerPaymentReviewReasonSchema,
 } from '@/libs/commerce/marketplace-payment-review';
-import {
-  type PaymentReviewRail,
-  usdtPaymentResolutionInputSchema,
-  usdtPaymentReviewReasonMessage,
-} from '@/libs/commerce/usdt-payment-review';
-import { USDT_REFUND_COPY } from '@/libs/commerce/usdt-refund';
+import { type PaymentReviewRail, usdtPaymentResolutionInputSchema } from '@/libs/commerce/usdt-payment-review';
 import { isAppError } from '@/libs/error/error';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
@@ -32,6 +25,35 @@ export function useMarketplaceSellerPaymentReview(
   onChanged: () => void | Promise<void>,
   rail: PaymentReviewRail = 'bitcoin',
 ) {
+  const product = useTranslations('ProductCopy');
+  const review = useTranslations('SellerPaymentReviewErrors');
+  const failure = useTranslations('CheckoutFailures');
+  const validation = useTranslations('Validation');
+  const status = useTranslations('MarketplacePaymentStatusCard');
+
+  function getReviewErrorMessage(error: unknown, paymentRail: PaymentReviewRail): string {
+    if (isMarketplaceSessionRequiredError(error)) return failure('service_session');
+    if (isAppError(error)) {
+      const reason = sellerPaymentReviewReasonSchema.safeParse(error.context?.reason);
+      if (reason.success) {
+        switch (reason.data) {
+          case 'invalid_refund_reference':
+            return paymentRail === 'usdt' ? validation('usdtRefundReference') : review(reason.data);
+          case 'refund_amount_unrecordable':
+          case 'refund_destination_required':
+          case 'refund_rail_unknown':
+            return failure(`refund_${reason.data}`);
+          default:
+            return review(reason.data);
+        }
+      }
+      if (error.code === 'CONFLICT') return product('thisPaymentChangedSinceYouLoadedItTheLatest');
+      if (error.code === 'FORBIDDEN') return review('not_order_seller');
+      if (error.code === 'NOT_FOUND') return review('order_not_found');
+    }
+    return review('failed');
+  }
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const intent = useRef<{ orderId: string; body: string; key: string } | null>(null);
@@ -40,7 +62,7 @@ export function useMarketplaceSellerPaymentReview(
     if (isSubmitting) return false;
     const parsedInput = sellerPaymentConfirmationInputSchema.safeParse({ reason });
     if (!parsedInput.success) {
-      const message = REASON_TOO_LONG_COPY;
+      const message = review('reasonTooLong');
       setError(message);
       toast({ variant: 'error', description: message });
       return false;
@@ -79,9 +101,9 @@ export function useMarketplaceSellerPaymentReview(
       const message =
         parsedInput.error.issues[0]?.path[0] === 'externalRefundReference'
           ? rail === 'usdt'
-            ? USDT_REFUND_COPY.referenceRequired
-            : 'Enter a printable ASCII refund reference from 1 to 64 characters.'
-          : REASON_TOO_LONG_COPY;
+            ? validation('usdtRefundReference')
+            : status('enterAPrintableAsciiRefundReferenceFrom1')
+          : review('reasonTooLong');
       setError(message);
       toast({ variant: 'error', description: message });
       return false;
@@ -118,21 +140,4 @@ export function useMarketplaceSellerPaymentReview(
   }, []);
 
   return { confirm, resolve, reset, isSubmitting, error };
-}
-
-function getReviewErrorMessage(error: unknown, rail: PaymentReviewRail): string {
-  if (isMarketplaceSessionRequiredError(error)) return MARKETPLACE_FAILURE_MESSAGES.session;
-  if (isAppError(error)) {
-    const reason = sellerPaymentReviewReasonSchema.safeParse(error.context?.reason);
-    if (reason.success) {
-      return (
-        (rail === 'usdt' ? usdtPaymentReviewReasonMessage(reason.data) : null) ??
-        sellerPaymentReviewReasonCopy[reason.data]
-      );
-    }
-    if (error.code === 'CONFLICT') return MARKETPLACE_FAILURE_MESSAGES.paymentChanged;
-    if (error.code === 'FORBIDDEN') return 'Only the seller can review this payment.';
-    if (error.code === 'NOT_FOUND') return 'The order was not found.';
-  }
-  return 'The payment review could not be completed.';
 }

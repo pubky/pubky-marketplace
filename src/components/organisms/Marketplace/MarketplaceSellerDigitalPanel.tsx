@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
@@ -7,7 +8,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { useSellerDigitalDelivery } from '@/hooks/useSellerDigitalDelivery/useSellerDigitalDelivery';
 import {
   DIGITAL_RELEASE_REFUSAL_COPY,
-  DIGITAL_SELLER_COPY,
+  digitalEvidenceLines,
   digitalPaymentTakenBack,
   isDigitalOrderEnded,
 } from '@/libs/commerce/digital';
@@ -27,9 +28,16 @@ export function MarketplaceSellerDigitalPanel({
   order: MarketplaceOrder;
   onChanged?: () => Promise<void> | void;
 }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceSellerDigitalPanel');
   const delivery = useSellerDigitalDelivery(order, onChanged);
   const { email, evidence } = delivery;
-  const evidenceLines = evidence.status === 'ready' ? evidence.lines : [];
+  const locale = useLocale();
+  const flow = useTranslations('CommerceFlow');
+  const evidenceLines =
+    evidence.status === 'ready' && evidence.record.orderId === order.id
+      ? digitalEvidenceLines(evidence.record, order.lines, order, { locale, text: flow })
+      : [];
   if (
     delivery.channels.length === 0 &&
     !delivery.awaitsRelease &&
@@ -49,11 +57,11 @@ export function MarketplaceSellerDigitalPanel({
   return (
     <section
       className={`${SETTINGS_SECTION_CONTENT_CLASSNAME} mt-3`}
-      aria-label="Delivery"
+      aria-label={ui('delivery')}
       data-surface="order-seller-digital-panel"
     >
       <Heading level={3} size="sm" className="text-base font-semibold">
-        Delivery
+        {ui('delivery')}
       </Heading>
       {evidenceLines.map((line) => (
         <Typography key={line} as="p" className="text-sm text-muted-foreground" data-testid="seller-digital-evidence">
@@ -63,10 +71,10 @@ export function MarketplaceSellerDigitalPanel({
       {evidence.status === 'failed' && (
         <div className="flex flex-wrap items-center gap-2" data-testid="seller-digital-evidence-failed">
           <Typography as="p" role="alert" className="text-sm text-muted-foreground">
-            {DIGITAL_SELLER_COPY.evidenceFailed}
+            {productText('theDeliveryRecordCouldnTBeLoaded')}
           </Typography>
           <Button size="sm" variant="secondary" className="rounded-full" onClick={delivery.retryEvidence}>
-            {DIGITAL_SELLER_COPY.evidenceRetry}
+            {productText('retry')}
           </Button>
         </div>
       )}
@@ -77,15 +85,19 @@ export function MarketplaceSellerDigitalPanel({
           className="text-sm text-muted-foreground"
           data-testid="seller-digital-withheld"
         >
-          {takenBack === 'payment_reversed' ? DIGITAL_SELLER_COPY.emailReversed : DIGITAL_SELLER_COPY.emailRefunded}
+          {takenBack === 'payment_reversed'
+            ? productText('thePaymentWasReversedSoTheBuyerSEmail')
+            : productText('paypalRefundedThisPaymentSoTheBuyerSEmail')}
         </Typography>
       )}
       {delivery.awaitsRelease && (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="seller-digital-release-pending">
-          {takenBack === null ? DIGITAL_SELLER_COPY.releasePending : DIGITAL_RELEASE_REFUSAL_COPY.taken_back}
+          {takenBack === null
+            ? productText('theBuyerCanOpenThisPurchaseOnceYouRelease')
+            : DIGITAL_RELEASE_REFUSAL_COPY.taken_back}
         </Typography>
       )}
-      {email.status === 'loading' && <Skeleton className="h-5 w-64" aria-label="Loading the buyer's email" />}
+      {email.status === 'loading' && <Skeleton className="h-5 w-64" aria-label={ui('loadingTheBuyerSEmail')} />}
       {email.status === 'shown' && (
         <div className="grid gap-2">
           <Typography
@@ -97,7 +109,7 @@ export function MarketplaceSellerDigitalPanel({
             {email.email.deliveryEmail}
           </Typography>
           <Typography as="p" className="text-xs text-muted-foreground">
-            {DIGITAL_SELLER_COPY.emailDisclosure}
+            {productText('useThisAddressOnlyToDeliverThisOrderKeep')}
           </Typography>
         </div>
       )}
@@ -109,13 +121,13 @@ export function MarketplaceSellerDigitalPanel({
       <div className="flex flex-wrap gap-2">
         {delivery.awaitsRelease && takenBack === null && (
           <Button size="sm" className="rounded-full" disabled={delivery.acting} onClick={() => void delivery.release()}>
-            {DIGITAL_SELLER_COPY.release}
+            {productText('releaseToBuyer')}
           </Button>
         )}
         {canShowEmail &&
           (email.status === 'shown' ? (
             <Button size="sm" variant="secondary" className="rounded-full" onClick={delivery.hideEmail}>
-              {DIGITAL_SELLER_COPY.hideEmail}
+              {productText('hideEmail')}
             </Button>
           ) : (
             <Button
@@ -125,7 +137,7 @@ export function MarketplaceSellerDigitalPanel({
               disabled={email.status === 'loading'}
               onClick={() => void delivery.showEmail()}
             >
-              {DIGITAL_SELLER_COPY.showEmail}
+              {productText('showEmail')}
             </Button>
           ))}
         {paid && delivery.channels.includes('email') && (
@@ -135,7 +147,7 @@ export function MarketplaceSellerDigitalPanel({
             disabled={delivery.acting}
             onClick={() => void delivery.mark('email')}
           >
-            {DIGITAL_SELLER_COPY.markEmailed}
+            {productText('markEmailed')}
           </Button>
         )}
         {paid && delivery.channels.includes('message') && (
@@ -145,7 +157,7 @@ export function MarketplaceSellerDigitalPanel({
             disabled={delivery.acting}
             onClick={() => void delivery.mark('message')}
           >
-            {DIGITAL_SELLER_COPY.markDelivered}
+            {productText('markDelivered')}
           </Button>
         )}
       </div>

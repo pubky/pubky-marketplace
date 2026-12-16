@@ -17,7 +17,9 @@ Use `variant` on `toast()` — never `className: 'destructive …'`, or `showErr
 | `default` | Success, confirmation (omit `variant`) |
 | `error` | Failures; omit `title` for the “Error” fallback |
 | `warning` | Caution, rate limits |
-| `info` | Neutral info (e.g. clipboard copy) |
+| `info` | Neutral info (e.g. copying a refund address) |
+
+Copying a public Pubky uses the default success variant. Show the copied key below the title and omit OK. Keep other clipboard contents out of toast descriptions.
 
 ## API
 

@@ -1,3 +1,4 @@
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { BasePathImage } from '@/atoms/BasePathImage/BasePathImage';
 import { SHOPIFY_GUIDE_SCREENSHOTS, type ShopifyGuideScreen } from '@/config/shopify-guide';
@@ -97,6 +98,7 @@ function AdminScreen() {
 }
 
 function CreateScreen() {
+  const ui = useTranslations('ShopifyGuideFigure');
   return (
     <Frame>
       <rect x="20" y="44" width="280" height="120" rx="8" className="fill-background stroke-border" strokeWidth="1.2" />
@@ -104,7 +106,7 @@ function CreateScreen() {
       <Line x={36} y={72} width={170} />
       <rect x="36" y="94" width="180" height="22" rx="5" className="fill-card stroke-brand" strokeWidth="1.8" />
       <text x="46" y="109" className="fill-foreground" fontSize="11" fontFamily="inherit">
-        Pubky Market
+        {ui('pubkyMarket')}
       </text>
       <rect x="36" y="128" width="84" height="22" rx="11" className="fill-brand" />
       <rect x="48" y="136" width="60" height="6" rx="3" className="fill-background" />

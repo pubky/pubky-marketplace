@@ -5,7 +5,7 @@ import { MaskedPickupDetails } from '@/libs/commerce/pickup';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
-import { pickupRevealRefusalMessage, usePickupReveal } from './usePickupReveal';
+import { usePickupReveal } from './usePickupReveal';
 
 const ORDER_ID = '018f47d2-6a27-7c23-a62f-000000000741';
 
@@ -125,16 +125,20 @@ describe('usePickupReveal', () => {
   });
 });
 
-describe('pickupRevealRefusalMessage', () => {
-  it('covers every typed refusal the classifier can emit', () => {
-    expect(pickupRevealRefusalMessage('payment_unconfirmed')).toContain('payment confirms');
-    expect(pickupRevealRefusalMessage('order_terminal')).toContain('closed');
-    expect(pickupRevealRefusalMessage('sandbox_confirmed')).toContain('sandbox');
-    expect(pickupRevealRefusalMessage('no_pinned_details')).toContain('no pinned');
-    expect(pickupRevealRefusalMessage('pickup_unavailable')).toContain('not available');
-    expect(pickupRevealRefusalMessage('not_pickup_order')).toContain('not a pickup');
-    expect(pickupRevealRefusalMessage('pickup_not_published')).toBe('The pickup details could not be shown.');
-    expect(pickupRevealRefusalMessage('terms_change_unresolved')).toBe('The pickup details could not be shown.');
-    expect(pickupRevealRefusalMessage(null)).toBe('The pickup details could not be shown.');
+describe('pickup reveal refusals', () => {
+  it.each([
+    ['payment_unconfirmed', 'payment confirms'],
+    ['order_terminal', 'closed'],
+    ['sandbox_confirmed', 'sandbox'],
+    ['no_pinned_details', 'no pinned'],
+    ['pickup_unavailable', 'not available'],
+    ['not_pickup_order', 'not a pickup'],
+    ['pickup_not_published', 'The pickup details could not be shown.'],
+    ['terms_change_unresolved', 'The pickup details could not be shown.'],
+  ])('explains %s to the buyer', async (refusal, expected) => {
+    mockedController.fetchPickupReveal.mockRejectedValueOnce(refusalError('refused', refusal));
+    const { result } = renderHook(() => usePickupReveal(ORDER_ID));
+    await act(() => result.current.load());
+    expect(result.current.refusalMessage).toContain(expected);
   });
 });

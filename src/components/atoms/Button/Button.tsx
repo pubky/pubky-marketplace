@@ -16,17 +16,17 @@ export enum ButtonVariant {
 }
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*="size-"])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:ring-destructive/40 aria-invalid:border-destructive font-bold cursor-pointer rounded-full border shadow-xs',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*="size-"])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 [.light_&]:focus-visible:ring-ring focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:ring-destructive/40 aria-invalid:border-destructive font-bold cursor-pointer rounded-full border shadow-xs',
   {
     variants: {
       variant: {
         default:
           'border-brand bg-brand/16 text-brand hover:!bg-brand/32 hover:bg-button-hover focus-visible:border-brand focus-visible:bg-brand/32 focus-visible:ring-ring disabled:bg-brand/8 disabled:opacity-30',
         destructive:
-          'bg-destructive-button text-destructive-foreground hover:bg-destructive-button-hover focus-visible:ring-destructive/20 focus-visible:ring-destructive/40',
+          'bg-destructive-button text-destructive-foreground hover:bg-destructive-button-hover focus-visible:ring-destructive/20 focus-visible:ring-destructive/40 [.light_&]:border-transparent [.light_&]:focus-visible:border-ring',
         'destructive-soft': 'bg-destructive/16 text-destructive hover:!bg-destructive/30 border-destructive',
         outline: 'bg-button-outline hover:bg-accent hover:text-accent-foreground border-border hover:bg-input/50',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-accent',
+        secondary: 'border-transparent bg-secondary text-secondary-foreground hover:bg-accent',
         ghost: 'hover:bg-accent hover:text-accent-foreground hover:bg-accent/50 border-none [.light_&]:shadow-none',
         brand: 'bg-brand text-brand-foreground border-brand hover:bg-brand/90',
         link: 'text-primary underline-offset-4 hover:underline',

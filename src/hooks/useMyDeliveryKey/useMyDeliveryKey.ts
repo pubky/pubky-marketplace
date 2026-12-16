@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import type { SellerDeliveryKeyStatus } from '@/application/commerce/delivery-keys';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -14,6 +15,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
  * re-publish actions. The private key never reaches this hook.
  */
 export function useMyDeliveryKey() {
+  const ui = useTranslations('useMyDeliveryKey');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const enabled = isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(currentUserPubky);
   const [status, setStatus] = useState<SellerDeliveryKeyStatus | null>(null);
@@ -57,8 +59,8 @@ export function useMyDeliveryKey() {
       Logger.error('Delivery key action failed', { error });
       toast({
         variant: 'error',
-        title: 'Delivery key not published',
-        description: 'The key is safe on this device, but your homeserver did not accept it. Try publishing again.',
+        title: ui('deliveryKeyNotPublished'),
+        description: ui('theKeyIsSafeOnThisDeviceBut'),
       });
       try {
         setStatus(await CommerceController.getMyDeliveryKeyStatus());

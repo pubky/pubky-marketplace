@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useTranslations } from 'next-intl';
 import { Label } from '@/atoms/Label/Label';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { MarketplaceStarRating } from '@/molecules/MarketplaceStarRating/MarketplaceStarRating';
@@ -18,17 +19,14 @@ export interface MarketplaceStarRatingInputProps {
  * several of them can share a form; an unrated group keeps its first star
  * in the tab order so the keyboard can reach it.
  */
-export function MarketplaceStarRatingInput({
-  value,
-  onChange,
-  label = 'Rating',
-  error,
-}: MarketplaceStarRatingInputProps) {
+export function MarketplaceStarRatingInput({ value, onChange, label, error }: MarketplaceStarRatingInputProps) {
+  const ui = useTranslations('MarketplaceStarRating');
   const groupName = useId();
+  const groupLabel = label ?? ui('inputLabel');
   return (
     <div className="grid gap-2">
-      <Label className={FORM_LABEL_CLASSES}>{label}</Label>
-      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
+      <Label className={FORM_LABEL_CLASSES}>{groupLabel}</Label>
+      <div role="radiogroup" aria-label={groupLabel} className="flex flex-wrap gap-2">
         {[1, 2, 3, 4, 5].map((rating) => {
           const ratingValue = String(rating);
           const tabbable = value === ratingValue || (value === '' && rating === 1);
@@ -44,7 +42,7 @@ export function MarketplaceStarRatingInput({
                 checked={value === ratingValue}
                 tabIndex={tabbable ? 0 : -1}
                 onChange={() => onChange(ratingValue)}
-                aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`}
+                aria-label={ui('stars', { count: rating })}
                 className="sr-only"
               />
               <span aria-hidden="true">

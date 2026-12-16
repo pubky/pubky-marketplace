@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Popover, PopoverContent, PopoverTrigger } from '@/atoms/Popover/Popover';
 import { toggleVariants } from '@/atoms/Toggle/Toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/atoms/ToggleGroup/ToggleGroup';
@@ -30,6 +31,7 @@ export function MarketplaceReviewFilterChips({
   filter,
   onFilterChange,
 }: MarketplaceReviewFilterChipsProps) {
+  const productText = useTranslations('ProductCopy');
   const [pickerOpen, setPickerOpen] = useState(false);
   const taggedLabels = filter.kind === 'tagged' ? filter.labels : [];
 
@@ -37,14 +39,14 @@ export function MarketplaceReviewFilterChips({
     <div
       className="flex flex-wrap items-center gap-1.5"
       role="group"
-      aria-label={REVIEW_FILTER_COPY.label}
+      aria-label={productText('filterReviews')}
       data-testid="marketplace-reviews-filter"
     >
       <ToggleGroup
         type="single"
         variant="outline"
         size="sm"
-        aria-label={REVIEW_FILTER_COPY.reachLabel}
+        aria-label={productText('whoseReviews')}
         value={filter.kind === 'tagged' ? '' : filter.kind}
         onValueChange={(value) => {
           if (value === 'following' || value === 'wot') onFilterChange({ kind: value });
@@ -75,12 +77,12 @@ export function MarketplaceReviewFilterChips({
             )}
             data-testid="marketplace-reviews-filter-tagged"
           >
-            {REVIEW_FILTER_COPY.chips.tagged}
+            {productText('taggedByMe')}
             {taggedLabels.length > 0 && <span className="font-normal">· {taggedLabels.length}</span>}
             <ChevronDown aria-hidden="true" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={6} aria-label={REVIEW_FILTER_COPY.tagged.title}>
+        <PopoverContent align="start" sideOffset={6} aria-label={productText('reviewersYouTagged')}>
           <MarketplaceReviewTagPicker
             viewerPubky={viewerPubky}
             labels={taggedLabels}

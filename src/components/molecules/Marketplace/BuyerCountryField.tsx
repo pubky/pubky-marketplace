@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Input } from '@/atoms/Input/Input';
 import { Label } from '@/atoms/Label/Label';
 import { Typography } from '@/atoms/Typography/Typography';
-import { BUYER_COUNTRY_INFO, BUYER_COUNTRY_INFO_LABEL, BUYER_COUNTRY_PROMPT } from '@/libs/commerce/eu-region';
+import { BUYER_COUNTRY_INFO } from '@/libs/commerce/eu-region';
 import { canonicalCountryCode } from '@/libs/commerce/postal-address';
 import { countryDisplayName, isAssignedCountryCode } from '@/libs/commerce/ships-to';
 import { InfoHint } from '@/molecules/InfoHint/InfoHint';
@@ -33,6 +34,8 @@ export function BuyerCountryField({
   info = BUYER_COUNTRY_INFO,
   autoFocus,
 }: BuyerCountryFieldProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('BuyerCountryField');
   const [draft, setDraft] = useState(value ?? '');
   const canonical = canonicalCountryCode(draft);
   const invalid = draft.trim() !== '' && !isAssignedCountryCode(canonical);
@@ -58,8 +61,8 @@ export function BuyerCountryField({
   return (
     <div className="grid gap-2" data-testid="buyer-country-field">
       <div className="flex items-center gap-1.5">
-        <Label htmlFor={id}>{BUYER_COUNTRY_PROMPT}</Label>
-        <InfoHint label={BUYER_COUNTRY_INFO_LABEL}>{info}</InfoHint>
+        <Label htmlFor={id}>{productText('countryYouLiveIn')}</Label>
+        <InfoHint label={productText('whyWeAskForYourCountry')}>{info}</InfoHint>
       </div>
       <Input
         ref={inputRef}
@@ -72,7 +75,7 @@ export function BuyerCountryField({
         }}
         enterKeyHint="done"
         autoFocus={autoFocus}
-        placeholder="Two-letter code, for example DE"
+        placeholder={ui('twoLetterCodeForExampleDe')}
         autoComplete="country"
         maxLength={2}
         disabled={disabled}
@@ -80,7 +83,7 @@ export function BuyerCountryField({
       />
       {(invalid || isAssignedCountryCode(canonical)) && (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="buyer-country-hint">
-          {invalid ? 'Use a two-letter country code.' : countryDisplayName(canonical)}
+          {invalid ? ui('useATwoLetterCountryCode') : countryDisplayName(canonical)}
         </Typography>
       )}
     </div>

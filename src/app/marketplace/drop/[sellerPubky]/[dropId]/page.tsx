@@ -1,7 +1,7 @@
 import type { Metadata as NextMetadata } from 'next';
 import { getMarketplaceDropRoute } from '@/app/routes';
+import { localizedMetadata } from '@/i18n/metadata';
 import { MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
-import { Metadata } from '@/molecules/Metadata/Metadata';
 import { MarketplaceDrop } from '@/templates/Marketplace/MarketplaceDrop';
 
 export interface MarketplaceDropPageProps {
@@ -20,7 +20,7 @@ export interface MarketplaceDropPageProps {
 export async function generateMetadata({ params }: MarketplaceDropPageProps): Promise<NextMetadata> {
   const { sellerPubky, dropId } = await params;
   const canonical = getMarketplaceDropRoute(sellerPubky, dropId);
-  const { openGraph, twitter, alternates } = Metadata({
+  const { openGraph, twitter, alternates } = await localizedMetadata({
     title: MARKETPLACE_STATIC_SEO.title,
     description: MARKETPLACE_STATIC_SEO.description,
     url: canonical,

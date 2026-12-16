@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Film, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '@/atoms/Carousel/Carousel';
 import { Dialog, DialogClose, DialogContent } from '@/atoms/Dialog/Dialog';
@@ -42,6 +43,7 @@ export function MarketplaceMediaGallery({
   categoryId,
   auctionPhase = 'live',
 }: MarketplaceMediaGalleryProps) {
+  const ui = useTranslations('MarketplaceMediaGallery');
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -80,7 +82,7 @@ export function MarketplaceMediaGallery({
             <button
               key={selected.item.id}
               type="button"
-              aria-label={`View ${selected.item.altText} full screen`}
+              aria-label={ui('viewAlttextFullScreen', { altText: String(selected.item.altText) })}
               className="absolute inset-0 cursor-zoom-in"
               onClick={() => setViewerOpen(true)}
               data-testid="listing-photo-open"
@@ -99,7 +101,11 @@ export function MarketplaceMediaGallery({
           <MarketplaceCategoryIcon categoryId={categoryId} className="size-32 drop-shadow-2xl group-hover:scale-100" />
         )}
         <Badge className="absolute top-4 left-4 bg-background/85 text-foreground backdrop-blur-md">
-          {saleFormat === 'auction' ? (auctionPhase === 'ended' ? 'Auction ended' : 'Live auction') : 'Buy now'}
+          {saleFormat === 'auction'
+            ? auctionPhase === 'ended'
+              ? ui('auctionEnded')
+              : ui('liveAuction')
+            : ui('buyNow')}
         </Badge>
       </div>
 
@@ -112,13 +118,13 @@ export function MarketplaceMediaGallery({
       )}
 
       {viewable.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Listing media">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={ui('listingMedia')}>
           {viewable.map(({ item, url }) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setSelectedId(item.id)}
-              aria-label={`Show ${item.altText}`}
+              aria-label={ui('showAlttext', { altText: String(item.altText) })}
               aria-pressed={selected?.item.id === item.id}
               className={cn(
                 'relative size-16 cursor-pointer overflow-hidden rounded-lg border transition-colors',
@@ -163,6 +169,7 @@ function MarketplacePhotoViewer({
   startIndex: number;
   onClose: () => void;
 }) {
+  const ui = useTranslations('MarketplaceMediaGallery');
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   // Inside pubky.app the viewer covers the host's header and bottom nav too, not only the Shop frame.
   useHostFrameFullscreen(true);
@@ -187,7 +194,7 @@ function MarketplacePhotoViewer({
         }}
       >
         <DialogClose
-          aria-label="Close photos"
+          aria-label={ui('closePhotos')}
           className="absolute top-4 right-4 z-60 flex size-10 cursor-pointer items-center justify-center rounded-full bg-white/10 text-foreground transition-colors hover:bg-white/20 [.light_&]:text-white"
         >
           <X className="size-5" aria-hidden="true" />

@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useBuyerCountry } from '@/hooks/useBuyerCountry/useBuyerCountry';
-import { BUYER_COUNTRY_PROMPT } from '@/libs/commerce/eu-region';
 import { countryDisplayName } from '@/libs/commerce/ships-to';
 import { BuyerCountryField } from './BuyerCountryField';
 
@@ -14,6 +14,8 @@ import { BuyerCountryField } from './BuyerCountryField';
  * (when the Shop still asked for it) would otherwise block the buyer for good, with no field to fix it.
  */
 export function DeclaredCountryChange({ testId }: { testId: string }) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('DeclaredCountryChange');
   const buyer = useBuyerCountry();
   const [editing, setEditing] = useState(false);
   if (buyer.country === null) return null;
@@ -29,10 +31,10 @@ export function DeclaredCountryChange({ testId }: { testId: string }) {
         <BuyerCountryField value={buyer.country} onChange={save} id={`${testId}-field`} autoFocus />
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" size="sm" className="rounded-full" onClick={() => save(null)}>
-            Clear my country
+            {ui('clearMyCountry')}
           </Button>
           <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={() => setEditing(false)}>
-            Cancel
+            {ui('cancel')}
           </Button>
         </div>
       </div>
@@ -41,14 +43,14 @@ export function DeclaredCountryChange({ testId }: { testId: string }) {
 
   return (
     <Typography as="p" className="text-sm text-muted-foreground" data-testid={testId}>
-      {BUYER_COUNTRY_PROMPT}: {countryDisplayName(buyer.country)} ·{' '}
+      {productText('countryYouLiveIn')}: {countryDisplayName(buyer.country)} ·{' '}
       <Button
         type="button"
         variant="link"
         className="h-auto border-0 p-0 text-sm shadow-none"
         onClick={() => setEditing(true)}
       >
-        Change
+        {ui('change')}
       </Button>
     </Typography>
   );

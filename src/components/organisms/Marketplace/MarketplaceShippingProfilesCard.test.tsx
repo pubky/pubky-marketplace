@@ -69,6 +69,17 @@ beforeEach(() => {
 });
 
 describe('MarketplaceShippingProfilesCard', () => {
+  it('uses the selected currency for rates on a new profile', async () => {
+    const user = userEvent.setup();
+    render(<MarketplaceShippingProfilesCard />);
+
+    await user.click(screen.getByRole('button', { name: 'Add profile' }));
+    await user.click(screen.getByRole('combobox', { name: 'Currency' }));
+    await user.click(screen.getByRole('option', { name: 'Japanese yen (JPY)' }));
+
+    expect(screen.getByLabelText('Price (JPY)')).toBeInTheDocument();
+  });
+
   it('saves an edited profile with the zone and rate members another client wrote', async () => {
     const user = userEvent.setup();
     render(<MarketplaceShippingProfilesCard />);
@@ -105,6 +116,7 @@ describe('MarketplaceShippingProfilesCard', () => {
     render(<MarketplaceShippingProfilesCard />);
 
     await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));

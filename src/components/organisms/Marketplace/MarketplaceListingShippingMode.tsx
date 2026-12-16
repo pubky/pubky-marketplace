@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { type UseFormReturn, useWatch } from 'react-hook-form';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Container } from '@/atoms/Container/Container';
@@ -39,6 +40,7 @@ type Props = {
  * profile and zone controls.
  */
 export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowed }: Props) {
+  const ui = useTranslations('MarketplaceListingShippingMode');
   const mode = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE });
   const profileId = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE });
   const zones = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES });
@@ -63,7 +65,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
     <div className="grid gap-5">
       <Container className="gap-2">
         <Label htmlFor="listing-shipping-mode" className={FORM_LABEL_CLASSES}>
-          Shipping rates
+          {ui('shippingRates')}
         </Label>
         <Select
           value={zonesAllowed ? mode : 'flat'}
@@ -83,7 +85,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
         </Select>
         {!zonesAllowed && (
           <Typography as="p" className="text-xs text-muted-foreground">
-            Auctions use one flat shipping price.
+            {ui('auctionsUseOneFlatShippingPrice')}
           </Typography>
         )}
       </Container>
@@ -91,7 +93,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
       {zonesAllowed && mode === 'profile' && (
         <Container className="gap-2">
           <Label htmlFor="listing-shipping-profile" className={FORM_LABEL_CLASSES}>
-            Shipping profile
+            {ui('shippingProfile')}
           </Label>
           <Select
             value={profileId === '' ? undefined : profileId}
@@ -104,7 +106,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
             }
           >
             <SelectTrigger theme="dashed" id="listing-shipping-profile">
-              <SelectValue placeholder={state.status === 'loading' ? 'Loading profiles' : 'Choose a profile'} />
+              <SelectValue placeholder={state.status === 'loading' ? ui('loadingProfiles') : ui('chooseAProfile')} />
             </SelectTrigger>
             <SelectContent>
               {usable.map(({ record }) => (
@@ -116,15 +118,17 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
           </Select>
           {named !== undefined && !shippingProfileFitsAsset(named.record, asset) && (
             <Typography as="p" className="text-sm text-destructive" role="alert">
-              &quot;{named.record.name}&quot; prices in {named.record.currency}, but this listing is priced in{' '}
-              {asset.currency}. Choose a profile in {asset.currency}.
+              &quot;{named.record.name}
+              {ui('pricesIn')} {named.record.currency}
+              {ui('butThisListingIsPricedIn')} {asset.currency}
+              {ui('chooseAProfileIn')} {asset.currency}.
             </Typography>
           )}
           {state.status === 'ready' && usable.length === 0 && (
             <Typography as="p" className="text-sm text-muted-foreground">
-              You have no shipping profile in {asset.currency}.{' '}
+              {ui('youHaveNoShippingProfileIn')} {asset.currency}.{' '}
               <Link href={MARKETPLACE_ROUTES.SETTINGS_SHIPPING} className="underline">
-                Create one in your shipping settings
+                {ui('createOneInYourShippingSettings')}
               </Link>
               .
             </Typography>

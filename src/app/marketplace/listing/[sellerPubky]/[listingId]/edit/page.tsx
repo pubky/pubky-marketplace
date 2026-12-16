@@ -1,3 +1,4 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { getMarketplaceListingEditRoute } from '@/app/routes';
 import { SellingUnavailableGate } from '@/organisms/Marketplace/SellingUnavailableGate';
@@ -13,10 +14,11 @@ export interface MarketplaceEditListingPageProps {
 // Seller-only editor: static generic copy (no record fetch — nothing about the
 // listing belongs in this page's preview) and noindex.
 export async function generateMetadata({ params }: MarketplaceEditListingPageProps) {
+  const ui = await getTranslations('RouteMarketplaceListingSellerPubkyListingIdEditPage');
   const { sellerPubky, listingId } = await params;
   return gatedMarketplaceMetadata(
-    'Edit listing | Pubky Market',
-    'Edit your Pubky Market listing.',
+    ui('editListingPubkyMarket'),
+    ui('editYourPubkyMarketListing'),
     getMarketplaceListingEditRoute(sellerPubky, listingId),
   );
 }

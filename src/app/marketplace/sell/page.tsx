@@ -1,10 +1,12 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { SellingUnavailableGate } from '@/organisms/Marketplace/SellingUnavailableGate';
 import { MarketplaceSell } from '@/templates/Marketplace/MarketplaceSell';
 
-export function generateMetadata() {
-  return gatedMarketplaceMetadata('Sell | Pubky Market', 'Create a listing on Pubky Market.', MARKETPLACE_ROUTES.SELL);
+export async function generateMetadata() {
+  const ui = await getTranslations('RouteMarketplaceSellPage');
+  return gatedMarketplaceMetadata(ui('sellPubkyMarket'), ui('createAListingOnPubkyMarket'), MARKETPLACE_ROUTES.SELL);
 }
 
 export default function MarketplaceSellPage() {

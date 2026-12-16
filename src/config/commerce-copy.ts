@@ -199,21 +199,6 @@ export const REVIEW_REMOVAL_COPY = {
   failed: 'Your review could not be removed. Try again.',
 } as const;
 
-/**
- * Double-blind reviews: a review the service withholds until both sides have
- * reviewed or the window ends. `role` is the reviewer's own; the line names
- * the other side, and the end date when the service sent one.
- */
-export const REVIEW_PENDING_COPY = {
-  publishesWhen: (reviewerRole: 'buyer' | 'seller', releaseDate: string | null) =>
-    `Publishes when the ${reviewerRole === 'buyer' ? 'seller' : 'buyer'} reviews${
-      releaseDate === null ? '' : `, or on ${releaseDate}`
-    }`,
-  badge: 'Pending',
-  savedToast: (reviewerRole: 'buyer' | 'seller', releaseDate: string | null) =>
-    `Your review is saved. ${REVIEW_PENDING_COPY.publishesWhen(reviewerRole, releaseDate)}.`,
-} as const;
-
 /** The notifications of the double-blind window, as the activity row and the feed say them. */
 export const REVIEW_NOTIFICATION_COPY = {
   waiting: {

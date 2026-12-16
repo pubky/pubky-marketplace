@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, ExternalLink, RefreshCw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Switch } from '@/atoms/Switch/Switch';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -38,15 +39,16 @@ export function MarketplaceUsdtSellerSetup({
   canOpenBitkit,
   signer,
 }: MarketplaceUsdtSellerSetupProps) {
+  const ui = useTranslations('MarketplaceUsdtSellerSetup');
   return (
     <div className="grid gap-6" data-testid="usdt-seller-setup">
       <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <div>
           <Typography as="label" htmlFor="get-paid-usdt" className="block text-sm font-semibold">
-            Accept USDT
+            {ui('acceptUsdt')}
           </Typography>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Offer USDT (USDT0 on Arbitrum One) at checkout.
+            {ui('offerUsdtUsdt0OnArbitrumOneAtCheckout')}
           </Typography>
         </div>
         <Switch
@@ -54,14 +56,14 @@ export function MarketplaceUsdtSellerSetup({
           checked={enabled}
           onCheckedChange={onEnabledChange}
           disabled={!enabled && readiness !== 'ready'}
-          aria-label="Accept USDT"
+          aria-label={ui('acceptUsdt')}
         />
       </div>
 
       {readiness === 'ready' ? (
         <Typography as="p" className="flex items-center gap-2 text-sm text-brand" data-testid="usdt-readiness-ready">
           <CheckCircle2 className="size-4" />
-          USDT ready
+          {ui('usdtReady')}
         </Typography>
       ) : (
         <div className="grid justify-items-start gap-3" data-testid={`usdt-readiness-${readiness}`}>
@@ -71,10 +73,10 @@ export function MarketplaceUsdtSellerSetup({
           {readiness === 'setup' && (
             <>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Set up Bitkit payments to receive Bitcoin and add a USDT address in one step.
+                {ui('setUpBitkitPaymentsToReceiveBitcoinAnd')}
               </Typography>
               <Button variant="secondary" className="w-fit" disabled={!canOpenBitkit} onClick={onSetup}>
-                Set up Bitkit payments
+                {ui('setUpBitkitPayments')}
                 <ExternalLink className="size-4" />
               </Button>
             </>
@@ -82,10 +84,10 @@ export function MarketplaceUsdtSellerSetup({
           {readiness === 'reconnect' && (
             <>
               <Typography as="p" className="text-sm text-muted-foreground">
-                Reconnect to share a USDT address.
+                {ui('reconnectToShareAUsdtAddress')}
               </Typography>
               <Button variant="secondary" className="w-fit" disabled={!canOpenBitkit} onClick={onReconnect}>
-                Add USDT in Bitkit
+                {ui('addUsdtInBitkit')}
                 <ExternalLink className="size-4" />
               </Button>
             </>
@@ -93,11 +95,11 @@ export function MarketplaceUsdtSellerSetup({
           {readiness === 'unavailable' && (
             <>
               <Typography as="p" role="status" className="text-sm text-warning-foreground">
-                USDT can&apos;t be checked right now. Try again later.
+                {ui('usdtCanTBeCheckedRightNowTry')}
               </Typography>
               <Button variant="secondary" className="w-fit" disabled={isRetrying} onClick={onRetry}>
                 <RefreshCw className="size-4" />
-                Check again
+                {ui('checkAgain')}
               </Button>
             </>
           )}

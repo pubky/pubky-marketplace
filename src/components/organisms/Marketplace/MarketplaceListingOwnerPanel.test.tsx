@@ -231,13 +231,13 @@ describe('MarketplaceListingOwnerPanel state badge', () => {
   it('reads ended, not active, once the auction has ended', () => {
     render(<MarketplaceListingOwnerPanel record={auction()} registrationStatus="registered" auctionPhase="ended" />);
 
-    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('ended');
+    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('Ended');
   });
 
   it('reads active while the auction is live', () => {
     render(<MarketplaceListingOwnerPanel record={auction()} registrationStatus="registered" auctionPhase="live" />);
 
-    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('active');
+    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('Active');
   });
 
   it('explains that a live auction cannot be unlisted', () => {
@@ -259,7 +259,7 @@ describe('MarketplaceListingOwnerPanel state badge', () => {
     const record = { ...auction(), state: 'ended' as const };
     render(<MarketplaceListingOwnerPanel record={record} registrationStatus="registered" />);
 
-    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('ended');
+    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('Ended');
     expect(screen.queryByTestId('listing-auction-unlist-note')).not.toBeInTheDocument();
   });
 
@@ -267,7 +267,7 @@ describe('MarketplaceListingOwnerPanel state badge', () => {
     const record = { ...createCommerceListingFixture(), state: 'paused' as const };
     render(<MarketplaceListingOwnerPanel record={record} registrationStatus="registered" />);
 
-    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('paused');
+    expect(screen.getByTestId('listing-owner-state')).toHaveTextContent('Paused');
   });
 });
 

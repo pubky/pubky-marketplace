@@ -1,6 +1,7 @@
 'use client';
 
 import { ChevronDown, KeyRound, LoaderCircle, ShoppingCart } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/atoms/Collapsible/Collapsible';
@@ -30,6 +31,7 @@ export function MarketplaceConnectWooCommerce({
   onCheck,
   returnNotice = null,
 }: MarketplaceConnectWooCommerceProps) {
+  const ui = useTranslations('MarketplaceConnectWooCommerce');
   const { oneClickForm, keysForm, isWorking } = woo;
   const showStatus = statusCheck.phase !== 'idle';
 
@@ -44,12 +46,11 @@ export function MarketplaceConnectWooCommerce({
           <div className="flex items-center gap-3">
             <ShoppingCart className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <Heading level={2} size="md">
-              Connect your WooCommerce store
+              {ui('connectYourWoocommerceStore')}
             </Heading>
           </div>
           <Typography as="p" className="text-sm text-muted-foreground">
-            Enter your store address. WooCommerce asks you to approve Pubky on your own store, and sends the keys
-            straight to Pubky. Pubky never sees your WordPress password, and you can disconnect at any time.
+            {ui('enterYourStoreAddressWoocommerceAsksYouTo')}
           </Typography>
         </div>
 
@@ -59,7 +60,7 @@ export function MarketplaceConnectWooCommerce({
             className="rounded-md border border-dashed border-border p-3 text-sm"
             data-testid="woo-declined"
           >
-            WooCommerce did not approve the connection, so nothing was connected. Start again when you are ready.
+            {ui('woocommerceDidNotApproveTheConnectionSoNothing')}
           </Typography>
         )}
 
@@ -74,17 +75,16 @@ export function MarketplaceConnectWooCommerce({
           <ControlledInputField
             name="storeUrl"
             control={oneClickForm.control}
-            label="Store address"
-            placeholder="shop.example.com"
+            label={ui('storeAddress')}
+            placeholder={ui('shopExampleCom')}
             autoComplete="off"
           />
           <Typography as="p" className="text-sm text-muted-foreground">
-            You need a WordPress admin account that can manage WooCommerce. WooCommerce asks for read and write access:
-            Pubky needs write to create orders in your store.
+            {ui('youNeedAWordpressAdminAccountThatCan')}
           </Typography>
           <Button type="submit" className="w-fit rounded-full" disabled={isWorking}>
             {isWorking && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-            Connect WooCommerce
+            {ui('connectWoocommerce')}
           </Button>
         </form>
 
@@ -105,15 +105,15 @@ export function MarketplaceConnectWooCommerce({
               className="size-4 transition-transform group-data-[state=open]:rotate-180"
               aria-hidden="true"
             />
-            Paste REST keys instead
+            {ui('pasteRestKeysInstead')}
           </CollapsibleTrigger>
           <CollapsibleContent className="grid gap-3 pt-4 text-sm text-muted-foreground data-[state=closed]:hidden">
             <Typography as="p" className="text-sm text-muted-foreground">
-              Use this if your store blocks the approval screen. In WordPress, open{' '}
-              <strong className="text-foreground">WooCommerce → Settings → Advanced → REST API</strong>, click{' '}
-              <strong className="text-foreground">Add key</strong>, choose{' '}
-              <strong className="text-foreground">Read/Write</strong>, and paste the keys here. They are sent securely
-              to Pubky and stored encrypted. Pubky never shows them again.
+              {ui('useThisIfYourStoreBlocksTheApproval')}{' '}
+              <strong className="text-foreground">{ui('woocommerceSettingsAdvancedRestApi')}</strong>
+              {ui('click')} <strong className="text-foreground">{ui('addKey')}</strong>
+              {ui('choose')} <strong className="text-foreground">{ui('readWrite')}</strong>
+              {ui('andPasteTheKeysHereTheyAreSent')}
             </Typography>
             <form
               className="grid gap-3"
@@ -126,21 +126,21 @@ export function MarketplaceConnectWooCommerce({
               <ControlledInputField
                 name="keysStoreUrl"
                 control={keysForm.control}
-                label="Store address"
-                placeholder="shop.example.com"
+                label={ui('storeAddress')}
+                placeholder={ui('shopExampleCom')}
                 autoComplete="off"
               />
               <ControlledInputField
                 name="consumerKey"
                 control={keysForm.control}
-                label="Consumer key"
+                label={ui('consumerKey')}
                 type="password"
                 autoComplete="off"
               />
               <ControlledInputField
                 name="consumerSecret"
                 control={keysForm.control}
-                label="Consumer secret"
+                label={ui('consumerSecret')}
                 type="password"
                 autoComplete="off"
               />
@@ -150,7 +150,7 @@ export function MarketplaceConnectWooCommerce({
                 ) : (
                   <KeyRound className="size-4" aria-hidden="true" />
                 )}
-                Save keys
+                {ui('saveKeys')}
               </Button>
             </form>
           </CollapsibleContent>

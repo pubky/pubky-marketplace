@@ -1,14 +1,10 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode, isTransactionalCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import {
-  AUCTION_HAS_BIDS_MESSAGE,
-  bidsBlockingDelete,
-  isAuctionHasBidsRefusal,
-  isLiveAuction,
-} from '@/libs/commerce/auction-removal';
+import { bidsBlockingDelete, isAuctionHasBidsRefusal, isLiveAuction } from '@/libs/commerce/auction-removal';
 import {
   countOpenOrdersForListings,
   deletableTargets,
@@ -65,6 +61,7 @@ export interface UseDeleteMarketplaceListingsResult {
 export function useDeleteMarketplaceListings({
   onDeleted,
 }: UseDeleteMarketplaceListingsOptions = {}): UseDeleteMarketplaceListingsResult {
+  const productText = useTranslations('ProductCopy');
   const hasHomeserverSession = useAuthStore((state) => state.session !== null);
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<ListingDeletePlan | null>(null);
@@ -116,7 +113,7 @@ export function useDeleteMarketplaceListings({
         variant: 'error',
         description:
           bidRefusals === failed && deletable.length === 1
-            ? AUCTION_HAS_BIDS_MESSAGE
+            ? productText('thisAuctionHasBidsSoItCanTBe')
             : listingDeleteFailureMessage(failed, deletable.length),
       });
     }

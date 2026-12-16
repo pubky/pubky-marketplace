@@ -1,5 +1,10 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import { describeConflict, describeFieldChange, newVariantsCopy, unsupportedCopy } from './connector-change-copy';
+import messages from '../../../../messages/en-US.json';
+import { formatStoreChanges, newVariantsCopy } from './connector-change-copy';
+
+const changeText = createTranslator({ locale: 'en-US', messages: messages.StoreChanges as Record<string, string> });
+const { describeConflict, describeFieldChange } = formatStoreChanges(changeText, 'en-US');
 
 const usd = (amountMinor: number) => ({ amountMinor, currency: 'USD', exponent: 2 });
 const name = (id: string) => (id === 'v1' ? 'Size 42' : '');
@@ -64,8 +69,8 @@ describe('describeConflict', () => {
 
 describe('unsupported and new variants', () => {
   it('explains each refusal with what to do next', () => {
-    expect(unsupportedCopy('currency_differs')).toContain('different currency');
-    expect(unsupportedCopy('no_stock')).toContain('Inventory');
+    expect(changeText('currency_differs')).toContain('different currency');
+    expect(changeText('no_stock')).toContain('Inventory');
   });
 
   it('lists the new store variants by title, falling back to the store id', () => {

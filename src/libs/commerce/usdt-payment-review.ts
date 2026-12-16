@@ -10,7 +10,7 @@ import {
   formatUsdtParity,
   normalizeArbitrumTxHash,
   type RefundDestination,
-  USDT_REFUND_COPY,
+  USDT_REFUND_VALIDATION,
 } from './usdt-refund';
 
 /**
@@ -97,7 +97,7 @@ export const usdtPaymentResolutionInputSchema = z
       context.addIssue({
         code: 'custom',
         path: ['externalRefundReference'],
-        message: USDT_REFUND_COPY.referenceRequired,
+        message: USDT_REFUND_VALIDATION.referenceRequired,
       });
     }
     if (input.outcome !== 'refunded' && input.externalRefundReference !== undefined) {
@@ -114,50 +114,25 @@ export function isUsdtResolutionReferenceInput(value: string): boolean {
   return ARBITRUM_TX_HASH_PATTERN.test(value.trim());
 }
 
-export const USDT_PAYMENT_REVIEW_COPY = {
-  title: 'Resolve USDT payment review',
-  intro:
-    'This payment is held for manual review. Choose an outcome; the marketplace remains the authority. Nothing here is checked on Arbitrum: a refund is what you record.',
-  amountLabel: 'Order total',
-  refundAddressLabel: 'Buyer refund address',
-  refundAddressMissing: USDT_REFUND_COPY.sellerWaiting,
-  refundAmountLabel: 'Refund to send',
-  refundHint: USDT_REFUND_COPY.recordHint,
-  refundRecordedBySeller:
-    'The refund is recorded by the seller with this transaction hash. The Shop does not check it on Arbitrum.',
-  referenceLabel: `${USDT_REFUND_COPY.referenceLabel} (required)`,
-  referenceError: USDT_REFUND_COPY.referenceRequired,
-  paidOutcome: 'Paid',
-  refundedOutcome: 'Refunded',
-  abandonedOutcome: 'Abandoned',
-} as const;
-
 /**
  * The order total beside its parity USDT amount: "$137.00 · 137.000000 USDT".
  * The USDT figure is the service's quoted amount when it sent one, else parity
  * from a USD total; a total that is neither shows only its own price.
  */
-export function usdtReviewTotalLine(order: { total: CommerceMoney; paymentAmountMinor?: number | null }): string {
-  const price = formatCommerceMoney(order.total);
+export function usdtReviewTotalLine(
+  order: { total: CommerceMoney; paymentAmountMinor?: number | null },
+  locale?: string,
+): string {
+  const price = formatCommerceMoney(order.total, locale);
   const quoted = order.paymentAmountMinor;
   const usdt =
     quoted !== null && quoted !== undefined && Number.isSafeInteger(quoted) && quoted >= 0
-      ? formatUsdt(quoted)
-      : formatUsdtParity(order.total);
+      ? formatUsdt(quoted, { locale })
+      : formatUsdtParity(order.total, { locale });
   return usdt ? `${price} · ${usdt}` : price;
 }
 
 /** The buyer-confirmed address a refund goes to, or null until the buyer confirms one. */
 export function usdtReviewRefundAddress(order: { refundDestination?: RefundDestination | null }): string | null {
   return order.refundDestination?.address ?? null;
-}
-
-/**
- * The USDT reading of a refusal reason. Only `invalid_refund_reference` reads
- * differently from Bitcoin: its hash rule replaces the 64-character reference
- * rule. `refund_destination_required` only ever comes from a USDT order and
- * has its copy in `sellerPaymentReviewReasonCopy`. Null for every other reason.
- */
-export function usdtPaymentReviewReasonMessage(reason: unknown): string | null {
-  return reason === 'invalid_refund_reference' ? USDT_REFUND_COPY.referenceRequired : null;
 }

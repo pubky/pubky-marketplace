@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
@@ -17,6 +18,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
  * has nothing to link.
  */
 export function useStoreListingAutoLink() {
+  const ui = useTranslations('useStoreListingAutoLink');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky);
   const enabled = isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(sellerPubky);
 
@@ -27,27 +29,25 @@ export function useStoreListingAutoLink() {
       const { linked, resent, failedStores } = await ConnectorsController.commitAutoLinkAcrossStores(listings);
       if (linked > 0) {
         toast({
-          title: `${linked} ${linked === 1 ? 'listing' : 'listings'} linked to your store`,
-          description: `Matched by SKU or product handle, so stock and orders now sync.${
-            resent > 0 ? ` ${resent} ${resent === 1 ? 'order' : 'orders'} sent again.` : ''
-          }`,
+          title: ui('listingsLinked', { count: linked }),
+          description: ui('matchedAndResent', { count: resent }),
         });
       }
       if (failedStores.length > 0) {
         toast({
           variant: 'warning',
-          title: 'Could not check your store for matching products',
-          description: `Open Store connections to link your new listings to ${failedStores
-            .map((store) => store.domain)
-            .join(', ')}.`,
+          title: ui('couldNotCheckYourStoreForMatchingProducts'),
+          description: ui('openStoreConnectionsToLinkYourNewListings2', {
+            value1: String(failedStores.map((store) => store.domain).join(', ')),
+          }),
         });
       }
     } catch (error) {
       if (isConnectorsUnavailableError(error)) return;
       toast({
         variant: 'warning',
-        title: 'Could not check your store for matching products',
-        description: 'Open Store connections to link your new listings to your store.',
+        title: ui('couldNotCheckYourStoreForMatchingProducts'),
+        description: ui('openStoreConnectionsToLinkYourNewListings'),
       });
     }
   };

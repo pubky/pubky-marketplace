@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -13,6 +14,7 @@ import type { MarketplaceOrderParseError } from '@/services/marketplace/marketpl
  * quickly from its id and Zod issue path(s).
  */
 export function MarketplaceOrderParseErrorCard({ error }: { error: MarketplaceOrderParseError }) {
+  const ui = useTranslations('MarketplaceOrderParseErrorCard');
   return (
     <Card
       id={orderParseErrorAnchorId(error.index)}
@@ -24,20 +26,23 @@ export function MarketplaceOrderParseErrorCard({ error }: { error: MarketplaceOr
         <div className="flex flex-wrap items-center gap-2">
           <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
           <Typography as="p" className="font-semibold">
-            Order could not be displayed
+            {ui('orderCouldNotBeDisplayed')}
           </Typography>
           <Badge variant="outline" className="border-destructive/40 text-destructive">
-            Parse error
+            {ui('parseError')}
           </Badge>
         </div>
         <Typography as="p" className="text-sm text-muted-foreground">
           {error.orderId ? (
             <>
-              Order <code className="font-mono text-xs break-all text-foreground">{error.orderId}</code> returned data
-              this app could not read.
+              {ui('order')} <code className="font-mono text-xs break-all text-foreground">{error.orderId}</code>{' '}
+              {ui('returnedDataThisAppCouldNotRead')}
             </>
           ) : (
-            <>Order entry #{error.index + 1} returned data this app could not read.</>
+            <>
+              {ui('orderEntry')}
+              {error.index + 1} {ui('returnedDataThisAppCouldNotRead')}
+            </>
           )}
         </Typography>
         <ul className="grid gap-1 font-mono text-xs break-words text-destructive">

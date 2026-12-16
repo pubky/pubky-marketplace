@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { connectorErrorMessage } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
 import {
@@ -32,9 +33,6 @@ export type UseConnectWooCommerceResult = {
   isWorking: boolean;
 };
 
-const START_FAILED = 'Could not start the connection. Check the address and try again.';
-const KEYS_FAILED = 'The keys were not saved. Check them and try again.';
-
 function defaultNavigate(url: string) {
   window.location.assign(url);
 }
@@ -49,14 +47,17 @@ export function useConnectWooCommerce({
   navigate = defaultNavigate,
   onKeysSaved,
 }: UseConnectWooCommerceOptions = {}): UseConnectWooCommerceResult {
+  const refusalText = useTranslations('ConnectorRefusals');
+  const errorText = useTranslations('StoreConnectionErrors');
+  const ui = useTranslations('useConnectWooCommerce');
   const [isWorking, setIsWorking] = useState(false);
   const oneClickForm = useForm<WooOneClickFormData>({
-    resolver: zodResolver(wooOneClickFormSchema),
+    resolver: useLocalizedFormResolver(wooOneClickFormSchema),
     defaultValues: wooOneClickFormDefaults,
     mode: 'onChange',
   });
   const keysForm = useForm<WooKeysFormData>({
-    resolver: zodResolver(wooKeysFormSchema),
+    resolver: useLocalizedFormResolver(wooKeysFormSchema),
     defaultValues: wooKeysFormDefaults,
     mode: 'onChange',
   });
@@ -72,8 +73,8 @@ export function useConnectWooCommerce({
       } catch (error) {
         toast({
           variant: 'error',
-          title: 'Could not connect',
-          description: connectorErrorMessage(error, START_FAILED),
+          title: ui('couldNotConnect'),
+          description: connectorErrorMessage(error, errorText('start'), refusalText),
         });
       } finally {
         setIsWorking(false);
@@ -100,8 +101,8 @@ export function useConnectWooCommerce({
         keysForm.setValue('consumerSecret', '');
         toast({
           variant: 'error',
-          title: 'Could not save the keys',
-          description: connectorErrorMessage(error, KEYS_FAILED),
+          title: ui('couldNotSaveTheKeys'),
+          description: connectorErrorMessage(error, errorText('keys'), refusalText),
         });
       } finally {
         setIsWorking(false);

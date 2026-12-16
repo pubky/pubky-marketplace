@@ -1,3 +1,4 @@
+import { getTranslations } from 'next-intl/server';
 import { gatedMarketplaceMetadata } from '@/app/marketplace/gated-metadata';
 import { getStoreConnectionCatalogRoute } from '@/app/routes';
 import { SellingUnavailableGate } from '@/organisms/Marketplace/SellingUnavailableGate';
@@ -11,10 +12,11 @@ export interface MarketplaceConnectorCatalogPageProps {
 
 // Seller-only: generic copy, nothing about the store belongs in the preview.
 export async function generateMetadata({ params }: MarketplaceConnectorCatalogPageProps) {
+  const ui = await getTranslations('RouteMarketplaceSettingsStoreConnectionsConnectionIdPage');
   const { connectionId } = await params;
   return gatedMarketplaceMetadata(
-    'Store products | Pubky Market',
-    'Choose which products of your store to also publish on Pubky Market.',
+    ui('storeProductsPubkyMarket'),
+    ui('chooseWhichProductsOfYourStoreToAlso'),
     getStoreConnectionCatalogRoute(connectionId),
   );
 }

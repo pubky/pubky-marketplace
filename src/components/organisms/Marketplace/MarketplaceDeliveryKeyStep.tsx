@@ -1,6 +1,7 @@
 'use client';
 
 import { KeyRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -18,6 +19,7 @@ import { useMyDeliveryKey } from '@/hooks/useMyDeliveryKey/useMyDeliveryKey';
  * whether buyers can check out shipped items yet and sends the seller there.
  */
 export function MarketplaceDeliveryKeyStep() {
+  const ui = useTranslations('MarketplaceDeliveryKeyStep');
   const deliveryKey = useMyDeliveryKey();
   if (!deliveryKey.enabled) return null;
 
@@ -32,11 +34,10 @@ export function MarketplaceDeliveryKeyStep() {
           <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3">
             <KeyRound className="size-6 shrink-0 text-brand" />
             <Heading level={2} size="md">
-              Delivery key
+              {ui('deliveryKey')}
             </Heading>
             <Typography as="p" className="col-start-2 text-sm text-muted-foreground">
-              Needed to sell items that ship. Buyers encrypt their delivery address to this key, and only your device
-              can open it.
+              {ui('neededToSellItemsThatShipBuyersEncrypt')}
             </Typography>
           </div>
           {ready && (
@@ -46,29 +47,28 @@ export function MarketplaceDeliveryKeyStep() {
               data-testid="delivery-key-step-status"
               className="shrink-0"
             >
-              {published ? 'Published' : 'Not created'}
+              {published ? ui('published') : ui('notCreated')}
             </Badge>
           )}
         </div>
 
         {deliveryKey.isLoading ? (
-          <Skeleton className="h-10 w-48" aria-label="Checking your delivery key" />
+          <Skeleton className="h-10 w-48" aria-label={ui('checkingYourDeliveryKey')} />
         ) : deliveryKey.loadFailed ? (
           <Typography as="p" role="alert" className="text-sm text-warning-foreground">
-            Could not read your delivery key status. Check your connection and reload.
+            {ui('couldNotReadYourDeliveryKeyStatusCheck')}
           </Typography>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <Button asChild className="rounded-full" variant={published ? 'secondary' : 'default'}>
               <Link href={MARKETPLACE_ROUTES.SETTINGS_SHIPPING} overrideDefaults>
                 <KeyRound className="size-4" />
-                {published ? 'Manage in Shipping settings' : 'Create delivery key'}
+                {published ? ui('manageInShippingSettings') : ui('createDeliveryKey')}
               </Link>
             </Button>
             {!published && (
               <Typography as="p" className="text-sm text-muted-foreground">
-                Until it exists, buyers cannot check out shipped items from you, and listings that ship cannot be
-                published.
+                {ui('untilItExistsBuyersCannotCheckOutShipped')}
               </Typography>
             )}
           </div>

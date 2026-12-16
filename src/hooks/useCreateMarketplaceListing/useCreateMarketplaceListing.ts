@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
 import { COMMERCE_CONTRACT_VERSION, COMMERCE_LISTING_MAX_QUANTITY, COMMERCE_TAXONOMY_VERSION } from '@/config/commerce';
 import { getAuctionDurationsMinutes, getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
@@ -16,6 +16,7 @@ import {
 } from '@/hooks/useListingMediaManager/useListingMediaManager';
 import { useMeasurementSystem } from '@/hooks/useMeasurementSystem/useMeasurementSystem';
 import { usePaykitRecovery } from '@/hooks/usePaykitRecovery/usePaykitRecovery';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { resolveAuctionDurationMinutes } from '@/libs/commerce/auction-duration';
 import {
   contentfulListingDrafts,
@@ -74,6 +75,7 @@ import {
   fulfillmentMethodsFromForm,
   fulfillmentRequiresShipping,
   listingAttributeFormField,
+  SOLO_SHOP_DEFAULT_CATEGORY_ID,
 } from './useCreateMarketplaceListing.types';
 
 /** Publishing a listing that ships needs the seller's delivery key published; other fulfilments never read it. */
@@ -138,6 +140,8 @@ export interface UseCreateMarketplaceListingResult {
 }
 
 export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult {
+  const block = useTranslations('ListingPublishBlock');
+  const ui = useTranslations('useCreateMarketplaceListing');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const measurementSystem = useMeasurementSystem();
@@ -166,7 +170,7 @@ export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult
   const restoreMediaRef = useRef(media.restore);
   restoreMediaRef.current = media.restore;
   const form = useForm<CreateMarketplaceListingData>({
-    resolver: zodResolver(createMarketplaceListingSchema),
+    resolver: useLocalizedFormResolver(createMarketplaceListingSchema),
     defaultValues: createMarketplaceListingDefaults,
     mode: 'onChange',
   });
@@ -359,7 +363,7 @@ export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult
       });
       if (reason) {
         setPublishBlocked(reason);
-        toast(listingPublishBlockToast(reason));
+        toast(listingPublishBlockToast(reason, block));
         return null;
       }
     }
@@ -406,20 +410,19 @@ export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult
           // back yet. Say so instead of "failed": a seller who believes the
           // publish failed re-posts it into a duplicate listing.
           toast({
-            title: 'Listing published — confirmation pending',
-            description:
-              'Your homeserver accepted the listing but has not served it back yet. Check your seller dashboard in a moment before publishing it again.',
+            title: ui('listingPublishedConfirmationPending'),
+            description: ui('yourHomeserverAcceptedTheListingButHasNot'),
           });
         } else if (registered) {
-          toast({ title: 'Listing published', description: 'Your owner-signed listing is now available.' });
+          toast({ title: ui('listingPublished'), description: ui('yourOwnerSignedListingIsNowAvailable') });
         } else {
           toast({
-            description: 'Published, but not yet registered for checkout — retry from your listing',
+            description: ui('publishedButNotYetRegisteredForCheckoutRetry'),
           });
         }
       } catch (error) {
         Logger.error('Failed to publish a marketplace listing', { draftId, error });
-        toast({ variant: 'error', description: 'Could not publish this listing.' });
+        toast({ variant: 'error', description: ui('couldNotPublishThisListing') });
       }
     })();
 
@@ -769,7 +772,7 @@ function buildListingRecord(
     title: data.title,
     description: data.description,
     taxonomyVersion: COMMERCE_TAXONOMY_VERSION,
-    categoryId: data.categoryId,
+    categoryId: data.categoryId || SOLO_SHOP_DEFAULT_CATEGORY_ID,
     attributes: listingAttributesFromFormData(data),
     condition: data.condition,
     tags: deriveTags(data.title),

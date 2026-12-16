@@ -1,7 +1,8 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import { CONFIRM_REFUND_DESTINATION_KIND } from '@/libs/commerce/usdt-refund';
 import { toast } from '@/molecules/Toaster/toast';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
@@ -31,13 +32,14 @@ export function useConfirmRefundDestination(
   actOnOrder: (order: MarketplaceOrder, kind: string, payload: Record<string, unknown>) => Promise<boolean>,
   paykitAddress: string | null = null,
 ): UseConfirmRefundDestinationResult {
+  const ui = useTranslations('useConfirmRefundDestination');
   const paymentAddress = order.paymentAddress ?? null;
   const defaults: ConfirmRefundDestinationFormData = {
     ...confirmRefundDestinationFormDefaults,
     source: paymentAddress ? 'payment' : 'another',
   };
   const form = useForm<ConfirmRefundDestinationFormData>({
-    resolver: zodResolver(confirmRefundDestinationFormSchema),
+    resolver: useLocalizedFormResolver(confirmRefundDestinationFormSchema),
     defaultValues: defaults,
     mode: 'onChange',
   });
@@ -56,7 +58,7 @@ export function useConfirmRefundDestination(
             ? paykitAddress
             : data.address;
       succeeded = await actOnOrder(order, CONFIRM_REFUND_DESTINATION_KIND, { address });
-      if (succeeded) toast({ title: 'Refund address confirmed' });
+      if (succeeded) toast({ title: ui('refundAddressConfirmed') });
     })();
     return succeeded;
   };

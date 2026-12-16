@@ -1,6 +1,7 @@
 'use client';
 
 import { Check, Loader2, StickyNote, Tag, UserMinus, UserRound, UserRoundPlus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getUserProfileUrl } from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { Button } from '@/atoms/Button/Button';
@@ -63,6 +64,7 @@ function FollowButton({ isFollowing, isLoading, isStatusLoading, displayName, on
  * Disabled button shown when viewing own profile
  */
 function MeButton({ className }: { className?: string }) {
+  const ui = useTranslations('UserListItem');
   return (
     <Button
       data-cy="user-list-item-me-btn"
@@ -72,7 +74,7 @@ function MeButton({ className }: { className?: string }) {
         'size-8 shrink-0 cursor-not-allowed border-none bg-transparent p-1 opacity-100 hover:bg-transparent',
         className,
       )}
-      aria-label={'This is you'}
+      aria-label={ui('thisIsYou')}
     >
       <UserRound strokeWidth={2} className="size-5" />
     </Button>
@@ -110,11 +112,12 @@ function StatsSubtitle({ tags, posts }: StatsSubtitleProps) {
  * Full stats display with labels (for profile pages)
  */
 function UserStats({ tags, posts }: UserStatsProps) {
+  const ui = useTranslations('UserListItem');
   return (
     <Container overrideDefaults className="flex shrink-0 items-center gap-3">
       <Container className="items-start">
         <Typography className="text-xs font-medium tracking-[1.2px] text-muted-foreground uppercase">
-          {'TAGS'}
+          {ui('tags')}
         </Typography>
         <Typography data-cy="profile-follower-item-tags-count" size="sm" className="font-bold">
           {tags}
@@ -122,7 +125,7 @@ function UserStats({ tags, posts }: UserStatsProps) {
       </Container>
       <Container className="items-start">
         <Typography className="text-xs font-medium tracking-[1.2px] text-muted-foreground uppercase">
-          {'POSTS'}
+          {ui('posts')}
         </Typography>
         <Typography data-cy="profile-follower-item-posts-count" size="sm" className="font-bold">
           {posts}
@@ -174,6 +177,7 @@ function CompactVariant({
   ttlRef,
   profileUrl,
 }: VariantProps) {
+  const ui = useTranslations('UserListItem');
   return (
     <Container
       ref={ttlRef}
@@ -186,7 +190,7 @@ function CompactVariant({
         href={profileUrl}
         target="_top"
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left transition-opacity hover:opacity-80"
-        aria-label={`View ${displayName}'s profile`}
+        aria-label={ui('viewDisplaynameSProfile', { displayName: String(displayName) })}
       >
         <AvatarWithFallback
           avatarUrl={avatarUrl}

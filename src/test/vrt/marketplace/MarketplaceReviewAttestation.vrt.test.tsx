@@ -56,6 +56,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       controllerState.ownReview === null ? [] : [controllerState.ownReview],
     ),
     getAwaitingReleaseOwnMarketplaceReviews: vi.fn(async () => []),
+    getManualReviewRemovals: vi.fn(async () => []),
   },
 }));
 

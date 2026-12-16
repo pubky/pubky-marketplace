@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
   classifyMarketplacePickupRefusal,
@@ -24,24 +25,24 @@ export interface UsePickupRevealResult {
 }
 
 /** The buyer-facing message per typed refusal (§A3/§A7) — a clear message, not a toast of the raw error. */
-export function pickupRevealRefusalMessage(refusal: MarketplacePickupRefusal | null): string {
+function pickupRevealRefusalKey(refusal: MarketplacePickupRefusal | null) {
   switch (refusal) {
     case 'payment_unconfirmed':
-      return 'The meeting point is revealed as soon as your payment confirms.';
+      return 'MarketplacePickupRevealDialog.paymentUnconfirmed';
     case 'order_terminal':
-      return 'This order is closed, so the meeting point is no longer shown.';
+      return 'MarketplacePickupRevealDialog.orderClosed';
     case 'sandbox_confirmed':
-      return 'This order was paid with sandbox money, so no real meeting point is ever revealed.';
+      return 'MarketplacePickupRevealDialog.sandboxPayment';
     case 'no_pinned_details':
-      return 'This order carries no pinned pickup details.';
+      return 'CheckoutFailures.pickup_no_pinned_details';
     case 'pickup_unavailable':
-      return 'Local pickup is not available on this deployment.';
+      return 'MarketplacePickupDetailsEditor.localPickupIsNotAvailableOnThisDeployment';
     case 'not_pickup_order':
-      return 'This is not a pickup order.';
+      return 'MarketplacePickupRevealDialog.notPickupOrder';
     case 'pickup_not_published':
     case 'terms_change_unresolved':
     case null:
-      return 'The pickup details could not be shown.';
+      return 'MarketplacePickupRevealDialog.couldNotShowDetails';
   }
 }
 
@@ -53,13 +54,14 @@ export function pickupRevealRefusalMessage(refusal: MarketplacePickupRefusal | n
  * lifetime of the plaintext on the device (§A1, §7.2 buyer-side caching).
  */
 export function usePickupReveal(orderId: string): UsePickupRevealResult {
+  const translate = useTranslations();
   const [state, setState] = useState<PickupRevealState>('idle');
   const [reveal, setReveal] = useState<MarketplacePickupReveal | null>(null);
-  const [refusalMessage, setRefusalMessage] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<MarketplacePickupRefusal | null>(null);
 
   const load = async () => {
     setState('loading');
-    setRefusalMessage(null);
+    setRefusal(null);
     try {
       const result = await CommerceController.fetchPickupReveal(orderId);
       setReveal(result);
@@ -71,7 +73,7 @@ export function usePickupReveal(orderId: string): UsePickupRevealResult {
             classifyMarketplacePickupRefusal(revealError.message))
           : null;
       setReveal(null);
-      setRefusalMessage(pickupRevealRefusalMessage(refusal));
+      setRefusal(refusal);
       setState('refused');
     }
   };
@@ -79,8 +81,9 @@ export function usePickupReveal(orderId: string): UsePickupRevealResult {
   const reset = () => {
     setState('idle');
     setReveal(null);
-    setRefusalMessage(null);
+    setRefusal(null);
   };
 
+  const refusalMessage = state === 'refused' ? translate(pickupRevealRefusalKey(refusal)) : null;
   return { state, reveal, refusalMessage, load, reset };
 }

@@ -81,15 +81,9 @@ export function pausedResultText(reason: ListingPublishBlockReason): string {
  * The dry run's notice: what the gate does to listings, and what to fix. New
  * and paused listings are saved paused; live ones stay live.
  */
-export function gateNotice(
-  reason: ListingPublishBlockReason,
-  counts: { pausing: number; keptLive: number } = { pausing: 1, keptLive: 0 },
-): { title: string; body: string } {
-  const copy = LISTING_PUBLISH_BLOCK_COPY[reason];
-  let lead = 'Listings will be saved as paused.';
-  if (counts.pausing > 0 && counts.keptLive > 0) lead = 'New and paused listings will be saved as paused.';
-  else if (counts.pausing === 0 && counts.keptLive > 0) lead = 'Listings that are live stay live.';
-  return { title: `${lead} ${copy.title}`, body: copy.body };
+export function gateNoticeKey(pausing: number, keptLive: number): 'pauseAll' | 'pauseNew' | 'stayLive' {
+  if (keptLive === 0) return 'pauseAll';
+  return pausing > 0 ? 'pauseNew' : 'stayLive';
 }
 
 export function pausedSummary(count: number, reason: ListingPublishBlockReason): string {

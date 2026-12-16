@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Bookmark, BookmarkPlus, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -21,6 +22,8 @@ import type { CommerceSavedSearchModelSchema } from '@/models/commerce/commerce.
  * sign-in when signed out: saved searches are account-scoped local data.
  */
 export function MarketplaceSavedSearches() {
+  const terms = useTranslations('InterfaceText');
+  const ui = useTranslations('MarketplaceSavedSearches');
   const { searches, isSignedIn, saveCurrentSearch, applySearch, deleteSearch } = useMarketplaceSavedSearches();
   const { requireAuth } = useRequireAuth();
   const [isOpen, setIsOpen] = useState(false);
@@ -34,7 +37,7 @@ export function MarketplaceSavedSearches() {
         variant="secondary"
         size="sm"
         className="-mr-px shrink-0 rounded-full text-xs font-bold"
-        aria-label="Saved searches"
+        aria-label={ui('savedSearches')}
         data-cy="marketplace-saved-searches"
         onClick={() => requireAuth(() => setIsOpen(true))}
       >
@@ -72,22 +75,26 @@ export function MarketplaceSavedSearches() {
           variant="secondary"
           size="sm"
           className="-mr-px shrink-0 rounded-full text-xs font-bold"
-          aria-label={totalNew > 0 ? `Saved searches, ${totalNew} new matches` : 'Saved searches'}
+          aria-label={
+            totalNew > 0 ? ui('savedSearchesTotalnewNewMatches', { totalNew: String(totalNew) }) : ui('savedSearches')
+          }
           data-cy="marketplace-saved-searches"
         >
           <Bookmark className="size-4" />
-          {totalNew > 0 && <Badge className="ml-1.5 px-1.5 py-0 text-[10px]">{totalNew} NEW</Badge>}
+          {totalNew > 0 && (
+            <Badge className="ml-1.5 px-1.5 py-0 text-[10px]">{terms('newMatches', { count: totalNew })}</Badge>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-5">
         <div className="flex flex-col gap-4">
           <Typography as="h2" className="text-sm font-semibold">
-            Saved searches
+            {ui('savedSearches')}
           </Typography>
           {!isNaming && (
             <Button size="sm" variant="secondary" className="self-start rounded-full" onClick={() => setIsNaming(true)}>
               <BookmarkPlus className="size-4" />
-              Save Current Search
+              {ui('saveCurrentSearch')}
             </Button>
           )}
 
@@ -104,13 +111,13 @@ export function MarketplaceSavedSearches() {
                 autoFocus
                 value={name}
                 maxLength={COMMERCE_SAVED_SEARCH_NAME_MAX_CHARS}
-                placeholder="Name this search"
-                aria-label="Saved search name"
+                placeholder={ui('nameThisSearch')}
+                aria-label={ui('savedSearchName')}
                 className="flex-1"
                 onChange={(event) => setName(event.target.value)}
               />
               <Button type="submit" size="sm" className="rounded-full" disabled={name.trim().length === 0 || isSaving}>
-                Save
+                {ui('save')}
               </Button>
               <Button
                 type="button"
@@ -122,7 +129,7 @@ export function MarketplaceSavedSearches() {
                   setName('');
                 }}
               >
-                Cancel
+                {ui('cancel')}
               </Button>
             </form>
           )}
@@ -139,12 +146,14 @@ export function MarketplaceSavedSearches() {
                   >
                     <span className="truncate">{search.name}</span>
                     {search.new_count > 0 && (
-                      <Badge className="shrink-0 px-1.5 py-0 text-[10px]">{search.new_count} NEW</Badge>
+                      <Badge className="shrink-0 px-1.5 py-0 text-[10px]">
+                        {terms('newMatches', { count: search.new_count })}
+                      </Badge>
                     )}
                   </button>
                   <button
                     type="button"
-                    aria-label={`Delete saved search ${search.name}`}
+                    aria-label={ui('deleteSavedSearchName', { name: String(search.name) })}
                     className="rounded-full p-1 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     onClick={() => void deleteSearch(search.id)}
                   >
@@ -155,7 +164,7 @@ export function MarketplaceSavedSearches() {
             </ul>
           ) : (
             <Typography as="p" className="text-sm text-muted-foreground">
-              No saved searches yet. Set filters or a search term, then save the combination.
+              {ui('noSavedSearchesYetSetFiltersOrA')}
             </Typography>
           )}
         </div>

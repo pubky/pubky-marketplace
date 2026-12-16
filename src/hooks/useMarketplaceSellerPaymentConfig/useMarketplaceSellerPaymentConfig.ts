@@ -1,6 +1,7 @@
 'use client';
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
@@ -36,6 +37,7 @@ function adoptBitcoinSetup(
  * `bitcoin_setup` from the same own-config read and save.
  */
 export function useMarketplaceSellerPaymentConfig() {
+  const ui = useTranslations('useMarketplaceSellerPaymentConfig');
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -129,7 +131,7 @@ export function useMarketplaceSellerPaymentConfig() {
         loadGeneration.current += 1;
         setConfig(saved);
         adoptBitcoinSetup(saved, loadGeneration, setAccountClaimed);
-        toast({ title: 'Payment settings saved' });
+        toast({ title: ui('paymentSettingsSaved') });
         return saved;
       } catch (error) {
         Logger.error('Failed to save the payment configuration', { error });
@@ -142,7 +144,7 @@ export function useMarketplaceSellerPaymentConfig() {
           : null;
         toast({
           variant: 'error',
-          title: 'Saving payment settings failed',
+          title: ui('savingPaymentSettingsFailed'),
           description:
             regionRefusal ??
             marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettingsSave),
@@ -152,7 +154,7 @@ export function useMarketplaceSellerPaymentConfig() {
         setIsSaving(false);
       }
     },
-    [],
+    [ui],
   );
 
   return {

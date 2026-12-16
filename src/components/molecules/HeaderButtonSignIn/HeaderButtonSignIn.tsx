@@ -3,10 +3,12 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { LogIn } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { AUTH_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 
 export function HeaderButtonSignIn({ ...props }: React.HTMLAttributes<HTMLButtonElement>) {
+  const ui = useTranslations('HeaderButtonSignIn');
   const router = useRouter();
 
   const handleClick = () => {
@@ -24,7 +26,7 @@ export function HeaderButtonSignIn({ ...props }: React.HTMLAttributes<HTMLButton
       {...props}
     >
       <LogIn className="size-4" />
-      {'Sign in'}
+      {ui('signIn')}
     </Button>
   );
 }

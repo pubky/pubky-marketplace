@@ -1,6 +1,7 @@
 'use client';
 
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import type { ListingCurrencyCode } from '@/config/currencies';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import type { CommerceShippingPresetModelSchema } from '@/models/commerce/commerce.schema';
@@ -23,6 +24,7 @@ export function bareShippingPresetId(preset: CommerceShippingPresetModelSchema):
  * shipping fields, and the listing record keeps its existing shape.
  */
 export function useMarketplaceShippingPresets() {
+  const ui = useTranslations('useMarketplaceShippingPresets');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
 
   const presets = useLiveQuery(
@@ -43,16 +45,19 @@ export function useMarketplaceShippingPresets() {
     if (!input) {
       toast({
         variant: 'error',
-        description: 'Complete the shipping label, price, and delivery estimates before saving a preset.',
+        description: ui('completeTheShippingLabelPriceAndDeliveryEstimates'),
       });
       return false;
     }
     try {
       await CommerceController.commitUpsertShippingPreset(presetId ?? crypto.randomUUID().replaceAll('-', ''), input);
-      toast({ title: 'Shipping preset saved', description: `"${input.label}" is ready to apply to future listings.` });
+      toast({
+        title: ui('shippingPresetSaved'),
+        description: ui('labelIsReadyToApplyToFutureListings', { label: String(input.label) }),
+      });
       return true;
     } catch {
-      toast({ variant: 'error', description: 'The shipping preset could not be saved.' });
+      toast({ variant: 'error', description: ui('theShippingPresetCouldNotBeSaved') });
       return false;
     }
   };
@@ -61,7 +66,7 @@ export function useMarketplaceShippingPresets() {
     try {
       await CommerceController.commitDeleteShippingPreset(bareShippingPresetId(preset));
     } catch {
-      toast({ variant: 'error', description: 'The shipping preset could not be deleted.' });
+      toast({ variant: 'error', description: ui('theShippingPresetCouldNotBeDeleted') });
     }
   };
 

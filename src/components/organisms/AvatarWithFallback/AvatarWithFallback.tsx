@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { EyeOff } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Avatar, AvatarFallback, AvatarImage } from '@/atoms/Avatar/Avatar';
 import { Container } from '@/atoms/Container/Container';
 import { ModerationController } from '@/controllers/moderation/moderation';
@@ -28,6 +29,7 @@ export function AvatarWithFallback({
   alt,
   'data-testid': dataTestId,
 }: AvatarWithFallbackProps) {
+  const ui = useTranslations('AvatarWithFallback');
   const [imageError, setImageError] = useState(false);
 
   // Extract userId from CDN URL for moderation
@@ -84,7 +86,7 @@ export function AvatarWithFallback({
               overrideDefaults
               role="button"
               tabIndex={0}
-              aria-label="Show blurred content"
+              aria-label={ui('showBlurredContent')}
               onClick={(e) => {
                 e.stopPropagation();
                 handleUnblur();

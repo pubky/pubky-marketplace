@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, Suspense, useContext, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { isDynamicPublicRoute, PUBLIC_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Spinner } from '@/atoms/Spinner/Spinner';
@@ -26,6 +27,7 @@ function ShopHostNavigation() {
 }
 
 export function ShopHostSessionProvider({ children }: { children: ReactNode }) {
+  const ui = useTranslations('ShopHostSessionProvider');
   const { configured, hosted, status, hasHostIdentity, retry } = useShopHostSession();
   const pathname = usePathname();
   const publicRoute = PUBLIC_ROUTES.includes(pathname) || isDynamicPublicRoute(pathname);
@@ -34,7 +36,7 @@ export function ShopHostSessionProvider({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <Spinner />
-        <span className="sr-only">Restoring your session</span>
+        <span className="sr-only">{ui('restoringYourSession')}</span>
       </div>
     );
   if (hosted && (status === 'temporary-error' || status === 'reauth-required' || status === 'capabilities-required')) {
@@ -46,12 +48,12 @@ export function ShopHostSessionProvider({ children }: { children: ReactNode }) {
         <div className="flex min-h-64 flex-col items-center justify-center gap-4 p-6" role="status">
           <p>
             {status === 'capabilities-required'
-              ? 'Approve Shop access in Pubky App to continue.'
+              ? ui('approveShopAccessInPubkyAppToContinue')
               : status === 'reauth-required'
-                ? 'Sign in to Pubky App again to continue.'
+                ? ui('signInToPubkyAppAgainToContinue')
                 : hasHostIdentity
-                  ? 'Your Pubky App session could not be restored. Your saved session has been kept.'
-                  : 'Shop is temporarily unavailable. Please try again.'}
+                  ? ui('yourPubkyAppSessionCouldNotBeRestored')
+                  : ui('shopIsTemporarilyUnavailablePleaseTryAgain')}
           </p>
           <Button
             onClick={
@@ -62,7 +64,7 @@ export function ShopHostSessionProvider({ children }: { children: ReactNode }) {
                   : retry
             }
           >
-            {status === 'temporary-error' ? 'Try again' : 'Continue in Pubky App'}
+            {status === 'temporary-error' ? ui('tryAgain') : ui('continueInPubkyApp')}
           </Button>
         </div>
         {publicRoute && children}

@@ -1,13 +1,15 @@
 import { notFound } from 'next/navigation';
 import type { Metadata as NextMetadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 import { getMarketplaceShopRoute } from '@/app/routes';
+import { localizedMetadata } from '@/i18n/metadata';
 import { buildShopDescription, buildShopTitle, MARKETPLACE_STATIC_SEO } from '@/libs/commerce/seo';
 import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { fetchShopForMetadata } from '@/libs/og/ogCommerceData';
-import { Metadata } from '@/molecules/Metadata/Metadata';
 import { MarketplaceShop } from '@/templates/Marketplace/MarketplaceShop';
 
-// Metadata reads the seller's shop record on every request; a prerendered page would pin a stale copy.
+// Dynamic rendering keeps shop metadata bounded to fetchShopForMetadata's
+// 60-second in-process TTL + single-flight cache; prerendering would pin stale copy.
 export const dynamic = 'force-dynamic';
 
 export interface MarketplaceShopPageProps {
@@ -18,27 +20,31 @@ export interface MarketplaceShopPageProps {
 
 /**
  * Dynamic metadata for a shop page, built strictly from the canonical
- * `shop.json` record on the seller's homeserver (deduped by the Data Cache
- * with the `opengraph-image` route). The preview image comes from the dynamic
- * `opengraph-image` / `twitter-image` file convention (`omitImages`). A
- * missing/unparseable record falls back to the static marketplace copy. A shop
- * with no bio emits `description: null` — suppressing the app's generic
- * tagline rather than inventing shop copy.
+ * `shop.json` record on the seller's homeserver (shared with the
+ * `opengraph-image` route via `fetchShopForMetadata`'s 60-second bounded
+ * in-process TTL and single-flight cache; missing records retry after 15
+ * seconds). The preview image comes from the dynamic `opengraph-image` /
+ * `twitter-image` file convention (`omitImages`). A missing/unparseable record
+ * falls back to the static marketplace copy. A shop with no bio emits
+ * `description: null`, suppressing the app's generic tagline rather than
+ * inventing shop copy.
  */
 export async function generateMetadata({ params }: MarketplaceShopPageProps): Promise<NextMetadata> {
   const { sellerPubky } = await params;
   const canonical = getMarketplaceShopRoute(sellerPubky);
 
-  const fallback = () => {
-    const { openGraph, twitter, alternates } = Metadata({
+  const fallback = async () => {
+    const t = await getTranslations('SiteMetadata');
+    const description = t('description');
+    const { openGraph, twitter, alternates } = await localizedMetadata({
       title: MARKETPLACE_STATIC_SEO.title,
-      description: MARKETPLACE_STATIC_SEO.description,
+      description,
       url: canonical,
       omitImages: true,
     });
     return {
       title: MARKETPLACE_STATIC_SEO.title,
-      description: MARKETPLACE_STATIC_SEO.description,
+      description,
       openGraph,
       twitter,
       alternates,
@@ -50,7 +56,12 @@ export async function generateMetadata({ params }: MarketplaceShopPageProps): Pr
 
   const title = buildShopTitle(result.record);
   const description = buildShopDescription(result.record);
-  const { openGraph, twitter, alternates } = Metadata({ title, description, url: canonical, omitImages: true });
+  const { openGraph, twitter, alternates } = await localizedMetadata({
+    title,
+    description,
+    url: canonical,
+    omitImages: true,
+  });
 
   return { title, description: description || null, openGraph, twitter, alternates };
 }

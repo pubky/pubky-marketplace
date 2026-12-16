@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   gateBlocksListing,
-  gateNotice,
+  gateNoticeKey,
   keptLiveFailureCode,
   keptLiveLine,
   keptLiveOf,
@@ -56,8 +56,6 @@ describe('paused copy', () => {
     expect(pausedResultText('no-delivery-key')).toBe('paused, no delivery key published');
     expect(pausedSummary(1, 'no-method')).toBe('1 listing was saved as paused: no payment method set up.');
     expect(pausedSummary(3, 'no-delivery-key')).toBe('3 listings were saved as paused: no delivery key published.');
-    expect(gateNotice('no-method').title).toMatch(/^Listings will be saved as paused\. Configure a payment method/);
-    expect(gateNotice('no-delivery-key').body).toMatch(/delivery key/);
   });
 });
 
@@ -84,10 +82,8 @@ describe('kept-live copy', () => {
   });
 
   it('tells the dry run what happens to each kind of listing', () => {
-    expect(gateNotice('no-method', { pausing: 2, keptLive: 0 }).title).toMatch(/^Listings will be saved as paused\./);
-    expect(gateNotice('no-method', { pausing: 2, keptLive: 1 }).title).toMatch(
-      /^New and paused listings will be saved as paused\./,
-    );
-    expect(gateNotice('no-method', { pausing: 0, keptLive: 3 }).title).toMatch(/^Listings that are live stay live\./);
+    expect(gateNoticeKey(2, 0)).toBe('pauseAll');
+    expect(gateNoticeKey(2, 1)).toBe('pauseNew');
+    expect(gateNoticeKey(0, 3)).toBe('stayLive');
   });
 });

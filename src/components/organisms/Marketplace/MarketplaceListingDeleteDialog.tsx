@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
 import {
   Dialog,
@@ -30,6 +31,8 @@ export interface MarketplaceListingDeleteDialogProps {
 
 /** The confirmation every seller surface opens before a listing is deleted. Driven by `useDeleteMarketplaceListings`. */
 export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListingDeleteDialogProps) {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceListingDeleteDialog');
   const { open, plan, isDeleting, hasHomeserverSession, confirm, cancel } = controller;
   const deletable = plan ? deletableTargets(plan) : [];
   const shownCount = deletable.length > 0 ? deletable.length : (plan?.targets.length ?? 1);
@@ -46,7 +49,7 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
 
         {plan === null ? (
           <Typography as="p" className="text-sm text-muted-foreground" data-testid="listing-delete-checking">
-            {LISTING_DELETE_COPY.checking}
+            {productText('checkingForOpenOrders')}
           </Typography>
         ) : (
           <div className="flex flex-col gap-4">
@@ -57,7 +60,11 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
                     {title}
                   </li>
                 ))}
-                {deletable.length > MAX_LISTED_TITLES && <li>and {deletable.length - MAX_LISTED_TITLES} more</li>}
+                {deletable.length > MAX_LISTED_TITLES && (
+                  <li>
+                    {ui('and')} {deletable.length - MAX_LISTED_TITLES} {ui('more')}
+                  </li>
+                )}
               </ul>
             )}
 
@@ -70,7 +77,7 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
                   <Typography as="p" key={`${target.ownerPubky}:${target.listingId}`} className="text-sm">
                     {plan.targets.length > 1 ? `${target.title}: ` : ''}
                     {auctionDeleteBlockedNote(bids)}
-                    {plan.targets.length > 1 ? ' It will be skipped.' : ''}
+                    {plan.targets.length > 1 ? ' ' + ui('itWillBeSkipped') : ''}
                   </Typography>
                 ))}
               </div>
@@ -85,7 +92,7 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
                 </ul>
                 {!everyTargetIsAuction && (
                   <Typography as="p" className="text-sm text-muted-foreground" data-testid="listing-delete-unlist-hint">
-                    {LISTING_DELETE_COPY.pauseHint}
+                    {productText('toStopSalesButKeepTheListingUnlistIt')}
                   </Typography>
                 )}
               </>
@@ -107,12 +114,12 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
                 className="text-sm text-muted-foreground"
                 data-testid="listing-delete-orders-unchecked"
               >
-                {LISTING_DELETE_COPY.ordersUnchecked}
+                {productText('weCouldnTCheckYourOpenOrdersLookIn')}
               </Typography>
             )}
             {!hasHomeserverSession && (
               <Typography as="p" className="text-xs text-muted-foreground" data-testid="listing-delete-needs-session">
-                {LISTING_DELETE_COPY.needsSession}
+                {productText('deleteIsAvailableOnceYourSessionIsRestored')}
               </Typography>
             )}
           </div>
@@ -120,10 +127,10 @@ export function MarketplaceListingDeleteDialog({ controller }: MarketplaceListin
 
         <DialogFooter>
           <Button variant="secondary" className="rounded-full" disabled={isDeleting} onClick={cancel}>
-            {shownCount === 1 ? LISTING_DELETE_COPY.singleKeep : 'Keep listings'}
+            {shownCount === 1 ? productText('keepListing') : ui('keepListings')}
           </Button>
           <Button variant="destructive" className="rounded-full" disabled={!canConfirm} onClick={() => void confirm()}>
-            {isDeleting ? 'Deleting…' : listingDeleteConfirmLabel(shownCount)}
+            {isDeleting ? ui('deleting') : listingDeleteConfirmLabel(shownCount)}
           </Button>
         </DialogFooter>
       </DialogContent>

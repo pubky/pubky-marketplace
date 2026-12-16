@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { getCommerceAdapterMode, getStoreSyncEnabled, isDurableCommerceMode } from '@/config/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import {
@@ -14,7 +15,6 @@ import {
 } from '@/libs/commerce/connectors';
 import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
-import { SYNC_GROUP_LABELS } from '@/pipes/commerce/connector-change-copy';
 import type { FollowedGroups } from '@/pipes/commerce/listing-followed-fields';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
@@ -72,6 +72,9 @@ function connectionDirection(sync: ConnectorSync, group: ConnectorSyncGroup): Co
  * as `failed`: the editor keeps the save held and offers `retry`, because saving without knowing could
  * publish a field that follows the store. */
 export function useListingStoreSync(listingId: string) {
+  const syncText = useTranslations('StoreSync');
+  const refusalText = useTranslations('ConnectorRefusals');
+  const ui = useTranslations('useListingStoreSync');
   const sellerPubky = useAuthStore((auth) => auth.currentUserPubky);
   const marketplaceSession = useCommerceStore((commerce) => commerce.marketplaceSession);
   const enabled = getStoreSyncEnabled() && isDurableCommerceMode(getCommerceAdapterMode()) && Boolean(sellerPubky);
@@ -155,14 +158,14 @@ export function useListingStoreSync(listingId: string) {
         previous.map((item) => (item.connection.id === connectionId ? { ...item, sync: next } : item)),
       );
       toast({
-        title: `${SYNC_GROUP_LABELS[group]}: ${inherits ? 'follows the connection' : 'set for this listing only'}`,
+        title: syncText(inherits ? 'groupInherits' : 'groupOverride', { group: syncText(group) }),
       });
       return groupsOf(next, listingId)[group];
     } catch (error) {
       toast({
         variant: 'error',
-        title: 'Could not save this setting',
-        description: connectorErrorMessage(error, 'Try again in a moment.'),
+        title: ui('couldNotSaveThisSetting'),
+        description: connectorErrorMessage(error, syncText('retryLater'), refusalText),
       });
       return null;
     } finally {

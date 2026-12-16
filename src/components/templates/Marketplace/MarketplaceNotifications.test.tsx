@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import * as intl from 'next-intl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MarketplaceNotifications } from './MarketplaceNotifications';
@@ -186,6 +187,35 @@ describe('MarketplaceNotifications', () => {
       'mailto:report@synonym.to?subject=Appeal%206f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
     );
     expect(queryByText('From System')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['en-US', '3 unrecognized market events'],
+    ['pt-BR', '3 eventos de mercado não reconhecidos'],
+    ['pt-PT', '3 eventos de mercado não reconhecidos'],
+    ['es', '3 eventos del mercado no reconocidos'],
+    ['tr', '3 tanınmayan pazar yeri işlemi'],
+    ['id', '3 aktivitas marketplace tidak dikenali'],
+  ])('renders the complete warning for three unknown events in %s', async (locale, expected) => {
+    const { default: messages } = await import(`../../../../messages/${locale}.json`);
+    const actual = await vi.importActual<typeof intl>('next-intl');
+    const translations = vi.spyOn(intl, 'useTranslations').mockImplementation(actual.useTranslations);
+    marketplaceView.notifications = [0, 1, 2].map((i) => ({
+      kind: 'unrecognized',
+      id: 'gap-' + i,
+      type: 'unknown_future_event',
+      createdAt: '2026-08-20T11:02:00.000Z',
+    }));
+    try {
+      render(
+        <intl.NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+          <MarketplaceNotifications />
+        </intl.NextIntlClientProvider>,
+      );
+      expect(screen.getByRole('status').textContent).toMatch(new RegExp(expected + ' [—·.]'));
+    } finally {
+      translations.mockRestore();
+    }
   });
 
   it('keeps the incomplete-history banner for a type the Shop has no copy for', () => {

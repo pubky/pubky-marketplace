@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, getMarketplaceShopRoute } from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { getSocialHostUrl } from '@/config/social';
@@ -95,6 +96,7 @@ function showWriteError(error: unknown, fallback: string, target: MarketplaceTag
 
 /** Community tags on the canonical listing or shop URI, with optimistic local writes. */
 export function useMarketplaceTags(target: MarketplaceTagTarget | null): UseMarketplaceTagsResult {
+  const ui = useTranslations('useMarketplaceTags');
   const viewerId = useAuthStore((state) => state.currentUserPubky);
   const session = useAuthStore((state) => state.session);
   const sessionOwner = useAuthStore((state) => state.sessionOwner);
@@ -174,7 +176,7 @@ export function useMarketplaceTags(target: MarketplaceTagTarget | null): UseMark
           taggerId: viewerId,
           taggedKind: target.kind,
         });
-        toast({ title: `Tag added: ${label}` });
+        toast({ title: ui('tagAddedLabel', { label: String(label) }) });
         return { success: true };
       } catch (error) {
         showWriteError(error, `Could not add tag: ${label}`, target, sessionOwner === 'host');
@@ -189,7 +191,7 @@ export function useMarketplaceTags(target: MarketplaceTagTarget | null): UseMark
     async (tag: { label: string; relationship?: boolean }): Promise<void> => {
       if (!target || !viewerId || readOnly) return;
       if (normalizeLabel(tag.label) !== tag.label) {
-        toast({ variant: 'info', description: 'This tag uses a spelling that requires a migrated Pubky account.' });
+        toast({ variant: 'info', description: ui('thisTagUsesASpellingThatRequiresA') });
         return;
       }
 
@@ -206,7 +208,7 @@ export function useMarketplaceTags(target: MarketplaceTagTarget | null): UseMark
             taggerId: viewerId,
             taggedKind: target.kind,
           });
-          toast({ title: `Tag removed: ${tag.label}` });
+          toast({ title: ui('tagRemovedLabel', { label: String(tag.label) }) });
         } else {
           await TagController.commitCreate({
             taggedId: targetTaggedId(target),
@@ -215,7 +217,7 @@ export function useMarketplaceTags(target: MarketplaceTagTarget | null): UseMark
             taggerId: viewerId,
             taggedKind: target.kind,
           });
-          toast({ title: `Tag added: ${tag.label}` });
+          toast({ title: ui('tagAddedLabel', { label: String(tag.label) }) });
         }
       } catch (error) {
         showWriteError(

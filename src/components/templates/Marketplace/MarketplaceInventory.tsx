@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from 'react';
 import { ImageIcon, Package, Play, RefreshCw, ShoppingBag, Upload } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
 import type { InventoryBoardRow, InventoryBoardVariant } from '@/application/commerce/inventory';
 import { Badge } from '@/atoms/Badge/Badge';
@@ -19,8 +20,6 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { useMarketplaceInventory } from '@/hooks/useMarketplaceInventory/useMarketplaceInventory';
 import { useMarketplaceInventoryImport } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport';
 import { useStoreListingAutoLink } from '@/hooks/useStoreListingAutoLink/useStoreListingAutoLink';
-import { MADE_TO_ORDER_LABEL } from '@/libs/commerce/listing-variants';
-import { UNLIMITED_STOCK_LABEL } from '@/libs/commerce/unlimited-stock';
 import { cn } from '@/libs/utils/utils';
 import { BackToMyShop } from '@/molecules/Marketplace/BackToMyShop';
 import { SettingsSectionContent } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
@@ -31,6 +30,8 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionRequiredCard } from '@/organisms/Marketplace/MarketplaceSessionRequiredCard';
 
 export function MarketplaceInventory() {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('MarketplaceInventory');
   const board = useMarketplaceInventory();
   const importer = useMarketplaceInventoryImport(board.sellerPubky ?? null);
   const storeLinks = useStoreListingAutoLink();
@@ -48,10 +49,10 @@ export function MarketplaceInventory() {
         <BackToMyShop />
         <div>
           <Heading level={1} size="xl" className="text-4xl sm:text-6xl">
-            Inventory
+            {ui('inventory')}
           </Heading>
           <Typography as="p" className="mt-3 max-w-2xl text-muted-foreground">
-            Track available, reserved, and sold stock. Reserved items are not available to sell.
+            {ui('trackAvailableReservedAndSoldStockReservedItems')}
           </Typography>
           {(board.load.status === 'ready' || board.load.status === 'empty') && (
             <div className="mt-4 flex flex-wrap gap-2">
@@ -64,11 +65,11 @@ export function MarketplaceInventory() {
                 }}
               >
                 <Upload className="size-4" />
-                Import
+                {ui('import')}
               </Button>
               <Button asChild className="rounded-full" variant="secondary">
                 <Link href={MARKETPLACE_ROUTES.INVENTORY_AUTOMATIONS} overrideDefaults>
-                  Automations
+                  {ui('automations')}
                 </Link>
               </Button>
             </div>
@@ -82,10 +83,10 @@ export function MarketplaceInventory() {
             <Card className="rounded-md p-0">
               <CardContent className="flex flex-col gap-2 p-6">
                 <Typography as="p" className="font-semibold">
-                  Inventory management is unavailable here.
+                  {ui('inventoryManagementIsUnavailableHere')}
                 </Typography>
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  Sandbox mode cannot honestly show reserved and sold counts from the service.
+                  {ui('sandboxModeCannotHonestlyShowReservedAndSold')}
                 </Typography>
               </CardContent>
             </Card>
@@ -93,7 +94,7 @@ export function MarketplaceInventory() {
             <Card className="rounded-md p-0">
               <CardContent className="p-6">
                 <Typography as="p" className="text-sm text-muted-foreground">
-                  Sign in to manage inventory.
+                  {ui('signInToManageInventory')}
                 </Typography>
               </CardContent>
             </Card>
@@ -104,7 +105,7 @@ export function MarketplaceInventory() {
           ) : board.load.status === 'error' ? (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-6">
               <Heading level={3} size="md">
-                Inventory could not be loaded
+                {ui('inventoryCouldNotBeLoaded')}
               </Heading>
               <Typography as="p" className="mt-2 text-muted-foreground">
                 {board.load.message}
@@ -114,14 +115,14 @@ export function MarketplaceInventory() {
             <div className="flex min-h-48 flex-col items-center justify-center rounded-md bg-card/40 p-6 text-center">
               <ShoppingBag className="mb-4 size-10 text-muted-foreground" />
               <Heading level={3} size="md">
-                No inventory on the service yet
+                {ui('noInventoryOnTheServiceYet')}
               </Heading>
               <Typography as="p" className="mt-2 text-muted-foreground">
-                Publish a listing, then it appears here with available, reserved, and sold counts.
+                {ui('publishAListingThenItAppearsHereWith')}
               </Typography>
               <Button asChild className="mt-4 rounded-full">
                 <Link href={MARKETPLACE_ROUTES.SELL} overrideDefaults>
-                  Sell an item
+                  {ui('sellAnItem')}
                 </Link>
               </Button>
             </div>
@@ -134,21 +135,21 @@ export function MarketplaceInventory() {
                       <tr className="border-b border-border text-muted-foreground">
                         <th className="p-3 font-medium">
                           <Checkbox
-                            aria-label="Select all listings"
+                            aria-label={ui('selectAllListings')}
                             checked={selected.length > 0 && selected.length === rows.length}
                             onCheckedChange={(checked) => {
                               setSelected(checked === true ? rows.map((entry) => entry.listingId) : []);
                             }}
                           />
                         </th>
-                        <th className="p-3 font-medium">Listing</th>
-                        <th className="p-3 font-medium">State</th>
-                        <th className="p-3 font-medium">Format</th>
-                        <th className="p-3 font-medium">Drop</th>
-                        <th className="p-3 font-medium">Stock</th>
-                        <th className="p-3 font-medium">Revision</th>
-                        <th className="p-3 font-medium">Sync</th>
-                        <th className="p-3 font-medium">Actions</th>
+                        <th className="p-3 font-medium">{ui('listing')}</th>
+                        <th className="p-3 font-medium">{ui('state')}</th>
+                        <th className="p-3 font-medium">{ui('format')}</th>
+                        <th className="p-3 font-medium">{ui('drop')}</th>
+                        <th className="p-3 font-medium">{ui('stock')}</th>
+                        <th className="p-3 font-medium">{ui('revision')}</th>
+                        <th className="p-3 font-medium">{ui('sync')}</th>
+                        <th className="p-3 font-medium">{ui('actions')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -157,7 +158,7 @@ export function MarketplaceInventory() {
                           <tr className={cn('border-b border-border last:border-0', entry.variants && 'border-b-0')}>
                             <td className="p-3">
                               <Checkbox
-                                aria-label={`Select ${entry.title}`}
+                                aria-label={ui('selectTitle', { title: String(entry.title) })}
                                 checked={selected.includes(entry.listingId)}
                                 onCheckedChange={(checked) => {
                                   setSelected((current) =>
@@ -195,7 +196,7 @@ export function MarketplaceInventory() {
                                   </Link>
                                   {entry.recordStatus === 'unavailable' ? (
                                     <Badge variant="outline" data-testid={`inventory-unavailable-${entry.listingId}`}>
-                                      Unavailable
+                                      {ui('unavailable')}
                                     </Badge>
                                   ) : null}
                                 </div>
@@ -212,26 +213,26 @@ export function MarketplaceInventory() {
                               <div className="flex flex-col gap-0.5" data-testid={`inventory-stock-${entry.listingId}`}>
                                 {entry.madeToOrder && !entry.variants ? (
                                   <span>
-                                    <span className="font-medium">{MADE_TO_ORDER_LABEL}</span>
-                                    <span className="text-muted-foreground"> · stock follows your store</span>
+                                    <span className="font-medium">{productText('madeToOrder')}</span>
+                                    <span className="text-muted-foreground"> {ui('stockFollowsYourStore')}</span>
                                   </span>
                                 ) : (
                                   <span>
                                     <span className="font-medium">
-                                      {entry.unlimited ? UNLIMITED_STOCK_LABEL : entry.available}
+                                      {entry.unlimited ? productText('unlimited') : entry.available}
                                     </span>
-                                    <span className="text-muted-foreground"> avail</span>
+                                    <span className="text-muted-foreground"> {ui('avail')}</span>
                                   </span>
                                 )}
                                 <span className="text-muted-foreground">
-                                  {entry.reserved} reserved · {entry.sold} sold
+                                  {entry.reserved} {ui('reserved')} {entry.sold} {ui('sold')}
                                   {entry.unlimited || (entry.madeToOrder && !entry.variants)
                                     ? ''
-                                    : ` · ${entry.total} total`}
+                                    : ui('totalTotal', { total: String(entry.total) })}
                                 </span>
                                 {entry.reserved > 0 && (
                                   <span className="text-xs text-muted-foreground">
-                                    Held for a buyer. Not available to sell.
+                                    {ui('heldForABuyerNotAvailableToSell')}
                                   </span>
                                 )}
                               </div>
@@ -240,10 +241,10 @@ export function MarketplaceInventory() {
                             <td className="p-3">
                               {entry.sync === 'missing' ? (
                                 <Typography as="p" className="text-sm text-muted-foreground">
-                                  {entry.syncMessage ?? 'Published, not yet registered for checkout'}
+                                  {entry.syncMessage ?? ui('publishedNotYetRegisteredForCheckout')}
                                 </Typography>
                               ) : (
-                                'Synced'
+                                ui('synced')
                               )}
                             </td>
                             <td className="p-3">
@@ -260,7 +261,7 @@ export function MarketplaceInventory() {
                                     }}
                                   >
                                     <Package className="size-4" />
-                                    Set stock
+                                    {ui('setStock')}
                                   </Button>
                                 )}
                                 {entry.listingState === 'paused' && entry.format === 'fixed_price' && (
@@ -272,7 +273,7 @@ export function MarketplaceInventory() {
                                     onClick={() => void board.relist(entry)}
                                   >
                                     <Play className="size-4" />
-                                    Relist
+                                    {ui('relist')}
                                   </Button>
                                 )}
                                 {entry.sync === 'missing' && (
@@ -283,13 +284,13 @@ export function MarketplaceInventory() {
                                     onClick={() => void board.retrySync(entry)}
                                   >
                                     <RefreshCw className="size-4" />
-                                    Retry
+                                    {ui('retry')}
                                   </Button>
                                 )}
                               </div>
                               {board.conflictListingId === entry.listingId && (
                                 <Typography as="p" className="mt-2 text-sm text-muted-foreground" role="status">
-                                  Stock changed since this page loaded. Refresh and set the new available amount.
+                                  {ui('stockChangedSinceThisPageLoadedRefreshAnd')}
                                 </Typography>
                               )}
                             </td>
@@ -310,29 +311,31 @@ export function MarketplaceInventory() {
                                 </span>
                                 {!size.enabled ? (
                                   <Badge variant="outline" className="ml-2">
-                                    Withdrawn
+                                    {ui('withdrawn')}
                                   </Badge>
                                 ) : size.madeToOrder ? (
                                   <Badge variant="secondary" className="ml-2">
-                                    {MADE_TO_ORDER_LABEL}
+                                    {productText('madeToOrder')}
                                   </Badge>
                                 ) : size.soldOut ? (
                                   <Badge variant="outline" className="ml-2">
-                                    Sold out
+                                    {ui('soldOut')}
                                   </Badge>
                                 ) : null}
                               </td>
                               <td className="px-3 py-1.5" data-testid={`inventory-size-stock-${size.variantId}`}>
                                 {size.madeToOrder ? (
                                   <span className="text-muted-foreground">
-                                    Stock follows your store · {size.reserved} reserved · {size.sold} sold
+                                    {ui('stockFollowsYourStore2')} {size.reserved} {ui('reserved')} {size.sold}{' '}
+                                    {ui('sold')}
                                   </span>
                                 ) : (
                                   <>
                                     <span className="font-medium">{size.available}</span>
                                     <span className="text-muted-foreground">
                                       {' '}
-                                      avail · {size.reserved} reserved · {size.sold} sold · {size.total} total
+                                      {ui('avail2')} {size.reserved} {ui('reserved')} {size.sold} {ui('sold2')}{' '}
+                                      {size.total} {ui('total')}
                                     </span>
                                   </>
                                 )}
@@ -344,7 +347,10 @@ export function MarketplaceInventory() {
                                     size="sm"
                                     variant="secondary"
                                     className="h-7 rounded-full"
-                                    aria-label={`Set stock for ${entry.title}, ${size.label}`}
+                                    aria-label={ui('setStockForTitleLabel', {
+                                      title: String(entry.title),
+                                      label: String(size.label),
+                                    })}
                                     disabled={board.pendingListingId === entry.listingId}
                                     onClick={() => {
                                       setEditing({ row: entry, size });
@@ -352,7 +358,7 @@ export function MarketplaceInventory() {
                                     }}
                                   >
                                     <Package className="size-3.5" />
-                                    Set stock
+                                    {ui('setStock')}
                                   </Button>
                                 )}
                               </td>
@@ -378,7 +384,7 @@ export function MarketplaceInventory() {
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Import listings</DialogTitle>
+            <DialogTitle>{ui('importListings')}</DialogTitle>
           </DialogHeader>
           <MarketplaceInventoryImport
             step={importer.step}
@@ -432,14 +438,15 @@ export function MarketplaceInventory() {
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="border-border bg-popover">
           <DialogHeader>
-            <DialogTitle>Set available stock</DialogTitle>
+            <DialogTitle>{ui('setAvailableStock')}</DialogTitle>
           </DialogHeader>
           {editing && (
             <>
               <Typography as="p" className="text-sm text-muted-foreground">
                 {editing.row.title}
-                {editing.size ? `, ${editing.size.label}` : ''}. Reserved {(editing.size ?? editing.row).reserved} stays
-                reserved. Setting available cannot go below 0.
+                {editing.size ? `, ${editing.size.label}` : ''}
+                {ui('reserved2')} {(editing.size ?? editing.row).reserved}{' '}
+                {ui('staysReservedSettingAvailableCannotGoBelow0')}
               </Typography>
               <Input
                 theme="dashed"
@@ -447,11 +454,11 @@ export function MarketplaceInventory() {
                 min={0}
                 value={target}
                 onChange={(event) => setTarget(event.target.value)}
-                aria-label="Available quantity"
+                aria-label={ui('availableQuantity')}
               />
               <DialogFooter>
                 <Button variant="secondary" className="rounded-full" onClick={() => setEditing(null)}>
-                  Cancel
+                  {ui('cancel')}
                 </Button>
                 <Button
                   className="rounded-full"
@@ -462,7 +469,7 @@ export function MarketplaceInventory() {
                     setEditing(null);
                   }}
                 >
-                  Save
+                  {ui('save')}
                 </Button>
               </DialogFooter>
             </>

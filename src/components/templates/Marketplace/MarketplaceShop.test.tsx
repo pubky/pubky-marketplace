@@ -93,4 +93,23 @@ describe('MarketplaceShop storefront grid', () => {
     expect(screen.queryByTestId('shop-listing-card')).not.toBeInTheDocument();
     expect(listingCount()).toBe('0');
   });
+
+  it('renders a solo shop storefront cleanly when sellerStatus and policies are absent', async () => {
+    await LocalCommerceService.upsertShop(
+      createCommerceShopFixture({
+        name: 'Quiet Solo Shop',
+        shippingPolicy: '',
+        returnPolicy: '',
+        sellerStatus: undefined,
+        sellerStatusConfirmedAt: undefined,
+      }),
+      'synced',
+    );
+
+    render(<MarketplaceShop sellerPubky={COMMERCE_FIXTURE_SELLER} />);
+
+    expect(await screen.findByRole('heading', { name: 'Quiet Solo Shop' })).toBeInTheDocument();
+    expect(screen.queryByTestId('seller-status-badge-private')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('seller-status-badge-trader')).not.toBeInTheDocument();
+  });
 });

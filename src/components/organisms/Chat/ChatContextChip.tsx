@@ -2,6 +2,7 @@
 
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Package, ReceiptText } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
@@ -27,6 +28,7 @@ export function ChatContextChip({
   peerPubky: string;
   className?: string;
 }) {
+  const ui = useTranslations('ChatContextChip');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const listingId = context?.listingId ?? null;
   const listing = useLiveQuery(async () => {
@@ -70,7 +72,7 @@ export function ChatContextChip({
           <span className={chip}>
             <Package className="size-3.5 shrink-0" aria-hidden="true" />
             <Typography as="span" size="xs" overrideDefaults>
-              Listing
+              {ui('listing')}
             </Typography>
           </span>
         )
@@ -80,14 +82,14 @@ export function ChatContextChip({
           <Link href={getMarketplaceOrderRoute(context.orderId)} overrideDefaults className={chip}>
             <ReceiptText className="size-3.5 shrink-0" aria-hidden="true" />
             <Typography as="span" size="xs" overrideDefaults>
-              Order {context.orderId.slice(0, 8)}
+              {ui('order')} {context.orderId.slice(0, 8)}
             </Typography>
           </Link>
         ) : (
           <span className={chip}>
             <ReceiptText className="size-3.5 shrink-0" aria-hidden="true" />
             <Typography as="span" size="xs" overrideDefaults>
-              Order {context.orderId.slice(0, 8)}
+              {ui('order')} {context.orderId.slice(0, 8)}
             </Typography>
           </span>
         )

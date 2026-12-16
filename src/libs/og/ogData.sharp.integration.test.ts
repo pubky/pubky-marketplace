@@ -73,4 +73,21 @@ describe('fetchImageAsDataUri with native Sharp', () => {
       ),
     ).resolves.toBeNull();
   });
+
+  it('rejects a compressed image whose decoded dimensions exceed OG_IMAGE_MAX_INPUT_PIXELS', async () => {
+    // 4097 x 4097 = 16,785,409 pixels (> 16,000,000 limit), while compressing to a few KB as a solid PNG.
+    const oversizedDimensionsPng = await sharp({
+      create: { width: 4097, height: 4097, channels: 3, background: { r: 0, g: 0, b: 0 } },
+      limitInputPixels: false,
+    })
+      .png()
+      .toBuffer();
+
+    await expect(
+      fetchImageAsDataUri(
+        'https://cdn.test/pixel-bomb.png',
+        async () => new Response(new Uint8Array(oversizedDimensionsPng), { headers: { 'Content-Type': 'image/png' } }),
+      ),
+    ).resolves.toBeNull();
+  });
 });

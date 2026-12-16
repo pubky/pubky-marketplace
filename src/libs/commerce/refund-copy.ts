@@ -1,11 +1,10 @@
 import {
   bitcoinPaymentBreakdown,
   type BitcoinPaymentOrder,
-  formatBitcoinAmountBreakdown,
   formatBitcoinAwareMoney,
   satoshiCount,
 } from '@/libs/commerce/bitcoin-payment-code';
-import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { partialRefundLabel, satsRefundIsFull } from '@/libs/commerce/partial-refund';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import type { CommerceMoney, RefundCap, RefundUnit } from '@/libs/commerce/transaction-contracts';
@@ -52,38 +51,49 @@ export const REFUND_ORDER_NOTICES = {
 export type RefundOrderNotice = keyof typeof REFUND_ORDER_NOTICES;
 
 /** The order-card state pill for refunded orders. Null when the state is not refund-specific. */
-export function refundStateLabel(order: RefundCopyOrder): string | null {
-  const partial = usdtRefundCap(order) ? null : partialRefundLabel(order, usdtRefundCapMinor(order) ?? undefined);
+export function refundStateLabel(copy: CommerceFlowContext, order: RefundCopyOrder): string | null {
+  const partial = usdtRefundCap(order) ? null : partialRefundLabel(copy, order, usdtRefundCapMinor(order) ?? undefined);
   if (partial) return partial;
   if (order.state !== 'refunded_external') return null;
-  if (isUsdtRefundOrder(order)) return 'Refund recorded';
-  return order.paymentReversedAt ? 'Payment reversed' : 'Refunded';
+  if (isUsdtRefundOrder(order)) return copy.text('refundRecorded');
+  return copy.text(order.paymentReversedAt ? 'paymentReversed' : 'refunded_external');
 }
 
 /** The refund amount and its reference, without claiming the Shop moved the money. */
-export function refundRecordLine(order: RefundCopyOrder): string | null {
+export function refundRecordLine(copy: CommerceFlowContext, order: RefundCopyOrder): string | null {
   const refund = order.externalRefund;
   if (!refund) return null;
-  const partial = partialRefundLabel(order);
-  if (isUsdtRefundOrder(order)) return usdtRefundRecordLine(order);
+  const partial = partialRefundLabel(copy, order);
+  if (isUsdtRefundOrder(order)) return usdtRefundRecordLine(copy, order);
   const breakdown = refundBreakdown(order);
-  const equation = breakdown ? formatBitcoinAmountBreakdown(breakdown) : null;
-  if (partial && equation) return `${partial}. ${equation}. Reference: ${refund.transactionId}`;
-  if (partial) return `${partial}. Reference: ${refund.transactionId}`;
+  const equation = breakdown
+    ? copy.text('bitcoinEquation', {
+        items: formatBitcoinAwareMoney(breakdown.items, copy.locale),
+        shipping: formatBitcoinAwareMoney(breakdown.shipping, copy.locale),
+        code: formatBitcoinAwareMoney(breakdown.paymentCode, copy.locale),
+        total: formatBitcoinAwareMoney(breakdown.payable, copy.locale),
+      })
+    : null;
+  const reference = refund.transactionId;
+  if (partial && equation) return copy.text('partialEquationRef', { partial, equation, reference });
+  if (partial) return copy.text('partialRef', { partial, reference });
   if (refund.amountUnit !== 'sat') {
-    return `Refunded in full (${equation ?? formatBitcoinAwareMoney(order.total)}). Reference: ${refund.transactionId}`;
+    return copy.text('fullRefund', {
+      amount: equation ?? formatBitcoinAwareMoney(order.total, copy.locale),
+      reference,
+    });
   }
   // Not known to be partial, nor to be full: no claim either way.
   if (satsRefundIsFull(order) !== true) {
-    return `Refunded ${formatBitcoinAmount(refund.amountMinor)}. Reference: ${refund.transactionId}`;
+    return copy.text('amountRefund', { amount: formatBitcoinAmount(refund.amountMinor, copy.locale), reference });
   }
   // A refund in sats is the sats received, which an over- or underpaid order
   // holds apart from the payable its breakdown adds up to.
   const full =
     equation !== null && satoshiCount(breakdown?.payable) === refund.amountMinor
       ? equation
-      : formatBitcoinAmount(refund.amountMinor);
-  return `Refunded in full (${full}). Reference: ${refund.transactionId}`;
+      : formatBitcoinAmount(refund.amountMinor, copy.locale);
+  return copy.text('fullRefund', { amount: full, reference });
 }
 
 function refundBreakdown(order: RefundCopyOrder) {
@@ -112,14 +122,18 @@ export function refundOrderNotices(order: RefundCopyOrder): RefundOrderNotice[] 
 }
 
 /** The revision-conflict toast, naming a refund or reversal that landed while the user acted. */
-export function orderChangedMessage(before: RefundCopyOrder, after: RefundCopyOrder | null | undefined): string {
-  if (!after) return MARKETPLACE_FAILURE_MESSAGES.orderChanged;
-  if (after.paymentReversedAt && !before.paymentReversedAt) return MARKETPLACE_FAILURE_MESSAGES.orderReversedMeanwhile;
+export function orderChangedMessage(
+  text: CommerceFlowContext['text'],
+  before: RefundCopyOrder,
+  after: RefundCopyOrder | null | undefined,
+): string {
+  if (!after) return text('orderChanged');
+  if (after.paymentReversedAt && !before.paymentReversedAt) return text('orderReversedMeanwhile');
   if (after.state === 'refunded_external' && before.state !== 'refunded_external') {
-    return MARKETPLACE_FAILURE_MESSAGES.orderRefundedMeanwhile;
+    return text('orderRefundedMeanwhile');
   }
   if ((after.externalRefund?.amountMinor ?? 0) > (before.externalRefund?.amountMinor ?? 0)) {
-    return MARKETPLACE_FAILURE_MESSAGES.orderRefundRecordedMeanwhile;
+    return text('orderRefundRecordedMeanwhile');
   }
-  return MARKETPLACE_FAILURE_MESSAGES.orderChanged;
+  return text('orderChanged');
 }

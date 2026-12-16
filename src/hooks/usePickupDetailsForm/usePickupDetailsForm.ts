@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
 import {
-  PICKUP_NOTHING_PUBLISHED_TOAST,
-  PICKUP_REVERT_FAILED_TOAST,
   pickupCommandEnvelopeToastDescription,
   pickupCommandToastDescription,
   pickupRefusalFromUnknown,
@@ -77,6 +76,8 @@ export function usePickupDetailsForm(
   listingId: string,
   options: UsePickupDetailsFormOptions = {},
 ): UsePickupDetailsFormResult {
+  const productText = useTranslations('ProductCopy');
+  const ui = useTranslations('usePickupDetailsForm');
   const [capability, setCapability] = useState<PickupDetailsCapability>('loading');
   const [readState, setReadState] = useState<PickupDetailsReadState>('loading');
   const [currentVersion, setCurrentVersion] = useState<number | null>(null);
@@ -85,7 +86,7 @@ export function usePickupDetailsForm(
   const [isSaving, setIsSaving] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const form = useForm<PickupDetailsFormData>({
-    resolver: zodResolver(pickupDetailsFormSchema),
+    resolver: useLocalizedFormResolver(pickupDetailsFormSchema),
     // The device timezone is the honest default for the windows' IANA zone —
     // the seller authors windows in the pickup location's wall clock (§B2
     // timezones; in Wave 7 the windows are informational only).
@@ -171,8 +172,7 @@ export function usePickupDetailsForm(
               setReloadNonce((nonce) => nonce + 1);
               toast({
                 variant: 'error',
-                description:
-                  'The pickup details changed since you loaded them (another device, perhaps). The latest version was reloaded — review and save again.',
+                description: ui('thePickupDetailsChangedSinceYouLoadedThem'),
               });
               return false;
             }
@@ -182,7 +182,7 @@ export function usePickupDetailsForm(
             });
             return false;
           }
-          toast({ title: 'Pickup details saved', description: 'Buyers see them only after their payment confirms.' });
+          toast({ title: ui('pickupDetailsSaved'), description: ui('buyersSeeThemOnlyAfterTheirPaymentConfirms') });
           setReloadNonce((nonce) => nonce + 1);
           return true;
         };
@@ -206,7 +206,9 @@ export function usePickupDetailsForm(
           }
           toast({
             variant: 'error',
-            description: reverted ? PICKUP_NOTHING_PUBLISHED_TOAST : PICKUP_REVERT_FAILED_TOAST,
+            description: reverted
+              ? productText('theMeetingPointCouldNotBeSavedSoThe')
+              : productText('theMeetingPointCouldNotBeSavedRefreshThe'),
           });
         };
         try {
@@ -257,7 +259,7 @@ export function usePickupDetailsForm(
           setReloadNonce((nonce) => nonce + 1);
           toast({
             variant: 'error',
-            description: 'The pickup details changed since you loaded them. The latest version was reloaded — retry.',
+            description: ui('thePickupDetailsChangedSinceYouLoadedThem2'),
           });
           return false;
         }
@@ -267,7 +269,7 @@ export function usePickupDetailsForm(
         });
         return false;
       }
-      toast({ title: 'Pickup details removed', description: 'Paid buyers keep the terms they were shown at payment.' });
+      toast({ title: ui('pickupDetailsRemoved'), description: ui('paidBuyersKeepTheTermsTheyWereShown') });
       setReloadNonce((nonce) => nonce + 1);
       return true;
     } catch (clearError) {
@@ -275,7 +277,7 @@ export function usePickupDetailsForm(
         toast({ variant: 'error', description: clearError.message });
         return false;
       }
-      toast({ variant: 'error', description: 'The pickup details could not be removed.' });
+      toast({ variant: 'error', description: ui('thePickupDetailsCouldNotBeRemoved') });
       return false;
     } finally {
       setIsSaving(false);

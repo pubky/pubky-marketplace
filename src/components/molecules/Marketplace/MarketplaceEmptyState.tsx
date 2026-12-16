@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { APP_ROUTES } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
@@ -21,6 +22,7 @@ export function MarketplaceEmptyState({
   /** Replaces the Browse market link, for a state with its own next step. */
   action?: ReactNode;
 }) {
+  const ui = useTranslations('MarketplaceEmptyState');
   return (
     <Card className="rounded-md p-0" data-surface={surface}>
       <CardContent className="p-6">
@@ -37,7 +39,7 @@ export function MarketplaceEmptyState({
           ) : (
             <Button asChild variant="secondary" className="mt-6 rounded-full">
               <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                Browse market
+                {ui('browseMarket')}
               </Link>
             </Button>
           )}

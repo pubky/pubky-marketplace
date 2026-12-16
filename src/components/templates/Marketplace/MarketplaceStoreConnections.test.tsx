@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
-import { connectorAlertSchema, SHOPIFY_REQUIRED_SCOPES } from '@/libs/commerce/connectors';
+import { connectionHealth, connectorAlertSchema, SHOPIFY_REQUIRED_SCOPES } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
 import {
   bootsFollowingTheStore,
@@ -352,11 +352,7 @@ describe('MarketplaceStoreConnections', () => {
       vi.mocked(ConnectorsController.fetchConnections).mockResolvedValue([shop]);
       vi.mocked(ConnectorsController.fetchConnectionCheck).mockResolvedValue({
         connection: shop,
-        health: {
-          state: 'needs_attention',
-          reasons: ['Missing permissions: write_orders. Add them.'],
-          missingScopes: ['write_orders'],
-        },
+        health: connectionHealth(shop),
         productCount: null,
         catalogReadable: true,
         store: null,

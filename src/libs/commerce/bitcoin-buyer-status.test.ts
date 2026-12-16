@@ -1,3 +1,4 @@
+import { createTranslator } from 'use-intl/core';
 import { describe, expect, it } from 'vitest';
 import { marketplaceOrderSchema } from '@/core/services/marketplace/marketplace-projections';
 import projectionSamples from '@/libs/commerce/contracts/samples/projections.json';
@@ -5,7 +6,6 @@ import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import {
   BITCOIN_BUYER_STATUS_TABLE,
-  BITCOIN_WALLET_CONTACT_COPY,
   BITCOIN_WALLET_SENT_COPY,
   BITCOIN_WALLET_SENT_HELP_COPY,
   BITCOIN_WALLET_WAITING_COPY,
@@ -51,6 +51,25 @@ const seenOrder = {
 };
 
 describe('bitcoin buyer status', () => {
+  it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
+    'distinguishes observed and confirmed payments in %s',
+    async (locale) => {
+      const { default: messages } = await import(`../../../messages/${locale}.json`);
+      const text = createTranslator({ locale, messages, namespace: 'BitcoinStatus' });
+      const payment = { state: 'manual_review', reviewReason: 'amount_mismatch', confirmations: 0 };
+      const confirmed = { ...payment, confirmations: 1 };
+      expect(buyerCheckoutProgressCopy(seenOrder, payment, NOW, text, locale)).toBe(
+        messages.BitcoinStatus.amountMismatch,
+      );
+      expect(buyerBitcoinWalletCopy(seenOrder, confirmed, text)).toEqual({
+        kind: 'review',
+        text: messages.BitcoinStatus.amountMismatchChain,
+      });
+      expect(bitcoinSeenBadgeLabel(seenOrder, payment, text)).toBe(messages.BitcoinStatus.seen);
+      expect(bitcoinSeenBadgeLabel(seenOrder, confirmed, text)).toBe(messages.BitcoinStatus.chainBadge);
+    },
+  );
+
   it.each(BITCOIN_BUYER_STATUS_TABLE)('$id', (row) => {
     const order = {
       paymentMethod: 'bitcoin' as const,
@@ -158,7 +177,7 @@ describe('bitcoin buyer status', () => {
     expect(wallet.text).not.toMatch(/[Dd]elivered/);
   });
 
-  it('keeps the contact hint separate from help and leaves it out once the request is sent', () => {
+  it('keeps the sent copy separate from help and uses the waiting copy before delivery', () => {
     const delivered = { ...seenOrder, paykitRequestState: 'pending' as const, paykitDeliveryState: 'delivered' };
     expect(buyerBitcoinWalletCopy(delivered, { state: 'awaiting_entitlement' })).toEqual({
       kind: 'pay',
@@ -172,7 +191,6 @@ describe('bitcoin buyer status', () => {
         text: BITCOIN_WALLET_WAITING_COPY,
       });
     }
-    expect(BITCOIN_WALLET_CONTACT_COPY).toContain('Make sure the seller is in your Bitkit contacts');
   });
 
   it('keeps guidance to settle a pending payment before ordering again in the help copy', () => {
