@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Seçtiğiniz ürünler mağazanızdan alınıyor.",
+    "readingYourChosenProductsPage": "Seçtiğiniz ürünler mağazanızdan alınıyor (sayfa {page}, şimdiye kadar {count, plural, other {# ürün}} bulundu).",
+    "cancel": "İptal",
     "noneOfTheChosenProductsCouldBeListed": "Seçtiğiniz ürünlerin hiçbiri Pubky’de yayımlanamadı. Her ürünün neden yayımlanamadığını aşağıdaki raporda görebilirsiniz.",
     "theListingsArePublishedButTheyAreNot": "İlanlar yayımlandı ancak henüz mağazanıza bağlanmadı. Bu ilanlardan verilen siparişler mağazanıza ulaşmaz.",
     "linkAgain": "Yeniden bağla",
@@ -2703,6 +2705,7 @@
     "publishChosenProducts": "Seçilen ürünleri yayımla",
     "publishingOpensWhenAllYourProductsAreShown": "Tüm ürünleriniz görüntülendiğinde yayımlama seçeneği etkinleşir.",
     "saveYourChoiceToPublishIt": "Yayımlamak için önce seçiminizi kaydedin.",
+    "chooseAndSaveProductsToPublish": "Yayımlamak için en az bir ürün seçip seçiminizi kaydedin.",
     "chooseWhichProductsOfDomainValue2ToAlso": "{domain} mağazanızdaki ({value2}) hangi ürünlerin Pubky’de de yayımlanacağını seçin."
   },
   "MarketplaceDashboard": {
@@ -3206,7 +3209,12 @@
     "couldNotSaveYourChoice": "Seçiminiz kaydedilemedi"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Mağazanıza bağlanamadı"
+    "couldNotLinkToYourStore": "Mağazanıza bağlanamadı",
+    "noSelection": "Önce en az bir ürün seçip seçiminizi kaydedin.",
+    "profileUnusable": "Seçilen kargo profili okunamadı veya artık bu para birimini kullanmıyor. Ayarlar > Kargo bölümünü kontrol edip yeniden deneyin.",
+    "unsupportedCurrency": "Mağazanız fiyatlandırmayı Pubky ilanlarının henüz desteklemediği {currency} para biriminde yaptığı için hiçbir şey içe aktarılmadı.",
+    "missingCurrency": "Seçtiğiniz ürünlerde okunabilir bir fiyat veya para birimi bulunmadığı için hiçbir şey içe aktarılmadı.",
+    "signInRequired": "Seçtiğiniz ürünleri yayımlamadan önce oturum açın."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Bir ilanda fotoğraf sınırına ulaşıldığı için bazı fotoğraflar eklenmedi.",
@@ -5118,6 +5126,7 @@
     "start": "Bağlantı kurulumu başlatılamadı. Adresi kontrol edip yeniden deneyin.",
     "keys": "Anahtarlar kaydedilmedi. Anahtarları kontrol edip yeniden deneyin.",
     "chosenProducts": "Seçtiğiniz ürünler mağazanızdan okunamadı. Bağlantıyı kontrol edip yeniden deneyin.",
+    "chosenProductsTimeout": "Seçtiğiniz ürünlerin mağazanızdan okunması çok uzun sürdü. Mağazanın yanıt verdiğini kontrol edip yeniden deneyin.",
     "connections": "Mağaza bağlantılarınız yüklenemedi. Biraz sonra yeniden deneyin.",
     "stillActive": "Bağlantı hâlâ etkin. Biraz sonra yeniden deneyin.",
     "unchanged": "Ayar değişmedi. Biraz sonra yeniden deneyin.",

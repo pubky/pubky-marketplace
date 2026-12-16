@@ -505,8 +505,101 @@ describe('ConnectorsApplication', () => {
       const products = await ConnectorsApplication.selectedProducts(ACTOR, ID);
 
       expect(products.map((product) => product.providerProductId)).toEqual(['1', '2']);
-      expect(catalog).toHaveBeenNthCalledWith(1, ACTOR, ID, { page: null, selected: true });
-      expect(catalog).toHaveBeenNthCalledWith(2, ACTOR, ID, { page: 'p2', selected: true });
+      expect(catalog).toHaveBeenNthCalledWith(
+        1,
+        ACTOR,
+        ID,
+        expect.objectContaining({ page: null, selected: true, signal: expect.any(AbortSignal) }),
+      );
+      expect(catalog).toHaveBeenNthCalledWith(
+        2,
+        ACTOR,
+        ID,
+        expect.objectContaining({ page: 'p2', selected: true, signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it('reports page progress while reading chosen products', async () => {
+      const page = (id: string, nextPage: string | null) => ({
+        kind: 'connector_catalog' as const,
+        connectionId: ID,
+        products: [{ providerProductId: id, title: id, options: [], imageUrls: [], variants: [], selected: true }],
+        nextPage,
+      });
+      vi.spyOn(MarketplaceConnectorsService, 'catalog')
+        .mockResolvedValueOnce(page('1', 'p2'))
+        .mockResolvedValueOnce(page('2', null));
+      const progress: Array<{ page: number; found: number }> = [];
+
+      await ConnectorsApplication.selectedProducts(ACTOR, ID, {
+        onProgress: (next) => progress.push(next),
+      });
+
+      expect(progress).toEqual([
+        { page: 1, found: 0 },
+        { page: 2, found: 1 },
+      ]);
+    });
+
+    it('times out a stalled selected-products page and aborts the underlying signal', async () => {
+      vi.useFakeTimers();
+      try {
+        let passedSignal: AbortSignal | undefined;
+        vi.spyOn(MarketplaceConnectorsService, 'catalog').mockImplementation((_actor, _id, options) => {
+          passedSignal = options?.signal;
+          return new Promise(() => {});
+        });
+
+        const pending = ConnectorsApplication.selectedProducts(ACTOR, ID, {
+          pageTimeoutMs: 500,
+          totalTimeoutMs: 5_000,
+        });
+        const expectation = expect(pending).rejects.toMatchObject({
+          category: 'timeout',
+          code: 'REQUEST_TIMEOUT',
+        });
+        await vi.advanceTimersByTimeAsync(500);
+        await expectation;
+        expect(passedSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('enforces the total timeout across rate-limit retries and aborts cleanly when cancelled', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.spyOn(MarketplaceConnectorsService, 'catalog').mockRejectedValue(
+          connectorRefusal('provider_rate_limited', 429, { retryAfter: 30 }),
+        );
+
+        const pending = ConnectorsApplication.selectedProducts(ACTOR, ID, {
+          pageTimeoutMs: 10_000,
+          totalTimeoutMs: 1_000,
+        });
+        const expectation = expect(pending).rejects.toMatchObject({
+          category: 'timeout',
+          code: 'REQUEST_TIMEOUT',
+        });
+        await vi.advanceTimersByTimeAsync(1_000);
+        await expectation;
+
+        const controller = new AbortController();
+        let capturedSignal: AbortSignal | undefined;
+        vi.spyOn(MarketplaceConnectorsService, 'catalog').mockImplementation((_actor, _id, options) => {
+          capturedSignal = options?.signal;
+          return new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
+          });
+        });
+
+        const cancelled = ConnectorsApplication.selectedProducts(ACTOR, ID, { signal: controller.signal });
+        controller.abort(new DOMException('Cancelled', 'AbortError'));
+        await expect(cancelled).rejects.toThrow();
+        expect(capturedSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -535,8 +628,18 @@ describe('ConnectorsApplication', () => {
       const products = await done;
 
       expect(products.map((product) => product.providerProductId)).toEqual(['1', '2']);
-      expect(catalog).toHaveBeenNthCalledWith(2, ACTOR, ID, { page: 'p2', selected: true });
-      expect(catalog).toHaveBeenNthCalledWith(3, ACTOR, ID, { page: 'p2', selected: true });
+      expect(catalog).toHaveBeenNthCalledWith(
+        2,
+        ACTOR,
+        ID,
+        expect.objectContaining({ page: 'p2', selected: true, signal: expect.any(AbortSignal) }),
+      );
+      expect(catalog).toHaveBeenNthCalledWith(
+        3,
+        ACTOR,
+        ID,
+        expect.objectContaining({ page: 'p2', selected: true, signal: expect.any(AbortSignal) }),
+      );
     });
 
     it('waits at least 2 s and at most 30 s whatever the service names, and 5 s when it names nothing', async () => {

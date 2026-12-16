@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Memuat produk pilihan Anda dari toko.",
+    "readingYourChosenProductsPage": "Memuat produk pilihan Anda dari toko (halaman {page}, {count, plural, other {# produk}} ditemukan sejauh ini).",
+    "cancel": "Batal",
     "noneOfTheChosenProductsCouldBeListed": "Tidak ada produk pilihan yang dapat diterbitkan di Pubky. Lihat alasan untuk setiap produk pada laporan di bawah.",
     "theListingsArePublishedButTheyAreNot": "Iklan sudah terbit, tetapi belum terhubung ke toko Anda. Pesanan dari iklan tersebut belum akan diteruskan ke toko.",
     "linkAgain": "Tautkan kembali",
@@ -2703,6 +2705,7 @@
     "publishChosenProducts": "Terbitkan produk yang dipilih",
     "publishingOpensWhenAllYourProductsAreShown": "Anda dapat menerbitkan produk setelah semua produk toko ditampilkan.",
     "saveYourChoiceToPublishIt": "Simpan pilihan Anda sebelum menerbitkan produk.",
+    "chooseAndSaveProductsToPublish": "Pilih setidaknya satu produk dan simpan pilihan Anda untuk menerbitkan.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Pilih produk dari {domain} ({value2}) yang juga ingin Anda terbitkan di Pubky."
   },
   "MarketplaceDashboard": {
@@ -3206,7 +3209,12 @@
     "couldNotSaveYourChoice": "Pilihan Anda tidak dapat disimpan"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Tidak dapat menghubungkan ke toko Anda"
+    "couldNotLinkToYourStore": "Tidak dapat menghubungkan ke toko Anda",
+    "noSelection": "Pilih setidaknya satu produk dan simpan pilihan Anda terlebih dahulu.",
+    "profileUnusable": "Profil pengiriman yang dipilih tidak dapat dibaca atau tidak lagi menggunakan mata uang ini. Periksa Pengaturan > Pengiriman, lalu coba lagi.",
+    "unsupportedCurrency": "Toko Anda menggunakan mata uang {currency} yang belum didukung iklan Pubky, sehingga tidak ada yang diimpor.",
+    "missingCurrency": "Produk pilihan Anda tidak memiliki harga atau mata uang yang dapat dibaca, sehingga tidak ada yang diimpor.",
+    "signInRequired": "Masuk terlebih dahulu sebelum menerbitkan produk pilihan Anda."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Beberapa foto tidak ditambahkan karena jumlah foto pada salah satu iklan sudah mencapai batas.",
@@ -5118,6 +5126,7 @@
     "start": "Koneksi gagal dibuat. Periksa alamatnya, lalu coba lagi.",
     "keys": "Kunci tidak tersimpan. Periksa kuncinya, lalu coba lagi.",
     "chosenProducts": "Produk yang dipilih tidak dapat dibaca dari toko Anda. Periksa koneksinya, lalu coba lagi.",
+    "chosenProductsTimeout": "Memuat produk pilihan Anda dari toko terlalu lama. Pastikan toko merespons, lalu coba lagi.",
     "connections": "Koneksi toko Anda gagal dimuat. Coba beberapa saat lagi.",
     "stillActive": "Koneksi masih aktif. Coba beberapa saat lagi.",
     "unchanged": "Pengaturan belum berubah. Coba beberapa saat lagi.",
