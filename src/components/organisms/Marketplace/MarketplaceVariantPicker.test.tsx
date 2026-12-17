@@ -128,4 +128,30 @@ describe('MarketplaceVariantPicker', () => {
     );
     expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
   });
+
+  it('calls onSelect once when the buyer clicks or presses Enter on the already-selected option', async () => {
+    const onSelect = vi.fn();
+    render(
+      <MarketplaceVariantPicker
+        record={record}
+        selectedVariantId="size_s"
+        onSelect={onSelect}
+        soldOutVariantIds={new Set()}
+      />,
+    );
+
+    const trigger = screen.getByRole('combobox', { name: 'Choose listing variant' });
+    await userEvent.click(trigger);
+    await userEvent.click(await screen.findByRole('option', { name: 'S · 3 left' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('size_s');
+
+    onSelect.mockClear();
+    await userEvent.click(trigger);
+    const option = await screen.findByRole('option', { name: 'S · 3 left' });
+    option.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('size_s');
+  });
 });

@@ -573,7 +573,13 @@ export class LocalCommerceService {
         const currentListings = await CommerceListingModel.table.bulkGet(
           records.map((record) => `${record.ownerPubky}:${record.listingId}`),
         );
-        const listings = records.map((record, index) => this.toListingModel(record, 'synced', currentListings[index]));
+        const listings = records.flatMap((record, index) => {
+          const current = currentListings[index];
+          if (current?.sync_status === 'synced' && current.revision > record.revision) {
+            return [];
+          }
+          return [this.toListingModel(record, 'synced', current)];
+        });
         await CommerceCatalogEntryModel.table.bulkPut(entries);
         await CommerceListingModel.table.bulkPut(listings);
       });
@@ -599,8 +605,14 @@ export class LocalCommerceService {
   }
 
   static async upsertListing(record: CommerceListingRecord, syncStatus: CommerceCacheStatus): Promise<void> {
-    const current = await CommerceListingModel.findById(`${record.ownerPubky}:${record.listingId}`);
-    await CommerceListingModel.upsert(this.toListingModel(record, syncStatus, current ?? undefined));
+    const id = `${record.ownerPubky}:${record.listingId}`;
+    await db.transaction('rw', CommerceListingModel.table, async () => {
+      const current = await CommerceListingModel.table.get(id);
+      if (syncStatus === 'synced' && current?.sync_status === 'synced' && current.revision > record.revision) {
+        return;
+      }
+      await CommerceListingModel.table.put(this.toListingModel(record, syncStatus, current));
+    });
   }
 
   /**

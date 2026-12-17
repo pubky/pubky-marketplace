@@ -643,6 +643,29 @@ describe('LocalCommerceService', () => {
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
   });
 
+  it('prevents an older synced listing write from replacing a newer synced revision while still rolling back a higher pending row', async () => {
+    const rev2 = createCommerceListingFixture({ revision: 2, title: 'Older synced' });
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Newer synced' });
+    const rev4Pending = createCommerceListingFixture({ revision: 4, title: 'Staged pending' });
+    const listingId = `${COMMERCE_FIXTURE_SELLER}:${rev3.listingId}`;
+
+    await LocalCommerceService.upsertListing(rev3, 'synced');
+    await LocalCommerceService.upsertListing(rev2, 'synced');
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      revision: 3,
+      record: rev3,
+      sync_status: 'synced',
+    });
+
+    await LocalCommerceService.upsertListing(rev4Pending, 'pending');
+    await LocalCommerceService.upsertListing(rev3, 'synced');
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      revision: 3,
+      record: rev3,
+      sync_status: 'synced',
+    });
+  });
+
   it('keeps award rows distinct and preserves them when ordinary checkout clears', async () => {
     const listing = createCommerceListingFixture();
     await LocalCommerceService.upsertListing(listing, 'synced');

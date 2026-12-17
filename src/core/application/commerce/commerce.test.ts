@@ -273,6 +273,45 @@ describe('CommerceApplication', () => {
     });
   });
 
+  it('refreshListing prevents an older overlapping response from overwriting a newer synced revision', async () => {
+    const rev1 = createCommerceListingFixture({ revision: 1 });
+    const rev2 = createCommerceListingFixture({ revision: 2, title: 'Revision 2 title' });
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Revision 3 title' });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+
+    let resolveRev2!: (value: unknown) => void;
+    let resolveRev3!: (value: unknown) => void;
+    vi.mocked(CommerceHomeserverService.fetchJson)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRev2 = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRev3 = resolve;
+          }),
+      );
+
+    const refreshFor2 = CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId);
+    const refreshFor3 = CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId);
+
+    resolveRev3(rev3);
+    await expect(refreshFor3).resolves.toEqual(rev3);
+
+    resolveRev2(rev2);
+    await expect(refreshFor2).resolves.toEqual(rev3);
+
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev3,
+      revision: 3,
+      sync_status: 'synced',
+    });
+  });
+
   it('returns a local shop without a network request', async () => {
     const record = createCommerceShopFixture();
     vi.spyOn(LocalCommerceService, 'getShop').mockResolvedValue(

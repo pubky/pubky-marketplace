@@ -169,6 +169,7 @@ interface CanonicalListingRefreshContext {
   listingId: string;
   targetRevision: number;
   key: string;
+  attemptKey: string;
   generationRef: MutableRefObject<number>;
   inFlightKeyRef: MutableRefObject<string | null>;
   autoAttemptedKeyRef: MutableRefObject<string | null>;
@@ -177,7 +178,7 @@ interface CanonicalListingRefreshContext {
 
 function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void {
   if (ctx.inFlightKeyRef.current === ctx.key) return;
-  ctx.autoAttemptedKeyRef.current = ctx.key;
+  ctx.autoAttemptedKeyRef.current = ctx.attemptKey;
   if (typeof CommerceController.refreshListing !== 'function') {
     ctx.setRefreshState({ status: 'failed', key: ctx.key });
     return;
@@ -187,16 +188,31 @@ function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void
   ctx.setRefreshState({ status: 'pending', key: ctx.key });
   void Promise.resolve()
     .then(() => CommerceController.refreshListing(ctx.sellerPubky, ctx.listingId))
-    .then((refreshed) => {
+    .then(async (refreshed) => {
       if (ctx.generationRef.current !== generation) return;
-      if (ctx.inFlightKeyRef.current === ctx.key) {
-        ctx.inFlightKeyRef.current = null;
-      }
       const refreshedRevision =
         refreshed && typeof refreshed === 'object' && 'revision' in refreshed && typeof refreshed.revision === 'number'
           ? refreshed.revision
           : null;
-      if (refreshedRevision !== null && refreshedRevision >= ctx.targetRevision) {
+      let cachedRevision: number | null = null;
+      if (typeof CommerceController.getListing === 'function') {
+        try {
+          const cached = await CommerceController.getListing(ctx.sellerPubky, ctx.listingId);
+          cachedRevision = cached?.record.revision ?? null;
+        } catch {
+          cachedRevision = null;
+        }
+      }
+      if (ctx.generationRef.current !== generation) return;
+      if (ctx.inFlightKeyRef.current === ctx.key) {
+        ctx.inFlightKeyRef.current = null;
+      }
+      if (
+        refreshedRevision !== null &&
+        refreshedRevision >= ctx.targetRevision &&
+        cachedRevision !== null &&
+        cachedRevision >= ctx.targetRevision
+      ) {
         ctx.setRefreshState(IDLE_LISTING_REFRESH_STATE);
         return;
       }
@@ -357,6 +373,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     recordRevisionStale && projectionTargetRevision !== null
       ? `${sellerPubky}:${listingId}:${projectionTargetRevision}`
       : null;
+  const staleRefreshAttemptKey =
+    staleRevisionKey !== null && listing ? `${staleRevisionKey}@${listing.record.revision}` : null;
 
   useEffect(() => {
     refreshGenerationRef.current += 1;
@@ -397,11 +415,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
     const next =
-      present.find((variant) => variant.enabled && !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants))
-        ?.id ??
-      firstAvailableVariantId(present, soldOutVariants, madeToOrderVariants) ??
-      selected?.id ??
-      present[0]?.id;
+      firstAvailableVariantId(present, soldOutVariants, madeToOrderVariants) ?? selected?.id ?? present[0]?.id;
     if (next && next !== selectedVariantId) {
       setSelectedVariantId(next);
     } else if (!next && selectedVariantId !== '') {
@@ -420,21 +434,24 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   ]);
 
   useEffect(() => {
-    if (staleRevisionKey === null || projectionTargetRevision === null) {
+    if (staleRevisionKey === null || staleRefreshAttemptKey === null || projectionTargetRevision === null) {
+      autoAttemptedRefreshKeyRef.current = null;
+      setListingRefreshState((prev) => (prev.status === 'idle' ? prev : IDLE_LISTING_REFRESH_STATE));
       return;
     }
-    if (autoAttemptedRefreshKeyRef.current === staleRevisionKey) return;
+    if (autoAttemptedRefreshKeyRef.current === staleRefreshAttemptKey) return;
     startCanonicalListingRefresh({
       sellerPubky,
       listingId,
       targetRevision: projectionTargetRevision,
       key: staleRevisionKey,
+      attemptKey: staleRefreshAttemptKey,
       generationRef: refreshGenerationRef,
       inFlightKeyRef: inFlightRefreshKeyRef,
       autoAttemptedKeyRef: autoAttemptedRefreshKeyRef,
       setRefreshState: setListingRefreshState,
     });
-  }, [listingId, projectionTargetRevision, sellerPubky, staleRevisionKey]);
+  }, [listingId, projectionTargetRevision, sellerPubky, staleRefreshAttemptKey, staleRevisionKey]);
 
   useEffect(() => {
     pendingPurchaseRef.current = null;
@@ -669,10 +686,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return !chosen || !chosen.enabled || isVariantMissingFromAvailability(chosen.id, availability);
     })();
   const needsVariantReselection = removedChoicePrompt || explicitChoiceRemoved;
-  const defaultVariantId =
-    presentVariants.find(
-      (variant) => variant.enabled && !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
-    )?.id ?? firstAvailableVariantId(presentVariants, soldOutVariants, madeToOrderVariants);
+  const defaultVariantId = firstAvailableVariantId(presentVariants, soldOutVariants, madeToOrderVariants);
   const selectedVariant = needsVariantReselection
     ? undefined
     : (presentVariants.find(({ id }) => id === selectedVariantId) ??
@@ -831,11 +845,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     setRemovedChoiceScope(null);
   };
   const triggerCanonicalListingRefresh = (targetRevision: number) => {
+    const key = `${sellerPubky}:${listingId}:${targetRevision}`;
     startCanonicalListingRefresh({
       sellerPubky,
       listingId,
       targetRevision,
-      key: `${sellerPubky}:${listingId}:${targetRevision}`,
+      key,
+      attemptKey: `${key}@${record.revision}`,
       generationRef: refreshGenerationRef,
       inFlightKeyRef: inFlightRefreshKeyRef,
       autoAttemptedKeyRef: autoAttemptedRefreshKeyRef,
