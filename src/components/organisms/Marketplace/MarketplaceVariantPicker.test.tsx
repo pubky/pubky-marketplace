@@ -129,7 +129,62 @@ describe('MarketplaceVariantPicker', () => {
     expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
   });
 
-  it('calls onSelect once when the buyer clicks or presses Enter on the already-selected option', async () => {
+  it.each(['mouse', 'touch', 'pen'] as const)(
+    'calls onSelect once when the buyer confirms the already-selected option via %s pointer',
+    async (pointerType) => {
+      const onSelect = vi.fn();
+      render(
+        <MarketplaceVariantPicker
+          record={record}
+          selectedVariantId="size_s"
+          onSelect={onSelect}
+          soldOutVariantIds={new Set()}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const option = await screen.findByRole('option', { name: 'S · 3 left' });
+      fireEvent.pointerDown(option, { pointerType });
+      fireEvent.pointerUp(option, { pointerType });
+      if (pointerType === 'mouse') {
+        expect(onSelect).toHaveBeenCalledTimes(1);
+      } else {
+        expect(onSelect).not.toHaveBeenCalled();
+      }
+      fireEvent.click(option);
+
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect).toHaveBeenCalledWith('size_s');
+    },
+  );
+
+  it.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ] as const)(
+    'calls onSelect once when the buyer confirms the already-selected option with the %s key',
+    async (_label, keySequence) => {
+      const onSelect = vi.fn();
+      render(
+        <MarketplaceVariantPicker
+          record={record}
+          selectedVariantId="size_s"
+          onSelect={onSelect}
+          soldOutVariantIds={new Set()}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const option = await screen.findByRole('option', { name: 'S · 3 left' });
+      option.focus();
+      await userEvent.keyboard(keySequence);
+
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect).toHaveBeenCalledWith('size_s');
+    },
+  );
+
+  it('handles mixed pointer and keyboard confirmation sequences across reopens without double-firing', async () => {
     const onSelect = vi.fn();
     render(
       <MarketplaceVariantPicker
@@ -141,15 +196,47 @@ describe('MarketplaceVariantPicker', () => {
     );
 
     const trigger = screen.getByRole('combobox', { name: 'Choose listing variant' });
+
+    // 1. Mouse click confirms once on pointerUp and ignores trailing click.
     await userEvent.click(trigger);
     await userEvent.click(await screen.findByRole('option', { name: 'S · 3 left' }));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('size_s');
 
+    // 2. Reopen and confirm via touch (pointerType changes from mouse -> touch).
     onSelect.mockClear();
     await userEvent.click(trigger);
-    const option = await screen.findByRole('option', { name: 'S · 3 left' });
-    option.focus();
+    const touchOption = await screen.findByRole('option', { name: 'S · 3 left' });
+    fireEvent.pointerDown(touchOption, { pointerType: 'touch' });
+    fireEvent.pointerUp(touchOption, { pointerType: 'touch' });
+    fireEvent.click(touchOption);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('size_s');
+
+    // 3. Reopen, hover with mouse pointerMove, then confirm with Space key -> fires once.
+    onSelect.mockClear();
+    await userEvent.click(trigger);
+    const mixedSpaceOption = await screen.findByRole('option', { name: 'S · 3 left' });
+    fireEvent.pointerMove(mixedSpaceOption, { pointerType: 'mouse' });
+    mixedSpaceOption.focus();
+    await userEvent.keyboard(' ');
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('size_s');
+
+    // 4. Reopen, confirm with pen, then reopen and confirm with Enter after pen -> fires once each time.
+    onSelect.mockClear();
+    await userEvent.click(trigger);
+    const penOption = await screen.findByRole('option', { name: 'S · 3 left' });
+    fireEvent.pointerDown(penOption, { pointerType: 'pen' });
+    fireEvent.pointerUp(penOption, { pointerType: 'pen' });
+    fireEvent.click(penOption);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('size_s');
+
+    onSelect.mockClear();
+    await userEvent.click(trigger);
+    const enterOption = await screen.findByRole('option', { name: 'S · 3 left' });
+    enterOption.focus();
     await userEvent.keyboard('{Enter}');
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('size_s');

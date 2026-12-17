@@ -61,6 +61,16 @@ import type { CommerceDeliveryAddressInput, CommerceShippingPresetInput } from '
 export type CommerceListingRowGeneration = { writeId: string | undefined } | null;
 
 /**
+ * Persistence fence for conditional synced cache updates (such as automatic
+ * buyer-side refreshes): never clobber a non-synced seller row or a row whose
+ * `write_id` changed after the refresh began.
+ */
+export interface CommerceListingUpsertOptions {
+  preservePending?: boolean;
+  expectedGeneration?: CommerceListingRowGeneration;
+}
+
+/**
  * An absent row has no identity that survives delete and re-create, so an
  * observation of absence never matches: it could equal a later absence
  * after a create and a delete. Write ids are fresh per write, re-creates
@@ -68,9 +78,9 @@ export type CommerceListingRowGeneration = { writeId: string | undefined } | nul
  */
 function sameListingRowGeneration(
   observed: CommerceListingRowGeneration,
-  current: CommerceListingModelSchema | undefined,
+  current: CommerceListingModelSchema | null | undefined,
 ): current is CommerceListingModelSchema {
-  if (observed === null || current === undefined) return false;
+  if (observed === null || current == null) return false;
   return current.write_id === observed.writeId;
 }
 
@@ -604,13 +614,31 @@ export class LocalCommerceService {
     return await CommerceListingModel.findAllSorted();
   }
 
-  static async upsertListing(record: CommerceListingRecord, syncStatus: CommerceCacheStatus): Promise<void> {
+  static async upsertListing(
+    record: CommerceListingRecord,
+    syncStatus: CommerceCacheStatus,
+    options?: CommerceListingUpsertOptions,
+  ): Promise<void> {
     const id = `${record.ownerPubky}:${record.listingId}`;
     try {
       await db.transaction('rw', CommerceListingModel.table, async () => {
         const current = await CommerceListingModel.findById(id);
-        if (syncStatus === 'synced' && current?.sync_status === 'synced' && current.revision > record.revision) {
-          return;
+        if (syncStatus === 'synced') {
+          if (current?.sync_status === 'synced' && current.revision > record.revision) {
+            return;
+          }
+          if (options?.preservePending) {
+            if (current && current.sync_status !== 'synced') {
+              return;
+            }
+            if (options.expectedGeneration !== undefined) {
+              if (options.expectedGeneration === null) {
+                if (current !== null) return;
+              } else if (!sameListingRowGeneration(options.expectedGeneration, current)) {
+                return;
+              }
+            }
+          }
         }
         await CommerceListingModel.upsert(this.toListingModel(record, syncStatus, current ?? undefined));
       });

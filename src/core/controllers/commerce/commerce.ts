@@ -3,6 +3,7 @@ import {
   CommerceApplication,
   type CommerceCatalogStreamFilters,
   type CommerceCheckoutFulfillmentInput,
+  type CommerceListingRefreshOptions,
   type CommerceReviewsPage,
   type CommerceWatchlistSyncStatus,
 } from '@/application/commerce/commerce';
@@ -214,11 +215,18 @@ export class CommerceController {
     return await CommerceApplication.getManyListings(ids);
   }
 
-  /** Network, then local: replaces the cached row with the record the owner's homeserver publishes. */
-  static async refreshListing(ownerPubky: unknown, listingId: unknown) {
+  /**
+   * Network, then local: reads the canonical record the owner's homeserver
+   * publishes, updates the local cache conditionally (monotonic for synced
+   * rows, and pending/generation-fenced when `options.preservePending` is set),
+   * and always returns the actual homeserver record.
+   */
+  static async refreshListing(ownerPubky: unknown, listingId: unknown, options?: CommerceListingRefreshOptions) {
     const owner = CommerceRecordNormalizer.pubky(ownerPubky);
     const id = CommerceRecordNormalizer.entityId(listingId);
-    return await CommerceApplication.refreshListing(owner, id);
+    return options
+      ? await CommerceApplication.refreshListing(owner, id, options)
+      : await CommerceApplication.refreshListing(owner, id);
   }
 
   static async getOrFetchListing(ownerPubky: unknown, listingId: unknown) {

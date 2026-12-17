@@ -759,6 +759,93 @@ describe('LocalCommerceService', () => {
     bulkPutSpy.mockRestore();
   });
 
+  it('fences upsertListing against pending rows and mid-flight local writes when preservePending is set', async () => {
+    const rev1 = createCommerceListingFixture({
+      revision: 1,
+      variants: [{ id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      variants: [{ id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+
+    // 1. Preserve a pending row when preservePending is true, while default upsertListing still allows rollback.
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const pendingRow = await LocalCommerceService.getListing(listingId);
+    await LocalCommerceService.upsertListing(rev1, 'synced', { preservePending: true });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'pending',
+      write_id: pendingRow?.write_id,
+    });
+
+    // 2. Preserve a row whose write_id changed after expectedGeneration was observed (mid-flight publish or edit).
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const observedGen = await LocalCommerceService.getListingRowGeneration(listingId);
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const midFlightGen = await LocalCommerceService.getListingRowGeneration(listingId);
+    const syncedGen = await LocalCommerceService.markPublishedListingSynced(rev2, midFlightGen, true);
+    expect(syncedGen).not.toBeNull();
+
+    // Even a same-revision rev2 synced write with stale observedGen must not clobber write_id or read_back_pending_since.
+    await LocalCommerceService.upsertListing(rev2, 'synced', {
+      preservePending: true,
+      expectedGeneration: observedGen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'synced',
+      write_id: syncedGen?.writeId,
+      read_back_pending_since: expect.any(Number),
+    });
+
+    // 3. Matching expectedGeneration on a synced row permits updating to a newer revision.
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Rev 3' });
+    await LocalCommerceService.upsertListing(rev3, 'synced', {
+      preservePending: true,
+      expectedGeneration: syncedGen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev3,
+      revision: 3,
+      sync_status: 'synced',
+    });
+
+    // 4. Mid-flight deletion is not resurrected when expectedGeneration expected a present row.
+    const rev3Gen = await LocalCommerceService.getListingRowGeneration(listingId);
+    await CommerceListingModel.table.delete(listingId);
+    await LocalCommerceService.upsertListing(rev3, 'synced', {
+      preservePending: true,
+      expectedGeneration: rev3Gen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toBeNull();
+
+    // 5. Observing an absent row (expectedGeneration: null) persists while still absent,
+    //    and skips if a row was created mid-flight.
+    await LocalCommerceService.upsertListing(rev1, 'synced', {
+      preservePending: true,
+      expectedGeneration: null,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev1,
+      revision: 1,
+      sync_status: 'synced',
+    });
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', {
+      preservePending: true,
+      expectedGeneration: null,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev1,
+      revision: 1,
+      sync_status: 'synced',
+    });
+  });
+
   it('keeps award rows distinct and preserves them when ordinary checkout clears', async () => {
     const listing = createCommerceListingFixture();
     await LocalCommerceService.upsertListing(listing, 'synced');

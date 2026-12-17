@@ -55,8 +55,14 @@ describe('CommerceController', () => {
     await expect(CommerceController.refreshListing(record.ownerPubky, record.listingId)).resolves.toBe(record);
     expect(refresh).toHaveBeenCalledWith(record.ownerPubky, record.listingId);
 
+    const fenceOptions = { preservePending: true, expectedGeneration: { writeId: 'write-1' } };
+    await expect(CommerceController.refreshListing(record.ownerPubky, record.listingId, fenceOptions)).resolves.toBe(
+      record,
+    );
+    expect(refresh).toHaveBeenLastCalledWith(record.ownerPubky, record.listingId, fenceOptions);
+
     await expect(CommerceController.refreshListing('not-a-pubky', record.listingId)).rejects.toThrow();
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it('binds a valid creator to the Paykit setup URL and rejects invalid creators', () => {
