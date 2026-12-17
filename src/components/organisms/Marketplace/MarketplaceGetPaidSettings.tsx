@@ -251,9 +251,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const [paykitSetupStatus, setPaykitSetupStatus] = useState<PaykitSetupStatus>('idle');
   const [paykitSetupMode, setPaykitSetupMode] = useState<PaykitSetupMode>('setup');
   /**
-   * Paykit's own answer on whether it holds a creator. It outranks the service's reconnect history, which only records
-   * that Paykit held the seller once; a later read that reports the wallet connected outranks it in turn (the hook
-   * drops it then).
+   * The latest confirmed answer on whether Paykit holds a creator: its own lookup, or a read that reported the wallet
+   * connected (the hook keeps both, newest wins). It outranks the service's reconnect history, which only records that
+   * Paykit held the seller once, and it survives a later read that cannot say whether Bitcoin is set up.
    */
   const paykitCreatorHeld = payments.paykitCreatorHeld;
   const [paykitSetupProblemState, setPaykitSetupProblem] = useState<{
@@ -304,29 +304,32 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   /**
    * A reconnect (Bitcoin or USDT) of a creator Paykit held by the latest news (it said so, or a read since reported
    * the wallet connected) timed out with no callback: Paykit may have lost the creator since and refused the page
-   * (400). Asks again and returns `true` when it did; only a definite no leaves the reconnect for a fresh setup, and a
-   * check that cannot answer keeps the reconnect.
+   * (400). Asks again and returns `true` when it did. A definite yes is remembered; a definite no leaves the reconnect
+   * for a fresh setup and drops the connected wallet too, so both cards and the Bitcoin toggle agree until the next
+   * confirmed connection; a check that cannot answer keeps what was known and the reconnect.
    */
   function recheckHeldCreatorOnTimeout(state: string): boolean {
-    const lookup = paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
-    const heldByLatestNews = lookup ?? payments.accountClaimed === true;
+    const heldByLatestNews =
+      paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : payments.accountClaimed === true;
     if (getPaykitServerApi() !== 'upstream' || !currentUserPubky || !heldByLatestNews) {
       return false;
     }
     const creator = currentUserPubky;
     void CommerceController.isPaykitCreatorHeld(creator)
       .then(
-        (held) => held,
-        () => true,
+        (held): boolean | null => held,
+        () => null,
       )
       .then((held) => {
         if (paykitSetupGenerationRef.current !== state) return;
-        if (held) {
-          showSetupFailure('timeout');
+        if (held === false) {
+          setPaykitCreatorHeld({ creator, held: false, source: 'lookup' });
+          commitAccountClaimed(false);
+          setPaykitSetupStatus('creator-gone');
           return;
         }
-        setPaykitCreatorHeld({ creator, held: false });
-        setPaykitSetupStatus('creator-gone');
+        if (held) setPaykitCreatorHeld({ creator, held: true, source: 'lookup' });
+        showSetupFailure('timeout');
       });
     return true;
   }
@@ -369,7 +372,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
             paykitSetupFlowElapsedRef.current,
           ).then((failure) => {
             if (paykitSetupGenerationRef.current !== state) return;
-            if (failure === 'held') setPaykitCreatorHeld({ creator, held: true });
+            if (failure === 'held') setPaykitCreatorHeld({ creator, held: true, source: 'lookup' });
             showSetupFailure('error', failure);
           });
           return;
@@ -393,7 +396,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
     void refreshOwnConfig().then((next) => {
       if (paykitSetupGenerationRef.current !== state) return;
       if (next && deriveUsdtSellerReadiness(next) === 'ready') {
-        setPaykitCreatorHeld(null);
+        if (currentUserPubky) setPaykitCreatorHeld({ creator: currentUserPubky, held: true, source: 'connected' });
         closePaykitSetup();
         toast({ title: ui('usdtIsReady') });
         return;
@@ -413,6 +416,10 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
       return;
     }
     if (outcome !== 'finished' && payments.accountClaimed === true) {
+      // A reconnect that only timed out may be one Paykit refused (400) after losing the creator: ask before Retry.
+      if (outcome === 'timeout' && paykitSetupMode === 'bitcoin-reconnect' && recheckHeldCreatorOnTimeout(state)) {
+        return;
+      }
       showSetupFailure(outcome);
       return;
     }
@@ -524,14 +531,14 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
 
   const paypalStatus = derivePaypalStatus(payments.config);
   const upstreamPaykit = getPaykitServerApi() === 'upstream';
-  // What Paykit itself said about this seller since the page loaded and since the last read that reported the wallet
-  // connected: `true` held, `false` gone, `undefined` not asked, or outranked by that read.
+  // The latest confirmed news on this seller since the page loaded: `true` held (Paykit said so, or a read reported the
+  // wallet connected), `false` gone (Paykit's recheck), `undefined` nothing confirmed yet.
   const paykitHeldPerPaykit =
     currentUserPubky !== null && paykitCreatorHeld?.creator === currentUserPubky ? paykitCreatorHeld.held : undefined;
   // The USDT action is the service's history, like Bitcoin's, and the latest creator answer outranks it either way:
   // Paykit saying it no longer holds the creator turns `reconnect` into a fresh setup (`/setup/reconnect?asset=USDT`
   // answers 400 for it; the fresh setup adds the USDT address too), and Paykit saying it holds the creator turns
-  // `setup` into the USDT reconnect (`/setup` answers 422 for it). A later read reporting the wallet connected drops
+  // `setup` into the USDT reconnect (`/setup` answers 422 for it). A later read reporting the wallet connected replaces
   // the answer, so a stale `false` cannot send a held seller back to `/setup`.
   const serviceUsdtReadiness = deriveUsdtSellerReadiness(serverConfig ?? {});
   const usdtReadiness =

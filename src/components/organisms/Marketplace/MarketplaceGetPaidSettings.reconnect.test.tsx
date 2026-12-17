@@ -899,6 +899,150 @@ describe('MarketplaceGetPaidSettings Bitkit reconnect (upstream Paykit)', () => 
           vi.useRealTimers();
         }
       });
+
+      it('remembers a connected save as Paykit holding the seller, so a later USDT timeout still rechecks the creator', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          mocked.fetchUsdtPaymentsAvailable.mockResolvedValue(true);
+          mocked.isPaykitCreatorHeld.mockResolvedValue(true);
+          mocked.getMyPaymentConfig.mockResolvedValue(USDT_HISTORY);
+          await renderSettings();
+          await userEvent.click(await screen.findByTestId('get-paid-connect-bitkit'));
+          sendCallback(paykitFrame('Connect Bitkit'), { error: 'setup-failed', reason: 'creator_held' });
+          const refused = screen.getByRole('dialog', { name: 'Connect Bitkit' });
+          await within(refused).findByText(/reconnect it instead/);
+          await userEvent.click(within(refused).getByRole('button', { name: 'Cancel' }));
+
+          mocked.putMyPaymentConfig.mockResolvedValue({ ...USDT_HISTORY, bitcoinSetup: 'ready' as const });
+          await userEvent.click(screen.getAllByRole('button', { name: 'Save changes' })[0]);
+          expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+
+          // A Bitcoin reconnect ends with the service unable to say, so the claim is unknown again.
+          mocked.getMyPaymentConfig.mockResolvedValue({ ...USDT_HISTORY, bitcoinSetup: 'unavailable' as const });
+          await userEvent.click(screen.getByTestId('get-paid-connect-bitkit'));
+          sendCallback(paykitFrame('Reconnect Bitkit'));
+          await waitFor(() => expect(screen.queryByText('Wallet connected.')).not.toBeInTheDocument());
+          await userEvent.click(
+            within(screen.getByRole('dialog', { name: 'Reconnect Bitkit' })).getByRole('button', { name: 'Cancel' }),
+          );
+
+          // Paykit then loses the seller: the USDT reconnect only times out.
+          mocked.isPaykitCreatorHeld.mockClear().mockResolvedValue(false);
+          const panel = await screen.findByTestId('usdt-readiness-reconnect');
+          await userEvent.click(within(panel).getByRole('button', { name: /Add USDT in Bitkit/ }));
+          act(() => {
+            vi.advanceTimersByTime(6 * 60 * 1_000);
+          });
+
+          const dialog = screen.getByRole('dialog', { name: 'Add USDT in Bitkit' });
+          expect(await within(dialog).findByText(CREATOR_GONE_COPY)).toBeInTheDocument();
+          expect(mocked.isPaykitCreatorHeld).toHaveBeenCalledWith(PUBKY);
+          expect(within(dialog).queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it.each([
+        ['Paykit still holds the creator', (): void => void mocked.isPaykitCreatorHeld.mockResolvedValue(true)],
+        [
+          'the check is rate limited (429)',
+          (): void => void mocked.isPaykitCreatorHeld.mockRejectedValue(new Error('429')),
+        ],
+      ])(
+        'keeps the USDT reconnect when a connected seller reads as not set up after the timeout and %s',
+        async (_name, heldNow) => {
+          vi.useFakeTimers({ shouldAdvanceTime: true });
+          try {
+            mocked.fetchUsdtPaymentsAvailable.mockResolvedValue(true);
+            mocked.getMyPaymentConfig.mockResolvedValue({ ...USDT_HISTORY, bitcoinSetup: 'ready' as const });
+            await renderSettings();
+            expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+            const panel = await screen.findByTestId('usdt-readiness-reconnect');
+            await userEvent.click(within(panel).getByRole('button', { name: /Add USDT in Bitkit/ }));
+            mocked.getMyPaymentConfig.mockResolvedValue(USDT_HISTORY);
+            heldNow();
+            act(() => {
+              vi.advanceTimersByTime(6 * 60 * 1_000);
+            });
+
+            const dialog = screen.getByRole('dialog', { name: 'Add USDT in Bitkit' });
+            expect(await within(dialog).findByText(/No approval received/)).toBeInTheDocument();
+            expect(mocked.isPaykitCreatorHeld).toHaveBeenCalledWith(PUBKY);
+            expect(within(dialog).queryByRole('button', { name: /Connect Bitkit/ })).not.toBeInTheDocument();
+            await userEvent.click(within(dialog).getByRole('button', { name: /Retry/ }));
+            expect(framePath(paykitFrame('Add USDT in Bitkit'))).toBe('https://paykit.example/setup/reconnect');
+            expect(mocked.getPaykitSetupUrl).not.toHaveBeenCalled();
+          } finally {
+            vi.useRealTimers();
+          }
+        },
+      );
+
+      it('drops the stale connected wallet on Bitcoin too once Paykit says it lost the creator', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          mocked.fetchUsdtPaymentsAvailable.mockResolvedValue(true);
+          mocked.getMyPaymentConfig.mockResolvedValue({ ...USDT_HISTORY, bitcoinSetup: 'ready' as const });
+          await renderSettings();
+          expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+          const panel = await screen.findByTestId('usdt-readiness-reconnect');
+          await userEvent.click(within(panel).getByRole('button', { name: /Add USDT in Bitkit/ }));
+          mocked.getMyPaymentConfig.mockResolvedValue({ ...USDT_HISTORY, bitcoinSetup: 'unavailable' as const });
+          mocked.isPaykitCreatorHeld.mockResolvedValue(false);
+          act(() => {
+            vi.advanceTimersByTime(6 * 60 * 1_000);
+          });
+          const dialog = screen.getByRole('dialog', { name: 'Add USDT in Bitkit' });
+          expect(await within(dialog).findByText(CREATOR_GONE_COPY)).toBeInTheDocument();
+          await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+          expect(screen.queryByText('Wallet connected.')).not.toBeInTheDocument();
+          const step = screen.getByTestId('get-paid-connect-bitkit');
+          expect(step).toHaveTextContent('Connect Bitkit');
+          expect(step).not.toHaveTextContent('Reconnect Bitkit');
+          await userEvent.click(step);
+          const setupFrame = paykitFrame('Connect Bitkit');
+          expect(framePath(setupFrame)).toBe('https://paykit.example/setup');
+
+          // That fresh setup expires (a reasonless failure after five minutes): it is an expiry, not a reconnect.
+          mocked.getMyPaymentConfig.mockResolvedValue(USDT_HISTORY);
+          act(() => {
+            vi.advanceTimersByTime(5 * 60 * 1_000 + 1_000);
+          });
+          sendCallback(setupFrame, { error: 'setup-failed' });
+          const expired = screen.getByRole('dialog', { name: 'Connect Bitkit' });
+          expect(await within(expired).findByText(EXPIRED_SETUP_COPY)).toBeInTheDocument();
+          expect(within(expired).queryByRole('button', { name: /Reconnect Bitkit/ })).not.toBeInTheDocument();
+          await userEvent.click(within(expired).getByRole('button', { name: /Connect Bitkit/ }));
+          expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('rechecks the creator when a connected seller’s Bitcoin reconnect times out, and offers a fresh setup when it is gone', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('ready'));
+          await renderSettings();
+          await userEvent.click(await screen.findByRole('button', { name: /Reconnect Bitkit/ }));
+          mocked.isPaykitCreatorHeld.mockResolvedValue(false);
+          act(() => {
+            vi.advanceTimersByTime(6 * 60 * 1_000);
+          });
+
+          const dialog = screen.getByRole('dialog', { name: 'Reconnect Bitkit' });
+          expect(await within(dialog).findByText(CREATOR_GONE_COPY)).toBeInTheDocument();
+          expect(mocked.isPaykitCreatorHeld).toHaveBeenCalledWith(PUBKY);
+          expect(within(dialog).queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+          await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+          await userEvent.click(screen.getByTestId('get-paid-connect-bitkit'));
+          expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     it('sends the USDT card to the reconnect too once Paykit says it holds a seller with no setup history', async () => {
