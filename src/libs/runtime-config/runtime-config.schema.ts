@@ -436,14 +436,22 @@ export const MIN_PRODUCTION_AUCTION_DURATION_MINUTES = 24 * 60;
  * Short auctions exist so staging can reach the auction close and the winner's
  * payment window within a test run. A multi-seller production deploy refuses
  * them so a staging value copied into production config fails the parse instead
- * of going live; single-seller stores (`PUBKY_RUNTIME_STORE_SELLER`) may still
- * configure shorter flash auctions explicitly.
+ * of going live; single-seller stores (`PUBKY_RUNTIME_STORE_SELLER` or
+ * `PUBKY_RUNTIME_STORE_MODE=single_seller`) may still configure shorter flash
+ * auctions explicitly.
  */
 function validateAuctionDurationsEnvInput(
-  input: { deployEnv?: DeployEnv; auctionDurationsMinutes?: number[]; storeSeller?: string },
+  input: { deployEnv?: DeployEnv; auctionDurationsMinutes?: number[]; storeSeller?: string; storeMode?: StoreMode },
   ctx: z.RefinementCtx,
 ): void {
-  if (input.deployEnv !== 'production' || !input.auctionDurationsMinutes || input.storeSeller) return;
+  if (
+    input.deployEnv !== 'production' ||
+    !input.auctionDurationsMinutes ||
+    input.storeSeller ||
+    input.storeMode === 'single_seller'
+  ) {
+    return;
+  }
   if (input.auctionDurationsMinutes.every((minutes) => minutes >= MIN_PRODUCTION_AUCTION_DURATION_MINUTES)) return;
   ctx.addIssue({
     code: 'custom',

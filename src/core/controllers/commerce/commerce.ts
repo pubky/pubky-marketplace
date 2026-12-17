@@ -118,7 +118,11 @@ function isTransientGrantSessionFailure(error: unknown): boolean {
     if (typeof statusCode === 'number') {
       return statusCode >= 500 || statusCode === 408 || statusCode === 429;
     }
-    return error.category === ErrorCategory.Network || error.category === ErrorCategory.Server;
+    return (
+      error.category === ErrorCategory.Network ||
+      error.category === ErrorCategory.Server ||
+      error.category === ErrorCategory.Timeout
+    );
   }
   return (
     error instanceof TypeError ||

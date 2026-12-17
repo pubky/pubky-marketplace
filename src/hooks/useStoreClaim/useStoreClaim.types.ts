@@ -9,7 +9,7 @@ export const STORE_CLAIM_FORM_FIELDS = {
   CODE: 'code',
 } as const;
 
-export const STORE_CLAIM_CODE_ERROR_MESSAGES: Record<StoreClaimCodeValidationError, string> = {
+const STORE_CLAIM_CODE_ERROR_MESSAGES: Record<StoreClaimCodeValidationError, string> = {
   length:
     'Setup code must be 32 letters or digits (A-Z, 0-9) or 64 hexadecimal characters (0-9, A-F) after removing spaces and hyphens.',
   'alphabet-32':

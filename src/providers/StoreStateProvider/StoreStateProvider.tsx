@@ -17,9 +17,3 @@ export function StoreStateProvider({ state, children }: { state: StoreState; chi
 export function useStoreState(): StoreState {
   return useContext(StoreStateContext) ?? getStoreState();
 }
-
-/** Claimed store seller pubky inside React components, or `null` outside a claimed store. */
-export function useStoreSeller(): string | null {
-  const state = useStoreState();
-  return state.kind === 'claimed' ? state.seller : null;
-}

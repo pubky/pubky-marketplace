@@ -265,6 +265,24 @@ describe('runtimeEnvInputSchema', () => {
         auctionDurationsMinutes: '[15, 60, 1440]',
       }).auctionDurationsMinutes,
     ).toEqual([15, 60, 1440]);
+    expect(
+      runtimeEnvInputSchema.parse({
+        ...VALID_ENV_INPUT,
+        storeMode: 'single_seller',
+        marketplaceGrantSessionEnabled: 'true',
+        marketplaceUrl: 'https://marketplace.pubky.app',
+        auctionDurationsMinutes: '[15, 60, 1440]',
+      }).auctionDurationsMinutes,
+    ).toEqual([15, 60, 1440]);
+    expect(
+      runtimeEnvInputSchemaWithDefaults.parse({
+        deployEnv: 'production',
+        storeMode: 'single_seller',
+        marketplaceGrantSessionEnabled: 'true',
+        marketplaceUrl: 'https://marketplace.pubky.app',
+        auctionDurationsMinutes: '[15, 60, 1440]',
+      }).auctionDurationsMinutes,
+    ).toEqual([15, 60, 1440]);
   });
 
   it('rejects malformed auction lengths', () => {

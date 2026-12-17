@@ -33,9 +33,6 @@ const STORE_UNAVAILABLE_COPY: Record<Language, StoreUnavailableCopy> = {
   },
 };
 
-export const STORE_UNAVAILABLE_TITLE = STORE_UNAVAILABLE_COPY['en-US'].title;
-export const STORE_UNAVAILABLE_MESSAGE = STORE_UNAVAILABLE_COPY['en-US'].message;
-
 const STORE_UNAVAILABLE_STYLES = [
   ':root{color-scheme:dark;background:#05050a;color:#ffffff}',
   '*{box-sizing:border-box}',
@@ -60,5 +57,3 @@ export function renderStoreUnavailableHtml(locale: Language = 'en-US'): string {
   const message = escapeHtml(copy.message);
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${title}</title><style>${STORE_UNAVAILABLE_STYLES}</style></head><body><main><h1>${title}</h1><p>${message}</p></main></body></html>`;
 }
-
-export const STORE_UNAVAILABLE_HTML = renderStoreUnavailableHtml('en-US');

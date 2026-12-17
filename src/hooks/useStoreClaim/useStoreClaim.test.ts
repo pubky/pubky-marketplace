@@ -10,8 +10,9 @@ import { clearPersistedAuthIdentity } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import { mockGrantSession, mockPubky } from '@/test-utils/pubky';
+import english from '../../../messages/en-US.json';
 import { useStoreClaim } from './useStoreClaim';
-import { STORE_CLAIM_CODE_ERROR_MESSAGES, STORE_CLAIM_FORM_FIELDS, storeClaimFormSchema } from './useStoreClaim.types';
+import { STORE_CLAIM_FORM_FIELDS, storeClaimFormSchema } from './useStoreClaim.types';
 
 const PUBKY_A = 'o'.repeat(52);
 const PUBKY_B = 'y'.repeat(52);
@@ -1851,15 +1852,15 @@ describe('storeClaimFormSchema', () => {
   });
 
   it.each<[string, string, string]>([
-    ['wrong length', 'too-short', STORE_CLAIM_CODE_ERROR_MESSAGES.length],
-    ['32-char invalid character', `${CODE_A.slice(0, 31)}!`, STORE_CLAIM_CODE_ERROR_MESSAGES['alphabet-32']],
-    ['64-char non-hex character', `${CODE_B.slice(0, 63)}U`, STORE_CLAIM_CODE_ERROR_MESSAGES['alphabet-64']],
-    ['32-char low distinct count', 'A'.repeat(32), STORE_CLAIM_CODE_ERROR_MESSAGES.distinct],
-    ['64-char low distinct count', '012345678'.repeat(7) + '0', STORE_CLAIM_CODE_ERROR_MESSAGES.distinct],
+    ['wrong length', 'too-short', english.Validation.storeCodeLength],
+    ['32-char invalid character', `${CODE_A.slice(0, 31)}!`, english.Validation.storeCodeAlphabet32],
+    ['64-char non-hex character', `${CODE_B.slice(0, 63)}U`, english.Validation.storeCodeAlphabet64],
+    ['32-char low distinct count', 'A'.repeat(32), english.Validation.storeCodeDistinct],
+    ['64-char low distinct count', '012345678'.repeat(7) + '0', english.Validation.storeCodeDistinct],
     [
       '32-char code dropping below 10 distinct chars after O/I/L normalization',
       `${'012345678O'.repeat(3)}01`,
-      STORE_CLAIM_CODE_ERROR_MESSAGES.distinct,
+      english.Validation.storeCodeDistinct,
     ],
   ])('reports the specific requirement failed for %s', (_label, code, expectedMessage) => {
     const result = storeClaimFormSchema.safeParse({ [STORE_CLAIM_FORM_FIELDS.CODE]: code });
