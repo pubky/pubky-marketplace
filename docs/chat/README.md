@@ -352,12 +352,13 @@ has never seen). A ping is never the message.
 
 - **Session.** `POST <inbox>/v1/auth/session` with `{ grant, pop }`, where the proof is the session grant's
   custom proof-of-possession over `{ "type": "pubky-inbox-session-v1", "audience": <inbox audience> }`
-  (`session.grant.createCustomPop`, SDK 0.16). The response `{ access_token, expires_at }` is kept in memory
+  (`session.grant.createCustomPop`, SDK 0.20). The response `{ access_token, expires_at }` is kept in memory
   and mirrored to a `shop-` namespaced `localStorage` key (`chat-inbox-session:v1`) so one account holds one
   session across tabs. It is dropped 60 s before expiry and on a 401; sign-out sends
   `DELETE /v1/auth/session` best effort and forgets it; signing in as another account forgets the previous
-  account's bearer. A session without a grant cannot sign the proof: `createInboxCredentials` returns `null`
-  and the inbox is `disabled` for that sign-in (chat still works through streams and reconciliation).
+  account's bearer. Custom proofs require a direct grant: a session without a grant or an App child grant
+  (`pubky-session-v3`) cannot sign the proof, so `createInboxCredentials` returns `null` and the inbox is
+  `disabled` for that sign-in (chat still works through streams and reconciliation).
   An inbox that does not answer the session request (no certificate for the host yet, connection refused, a 10 s
   timeout, or a proxy's 404/502/503/504) is expected, not a bug: `ensureSession` returns `unavailable` without an
   error event, logs the outage once, and every caller (the leader loop, each outbox flush, each reconcile pass) is

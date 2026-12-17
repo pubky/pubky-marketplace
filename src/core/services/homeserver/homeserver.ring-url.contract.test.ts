@@ -48,7 +48,7 @@ afterEach(async () => {
   resetRuntimeConfigForTests();
 });
 
-describe('SDK 0.16 bare-grant and owned-key compatibility contract', () => {
+describe('SDK 0.20 bare-grant and owned-key compatibility contract', () => {
   it('Ring requests a bare grant with Shop permissions and no encryption scope', async () => {
     const flow = await HomeserverService.generateAuthUrl();
     flow.awaitApproval.catch(() => {});

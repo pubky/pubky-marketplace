@@ -15,7 +15,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-describe('@synonymdev/pubky 0.16 call sites', () => {
+describe('@synonymdev/pubky 0.20 call sites', () => {
   const sourcePaths = sourceFiles(SRC);
   const files = sourcePaths
     .filter((path) => /\.(ts|tsx)$/.test(path))
@@ -50,13 +50,13 @@ describe('@synonymdev/pubky 0.16 call sites', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('one @synonymdev/pubky 0.16.2 in lockfile', () => {
+  it('one @synonymdev/pubky 0.20.0 in lockfile', () => {
     const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as {
       packages: Record<string, { version?: string }>;
     };
     const copies = Object.entries(lock.packages).filter(([path]) => path.endsWith('node_modules/@synonymdev/pubky'));
     expect(copies.map(([path, entry]) => [path, entry.version])).toEqual([
-      ['node_modules/@synonymdev/pubky', '0.16.2'],
+      ['node_modules/@synonymdev/pubky', '0.20.0'],
     ]);
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>;
@@ -65,7 +65,7 @@ describe('@synonymdev/pubky 0.16 call sites', () => {
     // The SDK is pinned in exactly one place: the root dependency. The override
     // makes @bitcoinerrorlog/pubky-shop resolve the same copy, so moving the
     // pin is one edit.
-    expect(pkg.dependencies['@synonymdev/pubky']).toBe('0.16.2');
+    expect(pkg.dependencies['@synonymdev/pubky']).toBe('0.20.0');
     expect(pkg.overrides['@bitcoinerrorlog/pubky-shop']['@synonymdev/pubky']).toBe('$@synonymdev/pubky');
   });
 
