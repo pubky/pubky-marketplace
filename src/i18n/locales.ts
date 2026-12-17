@@ -1,6 +1,6 @@
 export const LANGUAGES = {
   'en-US': 'English (US)',
-  'pt-BR': 'Português (Brasil)',
+  // Keep messages/pt-BR.json translated while Brazilian Portuguese is unavailable.
   'pt-PT': 'Português (Portugal)',
   es: 'Español',
   tr: 'Türkçe',
@@ -34,7 +34,7 @@ export function resolveLanguage(
     if (isLanguage(exact)) return exact;
     const [base] = tag.split('-');
     if (base === 'en') return 'en-US';
-    if (base === 'pt') return 'pt-BR';
+    if (base === 'pt') return 'pt-PT';
     if (isLanguage(base)) return base;
   }
   return 'en-US';

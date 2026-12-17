@@ -140,7 +140,8 @@ describe('Marketplace payment settings — visual regression', () => {
       await trigger.click();
       const picker = screen.getByRole(phone ? 'dialog' : 'listbox');
       await expect.element(picker).toBeVisible();
-      expect(picker.element().querySelectorAll('[lang]')).toHaveLength(6);
+      const options = picker.element().querySelectorAll<HTMLElement>('[lang]');
+      expect(Array.from(options, (option) => option.lang)).toEqual(['en-US', 'pt-PT', 'es', 'tr', 'id']);
       if (phone) {
         const bounds = picker.element().getBoundingClientRect();
         expect(Math.abs(bounds.bottom - window.innerHeight)).toBeLessThan(2);

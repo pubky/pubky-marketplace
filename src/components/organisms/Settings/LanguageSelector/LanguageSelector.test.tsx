@@ -34,12 +34,14 @@ describe('Language selector in Settings', () => {
     const options = screen.getAllByRole('option');
     expect(
       options.map((option) => option.querySelector('[lang]')?.previousElementSibling?.textContent).filter(Boolean),
-    ).toEqual(['🇺🇸', '🇧🇷', '🇵🇹', '🇪🇸', '🇹🇷', '🇮🇩']);
-    expect(screen.getByRole('option', { name: 'Português (Brasil)' })).toHaveClass('cursor-pointer');
+    ).toEqual(['🇺🇸', '🇵🇹', '🇪🇸', '🇹🇷', '🇮🇩']);
+    expect(screen.queryByRole('option', { name: 'Português (Brasil)' })).not.toBeInTheDocument();
+    const choice = screen.getByRole('option', { name: 'Español' });
+    expect(choice).toHaveClass('cursor-pointer');
     expect(trigger).toHaveClass('cursor-pointer');
-    fireEvent.click(screen.getByRole('option', { name: 'Português (Brasil)' }));
+    fireEvent.click(choice);
     await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith('/api/language', expect.objectContaining({ body: JSON.stringify('pt-BR') })),
+      expect(fetch).toHaveBeenCalledWith('/api/language', expect.objectContaining({ body: JSON.stringify('es') })),
     );
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
@@ -55,6 +57,7 @@ describe('Language selector in Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Selecionar idioma/ }));
     const sheet = screen.getByRole('dialog', { name: /Selecionar idioma/ });
     expect(within(sheet).getByRole('button', { name: 'Português (Portugal)', pressed: true })).toHaveTextContent('🇵🇹');
+    expect(within(sheet).queryByRole('button', { name: 'Português (Brasil)' })).not.toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Türkçe' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() =>

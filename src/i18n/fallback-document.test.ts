@@ -16,6 +16,13 @@ it('uses the selected RouteError catalog without an intl provider', () => {
   expect(result.current).toEqual({ locale: 'pt-PT', ...portuguese.RouteError });
 });
 
+it('uses European Portuguese for a Brazilian browser with a saved Brazilian preference', () => {
+  document.cookie = LANGUAGE_COOKIE + '=pt-BR; Path=/';
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['pt-BR']);
+  const { result } = renderHook(() => useFallbackDocument());
+  expect(result.current).toEqual({ locale: 'pt-PT', ...portuguese.RouteError });
+});
+
 it('uses the deployment language when the browser has no supported language', () => {
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr']);
   vi.spyOn(runtime, 'getLocale').mockReturnValue('pt_PT');

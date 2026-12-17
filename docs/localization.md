@@ -1,5 +1,11 @@
 # Marketplace translations
 
+## Available languages
+
+Keep all six catalogs translated, including `messages/pt-BR.json`. For now, Settings offers only the five languages in [LANGUAGES](../src/i18n/locales.ts). The server and global error page ignore an old `pt-BR` cookie and follow the browser preference. Portuguese browser tags and Portuguese deployment defaults resolve to `pt-PT`. The language API rejects new `pt-BR` preferences.
+
+Keep this behavior in sync with [Pubky App](https://github.com/pubky/pubky-app/pull/3385) because embedded Shop shares its language cookie. When restoring Brazilian Portuguese, update the language registry and Portuguese fallback, the Settings flag, the server catalog loaders and the global error catalog together.
+
 ## Translating a feature
 
 1. Read the component, the English message and the event or state that displays it. Identify the buyer, seller or service performing the action. Check all callers of shared keys, including the embedded Shop. Include accessibility labels, validation, errors, notifications and empty states.

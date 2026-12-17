@@ -6,10 +6,11 @@ import indonesian from '../../messages/id.json';
 import brazilian from '../../messages/pt-BR.json';
 import portuguese from '../../messages/pt-PT.json';
 import turkish from '../../messages/tr.json';
-import { LANGUAGES } from './locales';
+import type { Language } from './locales';
 
 type Catalog = Record<string, Record<string, string>>;
-const catalogs: Record<keyof typeof LANGUAGES, Catalog> = {
+// Keep the Brazilian Portuguese catalog complete while it is unavailable for selection.
+const catalogs: Record<Language | 'pt-BR', Catalog> = {
   'en-US': english,
   'pt-BR': brazilian,
   'pt-PT': portuguese,
@@ -30,7 +31,7 @@ function argumentsOf(elements: MessageFormatElement[], names = new Set<string>()
   return [...names].sort();
 }
 
-describe('published catalogs', () => {
+describe('translation catalogs', () => {
   it.each(Object.entries(catalogs))('has every English message and preserves its ICU arguments in %s', (_, catalog) => {
     expect(Object.keys(catalog).sort()).toEqual(Object.keys(english).sort());
     for (const [section, messages] of Object.entries(english)) {

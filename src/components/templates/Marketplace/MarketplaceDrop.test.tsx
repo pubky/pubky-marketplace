@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_ROUTES, getMarketplaceShopRoute } from '@/app/routes';
-import { LANGUAGES } from '@/i18n/locales';
+import { catalogLocales } from '@/test-utils/catalog-locales';
 import english from '../../../../messages/en-US.json';
 import { MarketplaceDrop } from './MarketplaceDrop';
 
@@ -81,7 +81,7 @@ vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
 }));
 
 describe('MarketplaceDrop', () => {
-  it.each(Object.keys(LANGUAGES))('shows the archive outcome and open-ended window in %s', async (locale) => {
+  it.each(catalogLocales)('shows the archive outcome and open-ended window in %s', async (locale) => {
     const { default: messages } = await import(`../../../../messages/${locale}.json`);
     archive.endsAt = null;
     try {
