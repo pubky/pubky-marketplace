@@ -231,8 +231,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // fetch, the page flashes "Listing unavailable" before the record lands.
   const [isFetchSettled, setIsFetchSettled] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [explicitVariantId, setExplicitVariantId] = useState<string | null>(null);
-  const [removedChoicePrompt, setRemovedChoicePrompt] = useState(false);
+  const [explicitChoice, setExplicitChoice] = useState<{ scope: string; variantId: string } | null>(null);
+  const [removedChoiceScope, setRemovedChoiceScope] = useState<string | null>(null);
   const [listingRefreshState, setListingRefreshState] =
     useState<ListingRevisionRefreshState>(IDLE_LISTING_REFRESH_STATE);
   const [showSessionRequired, setShowSessionRequired] = useState(false);
@@ -340,6 +340,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   );
   const declaration = shop ? sellerDeclaration(shop.record) : 'unknown';
 
+  const listingScope = `${sellerPubky}:${listingId}`;
+  const explicitVariantId = explicitChoice?.scope === listingScope ? explicitChoice.variantId : null;
+  const removedChoicePrompt = removedChoiceScope === listingScope;
   const missingAvailabilityVariants = missingAvailabilityVariantIds(listing?.record.variants ?? [], availability);
   const projectionTargetRevision =
     adapterMode !== 'sandbox' && isDurableCommerceMode(adapterMode) && negotiation.projection
@@ -361,8 +364,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     autoAttemptedRefreshKeyRef.current = null;
     setListingRefreshState((prev) => (prev.status === 'idle' ? prev : IDLE_LISTING_REFRESH_STATE));
     setSelectedVariantId('');
-    setExplicitVariantId(null);
-    setRemovedChoicePrompt(false);
+    setExplicitChoice((prev) => (prev === null ? prev : null));
+    setRemovedChoiceScope((prev) => (prev === null ? prev : null));
     return () => {
       refreshGenerationRef.current += 1;
       inFlightRefreshKeyRef.current = null;
@@ -372,18 +375,12 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   useEffect(() => {
     const variants = listing?.record.variants;
     if (!variants) return;
-    if (variants.length <= 1) {
-      if (removedChoicePrompt) setRemovedChoicePrompt(false);
-      const sole = variants[0];
-      if (sole && sole.id !== selectedVariantId) setSelectedVariantId(sole.id);
-      return;
-    }
     if (explicitVariantId !== null) {
       const chosen = variants.find(({ id }) => id === explicitVariantId);
       if (!chosen || !chosen.enabled || isVariantMissingFromAvailability(chosen.id, availability)) {
         setSelectedVariantId('');
-        setExplicitVariantId(null);
-        setRemovedChoicePrompt(true);
+        setExplicitChoice(null);
+        setRemovedChoiceScope(listingScope);
       } else if (selectedVariantId !== explicitVariantId) {
         setSelectedVariantId(explicitVariantId);
       }
@@ -405,11 +402,16 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       firstAvailableVariantId(present, soldOutVariants, madeToOrderVariants) ??
       selected?.id ??
       present[0]?.id;
-    if (next && next !== selectedVariantId) setSelectedVariantId(next);
+    if (next && next !== selectedVariantId) {
+      setSelectedVariantId(next);
+    } else if (!next && selectedVariantId !== '') {
+      setSelectedVariantId('');
+    }
   }, [
     availability,
     explicitVariantId,
     listing,
+    listingScope,
     madeToOrderVariants,
     missingAvailabilityVariants,
     removedChoicePrompt,
@@ -662,12 +664,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     : record.variants;
   const explicitChoiceRemoved =
     explicitVariantId !== null &&
-    record.variants.length > 1 &&
     (() => {
       const chosen = record.variants.find(({ id }) => id === explicitVariantId);
       return !chosen || !chosen.enabled || isVariantMissingFromAvailability(chosen.id, availability);
     })();
-  const needsVariantReselection = record.variants.length > 1 && (removedChoicePrompt || explicitChoiceRemoved);
+  const needsVariantReselection = removedChoicePrompt || explicitChoiceRemoved;
   const defaultVariantId =
     presentVariants.find(
       (variant) => variant.enabled && !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
@@ -826,8 +827,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   };
   const handleSelectVariant = (variantId: string) => {
     setSelectedVariantId(variantId);
-    setExplicitVariantId(variantId);
-    setRemovedChoicePrompt(false);
+    setExplicitChoice({ scope: listingScope, variantId });
+    setRemovedChoiceScope(null);
   };
   const triggerCanonicalListingRefresh = (targetRevision: number) => {
     startCanonicalListingRefresh({
@@ -895,9 +896,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       }
       const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
       if (!activeBuyerPubky) return;
-      if (record.variants.length > 1) {
-        setExplicitVariantId(selectedVariant.id);
-      }
+      setExplicitChoice({ scope: listingScope, variantId: selectedVariant.id });
       const hasExistingSession = Boolean(MarketplaceSessionService.getActiveSession());
       pendingPurchaseRef.current = {
         buyerPubky: activeBuyerPubky,
@@ -1065,7 +1064,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               />
             </div>
 
-            {record.variants.length > 1 && (
+            {(record.variants.length > 1 || needsVariantReselection) && (
               <MarketplaceVariantPicker
                 record={record}
                 selectedVariantId={selectedVariant?.id}
@@ -1076,7 +1075,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 placeholder={needsVariantReselection ? ui('chooseOptionPlaceholder') : undefined}
               />
             )}
-            {record.variants.length > 1 && needsVariantReselection && (
+            {needsVariantReselection && (
               <Typography
                 as="p"
                 role="alert"

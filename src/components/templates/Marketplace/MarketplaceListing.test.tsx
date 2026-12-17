@@ -2831,6 +2831,209 @@ describe('MarketplaceListing', () => {
       expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
     });
 
+    it('never silently substitutes the surviving size when a refresh reduces a multi-variant listing to one option', async () => {
+      const user = userEvent.setup();
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          revision: 1,
+          variants: [
+            { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          ],
+        }),
+      );
+      const listing = view.listing;
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_01', soldOut: false },
+          { variantId: 'variant_02', soldOut: false },
+        ],
+      });
+
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const { rerender } = render(element());
+
+      // Buyer explicitly picks M, then explicitly picks S.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'S · 2 left' }));
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('S · 2 left');
+
+      // Refresh updates the canonical record to revision 2 with ONLY surviving variant M (single-variant record).
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          revision: 2,
+          variants: [{ id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true }],
+        }),
+      );
+      view.projection = createListingProjectionFixture({
+        listingRevision: 2,
+        state: 'available',
+        availableQuantity: 2,
+        variants: undefined,
+      });
+      rerender(element());
+
+      // No silent substitution to M: prompt and picker stay visible with placeholder, Buy stays disabled, 0 cart.add.
+      await waitFor(() =>
+        expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument(),
+      );
+      expect(
+        screen.getByText('The option you selected is no longer available. Choose another option before buying.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      // Explicitly selecting M clears the prompt and enables Buy for M.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const listbox = await screen.findByRole('listbox');
+      expect(within(listbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+      await user.click(within(listbox).getByRole('option', { name: 'M · 2 left' }));
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('marketplace-listing-variant-reselect-notice')).not.toBeInTheDocument(),
+      );
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+
+      await user.click(buy);
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_02', 1);
+    });
+
+    it('resets removed-choice state cleanly when switching to a different single-variant listing', async () => {
+      const user = userEvent.setup();
+      const listingA = toCommerceListingModel(
+        createCommerceListingFixture({
+          listingId: 'listing_a',
+          revision: 1,
+          variants: [
+            { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          ],
+        }),
+      );
+      const listingB = toCommerceListingModel(
+        createCommerceListingFixture({
+          listingId: 'listing_b',
+          revision: 1,
+          variants: [{ id: 'sole_variant', options: {}, quantity: 3, mediaIds: [], enabled: true }],
+        }),
+      );
+
+      view.listing = listingA;
+      view.projection = createListingProjectionFixture({
+        listingId: 'listing_a',
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_01', soldOut: false },
+          { variantId: 'variant_02', soldOut: false },
+        ],
+      });
+
+      const { rerender } = render(
+        <MarketplaceListing sellerPubky={listingA.seller_id} listingId={listingA.listing_id} />,
+      );
+
+      // Explicitly select S, then drop S on listing A so the choose-again prompt is active.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'S · 2 left' }));
+
+      view.projection = createListingProjectionFixture({
+        listingId: 'listing_a',
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 2,
+        variants: [{ variantId: 'variant_02', soldOut: false }],
+      });
+      rerender(<MarketplaceListing sellerPubky={listingA.seller_id} listingId={listingA.listing_id} />);
+
+      await waitFor(() =>
+        expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument(),
+      );
+
+      // Navigate to a different single-variant listing: prompt and picker must clear, Buy must enable normally.
+      view.listing = listingB;
+      view.projection = createListingProjectionFixture({
+        listingId: 'listing_b',
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 3,
+        variants: undefined,
+      });
+      rerender(<MarketplaceListing sellerPubky={listingB.seller_id} listingId={listingB.listing_id} />);
+
+      expect(screen.queryByTestId('marketplace-listing-variant-reselect-notice')).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Choose listing variant' })).not.toBeInTheDocument();
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+
+      await user.click(buy);
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listingB.seller_id}:${listingB.listing_id}`, 'sole_variant', 1);
+    });
+
+    it('keeps Buy disabled and selects nothing when zero matching options remain in explicit availability', async () => {
+      const user = userEvent.setup();
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          revision: 1,
+          variants: [
+            { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          ],
+        }),
+      );
+      const listing = view.listing;
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 2,
+        variants: [
+          { variantId: 'variant_01', soldOut: false },
+          { variantId: 'variant_02', soldOut: false },
+        ],
+      });
+
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const { rerender } = render(element());
+
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+
+      // Availability now reports only a replacement variant not present in cached variants -> 0 visible options.
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 2,
+        variants: [{ variantId: 'variant_99', soldOut: false }],
+      });
+      rerender(element());
+
+      await waitFor(() =>
+        expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument(),
+      );
+      const picker = screen.getByRole('combobox', { name: 'Choose listing variant' });
+      expect(picker).toBeDisabled();
+      expect(picker).toHaveTextContent('Choose an option');
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeDisabled();
+      expect(buy).toHaveAttribute('data-buy-ready', 'false');
+      expect(cartAdd).not.toHaveBeenCalled();
+    });
+
     it('preserves implicit single-variant Buy when availability omits per-variant rows', async () => {
       const user = userEvent.setup();
       view.listing = toCommerceListingModel(
