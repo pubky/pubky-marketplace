@@ -139,3 +139,47 @@ export function listingShippingFormFromRecord(
   }
   return null;
 }
+
+function thresholdRateKey(zoneId: string, rateId: string, pricing: string): string {
+  return JSON.stringify([zoneId, rateId, pricing]);
+}
+
+function extractPublishedThresholdKeys(publishedZones: unknown): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (!Array.isArray(publishedZones)) return keys;
+  for (const zone of publishedZones) {
+    if (zone === null || typeof zone !== 'object' || Array.isArray(zone)) continue;
+    const zoneId = (zone as Record<string, unknown>).zoneId;
+    const rates = (zone as Record<string, unknown>).rates;
+    if (typeof zoneId !== 'string' || !Array.isArray(rates)) continue;
+    for (const rate of rates) {
+      if (rate === null || typeof rate !== 'object' || Array.isArray(rate)) continue;
+      const rateId = (rate as Record<string, unknown>).rateId;
+      const pricing = (rate as Record<string, unknown>).pricing;
+      if (typeof rateId === 'string' && (pricing === 'flat_free_over' || pricing === 'per_item_free_over')) {
+        keys.add(thresholdRateKey(zoneId, rateId, pricing));
+      }
+    }
+  }
+  return keys;
+}
+
+/**
+ * True when `candidateZones` introduces or changes any threshold shipping rate
+ * (`flat_free_over` / `per_item_free_over`) relative to the published record's
+ * zones, matched strictly by `(zoneId, rateId, pricing)`.
+ */
+export function hasNewThresholdShippingRates(
+  candidateZones: readonly ShippingZone[] | undefined,
+  publishedZones: unknown,
+): boolean {
+  if (!candidateZones || candidateZones.length === 0) return false;
+  const grandfathered = extractPublishedThresholdKeys(publishedZones);
+  return candidateZones.some((zone) =>
+    zone.rates.some(
+      (rate) =>
+        (rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over') &&
+        !grandfathered.has(thresholdRateKey(zone.zoneId, rate.rateId, rate.pricing)),
+    ),
+  );
+}

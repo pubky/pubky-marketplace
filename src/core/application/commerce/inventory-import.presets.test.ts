@@ -92,6 +92,42 @@ describe('shop-system CSV presets through plan, dry-run and publish', () => {
       },
       listingExists: async () => false,
       syncMany: async (listings) => syncAll(listings),
+      loadShippingThresholdsAvailable: async () => false,
+      loadShippingProfile: async (_owner, profileId) => ({
+        sha256: 'a'.repeat(64),
+        record: {
+          schemaVersion: 1,
+          recordType: 'shipping_profile',
+          ownerPubky: PUBKY,
+          revision: 1,
+          createdAt: '2026-11-05T10:00:00.000Z',
+          updatedAt: '2026-11-05T10:00:00.000Z',
+          profileId,
+          name: 'Worldwide',
+          currency: 'USD',
+          exponent: 2,
+          origins: ['US'],
+          excludedCountries: [],
+          zones: [
+            {
+              zoneId: 'row',
+              name: 'Worldwide',
+              countries: [],
+              restOfWorld: true,
+              rates: [
+                {
+                  pricing: 'flat',
+                  rateId: 'std',
+                  label: 'Standard',
+                  amountMinor: 899,
+                  estimatedMinDays: 4,
+                  estimatedMaxDays: 9,
+                },
+              ],
+            },
+          ],
+        },
+      }),
     });
   }
 

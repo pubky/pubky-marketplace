@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
@@ -269,5 +269,214 @@ describe('MarketplaceShippingProfilesCard', () => {
         ],
       }),
     );
+  });
+
+  it('prevents duplicate profile creation on repeated Save clicks during a deferred capability check and keeps inputs/actions disabled', async () => {
+    const user = userEvent.setup();
+    let resolveCapability!: (value: boolean) => void;
+    hook.fetchShippingThresholdsAvailable.mockResolvedValueOnce(true).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveCapability = resolve;
+        }),
+    );
+    render(<MarketplaceShippingProfilesCard />);
+
+    await waitFor(() => expect(hook.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: 'Add profile' }));
+    await user.type(screen.getByLabelText('Profile name'), 'Deferred New');
+    await user.type(screen.getByLabelText('Zone name'), 'US');
+    await user.type(screen.getByLabelText('Countries'), 'US');
+    await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
+    await user.click(screen.getByRole('option', { name: 'Flat rate, free over threshold' }));
+    await user.type(screen.getByLabelText('Price (USD)'), '5.00');
+    await user.type(screen.getByLabelText('Free over (USD)'), '50.00');
+
+    const saveButton = screen.getByRole('button', { name: 'Save profile' });
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+
+    // Rapid synchronous double-click before React commits disabled state must still submit only once.
+    fireEvent.click(saveButton);
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(saveButton).toBeDisabled());
+    expect(cancelButton).toBeDisabled();
+    expect(screen.getByLabelText('Profile name')).toBeDisabled();
+    expect(screen.getByLabelText('Free over (USD)')).toBeDisabled();
+    expect(hook.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(2);
+    expect(hook.save).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveCapability(true);
+    });
+
+    await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
+    expect(hook.save).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({
+        name: 'Deferred New',
+        zones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat_free_over', freeOverMinor: 5000 })],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('prevents overlapping saves on an edited threshold profile and invalidates pending submission on Cancel or unmount during a deferred capability check', async () => {
+    const user = userEvent.setup();
+    const thresholdProfile = asOpaque<ShippingProfileSnapshot>({
+      ...structuredClone(profile),
+      record: {
+        ...structuredClone(profile.record),
+        zones: [
+          {
+            zoneId: 'us',
+            name: 'United States',
+            countries: ['US'],
+            rates: [
+              {
+                pricing: 'flat_free_over',
+                rateId: 'std_free',
+                label: 'Standard',
+                estimatedMinDays: 4,
+                estimatedMaxDays: 8,
+                amountMinor: 500,
+                freeOverMinor: 5000,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    hook.profiles = [thresholdProfile];
+
+    let resolveEditCheck!: (value: boolean) => void;
+    let resolveCancelCheck!: (value: boolean) => void;
+    let resolveUnmountCheck!: (value: boolean) => void;
+    hook.fetchShippingThresholdsAvailable
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveEditCheck = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveCancelCheck = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveUnmountCheck = resolve;
+          }),
+      );
+
+    const { unmount } = render(<MarketplaceShippingProfilesCard />);
+    await waitFor(() => expect(hook.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
+
+    // 1. Edit $50 -> $60 and click Save twice + try Cancel during deferred capability check -> Cancel stays disabled and save runs once.
+    await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
+    const freeOverInput = screen.getByLabelText('Free over (USD)');
+    await user.clear(freeOverInput);
+    await user.type(freeOverInput, '60.00');
+
+    const saveButton = screen.getByRole('button', { name: 'Save profile' });
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+    fireEvent.click(saveButton);
+    fireEvent.click(saveButton);
+    fireEvent.click(cancelButton);
+
+    await waitFor(() => expect(saveButton).toBeDisabled());
+    expect(cancelButton).toBeDisabled();
+    expect(screen.getByLabelText('Profile name')).toBeDisabled();
+    expect(hook.save).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveEditCheck(false);
+    });
+    await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
+    expect(hook.save).toHaveBeenCalledWith(
+      'worldwide',
+      expect.objectContaining({
+        zones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat_free_over', freeOverMinor: 6000 })],
+          }),
+        ],
+      }),
+    );
+
+    // 2. Same-tick Save + Cancel before React commits disabled -> editor closes and pending submission is invalidated.
+    hook.save.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
+    const sameTickSave = screen.getByRole('button', { name: 'Save profile' });
+    const sameTickCancel = screen.getByRole('button', { name: 'Cancel' });
+    act(() => {
+      sameTickSave.click();
+      sameTickCancel.click();
+    });
+    expect(screen.queryByLabelText('Profile name')).not.toBeInTheDocument();
+    await act(async () => {
+      resolveCancelCheck(false);
+    });
+    expect(hook.save).not.toHaveBeenCalled();
+
+    // 3. Unmounting while the deferred capability check is in flight invalidates the pending submission so save is never called.
+    await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    unmount();
+
+    await act(async () => {
+      resolveUnmountCheck(false);
+    });
+    expect(hook.save).not.toHaveBeenCalled();
+  });
+
+  it('releases the submit guard in finally when validation fails after a deferred capability check', async () => {
+    const user = userEvent.setup();
+    let resolveCheck!: (value: boolean) => void;
+    hook.fetchShippingThresholdsAvailable
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveCheck = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(true);
+
+    render(<MarketplaceShippingProfilesCard />);
+    await waitFor(() => expect(hook.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('button', { name: 'Add profile' }));
+    await user.type(screen.getByLabelText('Zone name'), 'US');
+    await user.type(screen.getByLabelText('Countries'), 'US');
+    await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
+    await user.click(screen.getByRole('option', { name: 'Flat rate, free over threshold' }));
+    await user.type(screen.getByLabelText('Price (USD)'), '5.00');
+    await user.type(screen.getByLabelText('Free over (USD)'), '50.00');
+
+    // Leave Profile name empty -> fails validation after capability resolves.
+    const saveButton = screen.getByRole('button', { name: 'Save profile' });
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(saveButton).toBeDisabled());
+
+    await act(async () => {
+      resolveCheck(true);
+    });
+
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    expect(await screen.findByText('Give the profile a name of 1-100 characters.')).toBeInTheDocument();
+    expect(hook.save).not.toHaveBeenCalled();
+
+    // Guard was released: filling the name and saving succeeds.
+    await user.type(screen.getByLabelText('Profile name'), 'Fixed Name');
+    await user.click(saveButton);
+    await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
   });
 });

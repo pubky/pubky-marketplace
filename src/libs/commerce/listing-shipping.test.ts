@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildListingShipping,
+  hasNewThresholdShippingRates,
   type ListingShippingForm,
   listingShippingFormFromRecord,
   ZONE_LEGACY_OPTION_ID,
@@ -265,5 +266,83 @@ describe('buildListingShipping when an edit round-trips inline zones', () => {
         shippingZones: [{ carrierHint: 'ups', rates: [{ amountMinor: 600, trackingIncluded: true }] }],
       },
     });
+  });
+});
+
+describe('hasNewThresholdShippingRates', () => {
+  const thresholdZones = [
+    {
+      zoneId: 'us',
+      name: 'United States',
+      countries: ['US'],
+      rates: [
+        {
+          pricing: 'flat_free_over' as const,
+          rateId: 'std_free',
+          label: 'Standard',
+          amountMinor: 500,
+          freeOverMinor: 5_000,
+          estimatedMinDays: 3,
+          estimatedMaxDays: 7,
+        },
+      ],
+    },
+  ];
+
+  it('flags new threshold rates, allows grandfathered edits and downgrades, and blocks pricing-kind switches', () => {
+    expect(hasNewThresholdShippingRates(thresholdZones, undefined)).toBe(true);
+    expect(
+      hasNewThresholdShippingRates(
+        [
+          {
+            ...thresholdZones[0]!,
+            rates: [{ ...thresholdZones[0]!.rates[0]!, freeOverMinor: 7_500 }],
+          },
+        ],
+        thresholdZones,
+      ),
+    ).toBe(false);
+    expect(
+      hasNewThresholdShippingRates(
+        [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'flat' as const,
+                rateId: 'std_free',
+                label: 'Standard',
+                amountMinor: 500,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+        thresholdZones,
+      ),
+    ).toBe(false);
+    expect(
+      hasNewThresholdShippingRates(
+        [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'per_item_free_over' as const,
+                rateId: 'std_free',
+                label: 'Standard',
+                firstMinor: 500,
+                additionalMinor: 200,
+                freeOverMinor: 5_000,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+        thresholdZones,
+      ),
+    ).toBe(true);
   });
 });
