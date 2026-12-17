@@ -103,7 +103,11 @@ async function flushPromises() {
   }
 }
 
-function installAuthSession(pubky: string, grantSessionRecordId: string | null = null) {
+function installAuthSession(
+  pubky: string,
+  grantSessionRecordId: string | null = null,
+  overrides: { hasProfile?: boolean | null; isRestoringSession?: boolean; isLoggingOut?: boolean } = {},
+) {
   if (useAuthStore.getState().currentUserPubky !== pubky) {
     clearPersistedAuthIdentity();
   }
@@ -112,6 +116,9 @@ function installAuthSession(pubky: string, grantSessionRecordId: string | null =
     currentUserPubky: mockPubky(pubky),
     session,
     grantSessionRecordId,
+    hasProfile: overrides.hasProfile === undefined ? true : overrides.hasProfile,
+    isRestoringSession: overrides.isRestoringSession ?? false,
+    isLoggingOut: overrides.isLoggingOut ?? false,
   });
   return session;
 }
@@ -250,7 +257,7 @@ describe('useStoreClaim', () => {
     await waitFor(() => expect(mocks.claim).toHaveBeenCalledTimes(1));
 
     act(() => {
-      useAuthStore.setState({ hasProfile: true });
+      useAuthStore.setState({ showSignInDialog: true });
     });
 
     vi.useFakeTimers();
@@ -1698,6 +1705,138 @@ describe('useStoreClaim', () => {
     expect(message).not.toContain('already been claimed');
     expect(message).not.toContain('fresh database');
     expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+  });
+
+  it('withholds pubky, bearer mint, and claim submission while profile discovery is unresolved or missing', async () => {
+    installAuthSession(PUBKY_A, 'record-1', { hasProfile: null });
+
+    const { result } = renderHook(() => useStoreClaim());
+    await flushPromises();
+
+    expect(result.current.pubky).toBeNull();
+    expect(result.current.restoring).toBe(true);
+    expect(mocks.ensure).not.toHaveBeenCalled();
+
+    let submitted = true;
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBe(false);
+    expect(mocks.claim).not.toHaveBeenCalled();
+
+    // Missing profile (awaiting /complete-profile redirect) must still block claiming.
+    act(() => {
+      useAuthStore.setState({ hasProfile: false });
+    });
+    await flushPromises();
+    expect(result.current.pubky).toBeNull();
+    expect(result.current.restoring).toBe(true);
+    expect(mocks.ensure).not.toHaveBeenCalled();
+
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBe(false);
+    expect(mocks.claim).not.toHaveBeenCalled();
+
+    // Confirming the profile completes authentication, mints the bearer, and allows claiming.
+    act(() => {
+      useAuthStore.setState({ hasProfile: true });
+    });
+    await waitFor(() => expect(mocks.ensure).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.pubky).toBe(PUBKY_A);
+    expect(result.current.restoring).toBe(false);
+
+    mocks.claim.mockResolvedValueOnce({ kind: 'invalid-code' });
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(mocks.claim).toHaveBeenCalledExactlyOnceWith(CODE_A, PUBKY_A);
+  });
+
+  it('rechecks live completed authentication inside submit before calling the claim controller', async () => {
+    installAuthSession(PUBKY_A, 'record-1', { hasProfile: true });
+
+    const { result } = renderHook(() => useStoreClaim());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+
+    // Mutate the store right before invoking the already-rendered submit callback.
+    useAuthStore.setState({ hasProfile: null });
+
+    let submitted = true;
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBe(false);
+    expect(mocks.claim).not.toHaveBeenCalled();
+  });
+
+  it('tracks signingOut across delayed logout on identity switch and stale-session even when global isLoggingOut stays true', async () => {
+    const firstLogout = deferred<void>();
+    mocks.logout.mockImplementationOnce(async () => {
+      useAuthStore.setState({ session: null, isLoggingOut: true });
+      await firstLogout.promise;
+      useAuthStore.getState().reset();
+      // Mirrors AuthController.logout(): useAuthStore.getState().reset() preserves isLoggingOut=true.
+      expect(useAuthStore.getState().isLoggingOut).toBe(true);
+    });
+
+    const { result } = renderHook(() => useStoreClaim());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+
+    let switchPromise!: Promise<void>;
+    act(() => {
+      switchPromise = result.current.useDifferentIdentity();
+    });
+    expect(result.current.signingOut).toBe(true);
+    expect(result.current.pubky).toBeNull();
+
+    // Even if restore clears isRestoringSession while logout is pending, signingOut stays true.
+    act(() => {
+      useAuthStore.setState({ isRestoringSession: true });
+      useAuthStore.setState({ isRestoringSession: false });
+    });
+    expect(result.current.signingOut).toBe(true);
+    expect(result.current.restoring).toBe(false);
+
+    await act(async () => {
+      firstLogout.resolve(undefined);
+      await switchPromise;
+    });
+    expect(result.current.signingOut).toBe(false);
+    expect(result.current.restoring).toBe(false);
+    expect(useAuthStore.getState().isLoggingOut).toBe(true);
+
+    // Repeat for stale-session logout during submit.
+    installAuthSession(PUBKY_A, 'record-2', { hasProfile: true, isLoggingOut: false });
+    saveStoreClaimCode(CODE_A);
+    await waitFor(() => expect(result.current.pubky).toBe(PUBKY_A));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+
+    const staleLogout = deferred<void>();
+    mocks.claim.mockResolvedValueOnce({ kind: 'stale-session', sessionRef: SESSION_REF_A });
+    mocks.logout.mockImplementationOnce(async () => {
+      useAuthStore.setState({ session: null, isLoggingOut: true });
+      await staleLogout.promise;
+      useAuthStore.getState().reset();
+    });
+
+    let submitPromise!: Promise<boolean>;
+    act(() => {
+      submitPromise = result.current.submit();
+    });
+    await waitFor(() => expect(mocks.logout).toHaveBeenCalledTimes(2));
+    expect(result.current.signingOut).toBe(true);
+    expect(result.current.pubky).toBeNull();
+
+    await act(async () => {
+      staleLogout.resolve(undefined);
+      await submitPromise;
+    });
+    expect(result.current.signingOut).toBe(false);
+    expect(result.current.restoring).toBe(false);
+    expect(useAuthStore.getState().isLoggingOut).toBe(true);
   });
 });
 

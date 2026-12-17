@@ -58,10 +58,28 @@ type ClaimAuthScope = {
 type AuthScopeSnapshot = {
   pubky: string | null;
   session: AuthState['session'];
+  hasProfile: AuthState['hasProfile'];
   isRestoringSession: boolean;
+  isLoggingOut: boolean;
 };
 
 type ClaimOwnerStatus = 'active' | 'restoring' | 'unadopted' | 'lost';
+
+function hasCompletedAuth(
+  state: Pick<AuthState, 'currentUserPubky' | 'session' | 'hasProfile' | 'isRestoringSession' | 'isLoggingOut'>,
+): state is Pick<AuthState, 'hasProfile' | 'isRestoringSession' | 'isLoggingOut'> & {
+  currentUserPubky: NonNullable<AuthState['currentUserPubky']>;
+  session: NonNullable<AuthState['session']>;
+  hasProfile: true;
+} {
+  return Boolean(
+    state.currentUserPubky &&
+    state.session &&
+    state.hasProfile === true &&
+    !state.isRestoringSession &&
+    !state.isLoggingOut,
+  );
+}
 
 function captureClaimAuthScope(
   pubky: string,
@@ -84,7 +102,7 @@ function captureClaimAuthScope(
 
 function isLocalAuthMatching(scope: ClaimAuthScope): boolean {
   const current = useAuthStore.getState();
-  return current.currentUserPubky === scope.pubky && current.session === scope.session;
+  return hasCompletedAuth(current) && current.currentUserPubky === scope.pubky && current.session === scope.session;
 }
 
 function isForeignDurableSwitch(scope: ClaimAuthScope): boolean {
@@ -127,6 +145,8 @@ function claimOwnerStatus(scope: ClaimAuthScope): ClaimOwnerStatus {
   const restoring = Boolean(current.isRestoringSession);
   if (!current.session && !restoring) return 'lost';
   if (!current.session && restoring) return 'restoring';
+  if (restoring && current.hasProfile !== true) return 'restoring';
+  if (current.hasProfile !== true) return 'lost';
   if (persistedGrantRecordId !== null && persistedGrantRecordId !== activeGrantRecordId) return 'unadopted';
   return 'active';
 }
@@ -192,8 +212,14 @@ export function useStoreClaim() {
   const hydrated = useSyncExternalStore(subscribeHydration, isHydratedClient, isHydratedServer);
   const pubky = useAuthStore((state) => state.currentUserPubky);
   const session = useAuthStore((state) => state.session);
+  const hasProfile = useAuthStore((state) => state.hasProfile);
   const isRestoringSession = useAuthStore((state) => Boolean(state.isRestoringSession));
-  const { userDetails } = useUserDetails(pubky);
+  const isLoggingOut = useAuthStore((state) => Boolean(state.isLoggingOut));
+  const [signingOut, setSigningOut] = useState(false);
+  const authenticated = Boolean(
+    pubky && session && hasProfile === true && !isRestoringSession && !isLoggingOut && !signingOut,
+  );
+  const { userDetails } = useUserDetails(authenticated ? pubky : null);
   const [initialCode] = useState(() => normalizeStoreClaimCode(readStoreClaimCode()));
   const form = useForm<StoreClaimFormData>({
     resolver: useLocalizedFormResolver(storeClaimFormSchema),
@@ -212,14 +238,27 @@ export function useStoreClaim() {
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [claimedPubky, setClaimedPubky] = useState<string | null>(null);
   const [pollFinished, setPollFinished] = useState(false);
-  const claimed = Boolean(pubky && claimedPubky === pubky && (session || isRestoringSession));
+  const claimed = Boolean(
+    pubky &&
+    claimedPubky === pubky &&
+    !isLoggingOut &&
+    !signingOut &&
+    ((session && hasProfile === true) || isRestoringSession),
+  );
   const claimedCodeRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const authEpochRef = useRef(0);
   const identityEpochRef = useRef(0);
   const submitRunRef = useRef(0);
-  const authScopeRef = useRef<AuthScopeSnapshot>({ pubky, session, isRestoringSession });
-  const renderedAuthScopeRef = useRef<AuthScopeSnapshot>({ pubky, session, isRestoringSession });
+  const pendingLogoutCountRef = useRef(0);
+  const authScopeRef = useRef<AuthScopeSnapshot>({ pubky, session, hasProfile, isRestoringSession, isLoggingOut });
+  const renderedAuthScopeRef = useRef<AuthScopeSnapshot>({
+    pubky,
+    session,
+    hasProfile,
+    isRestoringSession,
+    isLoggingOut,
+  });
   const claimedOwnerScopeRef = useRef<ClaimAuthScope | null>(null);
   const pendingFinishAfterRestoreRef = useRef<ClaimAuthScope | null>(null);
 
@@ -227,7 +266,10 @@ export function useStoreClaim() {
   const validCode = isValidStoreClaimCode(normalizeStoreClaimCode(rawCode));
 
   const isScopeCurrent = (scope: ClaimAuthScope): boolean =>
-    mountedRef.current && authEpochRef.current === scope.epoch && matchesAuthStoreScope(scope);
+    mountedRef.current &&
+    pendingLogoutCountRef.current === 0 &&
+    authEpochRef.current === scope.epoch &&
+    matchesAuthStoreScope(scope);
 
   const notifyIfForeignDurableSwitch = (scope: ClaimAuthScope): void => {
     if (mountedRef.current && authEpochRef.current === scope.epoch && isForeignDurableSwitch(scope)) {
@@ -291,9 +333,15 @@ export function useStoreClaim() {
         ? useAuthStore.subscribe((state) => {
             const prev = authScopeRef.current;
             const restoring = Boolean(state.isRestoringSession);
-            const authChanged = state.currentUserPubky !== prev.pubky || state.session !== prev.session;
-            const restoreEndedWithoutSession = !authChanged && !state.session && prev.isRestoringSession && !restoring;
-            if (!authChanged && !restoreEndedWithoutSession) {
+            const loggingOut = Boolean(state.isLoggingOut);
+            const authChanged =
+              state.currentUserPubky !== prev.pubky ||
+              state.session !== prev.session ||
+              state.hasProfile !== prev.hasProfile ||
+              loggingOut !== prev.isLoggingOut;
+            const restoreEndedWithoutAuth =
+              !authChanged && (!state.session || state.hasProfile !== true) && prev.isRestoringSession && !restoring;
+            if (!authChanged && !restoreEndedWithoutAuth) {
               if (prev.isRestoringSession !== restoring) {
                 authScopeRef.current = { ...prev, isRestoringSession: restoring };
               }
@@ -303,18 +351,21 @@ export function useStoreClaim() {
               authChanged &&
               prev.pubky !== null &&
               prev.pubky === state.currentUserPubky &&
-              !state.session &&
+              (!state.session || state.hasProfile !== true) &&
               restoring &&
-              !state.isLoggingOut &&
+              !loggingOut &&
               !hasDurableOwnerLoss(state.currentUserPubky, claimedOwnerScopeRef.current);
             const identityChanged =
-              restoreEndedWithoutSession ||
+              restoreEndedWithoutAuth ||
               prev.pubky !== state.currentUserPubky ||
-              (!state.session && !isSamePubkyRestore);
+              loggingOut ||
+              ((!state.session || state.hasProfile !== true) && !isSamePubkyRestore);
             authScopeRef.current = {
               pubky: state.currentUserPubky,
               session: state.session,
+              hasProfile: state.hasProfile,
               isRestoringSession: restoring,
+              isLoggingOut: loggingOut,
             };
             authEpochRef.current += 1;
             submitRunRef.current += 1;
@@ -347,42 +398,60 @@ export function useStoreClaim() {
 
   useEffect(() => {
     const prevRendered = renderedAuthScopeRef.current;
-    const renderedAuthChanged = prevRendered.pubky !== pubky || prevRendered.session !== session;
+    const renderedAuthChanged =
+      prevRendered.pubky !== pubky ||
+      prevRendered.session !== session ||
+      prevRendered.hasProfile !== hasProfile ||
+      prevRendered.isLoggingOut !== isLoggingOut;
     const renderedRestoreEnded =
-      !renderedAuthChanged && !session && prevRendered.isRestoringSession && !isRestoringSession;
+      !renderedAuthChanged &&
+      (!session || hasProfile !== true) &&
+      prevRendered.isRestoringSession &&
+      !isRestoringSession;
     if (!renderedAuthChanged && !renderedRestoreEnded) {
       if (prevRendered.isRestoringSession !== isRestoringSession) {
         renderedAuthScopeRef.current = { ...prevRendered, isRestoringSession };
       }
       return;
     }
-    const liveAuth = useAuthStore.getState();
     const isSamePubkyRestore =
       renderedAuthChanged &&
       prevRendered.pubky !== null &&
       prevRendered.pubky === pubky &&
-      !session &&
+      (!session || hasProfile !== true) &&
       isRestoringSession &&
-      !liveAuth.isLoggingOut &&
+      !isLoggingOut &&
       !hasDurableOwnerLoss(pubky, claimedOwnerScopeRef.current);
-    const identityChanged = renderedRestoreEnded || prevRendered.pubky !== pubky || (!session && !isSamePubkyRestore);
-    renderedAuthScopeRef.current = { pubky, session, isRestoringSession };
+    const identityChanged =
+      renderedRestoreEnded ||
+      prevRendered.pubky !== pubky ||
+      isLoggingOut ||
+      ((!session || hasProfile !== true) && !isSamePubkyRestore);
+    renderedAuthScopeRef.current = { pubky, session, hasProfile, isRestoringSession, isLoggingOut };
 
     const prevStore = authScopeRef.current;
-    const storeAuthChanged = prevStore.pubky !== pubky || prevStore.session !== session;
-    const storeRestoreEnded = !storeAuthChanged && !session && prevStore.isRestoringSession && !isRestoringSession;
+    const storeAuthChanged =
+      prevStore.pubky !== pubky ||
+      prevStore.session !== session ||
+      prevStore.hasProfile !== hasProfile ||
+      prevStore.isLoggingOut !== isLoggingOut;
+    const storeRestoreEnded =
+      !storeAuthChanged && (!session || hasProfile !== true) && prevStore.isRestoringSession && !isRestoringSession;
     if (storeAuthChanged || storeRestoreEnded) {
       const storeSamePubkyRestore =
         storeAuthChanged &&
         prevStore.pubky !== null &&
         prevStore.pubky === pubky &&
-        !session &&
+        (!session || hasProfile !== true) &&
         isRestoringSession &&
-        !liveAuth.isLoggingOut &&
+        !isLoggingOut &&
         !hasDurableOwnerLoss(pubky, claimedOwnerScopeRef.current);
       const storeIdentityChanged =
-        storeRestoreEnded || prevStore.pubky !== pubky || (!session && !storeSamePubkyRestore);
-      authScopeRef.current = { pubky, session, isRestoringSession };
+        storeRestoreEnded ||
+        prevStore.pubky !== pubky ||
+        isLoggingOut ||
+        ((!session || hasProfile !== true) && !storeSamePubkyRestore);
+      authScopeRef.current = { pubky, session, hasProfile, isRestoringSession, isLoggingOut };
       authEpochRef.current += 1;
       submitRunRef.current += 1;
       claimedCodeRef.current = null;
@@ -398,7 +467,7 @@ export function useStoreClaim() {
       setClaimedPubky(null);
       setPollFinished(false);
     }
-  }, [pubky, session, isRestoringSession]);
+  }, [pubky, session, hasProfile, isRestoringSession, isLoggingOut]);
 
   useEffect(() => {
     const pending = pendingFinishAfterRestoreRef.current;
@@ -431,14 +500,18 @@ export function useStoreClaim() {
         }
         setPollFinished(true);
       });
-  }, [pubky, session, isRestoringSession, claimedPubky]);
+  }, [pubky, session, hasProfile, isRestoringSession, isLoggingOut, claimedPubky]);
 
   useEffect(() => {
-    if (!pubky || !session || insecureContext || claimed) {
+    if (!authenticated || !pubky || !session || insecureContext || claimed) {
       setMinting(false);
       return;
     }
     const authState = useAuthStore.getState();
+    if (!hasCompletedAuth(authState) || authState.currentUserPubky !== pubky || authState.session !== session) {
+      setMinting(false);
+      return;
+    }
     const scope = captureClaimAuthScope(
       pubky,
       session,
@@ -455,7 +528,11 @@ export function useStoreClaim() {
     }
     let active = true;
     const isCurrent = () =>
-      active && mountedRef.current && authEpochRef.current === scope.epoch && matchesAuthStoreScope(scope);
+      active &&
+      mountedRef.current &&
+      pendingLogoutCountRef.current === 0 &&
+      authEpochRef.current === scope.epoch &&
+      matchesAuthStoreScope(scope);
     setMinting(true);
     setNotice(null);
     CommerceController.ensureMarketplaceSessionFromGrant({ retryAfterFailure: true, throwOnFailure: true })
@@ -487,7 +564,7 @@ export function useStoreClaim() {
     return () => {
       active = false;
     };
-  }, [pubky, session, insecureContext, mintAttempt, claimed]);
+  }, [authenticated, pubky, session, insecureContext, mintAttempt, claimed]);
 
   const clearCodeField = () => {
     clearStoreClaimCode();
@@ -499,6 +576,21 @@ export function useStoreClaim() {
     setNotice(null);
     setRetryAt(null);
     setMintAttempt((attempt) => attempt + 1);
+  };
+
+  const runLogout = async () => {
+    pendingLogoutCountRef.current += 1;
+    setSigningOut(true);
+    try {
+      await AuthController.logout();
+    } catch (error) {
+      Logger.warn('Shop claim sign-out failed', { error });
+    } finally {
+      pendingLogoutCountRef.current = Math.max(0, pendingLogoutCountRef.current - 1);
+      if (mountedRef.current && pendingLogoutCountRef.current === 0) {
+        setSigningOut(false);
+      }
+    }
   };
 
   const useDifferentIdentity = async () => {
@@ -513,7 +605,7 @@ export function useStoreClaim() {
     setSubmitting(false);
     clearCodeField();
     setNotice(null);
-    await AuthController.logout();
+    await runLogout();
   };
 
   const expireSession = async (scope: ClaimAuthScope, usedSessionRef: string | null = null) => {
@@ -527,7 +619,7 @@ export function useStoreClaim() {
     }
     setNotice({ key: 'sessionExpired' });
     clearCodeField();
-    await AuthController.logout();
+    await runLogout();
   };
 
   const finish = async (scope: ClaimAuthScope, submittedCode: string) => {
@@ -585,14 +677,9 @@ export function useStoreClaim() {
   };
 
   const submit = async (): Promise<boolean> => {
-    if (!pubky || !session || retryAt !== null || submitting) return false;
+    if (!authenticated || retryAt !== null || submitting || pendingLogoutCountRef.current > 0) return false;
     const authState = useAuthStore.getState();
-    if (
-      !authState.currentUserPubky ||
-      !authState.session ||
-      authState.currentUserPubky !== pubky ||
-      authState.session !== session
-    ) {
+    if (!hasCompletedAuth(authState) || authState.currentUserPubky !== pubky || authState.session !== session) {
       return false;
     }
     const scope = captureClaimAuthScope(
@@ -605,7 +692,12 @@ export function useStoreClaim() {
     let succeeded = false;
     await form.handleSubmit(async (data) => {
       if (!isScopeCurrent(scope)) {
-        if (mountedRef.current && authEpochRef.current === scope.epoch && isLocalAuthMatching(scope)) {
+        if (
+          mountedRef.current &&
+          pendingLogoutCountRef.current === 0 &&
+          authEpochRef.current === scope.epoch &&
+          isLocalAuthMatching(scope)
+        ) {
           setNotice({ key: 'authChanged' });
         }
         return;
@@ -668,7 +760,7 @@ export function useStoreClaim() {
             if (result.kind === 'stale-session') {
               setNotice({ key: 'confirmSignIn' });
               clearCodeField();
-              await AuthController.logout();
+              await runLogout();
               return;
             }
             if ((result.kind === 'session-rejected' || result.kind === 'missing-session') && freshMint) {
@@ -813,8 +905,9 @@ export function useStoreClaim() {
     form,
     hydrated,
     validCode,
-    pubky: session ? pubky : null,
-    restoring: isRestoringSession,
+    pubky: authenticated ? pubky : null,
+    restoring: isRestoringSession || Boolean(session && !authenticated),
+    signingOut,
     profileName: userDetails?.name ?? null,
     profileImage: userDetails?.image ?? null,
     insecureContext,

@@ -37,7 +37,9 @@ const mocks = vi.hoisted(() => ({
 const runtime = vi.hoisted(() => ({
   pubky: 'o'.repeat(52) as string | null,
   session: {} as object | null,
+  hasProfile: true as boolean | null,
   restoring: false,
+  loggingOut: false,
   insecure: false,
 }));
 
@@ -61,7 +63,9 @@ vi.mock('@/stores/auth/auth.store', () => {
   const getState = () => ({
     currentUserPubky: runtime.pubky,
     session: runtime.session && runtime.pubky ? runtime.session : null,
+    hasProfile: runtime.session && runtime.pubky ? runtime.hasProfile : null,
     isRestoringSession: runtime.restoring,
+    isLoggingOut: runtime.loggingOut,
   });
   const useAuthStore = Object.assign(
     (selector: (state: ReturnType<typeof getState>) => unknown) => selector(getState()),
@@ -121,7 +125,9 @@ describe('StoreClaimFlow', () => {
     window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, CODE);
     runtime.pubky = PUBKY;
     runtime.session = {};
+    runtime.hasProfile = true;
     runtime.restoring = false;
+    runtime.loggingOut = false;
     runtime.insecure = false;
     mocks.ensure.mockResolvedValue({});
     mocks.clearIfBearer.mockReturnValue(true);
@@ -197,6 +203,55 @@ describe('StoreClaimFlow', () => {
 
     expect(screen.getByText('Checking your sign-in...')).toBeInTheDocument();
     expect(screen.queryByTestId('grant-sign-in-qr')).not.toBeInTheDocument();
+  });
+
+  it('waits for profile discovery before rendering identity confirmation or enabling claim', async () => {
+    runtime.pubky = PUBKY;
+    runtime.session = {};
+    runtime.hasProfile = null;
+    const { rerender } = render(<StoreClaimFlow />);
+    await flushPromises();
+
+    expect(screen.getByText('Checking your sign-in...')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Claim this shop' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('grant-sign-in-qr')).not.toBeInTheDocument();
+    expect(mocks.ensure).not.toHaveBeenCalled();
+
+    runtime.hasProfile = true;
+    rerender(<StoreClaimFlow />);
+    await waitFor(() => expect(mocks.ensure).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Claim this shop' })).toBeEnabled());
+  });
+
+  it('waits for sign-out to settle before mounting SignInContent even when global isLoggingOut stays true', async () => {
+    let resolveLogout!: () => void;
+    const logoutPromise = new Promise<void>((resolve) => {
+      resolveLogout = resolve;
+    });
+    mocks.logout.mockImplementationOnce(async () => {
+      runtime.pubky = null;
+      runtime.session = null;
+      runtime.loggingOut = true;
+      await logoutPromise;
+    });
+
+    const { rerender } = render(<StoreClaimFlow />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use a different identity' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different identity' }));
+    rerender(<StoreClaimFlow />);
+
+    expect(screen.getByText('Checking your sign-in...')).toBeInTheDocument();
+    expect(screen.queryByTestId('grant-sign-in-qr')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveLogout();
+      await logoutPromise;
+    });
+    rerender(<StoreClaimFlow />);
+
+    expect(runtime.loggingOut).toBe(true);
+    expect(screen.getByTestId('grant-sign-in-qr')).toBeInTheDocument();
   });
 
   it('scrubs an invalid initial stored code from sessionStorage on mount while keeping the validation error', async () => {
