@@ -42,7 +42,7 @@ import {
   marketplaceRegionRefusalMessage,
   marketplaceShippingRefusalMessage,
 } from '@/libs/commerce/failure-messages';
-import { tracksVariantStock } from '@/libs/commerce/listing-variants';
+import { cartItemHasVariantIdentityMismatch, tracksVariantStock } from '@/libs/commerce/listing-variants';
 import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import {
   commerceListingFulfillmentMethods,
@@ -656,10 +656,15 @@ export function useMarketplaceCheckout(
   > => {
     const freshKinds: Array<MarketplaceDigitalDeliveryKind | null> = [];
     let sawRemovedListing = false;
+    let sawChangedVariant = false;
     let sawChangedListing = false;
     let sawUnsyncedLocksLine = false;
     const lines = await Promise.all(
       items.map(async (item) => {
+        if (cartItemHasVariantIdentityMismatch(item)) {
+          sawChangedVariant = true;
+          return null;
+        }
         const record = item.listing.record;
         let projection = await CommerceController.getMarketplaceListingProjection(record.ownerPubky, record.listingId);
         // The service charges and validates from its projection, so one that lags the record is synced
@@ -709,7 +714,7 @@ export function useMarketplaceCheckout(
         const variant = record.variants.find(({ id }) => id === item.variantId);
         // A listing the service tracks per size needs the size on every line. A cart row whose size left
         // the record is a changed listing, not a line to send blind.
-        if (!variant && tracksVariantStock(record.variants)) {
+        if ((!variant || !variant.enabled) && tracksVariantStock(record.variants)) {
           sawChangedListing = true;
           await CommerceController.refreshListing(record.ownerPubky, record.listingId).catch((error: unknown) => {
             Logger.warn('Checkout could not refresh a changed listing', { error });
@@ -736,11 +741,13 @@ export function useMarketplaceCheckout(
         variant: 'error',
         description: sawRemovedListing
           ? ui('listingRemovedBeforeCheckout')
-          : sawChangedListing
-            ? ui('aListingChangedWhileYouWereCheckingOut')
-            : sawUnsyncedLocksLine
-              ? ui('aLocksItemInYourCartCouldNot')
-              : ui('aListingInYourCartIsnTAvailable'),
+          : sawChangedVariant
+            ? failureText('variant_unknown_variant')
+            : sawChangedListing
+              ? ui('aListingChangedWhileYouWereCheckingOut')
+              : sawUnsyncedLocksLine
+                ? ui('aLocksItemInYourCartCouldNot')
+                : ui('aListingInYourCartIsnTAvailable'),
       });
       return { ok: false };
     }

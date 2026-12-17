@@ -2609,7 +2609,10 @@
     "removeTitle": "Eliminar {title}",
     "cartItemsFromSellerpubky": "Artículos del carrito de {sellerPubky}",
     "decreaseTitleQuantity": "Disminuir cantidad de {title}",
-    "increaseTitleQuantity": "Aumentar cantidad de {title}"
+    "increaseTitleQuantity": "Aumentar cantidad de {title}",
+    "optionChanged": "La opción cambió — vuelve a elegir",
+    "chooseNewOption": "Elige una nueva opción",
+    "reselectChangedItemsToCheckOut": "Elige una nueva opción o quita los artículos modificados para finalizar la compra."
   },
   "MarketplaceCheckout": {
     "checkout": "Finalizar la compra",
@@ -4720,6 +4723,7 @@
     "deliveryAndMethod": "Completa los datos de entrega y elige un método de pago.",
     "countryRequired": "Indica tu país de residencia para continuar.",
     "stockBlocked": "Quita los artículos agotados del carrito para pagar.",
+    "variantChangedBlocked": "Elige una nueva opción o quita los artículos modificados en tu carrito para pagar.",
     "digitalSetup": "El vendedor de uno de los artículos aún no ha configurado la entrega. Quítalo del carrito para continuar.",
     "deliveryLoading": "Podrás pagar cuando se carguen las opciones de entrega.",
     "paykitOutage": "No se puede conectar con Paykit por el momento. Reintentando…",
@@ -4729,6 +4733,7 @@
     "continuePaypal": "Continuar a PayPal",
     "soldOut": "Agotado",
     "sizeSoldOut": "Esta talla está agotada",
+    "optionChanged": "La opción cambió — vuelve a elegir",
     "expiredNoLateMoney": "El plazo de pago ha vencido. El artículo vuelve a estar disponible.",
     "unsupportedWallet": "Los pagos con bitcoin aún no son compatibles con Bitkit 2.6.",
     "unsupportedWithPaypal": "Los pagos con bitcoin aún no son compatibles con Bitkit 2.6. Elige PayPal para pagar ahora.",

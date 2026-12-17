@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/database/franky/franky';
 import { clearDatabase } from '@/database/franky/franky.helpers';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
 import { DatabaseErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -876,6 +877,157 @@ describe('LocalCommerceService', () => {
 
     await LocalCommerceService.deleteCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_01', 'award-1');
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+  });
+
+  it('captures variant identity on cart writes and stamps legacy cart lines before listing refreshes reuse a variant ID', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 2,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const unchangedListing = createCommerceListingFixture({
+      listingId: 'mug_01',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'MUG-BLK', options: { color: 'Black' }, quantity: 4, mediaIds: [], enabled: true },
+      ],
+    });
+    const teeId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const mugId = `${unchangedListing.ownerPubky}:${unchangedListing.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+    const mediumIdentity = variantIdentityKey(rev2.variants[0]);
+    const mugIdentity = variantIdentityKey(unchangedListing.variants[0]);
+
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertListing(unchangedListing, 'synced');
+
+    // 1. Fresh cart write persists variant_identity and variant_label.
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 100);
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, mugId, 'variant_1', 2, 110);
+
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: smallIdentity,
+          variant_label: ['S'],
+        }),
+        expect.objectContaining({
+          listing_id: mugId,
+          variant_id: 'variant_1',
+          variant_identity: mugIdentity,
+          variant_label: ['Black'],
+        }),
+      ]),
+    );
+
+    // 2. Legacy cart row (written without variant_identity) is stamped atomically before rev 2 replaces rev 1.
+    const legacyBuyer = 'd'.repeat(52);
+    const legacyRowId = `${legacyBuyer}|${teeId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: legacyRowId,
+      owner_id: legacyBuyer,
+      listing_id: teeId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 50,
+      updated_at: 50,
+    });
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    // New buyer's line keeps S identity; unchanged mug line stays untouched.
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: smallIdentity,
+          variant_label: ['S'],
+        }),
+        expect.objectContaining({
+          listing_id: mugId,
+          variant_id: 'variant_1',
+          variant_identity: mugIdentity,
+          variant_label: ['Black'],
+          quantity: 2,
+          added_at: 110,
+          updated_at: 110,
+        }),
+      ]),
+    );
+
+    // Legacy buyer's line was stamped with S identity & label while preserving original timestamps.
+    expect(await LocalCommerceService.getCartItems(legacyBuyer)).toEqual([
+      expect.objectContaining({
+        id: legacyRowId,
+        variant_id: 'variant_1',
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 50,
+        updated_at: 50,
+      }),
+    ]);
+
+    // 3. Explicit re-add on rev 2 replaces the stale identity with M's new identity.
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 300);
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: mediumIdentity,
+          variant_label: ['M'],
+          added_at: 100,
+          updated_at: 300,
+        }),
+      ]),
+    );
+
+    // 4. Seller catalog bulk refresh also stamps legacy cart lines before replacing cached listings.
+    const rev3 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 3,
+      variants: [{ id: 'variant_1', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const catalogBuyer = 'e'.repeat(52);
+    const catalogLegacyId = `${catalogBuyer}|${teeId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: catalogLegacyId,
+      owner_id: catalogBuyer,
+      listing_id: teeId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 75,
+      updated_at: 75,
+    });
+    await LocalCommerceService.commitSellerCatalogRefresh(
+      [createCommerceCatalogEntryFixture({ listing_id: rev3.listingId, revision: 3 })],
+      [rev3],
+    );
+    expect(await LocalCommerceService.getCartItems(catalogBuyer)).toEqual([
+      expect.objectContaining({
+        id: catalogLegacyId,
+        variant_id: 'variant_1',
+        variant_identity: mediumIdentity,
+        variant_label: ['M'],
+        added_at: 75,
+        updated_at: 75,
+      }),
+    ]);
   });
 
   const watchListingId = `${COMMERCE_FIXTURE_SELLER}:boots_01`;

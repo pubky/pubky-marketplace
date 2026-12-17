@@ -1,8 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { clearDatabase } from '@/database/franky/franky.helpers';
 import type { MarketplaceCartItem } from '@/hooks/useMarketplaceCart/useMarketplaceCart';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { commerceListingShippingMinor } from '@/libs/commerce/marketplace-records';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
 import { SHIPS_TO_UNAVAILABLE_MESSAGE } from '@/libs/commerce/ships-to';
@@ -11,9 +13,12 @@ import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
+import { CommerceCartItemModel } from '@/models/commerce/commerce.models';
 import { toast } from '@/molecules/Toaster/toast';
+import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { useClientRegionStore } from '@/stores/client-region/client-region.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { COMMERCE_FIXTURE_BUYER } from '@/test/fixtures/commerce/commerce';
 import { createOrderFixture } from '@/test/fixtures/commerce/orders';
 import { resetRegionState, setRegionModes, stubClientRegion } from '@/test-utils/region-modes';
 import { useMarketplaceCheckout } from './useMarketplaceCheckout';
@@ -923,6 +928,164 @@ describe('useMarketplaceCheckout', () => {
       expect(vi.mocked(toast)).toHaveBeenCalledWith(
         expect.objectContaining({
           description: 'A listing changed while you were checking out. Review your cart and try again.',
+        }),
+      );
+    });
+
+    it('blocks checkout with zero submissions when a background refresh reuses a cart line variant ID for a different size, for both new and legacy cart rows', async () => {
+      await clearDatabase();
+      const rev1Record = {
+        ...item.listing.record,
+        revision: 1,
+        variants: [
+          { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_3', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      };
+      const rev2Record = {
+        ...item.listing.record,
+        revision: 2,
+        variants: [
+          { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      };
+      const listingCompositeId = `${rev1Record.ownerPubky}:${rev1Record.listingId}`;
+      const rev2Projection = {
+        aggregateId: `listing:${rev2Record.ownerPubky}_${rev2Record.listingId}`,
+        listingRevision: 2,
+        serverRevision: 2,
+        state: 'available' as const,
+        availableQuantity: 4,
+        unitPrice: price,
+        shipping,
+        fulfillmentMethods: ['shipping' as const],
+        variants: [
+          { variantId: 'variant_1', soldOut: false },
+          { variantId: 'variant_2', soldOut: false },
+        ],
+      };
+      vi.mocked(CommerceController.getMarketplaceListingProjection).mockResolvedValue(rev2Projection as never);
+
+      // 1. Completed cart write at rev 1 (S in variant_1) followed by canonical refresh to rev 2 (M in variant_1).
+      await LocalCommerceService.upsertListing(rev1Record, 'synced');
+      await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingCompositeId, 'variant_1', 1, 100);
+      await LocalCommerceService.upsertListing(rev2Record, 'synced', { preservePending: true });
+
+      const [refreshedListing, [cartRow]] = await Promise.all([
+        LocalCommerceService.getListing(listingCompositeId),
+        LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER),
+      ]);
+      expect(refreshedListing?.revision).toBe(2);
+      expect(cartRow?.variant_identity).toBe(variantIdentityKey(rev1Record.variants[0]));
+
+      const substitutedCartItem: MarketplaceCartItem = {
+        id: cartRow!.id,
+        listingId: cartRow!.listing_id,
+        variantId: cartRow!.variant_id,
+        quantity: cartRow!.quantity,
+        variantIdentity: cartRow!.variant_identity,
+        variantLabel: cartRow!.variant_label,
+        listing: refreshedListing!,
+      };
+      const first = renderHook(() =>
+        useMarketplaceCheckout(
+          [substitutedCartItem],
+          vi.fn(async () => {}),
+        ),
+      );
+      fillAddress(first.result);
+
+      let firstOk = true;
+      await act(async () => {
+        firstOk = (await first.result.current.pay('bitcoin')).ok;
+      });
+      expect(firstOk).toBe(false);
+      expect(CommerceController.commitCreateMarketplaceCheckout).not.toHaveBeenCalled();
+      expect(vi.mocked(toast)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'That option is no longer listed. Reload the item and choose again.',
+        }),
+      );
+      first.unmount();
+
+      // 2. Legacy cart row (no variant_identity) is stamped before rev 2 overwrites rev 1 and also submits nothing.
+      await clearDatabase();
+      await LocalCommerceService.upsertListing(rev1Record, 'synced');
+      const legacyId = `${COMMERCE_FIXTURE_BUYER}|${listingCompositeId}|variant_1`;
+      await CommerceCartItemModel.upsert({
+        id: legacyId,
+        owner_id: COMMERCE_FIXTURE_BUYER,
+        listing_id: listingCompositeId,
+        variant_id: 'variant_1',
+        quantity: 1,
+        added_at: 100,
+        updated_at: 100,
+      });
+      await LocalCommerceService.upsertListing(rev2Record, 'synced', { preservePending: true });
+
+      const [legacyRefreshedListing, [legacyCartRow]] = await Promise.all([
+        LocalCommerceService.getListing(listingCompositeId),
+        LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER),
+      ]);
+      const legacyCartItem: MarketplaceCartItem = {
+        id: legacyCartRow!.id,
+        listingId: legacyCartRow!.listing_id,
+        variantId: legacyCartRow!.variant_id,
+        quantity: legacyCartRow!.quantity,
+        variantIdentity: legacyCartRow!.variant_identity,
+        variantLabel: legacyCartRow!.variant_label,
+        listing: legacyRefreshedListing!,
+      };
+      const legacyHook = renderHook(() =>
+        useMarketplaceCheckout(
+          [legacyCartItem],
+          vi.fn(async () => {}),
+        ),
+      );
+      fillAddress(legacyHook.result);
+
+      let legacyOk = true;
+      await act(async () => {
+        legacyOk = (await legacyHook.result.current.pay('bitcoin')).ok;
+      });
+      expect(legacyOk).toBe(false);
+      expect(CommerceController.commitCreateMarketplaceCheckout).not.toHaveBeenCalled();
+      legacyHook.unmount();
+
+      // 3. Explicit buyer reselection of M (variant_1) on rev 2 succeeds cleanly.
+      await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingCompositeId, 'variant_1', 1, 200);
+      const [reselectedRow] = await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER);
+      const reselectedItem: MarketplaceCartItem = {
+        id: reselectedRow!.id,
+        listingId: reselectedRow!.listing_id,
+        variantId: reselectedRow!.variant_id,
+        quantity: reselectedRow!.quantity,
+        variantIdentity: reselectedRow!.variant_identity,
+        variantLabel: reselectedRow!.variant_label,
+        listing: legacyRefreshedListing!,
+      };
+      const recovered = renderHook(() =>
+        useMarketplaceCheckout(
+          [reselectedItem],
+          vi.fn(async () => {}),
+        ),
+      );
+      fillAddress(recovered.result);
+
+      await act(async () => {
+        await recovered.result.current.pay('bitcoin');
+      });
+      expect(CommerceController.commitCreateMarketplaceCheckout).toHaveBeenCalledTimes(1);
+      expect(CommerceController.commitCreateMarketplaceCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lines: [
+            expect.objectContaining({
+              variantId: 'variant_1',
+              variantOptions: [{ name: 'size', value: 'M' }],
+            }),
+          ],
         }),
       );
     });

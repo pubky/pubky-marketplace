@@ -7,6 +7,7 @@ import {
   planListingDraftBlobTrim,
   planListingDraftEviction,
 } from '@/libs/commerce/listing-drafts';
+import { variantDisplayDetails, variantIdentityKey } from '@/libs/commerce/listing-variants';
 import type { CommerceListingRecord, CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import { DatabaseErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -36,6 +37,7 @@ import {
 import type {
   CommerceAuctionRegistrationCommand,
   CommerceCacheStatus,
+  CommerceCartItemModelSchema,
   CommerceCatalogEntryModelSchema,
   CommerceDeliveryAddressModelSchema,
   CommerceListingDraftData,
@@ -125,26 +127,46 @@ export class LocalCommerceService {
         context: { quantity },
       });
     }
-    const listing = await CommerceListingModel.findById(listingId);
-    const variant = listing?.record.variants.find(({ id, enabled }) => id === variantId && enabled);
-    if (!listing || !variant || quantity > variant.quantity) {
-      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Cart item is unavailable in the requested quantity.', {
+    const id = this.cartItemId(ownerId, listingId, variantId);
+    try {
+      await db.transaction('rw', CommerceListingModel.table, CommerceCartItemModel.table, async () => {
+        const listing = await CommerceListingModel.findById(listingId);
+        const variant = listing?.record.variants.find(
+          ({ id: candidateId, enabled }) => candidateId === variantId && enabled,
+        );
+        if (!listing || !variant || quantity > variant.quantity) {
+          throw Err.validation(
+            ValidationErrorCode.INVALID_INPUT,
+            'Cart item is unavailable in the requested quantity.',
+            {
+              service: ErrorService.Local,
+              operation: 'upsertCartItem',
+              context: { listingFound: Boolean(listing), variantFound: Boolean(variant), quantity },
+            },
+          );
+        }
+        const current = await CommerceCartItemModel.findById(id);
+        await CommerceCartItemModel.upsert({
+          id,
+          owner_id: ownerId,
+          listing_id: listingId,
+          variant_id: variantId,
+          quantity,
+          variant_identity: variantIdentityKey(variant),
+          variant_label: variantDisplayDetails(variant),
+          added_at: current?.added_at ?? now,
+          updated_at: now,
+        });
+      });
+    } catch (error) {
+      if (isAppError(error)) throw error;
+      throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to persist commerce cart item', {
         service: ErrorService.Local,
         operation: 'upsertCartItem',
-        context: { listingFound: Boolean(listing), variantFound: Boolean(variant), quantity },
+        context: { table: CommerceCartItemModel.table.name, id },
+        cause: error,
       });
     }
-    const id = this.cartItemId(ownerId, listingId, variantId);
-    const current = await CommerceCartItemModel.findById(id);
-    await CommerceCartItemModel.upsert({
-      id,
-      owner_id: ownerId,
-      listing_id: listingId,
-      variant_id: variantId,
-      quantity,
-      added_at: current?.added_at ?? now,
-      updated_at: now,
-    });
   }
 
   static async upsertAwardCartItem(
@@ -572,27 +594,46 @@ export class LocalCommerceService {
     deleted?: { sellerPubky: string; deletedListingIds: ReadonlySet<string> },
   ): Promise<void> {
     try {
-      await db.transaction('rw', CommerceCatalogEntryModel.table, CommerceListingModel.table, async () => {
-        if (deleted && deleted.deletedListingIds.size > 0) {
-          await CommerceCatalogEntryModel.table
-            .where('seller_id')
-            .equals(deleted.sellerPubky)
-            .filter((entry) => deleted.deletedListingIds.has(entry.listing_id))
-            .delete();
-        }
-        const currentListings = await CommerceListingModel.findByIdsPreserveOrder(
-          records.map((record) => `${record.ownerPubky}:${record.listingId}`),
-        );
-        const listings = records.flatMap((record, index) => {
-          const current = currentListings[index];
-          if (current?.sync_status === 'synced' && current.revision > record.revision) {
-            return [];
+      await db.transaction(
+        'rw',
+        CommerceCatalogEntryModel.table,
+        CommerceListingModel.table,
+        CommerceCartItemModel.table,
+        async () => {
+          if (deleted && deleted.deletedListingIds.size > 0) {
+            await CommerceCatalogEntryModel.table
+              .where('seller_id')
+              .equals(deleted.sellerPubky)
+              .filter((entry) => deleted.deletedListingIds.has(entry.listing_id))
+              .delete();
           }
-          return [this.toListingModel(record, 'synced', current)];
-        });
-        await CommerceCatalogEntryModel.table.bulkPut(entries);
-        await CommerceListingModel.table.bulkPut(listings);
-      });
+          const currentListings = await CommerceListingModel.findByIdsPreserveOrder(
+            records.map((record) => `${record.ownerPubky}:${record.listingId}`),
+          );
+          const listingUpdates: Array<{
+            previous: CommerceListingModelSchema | undefined;
+            next: CommerceListingModelSchema;
+          }> = [];
+          for (let index = 0; index < records.length; index += 1) {
+            const record = records[index];
+            const current = currentListings[index];
+            if (current?.sync_status === 'synced' && current.revision > record.revision) {
+              continue;
+            }
+            listingUpdates.push({
+              previous: current,
+              next: this.toListingModel(record, 'synced', current),
+            });
+          }
+          for (const { previous, next } of listingUpdates) {
+            if (previous) {
+              await this.stampLegacyCartVariantIdentities(next.id, previous.record);
+            }
+          }
+          await CommerceCatalogEntryModel.table.bulkPut(entries);
+          await CommerceListingModel.table.bulkPut(listingUpdates.map(({ next }) => next));
+        },
+      );
     } catch (error) {
       if (isAppError(error)) throw error;
       throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to commit seller catalog refresh', {
@@ -621,7 +662,7 @@ export class LocalCommerceService {
   ): Promise<void> {
     const id = `${record.ownerPubky}:${record.listingId}`;
     try {
-      await db.transaction('rw', CommerceListingModel.table, async () => {
+      await db.transaction('rw', CommerceListingModel.table, CommerceCartItemModel.table, async () => {
         const current = await CommerceListingModel.findById(id);
         if (syncStatus === 'synced') {
           if (current?.sync_status === 'synced' && current.revision > record.revision) {
@@ -639,6 +680,9 @@ export class LocalCommerceService {
               }
             }
           }
+        }
+        if (current) {
+          await this.stampLegacyCartVariantIdentities(id, current.record);
         }
         await CommerceListingModel.upsert(this.toListingModel(record, syncStatus, current ?? undefined));
       });
@@ -670,9 +714,11 @@ export class LocalCommerceService {
     expected: CommerceListingRowGeneration,
     readBackPending = false,
   ): Promise<CommerceListingRowGeneration> {
-    return await db.transaction('rw', CommerceListingModel.table, async () => {
-      const current = await CommerceListingModel.table.get(`${record.ownerPubky}:${record.listingId}`);
+    return await db.transaction('rw', CommerceListingModel.table, CommerceCartItemModel.table, async () => {
+      const id = `${record.ownerPubky}:${record.listingId}`;
+      const current = await CommerceListingModel.table.get(id);
       if (!sameListingRowGeneration(expected, current)) return null;
+      await this.stampLegacyCartVariantIdentities(id, current.record);
       const synced: CommerceListingModelSchema = {
         ...this.toListingModel(record, 'synced', current),
         ...(readBackPending ? { read_back_pending_since: Date.now() } : {}),
@@ -854,16 +900,26 @@ export class LocalCommerceService {
 
     try {
       // The staged row's write id, read in the same transaction that wrote it: the publish's own generation.
-      return await db.transaction('rw', CommerceListingModel.table, CommerceSyncJobModel.table, async () => {
-        const current = await CommerceListingModel.table.get(`${record.ownerPubky}:${record.listingId}`);
-        const listing = this.toListingModel(record, 'pending', {
-          registration_status: registrationStatus ?? current?.registration_status,
-          auction_registration: current?.auction_registration,
-        });
-        await CommerceListingModel.table.put(listing);
-        await CommerceSyncJobModel.upsert(job);
-        return { writeId: listing.write_id };
-      });
+      return await db.transaction(
+        'rw',
+        CommerceListingModel.table,
+        CommerceSyncJobModel.table,
+        CommerceCartItemModel.table,
+        async () => {
+          const id = `${record.ownerPubky}:${record.listingId}`;
+          const current = await CommerceListingModel.table.get(id);
+          if (current) {
+            await this.stampLegacyCartVariantIdentities(id, current.record);
+          }
+          const listing = this.toListingModel(record, 'pending', {
+            registration_status: registrationStatus ?? current?.registration_status,
+            auction_registration: current?.auction_registration,
+          });
+          await CommerceListingModel.table.put(listing);
+          await CommerceSyncJobModel.upsert(job);
+          return { writeId: listing.write_id };
+        },
+      );
     } catch (error) {
       if (isAppError(error)) throw error;
       throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to stage listing synchronization', {
@@ -1367,6 +1423,39 @@ export class LocalCommerceService {
       await CommerceSyncJobModel.deleteById(id);
       return true;
     });
+  }
+
+  /**
+   * Before replacing a cached listing record in Dexie, stamps any legacy cart
+   * rows (written before `variant_identity` existed) with the prior cached
+   * variant's fingerprint and display label so a positional variant-ID reuse
+   * in the incoming revision can never silently substitute a different option.
+   */
+  private static async stampLegacyCartVariantIdentities(
+    listingId: string,
+    previousRecord: CommerceListingRecord,
+  ): Promise<void> {
+    const cartRows = await CommerceCartItemModel.table.where('listing_id').equals(listingId).toArray();
+    if (cartRows.length === 0) return;
+
+    const previousById = new Map(previousRecord.variants.map((variant) => [variant.id, variant]));
+    const updates: CommerceCartItemModelSchema[] = [];
+
+    for (const row of cartRows) {
+      if (row.pricing_source === 'offer') continue;
+      if (row.variant_identity !== undefined) continue;
+      const previousVariant = previousById.get(row.variant_id);
+      if (!previousVariant) continue;
+      updates.push({
+        ...row,
+        variant_identity: variantIdentityKey(previousVariant),
+        variant_label: variantDisplayDetails(previousVariant),
+      });
+    }
+
+    if (updates.length > 0) {
+      await CommerceCartItemModel.table.bulkPut(updates);
+    }
   }
 
   /** `local` carries the locally owned columns a whole-row write must keep. */

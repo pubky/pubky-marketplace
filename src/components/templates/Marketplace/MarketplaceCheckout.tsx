@@ -62,7 +62,7 @@ import { digitalCheckoutLineLabel } from '@/libs/commerce/digital';
 import { marketplaceOfferCheckoutFailureMessage } from '@/libs/commerce/failure-messages';
 import { trustedFiatCheckoutUrl } from '@/libs/commerce/fiat-checkout-url';
 import { formatCommerceMoney } from '@/libs/commerce/format';
-import { tracksVariantStock } from '@/libs/commerce/listing-variants';
+import { cartItemVariantNeedsReselection, tracksVariantStock } from '@/libs/commerce/listing-variants';
 import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import { commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
 import {
@@ -552,6 +552,8 @@ function MarketplaceCartCheckout() {
 
   // Everything but the delivery form: when only the form blocks Pay, the button
   // stays tappable and shows the buyer which input to fix (#355).
+  const hasVariantReselection =
+    !isOfferCheckout && !isDropCheckout && checkoutItems.some(cartItemVariantNeedsReselection);
   const canPayButForm =
     !approvalNeeded &&
     !region.blocked &&
@@ -566,6 +568,7 @@ function MarketplaceCartCheckout() {
     !buyerConnectionRequired &&
     (!isOfferCheckout || offerEligible) &&
     !paykitBlocksPay &&
+    !hasVariantReselection &&
     !stock.hasSoldOut &&
     !zoneShippingBlocksPay &&
     (isSandbox || (sharedMethods !== null && sharedMethods.length > 0 && selectedMethod !== null));
@@ -584,41 +587,43 @@ function MarketplaceCartCheckout() {
   };
 
   const showPaymentCodeNote = paykitSelected && hasBitcoinPaymentCode(getPaykitServerApi());
-  const checkoutPayDisabledReason = stock.hasSoldOut
-    ? flow('stockBlocked')
-    : approvalNeeded
-      ? flow('enablePurchases')
-      : isPaying
-        ? flow('paymentInProgress')
-        : checkout.hasFulfillmentConflict
-          ? flow('fulfillmentConflict')
-          : !checkout.isDigitalReady
-            ? checkout.digitalNotReadyItemIds.length > 0
-              ? flow('digitalSetup')
-              : flow('deliveryLoading')
-            : buyerWalletMissing
-              ? flow('walletRequired')
-              : buyerWalletUnsupported
-                ? flow(canPayWithPaypal ? 'unsupportedWithPaypal' : 'unsupportedWallet')
-                : buyerWalletUnverified
-                  ? flow(canPayWithPaypal ? 'unverifiedWithPaypal' : 'unverifiedWallet')
-                  : buyerWalletChecking
-                    ? flow('checkingWallet')
-                    : railsFailed
-                      ? flow('loadingRails')
-                      : paykitBlocksPay || (paykitOutageForCart && sharedMethods?.length === 0)
-                        ? flow('paykitOutage')
-                        : sharedMethods && sharedMethods.length === 0 && !isSandbox
-                          ? isMultiSeller
-                            ? flow('sharedRail')
-                            : flow('sellerSetup')
-                          : buyerConnectionRequired
-                            ? flow('checkConnection')
-                            : isOfferCheckout && !offerEligible
-                              ? flow('offerUnavailable')
-                              : zoneShippingBlocksPay
-                                ? flow('shippingPending')
-                                : flow('deliveryAndMethod');
+  const checkoutPayDisabledReason = hasVariantReselection
+    ? flow('variantChangedBlocked')
+    : stock.hasSoldOut
+      ? flow('stockBlocked')
+      : approvalNeeded
+        ? flow('enablePurchases')
+        : isPaying
+          ? flow('paymentInProgress')
+          : checkout.hasFulfillmentConflict
+            ? flow('fulfillmentConflict')
+            : !checkout.isDigitalReady
+              ? checkout.digitalNotReadyItemIds.length > 0
+                ? flow('digitalSetup')
+                : flow('deliveryLoading')
+              : buyerWalletMissing
+                ? flow('walletRequired')
+                : buyerWalletUnsupported
+                  ? flow(canPayWithPaypal ? 'unsupportedWithPaypal' : 'unsupportedWallet')
+                  : buyerWalletUnverified
+                    ? flow(canPayWithPaypal ? 'unverifiedWithPaypal' : 'unverifiedWallet')
+                    : buyerWalletChecking
+                      ? flow('checkingWallet')
+                      : railsFailed
+                        ? flow('loadingRails')
+                        : paykitBlocksPay || (paykitOutageForCart && sharedMethods?.length === 0)
+                          ? flow('paykitOutage')
+                          : sharedMethods && sharedMethods.length === 0 && !isSandbox
+                            ? isMultiSeller
+                              ? flow('sharedRail')
+                              : flow('sellerSetup')
+                            : buyerConnectionRequired
+                              ? flow('checkConnection')
+                              : isOfferCheckout && !offerEligible
+                                ? flow('offerUnavailable')
+                                : zoneShippingBlocksPay
+                                  ? flow('shippingPending')
+                                  : flow('deliveryAndMethod');
   const payDisabledReason =
     locksRoute === 'mixed'
       ? flow('locksSeparate')
@@ -1032,15 +1037,22 @@ function MarketplaceCartCheckout() {
                         </Typography>
                       )}
                     {group.items.map((item) => {
-                      const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
-                      const price = commerceVariantUnitPrice(item.listing.record, variant);
+                      const variantChanged = cartItemVariantNeedsReselection(item);
+                      const variant = variantChanged
+                        ? undefined
+                        : item.listing.record.variants.find(({ id }) => id === item.variantId);
+                      const price = variantChanged ? null : commerceVariantUnitPrice(item.listing.record, variant);
                       const listingRoute = getMarketplaceListingRoute(
                         item.listing.record.ownerPubky,
                         item.listing.listing_id,
                       );
                       const coverUrl = checkoutMediaUrls[checkoutItems.findIndex(({ id }) => id === item.id)] ?? null;
-                      const variantLabel = variant ? Object.values(variant.options).filter(Boolean).join(' · ') : '';
-                      const lineStock = stock.stockFor(item.id);
+                      const variantLabel = variantChanged
+                        ? (item.variantLabel ?? []).join(' · ')
+                        : variant
+                          ? Object.values(variant.options).filter(Boolean).join(' · ')
+                          : '';
+                      const lineStock = variantChanged ? null : stock.stockFor(item.id);
                       return (
                         <Card key={item.id} className="rounded-md p-0">
                           <CardContent className="flex flex-wrap items-center gap-4 p-6">
@@ -1084,14 +1096,24 @@ function MarketplaceCartCheckout() {
                                   )}
                                 </Typography>
                               )}
-                              {lineStock && (
+                              {variantChanged ? (
                                 <Badge
                                   variant="outline"
-                                  className="mt-2 border-destructive/50 text-destructive"
-                                  data-testid="marketplace-checkout-line-sold-out"
+                                  className="mt-2 border-amber-500/50 bg-amber-500/10 text-warning-foreground"
+                                  data-testid="marketplace-checkout-line-variant-changed"
                                 >
-                                  {flow(lineStock === 'listing_sold_out' ? 'soldOut' : 'sizeSoldOut')}
+                                  {flow('optionChanged')}
                                 </Badge>
+                              ) : (
+                                lineStock && (
+                                  <Badge
+                                    variant="outline"
+                                    className="mt-2 border-destructive/50 text-destructive"
+                                    data-testid="marketplace-checkout-line-sold-out"
+                                  >
+                                    {flow(lineStock === 'listing_sold_out' ? 'soldOut' : 'sizeSoldOut')}
+                                  </Badge>
+                                )
                               )}
                               {checkout.fulfillmentForItem(item.id) === 'digital' && (
                                 <Typography

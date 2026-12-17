@@ -2609,7 +2609,10 @@
     "removeTitle": "Hapus {title}",
     "cartItemsFromSellerpubky": "Barang di keranjang dari {sellerPubky}",
     "decreaseTitleQuantity": "Kurangi jumlah {title}",
-    "increaseTitleQuantity": "Tambah jumlah {title}"
+    "increaseTitleQuantity": "Tambah jumlah {title}",
+    "optionChanged": "Opsi berubah — pilih lagi",
+    "chooseNewOption": "Pilih opsi baru",
+    "reselectChangedItemsToCheckOut": "Pilih opsi baru atau hapus barang yang berubah agar dapat melanjutkan checkout."
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -4720,6 +4723,7 @@
     "deliveryAndMethod": "Lengkapi informasi pengiriman dan pilih metode pembayaran.",
     "countryRequired": "Pilih negara tempat tinggal Anda untuk melanjutkan.",
     "stockBlocked": "Hapus barang yang habis dari keranjang untuk membayar.",
+    "variantChangedBlocked": "Pilih opsi baru atau hapus barang yang berubah di keranjang untuk membayar.",
     "digitalSetup": "Penjual belum selesai mengatur pengiriman untuk salah satu barang. Hapus barang itu dari keranjang untuk melanjutkan.",
     "deliveryLoading": "Anda dapat membayar setelah opsi pengiriman dimuat.",
     "paykitOutage": "Paykit sementara tidak dapat dihubungi. Mencoba lagi…",
@@ -4729,6 +4733,7 @@
     "continuePaypal": "Lanjutkan ke PayPal",
     "soldOut": "Habis",
     "sizeSoldOut": "Ukuran ini habis",
+    "optionChanged": "Opsi berubah — pilih lagi",
     "expiredNoLateMoney": "Batas waktu pembayaran telah lewat. Barang tersedia kembali.",
     "unsupportedWallet": "Pembayaran bitcoin belum mendukung Bitkit 2.6.",
     "unsupportedWithPaypal": "Pembayaran bitcoin belum mendukung Bitkit 2.6. Pilih PayPal untuk membayar sekarang.",

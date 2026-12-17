@@ -2609,7 +2609,10 @@
     "removeTitle": "Sepetten kaldır: {title}",
     "cartItemsFromSellerpubky": "{sellerPubky} adlı satıcıdan sepetinize eklediğiniz ürünler",
     "decreaseTitleQuantity": "Adedi azalt: {title}",
-    "increaseTitleQuantity": "Adedi artır: {title}"
+    "increaseTitleQuantity": "Adedi artır: {title}",
+    "optionChanged": "Seçenek değişti — yeniden seçin",
+    "chooseNewOption": "Yeni bir seçenek seçin",
+    "reselectChangedItemsToCheckOut": "Ödemeye geçmek için yeni bir seçenek seçin veya değişen ürünleri sepetten kaldırın."
   },
   "MarketplaceCheckout": {
     "checkout": "Ödeme",
@@ -4720,6 +4723,7 @@
     "deliveryAndMethod": "Teslimat bilgilerini girin ve bir ödeme yöntemi seçin.",
     "countryRequired": "Devam etmek için yaşadığınız ülkeyi belirtin.",
     "stockBlocked": "Ödeme yapmak için tükenen ürünleri sepetinizden çıkarın.",
+    "variantChangedBlocked": "Ödeme yapmak için sepetinizde yeni bir seçenek seçin veya değişen ürünleri çıkarın.",
     "digitalSetup": "Ürünlerden birinin satıcısı teslimat ayarlarını henüz tamamlamadı. Devam etmek için o ürünü sepetinizden çıkarın.",
     "deliveryLoading": "Teslimat seçenekleri yüklendikten sonra ödeme yapabilirsiniz.",
     "paykitOutage": "Şu anda Paykit’e ulaşılamıyor. Yeniden deneniyor…",
@@ -4729,6 +4733,7 @@
     "continuePaypal": "PayPal’a devam et",
     "soldOut": "Tükendi",
     "sizeSoldOut": "Bu beden tükendi",
+    "optionChanged": "Seçenek değişti — yeniden seçin",
     "expiredNoLateMoney": "Ödeme süresi doldu. Ürün yeniden satışta.",
     "unsupportedWallet": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor.",
     "unsupportedWithPaypal": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor. Şimdi ödemek için PayPal’ı seçin.",

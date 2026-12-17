@@ -728,6 +728,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
     }
+    setExplicitChoice({
+      scope: listingScope,
+      variantId: requestedVariant.id,
+      variantIdentity: variantIdentityKey(requestedVariant),
+    });
     void cart.add(`${currentRecord.ownerPubky}:${currentRecord.listingId}`, requestedVariant.id, 1);
   }, [
     adapterMode,
@@ -1055,6 +1060,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
     }
+    setExplicitChoice({
+      scope: listingScope,
+      variantId: selectedVariant.id,
+      variantIdentity: variantIdentityKey(selectedVariant),
+    });
     void cart.add(`${record.ownerPubky}:${record.listingId}`, selectedVariant.id, 1);
   };
   const beginPurchase = () => {

@@ -33,6 +33,76 @@ export function variantIdentityKey(
   return JSON.stringify([variant.id, (variant.sku ?? '').trim(), normalizedOptions]);
 }
 
+/**
+ * Buyer-facing option values (or SKU fallback when options are empty) for a
+ * variant, captured on cart rows so a changed line still labels what the buyer
+ * originally added instead of a newly shifted replacement.
+ */
+export function variantDisplayDetails(
+  variant: Pick<ListingVariantStockInput, 'sku'> & { options: Readonly<Record<string, string>> },
+): string[] {
+  const optionValues = Object.values(variant.options)
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (optionValues.length > 0) return optionValues;
+  const trimmedSku = (variant.sku ?? '').trim();
+  return trimmedSku ? [trimmedSku] : [];
+}
+
+/** Minimal cart-item shape needed to check whether a cart line's variant still matches the cached listing. */
+export interface CartItemVariantCheckInput {
+  variantId: string;
+  variantIdentity?: string;
+  variantNeedsReselection?: boolean;
+  pricingSource?: 'listing' | 'offer';
+  listing: {
+    record: {
+      variants: readonly (Pick<ListingVariantStockInput, 'id' | 'sku' | 'quantity'> & {
+        enabled?: boolean;
+        options?: Readonly<Record<string, string>>;
+      })[];
+    };
+  };
+}
+
+/**
+ * True when a cart line carries a captured variant identity (or explicit flag)
+ * that no longer matches the listing's current variant row for `variantId`
+ * (removed, disabled, or reassigned to a different option/SKU).
+ */
+export function cartItemHasVariantIdentityMismatch(item: CartItemVariantCheckInput): boolean {
+  if (item.pricingSource === 'offer') return false;
+  if (item.variantNeedsReselection === true) return true;
+  if (item.variantIdentity === undefined) return false;
+  const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
+  if (!variant || variant.enabled === false) return true;
+  return (
+    variantIdentityKey({
+      id: variant.id,
+      sku: variant.sku,
+      options: variant.options ?? {},
+    }) !== item.variantIdentity
+  );
+}
+
+/**
+ * True when a cart line cannot be checked out as-is and requires the buyer to
+ * reselect a variant (or remove the line): either its captured variant identity
+ * no longer matches the listing's current row for `variantId`, or the listing
+ * tracks multiple variants and `variantId` is gone/disabled.
+ */
+export function cartItemVariantNeedsReselection(item: CartItemVariantCheckInput): boolean {
+  if (item.pricingSource === 'offer') return false;
+  if (cartItemHasVariantIdentityMismatch(item)) return true;
+  const variants = item.listing.record.variants;
+  const variant = variants.find(({ id }) => id === item.variantId);
+  if (!variant || variant.enabled === false) {
+    const enabledCount = variants.filter((candidate) => candidate.enabled !== false).length;
+    return enabledCount >= VARIANT_TRACKING_MIN_ENABLED;
+  }
+  return false;
+}
+
 /** One enabled variant as `listing.register` carries it. */
 export interface RegisterListingVariant {
   id: string;

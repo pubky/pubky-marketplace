@@ -697,6 +697,19 @@ export interface CommerceCartItemModelSchema {
   listing_id: string;
   variant_id: string;
   quantity: number;
+  /**
+   * Normalized identity fingerprint (`variantIdentityKey`) of the variant
+   * chosen when the line was added, or stamped from the prior cached listing
+   * before a refresh replaced it. Client-only optional field; no index or DB
+   * version bump.
+   */
+  variant_identity?: string;
+  /**
+   * Buyer-facing option values (or SKU fallback) captured alongside
+   * `variant_identity`, so a line flagged for reselection still names the
+   * buyer's original option instead of a newly shifted variant.
+   */
+  variant_label?: string[];
   award_id?: string | null;
   award_offer_revision?: number | null;
   pricing_source?: 'listing' | 'offer';

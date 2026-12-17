@@ -2609,7 +2609,10 @@
     "removeTitle": "Remove {title}",
     "cartItemsFromSellerpubky": "Cart items from {sellerPubky}",
     "decreaseTitleQuantity": "Decrease {title} quantity",
-    "increaseTitleQuantity": "Increase {title} quantity"
+    "increaseTitleQuantity": "Increase {title} quantity",
+    "optionChanged": "Option changed — choose again",
+    "chooseNewOption": "Choose a new option",
+    "reselectChangedItemsToCheckOut": "Choose a new option or remove changed items to check out."
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -4720,6 +4723,7 @@
     "deliveryAndMethod": "Fill in delivery details and choose a payment method to pay.",
     "countryRequired": "Tell us the country you live in to continue.",
     "stockBlocked": "Remove sold-out items from your cart to pay.",
+    "variantChangedBlocked": "Choose a new option or remove changed items in your cart to pay.",
     "digitalSetup": "An item's seller hasn't finished setting up delivery. Remove it in the cart to continue.",
     "deliveryLoading": "Pay unlocks once delivery options load.",
     "paykitOutage": "Paykit is temporarily unreachable, retrying…",
@@ -4729,6 +4733,7 @@
     "continuePaypal": "Continue to PayPal",
     "soldOut": "Sold out",
     "sizeSoldOut": "This size is sold out",
+    "optionChanged": "Option changed — choose again",
     "expiredNoLateMoney": "Payment window elapsed. The item is available again.",
     "unsupportedWallet": "Bitcoin checkout does not support Bitkit 2.6 yet.",
     "unsupportedWithPaypal": "Bitcoin checkout does not support Bitkit 2.6 yet. Choose PayPal to pay now.",

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRegisterVariants,
+  cartItemHasVariantIdentityMismatch,
+  cartItemVariantNeedsReselection,
   everyOfferedVariantSoldOut,
   firstAvailableVariantId,
   isVariantMissingFromAvailability,
@@ -11,6 +13,7 @@ import {
   projectionReadsSoldOut,
   soldOutVariantIds,
   tracksVariantStock,
+  variantDisplayDetails,
   variantIdentityKey,
 } from './listing-variants';
 
@@ -239,5 +242,61 @@ describe('made-to-order stock', () => {
     expect(variantIdentityKey({ id: 'variant_1', options: {} })).toBe(
       variantIdentityKey({ id: 'variant_1', sku: undefined, options: {} }),
     );
+  });
+
+  it('derives display details and flags cart lines whose captured variant identity no longer matches', () => {
+    const small = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+    const mediumReusingId = { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true };
+    const large = { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, enabled: true };
+
+    expect(variantDisplayDetails(small)).toEqual(['S']);
+    expect(variantDisplayDetails({ sku: ' SKU-ONLY ', options: {} })).toEqual(['SKU-ONLY']);
+    expect(variantDisplayDetails({ options: {} })).toEqual([]);
+
+    const smallIdentity = variantIdentityKey(small);
+
+    // Matching identity across a restock stays valid.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [{ ...small, quantity: 5 }, large] } },
+      }),
+    ).toBe(false);
+
+    // Positional ID reuse (M shifted into variant_1) is flagged as an identity mismatch.
+    expect(
+      cartItemHasVariantIdentityMismatch({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(true);
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(true);
+
+    // Disabled or removed variant with a captured identity is flagged.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [{ ...small, enabled: false }, large] } },
+      }),
+    ).toBe(true);
+
+    // Accepted offer lines remain fixed at their server award.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        pricingSource: 'offer',
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(false);
   });
 });

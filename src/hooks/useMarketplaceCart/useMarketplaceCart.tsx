@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
+import { cartItemVariantNeedsReselection, variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { commerceListingShippingMinor, commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
 import type { MarketplaceFulfillmentMethod } from '@/libs/commerce/pickup';
 import { sumMoneyByAsset } from '@/libs/commerce/pricing';
@@ -19,6 +20,9 @@ export interface MarketplaceCartItem {
   listingId: string;
   variantId: string;
   quantity: number;
+  variantIdentity?: string;
+  variantLabel?: string[];
+  variantNeedsReselection?: boolean;
   awardId?: string | null;
   awardOfferRevision?: number | null;
   pricingSource?: 'listing' | 'offer';
@@ -69,6 +73,7 @@ export function marketplaceCartShippingTotals(
 }
 
 export function priceForCartItem(item: MarketplaceCartItem) {
+  if (cartItemVariantNeedsReselection(item)) return null;
   const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
   return commerceVariantUnitPrice(item.listing.record, variant);
 }
@@ -112,6 +117,14 @@ export function useMarketplaceCart() {
               listingId: row.listing_id,
               variantId: row.variant_id,
               quantity: row.quantity,
+              ...(row.variant_identity !== undefined ? { variantIdentity: row.variant_identity } : {}),
+              ...(row.variant_label !== undefined ? { variantLabel: row.variant_label } : {}),
+              variantNeedsReselection: cartItemVariantNeedsReselection({
+                variantId: row.variant_id,
+                variantIdentity: row.variant_identity,
+                pricingSource: row.pricing_source ?? 'listing',
+                listing: { record: listing.record },
+              }),
               awardId: row.award_id ?? null,
               awardOfferRevision: row.award_offer_revision ?? null,
               pricingSource: row.pricing_source ?? 'listing',
@@ -161,6 +174,10 @@ export function useMarketplaceCart() {
   };
 
   const update = async (listingId: string, variantId: string, quantity: number) => {
+    const existing = items?.find(
+      (item) => item.listingId === listingId && item.variantId === variantId && item.pricingSource !== 'offer',
+    );
+    if (existing && cartItemVariantNeedsReselection(existing)) return;
     await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
   };
 
@@ -190,7 +207,13 @@ export function useMarketplaceCart() {
       toast({ variant: 'error', description: ui('couldNotRemoveThisItem') });
       return;
     }
-    if (!showUndo || !removedItem || useAuthStore.getState().currentUserPubky !== currentUserPubky) return;
+    if (
+      !showUndo ||
+      !removedItem ||
+      cartItemVariantNeedsReselection(removedItem) ||
+      useAuthStore.getState().currentUserPubky !== currentUserPubky
+    )
+      return;
 
     let undone = false;
     const undo = async () => {
@@ -210,6 +233,18 @@ export function useMarketplaceCart() {
             removedItem.awardOfferRevision,
           );
         } else {
+          if (removedItem.variantIdentity !== undefined) {
+            const separator = listingId.indexOf(':');
+            const latestListing = await CommerceController.getListing(
+              listingId.slice(0, separator),
+              listingId.slice(separator + 1),
+            );
+            const latestVariant = latestListing?.record.variants.find(({ id, enabled }) => id === variantId && enabled);
+            if (!latestVariant || variantIdentityKey(latestVariant) !== removedItem.variantIdentity) {
+              toast({ variant: 'error', description: ui('couldNotRestoreThisItemPleaseAddIt') });
+              return;
+            }
+          }
           await CommerceController.commitUpsertCartItem(listingId, variantId, removedItem.quantity);
         }
       } catch {
@@ -244,6 +279,8 @@ export function useMarketplaceCart() {
     }),
   );
 
+  const hasVariantReselection = ordinaryItems.some(cartItemVariantNeedsReselection);
+
   return {
     items: cartItems,
     ordinaryItems,
@@ -251,6 +288,7 @@ export function useMarketplaceCart() {
     itemCount: cartItems.reduce((total, item) => total + item.quantity, 0),
     subtotals,
     groups: groupMarketplaceCartItems(ordinaryItems),
+    hasVariantReselection,
     isLoading: items === undefined,
     add,
     addAward,
