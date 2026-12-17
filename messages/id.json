@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", sedangkan harga iklan ini menggunakan",
     "chooseAProfileIn": ". Pilih profil dalam",
     "youHaveNoShippingProfileIn": "Anda belum memiliki profil pengiriman dalam",
-    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda"
+    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda",
+    "profileThresholdsNotSupportedError": "Profil pengiriman ini menggunakan ambang batas gratis ongkir yang tidak tersedia pada layanan ini. Pilih profil pengiriman lain atau ubah mode pengiriman sebelum menyimpan."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Rincian barang",

@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", pero el precio de este anuncio está en",
     "chooseAProfileIn": ". Elige un perfil en",
     "youHaveNoShippingProfileIn": "No tienes ningún perfil de envío en",
-    "createOneInYourShippingSettings": "Crea uno en tu configuración de envío"
+    "createOneInYourShippingSettings": "Crea uno en tu configuración de envío",
+    "profileThresholdsNotSupportedError": "Este perfil de envío utiliza umbrales de envío gratis, que no están disponibles en esta implementación. Elige otro perfil de envío o cambia el modo de envío antes de guardar."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Características del artículo",

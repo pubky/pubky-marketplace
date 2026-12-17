@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ". İlanın para birimi ise",
     "chooseAProfileIn": ". Şu para biriminde bir profil seçin:",
     "youHaveNoShippingProfileIn": "Şu para biriminde kargo profiliniz yok:",
-    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun"
+    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun",
+    "profileThresholdsNotSupportedError": "Bu kargo profili, bu dağıtımda desteklenmeyen ücretsiz kargo eşikleri kullanıyor. Kaydetmeden önce başka bir kargo profili seçin veya kargo modunu değiştirin."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Ürün özellikleri",

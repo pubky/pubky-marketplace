@@ -64,18 +64,14 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
     if (!rawZonesError?.message) return null;
     if (rawZonesError.type === 'manual') return rawZonesError.message;
     const check = shippingZonesFromForm(zones, asset);
-    if (!check.ok && check.issues[0]) {
+    if (check.ok) return null;
+    if (check.issues[0]) {
       return formatShippingZoneFormIssue(check.issues[0], {
         positiveFreeOverThreshold: ({ zone, rate, currency: currencyCode }) =>
           zonesUi('positiveFreeOverThresholdError', {
             zone: String(zone),
             rate: String(rate),
             currency: currencyCode,
-          }),
-        thresholdNotSupported: ({ zone, rate }) =>
-          zonesUi('thresholdNotSupportedError', {
-            zone: String(zone),
-            rate: String(rate),
           }),
       });
     }
@@ -84,6 +80,10 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
 
   const chooseMode = (next: ListingShippingMode) => {
     form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE, next, { shouldDirty: true });
+    form.clearErrors([
+      CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE,
+      CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES,
+    ]);
     if (next === 'custom' && form.getValues(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES).length === 0) {
       form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, [
         emptyShippingZone({ restOfWorld: true, name: 'Worldwide' }),
@@ -179,9 +179,15 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
             asset={asset}
             disabled={isPublishing}
             shippingThresholdsAvailable={shippingThresholdsAvailable}
-            onChange={(next) =>
-              form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, { shouldDirty: true })
-            }
+            onChange={(next) => {
+              form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, {
+                shouldDirty: true,
+                shouldValidate: rawZonesError !== undefined && rawZonesError.type !== 'manual',
+              });
+              if (rawZonesError?.type === 'manual') {
+                form.clearErrors(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES);
+              }
+            }}
           />
           {shippingZonesError && (
             <Typography as="p" className="text-sm text-destructive" role="alert">

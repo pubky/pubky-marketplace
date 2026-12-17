@@ -383,6 +383,15 @@ describe('reveal and owner-read schemas (captured shapes from crates/service/tes
         capabilities: { shipping_thresholds: true, shippingThresholds: true },
       }),
     ).toBe(false);
+    expect(parseRawShippingThresholdsCapability(Object.create({ capabilities: { shipping_thresholds: true } }))).toBe(
+      false,
+    );
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: Object.create({ shipping_thresholds: true }),
+      }),
+    ).toBe(false);
   });
 });
 

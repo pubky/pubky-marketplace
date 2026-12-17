@@ -1138,6 +1138,151 @@ describe('useCreateMarketplaceListing', () => {
       null,
     );
   });
+
+  it('blocks new and duplicated profile-mode listings referencing a threshold profile when shipping_thresholds capability is false', async () => {
+    vi.mocked(CommerceController.fetchShippingThresholdsAvailable).mockResolvedValue(false);
+    const thresholdProfileSnapshot = {
+      sha256: 'a'.repeat(64),
+      record: {
+        schemaVersion: 1 as const,
+        recordType: 'shipping_profile' as const,
+        ownerPubky: OWNER,
+        revision: 1,
+        createdAt: '2026-11-05T10:00:00.000Z',
+        updatedAt: '2026-11-05T10:00:00.000Z',
+        profileId: 'threshold_profile',
+        name: 'Free over $50',
+        currency: 'USD' as const,
+        exponent: 2,
+        origins: ['US'],
+        excludedCountries: [],
+        zones: [
+          {
+            zoneId: 'us',
+            name: 'United States',
+            countries: ['US'],
+            rates: [
+              {
+                pricing: 'flat_free_over' as const,
+                rateId: 'std_free',
+                label: 'Standard',
+                amountMinor: 500,
+                freeOverMinor: 5_000,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const flatProfileSnapshot = {
+      ...thresholdProfileSnapshot,
+      record: {
+        ...thresholdProfileSnapshot.record,
+        profileId: 'standard_profile',
+        name: 'Standard US',
+        zones: [
+          {
+            zoneId: 'us',
+            name: 'United States',
+            countries: ['US'],
+            rates: [
+              {
+                pricing: 'flat' as const,
+                rateId: 'std',
+                label: 'Standard',
+                amountMinor: 500,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    vi.mocked(CommerceController.fetchShippingProfile).mockImplementation(async (_owner, profileId) => {
+      if (profileId === 'threshold_profile') return thresholdProfileSnapshot;
+      if (profileId === 'standard_profile') return flatProfileSnapshot;
+      return null;
+    });
+
+    // 1. Brand-new listing selecting a threshold profile is blocked while keeping form state intact.
+    const fresh = renderHook(() => useCreateMarketplaceListing());
+    act(() => {
+      fresh.result.current.form.setValue('title', 'Fresh profile listing');
+      fresh.result.current.form.setValue('description', 'Fresh listing description with enough length.');
+      fresh.result.current.form.setValue('categoryId', 'fashion-men-footwear-boots');
+      fresh.result.current.form.setValue('attrSize', 'US 9');
+      fresh.result.current.form.setValue('price', '25.00');
+      fresh.result.current.form.setValue('countryCode', 'US');
+      fresh.result.current.form.setValue('fulfillment', 'shipping');
+      fresh.result.current.form.setValue('shippingMode', 'profile');
+      fresh.result.current.form.setValue('shippingProfileId', 'threshold_profile');
+      fresh.result.current.form.setValue('packageWeight', '500');
+      fresh.result.current.form.setValue('packageLength', '30');
+      fresh.result.current.form.setValue('packageWidth', '20');
+      fresh.result.current.form.setValue('packageHeight', '10');
+    });
+
+    let submitted: string | null = 'sentinel';
+    await act(async () => {
+      submitted = await fresh.result.current.submit();
+    });
+    expect(submitted).toBeNull();
+    expect(CommerceController.commitUpsertListing).not.toHaveBeenCalled();
+    expect(fresh.result.current.form.getValues('shippingProfileId')).toBe('threshold_profile');
+    expect(fresh.result.current.form.getFieldState('shippingProfileId').error?.message).toContain(
+      'free-shipping thresholds, which are not available',
+    );
+    expect(toast).toHaveBeenCalledWith({
+      variant: 'error',
+      description: expect.stringContaining('free-shipping thresholds, which are not available'),
+    });
+    fresh.unmount();
+
+    // 2. Duplicated listing draft referencing the threshold profile is also blocked.
+    const source = createCommerceListingFixture({
+      listingId: 'source_profile_threshold',
+      fulfillmentMethods: ['physical', 'shipping'],
+      shippingProfileId: 'threshold_profile',
+      shippingZones: undefined,
+    });
+    const duplicated = seedDraftFormFromListing(source, 'metric');
+    vi.mocked(CommerceController.getListingDrafts).mockResolvedValue([
+      listingDraftRow('dup_profile_threshold', duplicated),
+    ]);
+
+    const { result } = renderHook(() => useCreateMarketplaceListing());
+    await waitFor(() => expect(result.current.pendingRestore?.listingId).toBe('dup_profile_threshold'));
+
+    act(() => result.current.resumeDraft());
+    await waitFor(() => expect(result.current.restoredDraft).toBe(true));
+    expect(result.current.form.getValues('shippingMode')).toBe('profile');
+    expect(result.current.form.getValues('shippingProfileId')).toBe('threshold_profile');
+
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBeNull();
+    expect(CommerceController.commitUpsertListing).not.toHaveBeenCalled();
+    expect(result.current.form.getValues('shippingProfileId')).toBe('threshold_profile');
+
+    // Switching to a non-threshold profile publishes cleanly.
+    act(() => {
+      result.current.form.setValue('shippingProfileId', 'standard_profile');
+      result.current.form.clearErrors('shippingProfileId');
+    });
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBe(`${OWNER}:dup_profile_threshold`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledOnce();
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledWith(
+      expect.objectContaining({ shippingProfileId: 'standard_profile' }),
+      null,
+    );
+  });
 });
 
 function listingDraftRow(

@@ -125,7 +125,9 @@ function isThresholdPricing(pricing: ShippingRateFormValue['pricing'] | Shipping
   return pricing === 'flat_free_over' || pricing === 'per_item_free_over';
 }
 
-export function hasThresholdShippingRate(zones: readonly ShippingZoneFormValue[]): boolean {
+export function hasThresholdShippingRate(
+  zones: readonly { rates: readonly { pricing: ShippingRateFormValue['pricing'] | ShippingRate['pricing'] }[] }[],
+): boolean {
   return zones.some((zone) => zone.rates.some((rate) => isThresholdPricing(rate.pricing)));
 }
 

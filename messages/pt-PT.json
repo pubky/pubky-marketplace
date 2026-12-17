@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", mas a moeda deste anúncio é",
     "chooseAProfileIn": ". Escolha um perfil em",
     "youHaveNoShippingProfileIn": "Não tem um perfil de envio em",
-    "createOneInYourShippingSettings": "Crie um perfil nas definições de envio"
+    "createOneInYourShippingSettings": "Crie um perfil nas definições de envio",
+    "profileThresholdsNotSupportedError": "Este perfil de envio utiliza limiares de envio grátis, que não estão disponíveis nesta implementação. Escolha outro perfil de envio ou mude o modo de envio antes de guardar."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Características do produto",

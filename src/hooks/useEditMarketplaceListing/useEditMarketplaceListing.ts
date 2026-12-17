@@ -119,6 +119,7 @@ export function useEditMarketplaceListing(
 ): UseEditMarketplaceListingResult {
   const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useEditMarketplaceListing');
+  const shippingModeUi = useTranslations('MarketplaceListingShippingMode');
   const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const follows = options.follows ?? NO_FOLLOWED_GROUPS;
   const storeSyncReady = options.storeSyncReady !== false;
@@ -268,25 +269,35 @@ export function useEditMarketplaceListing(
         return;
       }
 
-      const shipping = await resolveListingShipping(currentUserPubky, data, record.shippingZones);
+      const shipping = await resolveListingShipping(
+        currentUserPubky,
+        data,
+        record.shippingZones,
+        record.shippingProfileId,
+      );
       if (!shipping.ok) {
-        const message = shipping.issues?.[0]
-          ? formatShippingZoneFormIssue(shipping.issues[0], {
-              positiveFreeOverThreshold: ({ zone, rate, currency }) =>
-                zonesUi('positiveFreeOverThresholdError', {
-                  zone: String(zone),
-                  rate: String(rate),
-                  currency,
-                }),
-              thresholdNotSupported: ({ zone, rate }) =>
-                zonesUi('thresholdNotSupportedError', {
-                  zone: String(zone),
-                  rate: String(rate),
-                }),
-            })
-          : shipping.errors[0];
+        const message =
+          shipping.reason === 'profile-thresholds-unsupported'
+            ? shippingModeUi('profileThresholdsNotSupportedError')
+            : shipping.issues?.[0]
+              ? formatShippingZoneFormIssue(shipping.issues[0], {
+                  positiveFreeOverThreshold: ({ zone, rate, currency }) =>
+                    zonesUi('positiveFreeOverThresholdError', {
+                      zone: String(zone),
+                      rate: String(rate),
+                      currency,
+                    }),
+                  thresholdNotSupported: ({ zone, rate }) =>
+                    zonesUi('thresholdNotSupportedError', {
+                      zone: String(zone),
+                      rate: String(rate),
+                    }),
+                })
+              : shipping.errors[0];
         if (shipping.reason === 'zones-invalid') {
           form.setError(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, { type: 'manual', message });
+        } else if (shipping.reason === 'profile-thresholds-unsupported') {
+          form.setError(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE, { type: 'manual', message });
         }
         toast({ variant: 'error', description: message });
         return;

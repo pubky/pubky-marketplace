@@ -36,7 +36,7 @@ vi.mock('@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles',
   }),
 }));
 
-function ListingEditorHarness({ zones }: { zones: ShippingZoneFormValue[] }) {
+function ListingEditorHarness({ zones, manualError }: { zones: ShippingZoneFormValue[]; manualError?: string }) {
   const form = useForm<CreateMarketplaceListingData>({
     resolver: zodResolver(createMarketplaceListingSchema),
     defaultValues: {
@@ -48,6 +48,14 @@ function ListingEditorHarness({ zones }: { zones: ShippingZoneFormValue[] }) {
   return (
     <form onSubmit={form.handleSubmit(() => {})}>
       <MarketplaceListingShippingMode form={form} isPublishing={false} zonesAllowed />
+      {manualError && (
+        <button
+          type="button"
+          onClick={() => form.setError('shippingZoneValues', { type: 'manual', message: manualError })}
+        >
+          Trigger manual error
+        </button>
+      )}
       <button type="submit">Validate</button>
     </form>
   );
@@ -118,8 +126,56 @@ describe('Shipping threshold validation localization (Spanish)', () => {
     await waitFor(() => expect(mocks.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: 'Validate' }));
 
-    expect(
-      await screen.findByText('Zona 1, tarifa 1: introduce un umbral positivo de envío gratis en USD.'),
-    ).toBeInTheDocument();
+    const spanishError = 'Zona 1, tarifa 1: introduce un umbral positivo de envío gratis en USD.';
+    expect(await screen.findByText(spanishError)).toBeInTheDocument();
+
+    // Typing a valid threshold clears the alert instead of falling back to the stale English Zod message.
+    const thresholdInput = screen.getByLabelText('Gratis a partir de (USD)');
+    await user.clear(thresholdInput);
+    await user.type(thresholdInput, '50');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Zone 1, rate 1/i)).not.toBeInTheDocument();
+  });
+
+  it('clears a manual threshold_not_supported error in MarketplaceListingShippingMode as soon as the seller downgrades the rate', async () => {
+    const user = userEvent.setup();
+    mocks.fetchShippingThresholdsAvailable.mockResolvedValue(false);
+    const manualError =
+      'Zona 1, tarifa 1: los umbrales de envío gratis no están disponibles en esta implementación. Cambia a una tarifa estándar antes de guardar.';
+    const zone = emptyShippingZone({
+      name: 'ES',
+      countries: 'ES',
+      rates: [
+        {
+          rateId: 'r1',
+          label: 'Estándar',
+          pricing: 'flat_free_over',
+          amount: '5.00',
+          additionalAmount: '',
+          freeOverAmount: '50.00',
+          minDays: '3',
+          maxDays: '7',
+        },
+      ],
+    });
+    render(
+      <NextIntlClientProvider locale="es" messages={spanish} timeZone="UTC">
+        <ListingEditorHarness zones={[zone]} manualError={manualError} />
+      </NextIntlClientProvider>,
+    );
+
+    await waitFor(() => expect(mocks.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: 'Trigger manual error' }));
+    expect(await screen.findByText(manualError)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: spanish.MarketplaceShippingZonesEditor.chargedAs }));
+    await user.click(screen.getByRole('option', { name: spanish.MarketplaceShippingZonesEditor.pricingFlat }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 });

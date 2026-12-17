@@ -4,6 +4,7 @@ import { amountInputToMoney, assetForListingCurrency, type CommerceAsset } from 
 import { shippingProfileFitsAsset, type ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
 import { legacyShippingOption, type ShippingZone } from '@/libs/commerce/shipping-zones';
 import {
+  hasThresholdShippingRate,
   type ShippingZoneFormValue,
   type ShippingZonesFormIssue,
   shippingZonesFromForm,
@@ -37,11 +38,11 @@ export type ListingShippingRecordFields = {
   shippingZones: ShippingZone[] | undefined;
 };
 
-export type ListingShippingResult =
+type ListingShippingResult =
   | { ok: true; fields: ListingShippingRecordFields }
   | {
       ok: false;
-      reason: 'profile-missing' | 'profile-currency' | 'zones-invalid';
+      reason: 'profile-missing' | 'profile-currency' | 'profile-thresholds-unsupported' | 'zones-invalid';
       errors: string[];
       issues?: ShippingZonesFormIssue[];
     };
@@ -71,7 +72,7 @@ export function buildListingShipping(
   data: ListingShippingForm,
   profile: ShippingProfileSnapshot | null,
   storedZones: readonly ShippingZone[] = [],
-  options?: { shippingThresholdsAvailable?: boolean },
+  options?: { shippingThresholdsAvailable?: boolean; storedProfileId?: string },
 ): ListingShippingResult {
   const asset = assetForListingCurrency(data.currency);
   if (data.shippingMode === 'flat') {
@@ -89,6 +90,18 @@ export function buildListingShipping(
         ok: false,
         reason: 'profile-currency',
         errors: [`This profile prices in ${profile.record.currency}; the listing is priced in ${asset.currency}.`],
+      };
+    }
+    const shippingThresholdsAvailable = options?.shippingThresholdsAvailable ?? true;
+    const grandfatheredProfile =
+      options?.storedProfileId !== undefined && options.storedProfileId === profile.record.profileId;
+    if (hasThresholdShippingRate(profile.record.zones) && !shippingThresholdsAvailable && !grandfatheredProfile) {
+      return {
+        ok: false,
+        reason: 'profile-thresholds-unsupported',
+        errors: [
+          'This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before saving.',
+        ],
       };
     }
     const option = legacyShippingOption(profile.record.zones, asset, ZONE_LEGACY_OPTION_ID, profile.record.name);

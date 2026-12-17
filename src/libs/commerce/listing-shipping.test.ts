@@ -129,6 +129,56 @@ describe('buildListingShipping', () => {
     expect(result).toMatchObject({ ok: false, reason: 'profile-currency' });
   });
 
+  it('blocks threshold-bearing profiles when shipping_thresholds capability is false unless strictly grandfathered by storedProfileId', () => {
+    const thresholdProfile = snapshot({
+      profileId: 'free_over_50',
+      zones: [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over',
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 500,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      buildListingShipping(form({ shippingMode: 'profile', shippingProfileId: 'free_over_50' }), thresholdProfile, [], {
+        shippingThresholdsAvailable: false,
+      }),
+    ).toMatchObject({ ok: false, reason: 'profile-thresholds-unsupported' });
+
+    expect(
+      buildListingShipping(form({ shippingMode: 'profile', shippingProfileId: 'free_over_50' }), thresholdProfile, [], {
+        shippingThresholdsAvailable: false,
+        storedProfileId: 'other_profile',
+      }),
+    ).toMatchObject({ ok: false, reason: 'profile-thresholds-unsupported' });
+
+    expect(
+      buildListingShipping(form({ shippingMode: 'profile', shippingProfileId: 'free_over_50' }), thresholdProfile, [], {
+        shippingThresholdsAvailable: false,
+        storedProfileId: 'free_over_50',
+      }),
+    ).toMatchObject({ ok: true, fields: { shippingProfileId: 'free_over_50' } });
+
+    expect(
+      buildListingShipping(form({ shippingMode: 'profile', shippingProfileId: 'worldwide' }), snapshot(), [], {
+        shippingThresholdsAvailable: false,
+      }),
+    ).toMatchObject({ ok: true, fields: { shippingProfileId: 'worldwide' } });
+  });
+
   it('carries the listing’s own zones and a legacy option in custom mode', () => {
     const zone = emptyShippingZone({
       name: 'Europe',

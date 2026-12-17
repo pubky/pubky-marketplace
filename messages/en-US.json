@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", but this listing is priced in",
     "chooseAProfileIn": ". Choose a profile in",
     "youHaveNoShippingProfileIn": "You have no shipping profile in",
-    "createOneInYourShippingSettings": "Create one in your shipping settings"
+    "createOneInYourShippingSettings": "Create one in your shipping settings",
+    "profileThresholdsNotSupportedError": "This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before saving."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Item specifics",

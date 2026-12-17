@@ -301,6 +301,7 @@ export type MarketplaceHealth = z.infer<typeof marketplaceHealthSchema>;
  */
 export function parseRawShippingThresholdsCapability(raw: unknown): boolean {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  if (!Object.prototype.hasOwnProperty.call(raw, 'capabilities')) return false;
   const capabilities = (raw as Record<string, unknown>).capabilities;
   if (capabilities === null || typeof capabilities !== 'object' || Array.isArray(capabilities)) return false;
   const caps = capabilities as Record<string, unknown>;

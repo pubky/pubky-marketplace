@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", mas a moeda deste anúncio é",
     "chooseAProfileIn": ". Escolha um perfil em",
     "youHaveNoShippingProfileIn": "Você não tem perfil de envio em",
-    "createOneInYourShippingSettings": "Crie um perfil nas configurações de envio"
+    "createOneInYourShippingSettings": "Crie um perfil nas configurações de envio",
+    "profileThresholdsNotSupportedError": "Este perfil de frete usa valores mínimos para frete grátis, que não estão disponíveis nesta implantação. Escolha outro perfil de frete ou altere o modo de envio antes de salvar."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Características do produto",
