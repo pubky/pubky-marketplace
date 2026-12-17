@@ -2000,7 +2000,11 @@
     "paypalReportedAmount": "PayPal reported a payment of {amount}{reference}. Check your PayPal account; confirming receipt marks this order paid.",
     "buyerReportedPaypal": "The buyer reported a PayPal payment{reference}. Check your PayPal account; confirming receipt marks this order paid.",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "checkingListingPaymentDetails": "Checking listing payment details…",
+    "couldnTLoadListingPaymentDetails": "Couldn’t load listing payment details",
+    "paymentOptionsArePausedUntilTheListingMetadata": "Payment options are paused until the listing metadata can be read from the seller’s homeserver.",
+    "tryAgain": "Try again"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Checking whether this deployment supports local pickup…",
@@ -2394,7 +2398,7 @@
     "dismiss": "Dismiss"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "USDT isn't available for this cart:",
+    "usdtIsnTAvailableForThisCart": "USDT isn't available for every seller in this cart:",
     "doesnT": "doesn't",
     "donT": "don't",
     "acceptUsdt": "accept USDT."
@@ -3561,6 +3565,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Your marketplace session expired. Reconnect and try again.",
     "checkoutCouldNotBeCompleted": "Checkout could not be completed.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Check out digital items unlocked through Locks on their own, apart from other items.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Digital items unlocked through Locks are not available in this deployment.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "The durable marketplace service does not store read state yet.",
     "couldNotMarkCommerceNotificationsRead": "Could not mark commerce notifications read.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "The durable marketplace service does not store notification preferences yet.",
@@ -4721,6 +4726,7 @@
     "deliveryLoading": "Pay unlocks once delivery options load.",
     "paykitOutage": "Paykit is temporarily unreachable, retrying…",
     "locksSeparate": "Check out digital items unlocked through Locks on their own, apart from other items.",
+    "locksUnavailable": "Digital items unlocked through Locks are not available in this deployment.",
     "viaBitkit": "via Bitkit",
     "sendToBitkit": "Send request to Bitkit",
     "continuePaypal": "Continue to PayPal",
@@ -4731,6 +4737,10 @@
     "unsupportedWithPaypal": "Bitcoin checkout does not support Bitkit 2.6 yet. Choose PayPal to pay now.",
     "unverifiedWallet": "Check your Bitcoin wallet again to pay with Bitcoin.",
     "unverifiedWithPaypal": "Check your Bitcoin wallet again to pay with Bitcoin, or choose PayPal.",
+    "unverifiedWalletBody": "The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit.",
+    "unverifiedWalletBodyWithPaypal": "The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit. You can also pay with PayPal.",
+    "unverifiedWalletUpstreamBody": "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment. You can also pay with PayPal.",
     "refundAddressMissing": "Ask the buyer to confirm a refund address first. It's on their order page.",
     "refundHint": "Send the refund from Bitkit to this address first, then record its Arbitrum transaction hash here.",
     "referenceLabel": "Arbitrum transaction hash (required)",
@@ -4769,9 +4779,12 @@
     "approve": "Approve",
     "approvePrivate": "Approve private storage",
     "assetChoices": "Bitcoin or USDT",
+    "assetBothSellers": "Bitcoin & USDT",
     "paykitBoth": "Paykit payments require Bitkit. You choose Bitcoin or USDT there.",
     "paykitUsdt": "Paykit payments require Bitkit. You pay in USDT there.",
     "paykitBitcoin": "Bitcoin payments require Bitkit. Market currently supports on-chain bitcoin payments only.",
+    "paykitSeparateOrders": "Paykit payments require Bitkit. Sellers in this cart accept Bitcoin and USDT across separate orders.",
+    "paykitGeneric": "Paykit payments require Bitkit.",
     "bitcoinCodeNote": "Bitcoin payments include an extra ₿1–₿999 to help the seller match your payment.",
     "regionUnavailable": "Not available to buyers in the EU or UK",
     "limitReached": "This seller isn’t taking new orders right now.",

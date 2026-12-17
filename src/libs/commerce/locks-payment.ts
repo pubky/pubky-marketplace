@@ -83,19 +83,24 @@ export function lockPolicyCreator(policyUri: string): string | null {
  *   page then starts the Locks payment (`beginMarketplaceLocksPayment`) and
  *   `payment.register_locks` hands the payment to the Locks adapter.
  * - `mixed`: Locks and other lines together; refused, never partly bound.
+ * - `unavailable`: at least one Locks listing is present, but `PUBKY_RUNTIME_LOCKS_URL`
+ *   is not configured in this deployment; refused fail-closed without targeting loopback.
  * - `method`: anything else, and every checkout in the other modes, which
  *   bind the chosen method as before.
  */
-export type LocksCheckoutRoute = 'locks' | 'mixed' | 'method';
+type LocksCheckoutRoute = 'locks' | 'mixed' | 'unavailable' | 'method';
 
 export function locksCheckoutRoute(
   mode: CommerceAdapterMode,
   paykitServerApi: PaykitServerApi,
   items: ReadonlyArray<{ listing: { record: { digitalLock?: unknown } } }>,
+  locksConfigured = true,
 ): LocksCheckoutRoute {
-  if (mode !== 'locks-paykit' || paykitServerApi !== 'upstream' || items.length === 0) return 'method';
+  if (mode !== 'locks-paykit' || items.length === 0) return 'method';
   const locked = items.filter((item) => item.listing.record.digitalLock !== undefined).length;
   if (locked === 0) return 'method';
+  if (!locksConfigured) return 'unavailable';
+  if (paykitServerApi !== 'upstream') return 'method';
   return locked === items.length ? 'locks' : 'mixed';
 }
 

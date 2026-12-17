@@ -19,7 +19,7 @@ import { Logger } from '@/libs/logger/logger';
  * - `unknown`: the receiver-marker read failed after the registry ruled out
  *   Bitkit 2.6+; Pay is not blocked and the service answers.
  */
-export type BuyerPaykitWalletState = 'idle' | 'checking' | BuyerPaykitWallet | 'unknown';
+export type BuyerPaykitWalletState = 'idle' | 'checking' | BuyerPaykitWallet;
 
 export function useBuyerPaykitWallet(buyerPubky: string | null, enabled: boolean, watch = false) {
   const [result, setResult] = useState<{ key: string; buyerPubky: string; state: BuyerPaykitWalletState } | null>(null);
@@ -42,7 +42,17 @@ export function useBuyerPaykitWallet(buyerPubky: string | null, enabled: boolean
     void (async () => {
       try {
         const wallet = await CommerceController.fetchBuyerPaykitWallet(buyerPubky);
-        if (active) setResult({ key, buyerPubky, state: wallet });
+        if (active) {
+          setResult((previous) => ({
+            key,
+            buyerPubky,
+            // A failed background read does not discard an established verdict.
+            state:
+              wallet === 'unknown' && attempt.background && previous?.buyerPubky === buyerPubky
+                ? previous.state
+                : wallet,
+          }));
+        }
       } catch (error) {
         Logger.warn('Could not read the buyer Paykit wallet', { error });
         if (active) {

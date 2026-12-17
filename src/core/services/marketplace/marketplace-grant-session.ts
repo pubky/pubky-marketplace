@@ -1,10 +1,10 @@
 import type { GrantSession } from '@synonymdev/pubky';
 import { z } from 'zod';
 import { getMarketplaceUrl } from '@/config/commerce';
-import { isAppError } from '@/libs/error/error';
+import { type AppError, isAppError } from '@/libs/error/error';
 import { safeFetch } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
-import { HttpMethod } from '@/libs/http/http.types';
+import { HttpMethod, HttpStatusCode } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import { marketplaceApprovalFailure } from './marketplace-approval-failure';
@@ -46,6 +46,19 @@ export type MintedGrantSession = {
   capabilities: string;
   expiresAt: string;
 };
+
+/**
+ * Gateway status codes on the final mint POST where the upstream service may
+ * already have committed the session before the gateway failed to return it.
+ */
+const AMBIGUOUS_MINT_GATEWAY_STATUSES = new Set<number>([HttpStatusCode.BAD_GATEWAY, HttpStatusCode.GATEWAY_TIMEOUT]);
+
+function isAmbiguousMintFailure(error: AppError): boolean {
+  const statusCode = error.context?.statusCode;
+  return (
+    statusCode === undefined || (typeof statusCode === 'number' && AMBIGUOUS_MINT_GATEWAY_STATUSES.has(statusCode))
+  );
+}
 
 function failure(code: string, status?: number) {
   return marketplaceApprovalFailure(code, OPERATION, status);
@@ -113,14 +126,27 @@ export class MarketplaceGrantSessionService {
         if (isAppError(error) && error.category === ErrorCategory.Auth) throw failure('shop_session_expired');
         throw error;
       }
-      const minted = await post(
-        '/v1/auth/grant-sessions',
-        await grant.createCustomPop({
-          aud: audience,
-          challenge_id: challengeId,
-          purpose: GRANT_SESSION_PROOF_PURPOSE,
-        }),
-      );
+      const mintProof = await grant.createCustomPop({
+        aud: audience,
+        challenge_id: challengeId,
+        purpose: GRANT_SESSION_PROOF_PURPOSE,
+      });
+      let minted: { status: number; body: unknown };
+      try {
+        minted = await post('/v1/auth/grant-sessions', mintProof);
+      } catch (error) {
+        // A network loss or gateway failure (502/504) on the final mint POST may have
+        // committed server-side; attach `ambiguousCommit` without changing category/code
+        // or re-logging telemetry so background retry does not mint an orphan session.
+        if (isAppError(error) && isAmbiguousMintFailure(error)) {
+          Object.defineProperty(error, 'context', {
+            value: { ...error.context, ambiguousCommit: true },
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        throw error;
+      }
       const parsed = responseSchema.safeParse(minted.body);
       if (!parsed.success || parsed.data.pubky !== pubky) throw failure('grant_invalid_response', minted.status);
       return {

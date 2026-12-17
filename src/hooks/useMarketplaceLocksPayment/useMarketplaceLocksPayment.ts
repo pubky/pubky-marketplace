@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { getCommerceAdapterMode, isLocksPaykitCommerceMode } from '@/config/commerce';
+import { getCommerceAdapterMode, isLocksPaykitCommerceMode, isLocksPaymentAvailable } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { MARKETPLACE_FAILURE_MESSAGES, marketplaceFailureMessage } from '@/libs/commerce/failure-messages';
 import { LOCKS_REGISTRATION_GRACE_SECONDS } from '@/libs/commerce/locks-cancel-paused';
@@ -85,7 +85,12 @@ export function useMarketplaceLocksPayment({
 }) {
   const ui = useTranslations('useMarketplaceLocksPayment');
   const adapterMode = getCommerceAdapterMode();
-  const enabled = isLocksPaykitCommerceMode(adapterMode) && isBuyer && Boolean(digitalLock) && payment !== null;
+  const canReadCorrelation =
+    isLocksPaykitCommerceMode(adapterMode) &&
+    isBuyer &&
+    payment !== null &&
+    (Boolean(digitalLock) || payment.adapter === 'locks');
+  const enabled = canReadCorrelation && isLocksPaymentAvailable(adapterMode);
 
   const [correlation, setCorrelation] = useState<CommerceLocksCorrelationModelSchema | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -95,19 +100,29 @@ export function useMarketplaceLocksPayment({
   // An explicit resume starts a new read window for this payment only.
   const [pollResume, setPollResume] = useState<{ paymentId: string; boundAt: number } | null>(null);
   const [admission, setAdmission] = useState<LocksAdmissionView | null>(null);
+  const paymentId = payment?.id ?? null;
   const deliveryRef = useRef<MarketplaceLocksDelivery | null>(null);
+  const mountedRef = useRef(true);
+  const activePaymentIdRef = useRef<string | null>(paymentId);
+  const unlockGenerationRef = useRef(0);
 
   const loadCorrelation = useCallback(async () => {
-    if (!enabled || !payment) {
+    if (!canReadCorrelation || !paymentId) {
       setCorrelation(null);
       return;
     }
+    const targetPaymentId = paymentId;
     try {
-      setCorrelation((await CommerceController.getMarketplaceLocksCorrelation(payment.id)) ?? null);
+      const next = (await CommerceController.getMarketplaceLocksCorrelation(targetPaymentId)) ?? null;
+      if (mountedRef.current && activePaymentIdRef.current === targetPaymentId) {
+        setCorrelation(next);
+      }
     } catch {
-      setCorrelation(null);
+      if (mountedRef.current && activePaymentIdRef.current === targetPaymentId) {
+        setCorrelation(null);
+      }
     }
-  }, [enabled, payment?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canReadCorrelation, paymentId]);
 
   useEffect(() => {
     void loadCorrelation();
@@ -129,17 +144,24 @@ export function useMarketplaceLocksPayment({
     let active = true;
     let timer: number | undefined;
     let reading = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const stopPolling = () => {
+      active = false;
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
     const read = async () => {
       // Serialize reads so an older pending response cannot erase a terminal result.
-      if (!active || reading) return;
+      if (!active || reading || isHidden()) return;
       reading = true;
       try {
         const next = await CommerceController.fetchMarketplaceLocksAdmission(payment.id);
         if (!active) return;
         setAdmission(next);
         if (next && next.kind !== 'in_flight') {
-          active = false;
-          window.clearInterval(timer);
+          stopPolling();
         }
       } catch {
         // The order projection stays the source of payment progress.
@@ -147,25 +169,33 @@ export function useMarketplaceLocksPayment({
         reading = false;
       }
     };
-    void read();
+    const onVisibilityChange = () => {
+      if (!active || isHidden()) return;
+      if (!settled && Date.now() > boundAt) {
+        stopPolling();
+        return;
+      }
+      void read();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) {
+      void read();
+    }
     if (settled) {
-      return () => {
-        active = false;
-      };
+      return stopPolling;
     }
     timer = window.setInterval(() => {
-      if (!active) return;
+      if (!active || isHidden()) return;
       if (Date.now() > boundAt) {
-        window.clearInterval(timer);
+        stopPolling();
         return;
       }
       void read();
     }, getAdaptiveOrderPollIntervalMs(true));
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return stopPolling;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- track primitive payment/correlation fields so polling does not restart when parent refreshes return new object identities
   }, [
     enabled,
     payment?.id,
@@ -177,15 +207,28 @@ export function useMarketplaceLocksPayment({
   ]);
 
   useEffect(() => {
-    deliveryRef.current = delivery;
-  }, [delivery]);
+    activePaymentIdRef.current = payment?.id ?? null;
+    unlockGenerationRef.current += 1;
+    setIsUnlocking(false);
+    setError(null);
+    if (deliveryRef.current) {
+      URL.revokeObjectURL(deliveryRef.current.objectUrl);
+      deliveryRef.current = null;
+      setDelivery(null);
+    }
+  }, [payment?.id]);
 
-  useEffect(
-    () => () => {
-      if (deliveryRef.current) URL.revokeObjectURL(deliveryRef.current.objectUrl);
-    },
-    [],
-  );
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      unlockGenerationRef.current += 1;
+      if (deliveryRef.current) {
+        URL.revokeObjectURL(deliveryRef.current.objectUrl);
+        deliveryRef.current = null;
+      }
+    };
+  }, []);
 
   const start = async (): Promise<boolean> => {
     if (!enabled || !payment || !digitalLock) return false;
@@ -231,27 +274,40 @@ export function useMarketplaceLocksPayment({
 
   const unlock = async (): Promise<boolean> => {
     if (!enabled || !payment) return false;
+    const targetPaymentId = payment.id;
+    const generation = (unlockGenerationRef.current += 1);
     setIsUnlocking(true);
     setError(null);
+    const isCurrent = () =>
+      mountedRef.current &&
+      activePaymentIdRef.current === targetPaymentId &&
+      unlockGenerationRef.current === generation;
     try {
-      const { bytes, contentPath } = await CommerceController.unlockMarketplaceLocksContent(payment.id);
+      const { bytes, contentPath } = await CommerceController.unlockMarketplaceLocksContent(targetPaymentId);
+      if (!isCurrent()) return false;
       // The download link can also be opened in a tab, so the seller's bytes
       // are typed to be saved, never rendered on this origin.
       const objectUrl = URL.createObjectURL(
         new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
       );
-      if (deliveryRef.current) URL.revokeObjectURL(deliveryRef.current.objectUrl);
-      setDelivery({
+      if (!isCurrent()) {
+        URL.revokeObjectURL(objectUrl);
+        return false;
+      }
+      const nextDelivery: MarketplaceLocksDelivery = {
         objectUrl,
         fileName: contentPath.split('/').filter(Boolean).at(-1) ?? contentPath,
         byteSize: bytes.byteLength,
-      });
+      };
+      if (deliveryRef.current) URL.revokeObjectURL(deliveryRef.current.objectUrl);
+      deliveryRef.current = nextDelivery;
+      setDelivery(nextDelivery);
       return true;
     } catch {
-      setError('The content could not be unlocked or failed its integrity check.');
+      if (isCurrent()) setError('The content could not be unlocked or failed its integrity check.');
       return false;
     } finally {
-      setIsUnlocking(false);
+      if (isCurrent()) setIsUnlocking(false);
     }
   };
 

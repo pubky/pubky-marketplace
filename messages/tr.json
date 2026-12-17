@@ -2000,7 +2000,11 @@
     "paypalReportedAmount": "PayPal, {amount} tutarında bir ödeme bildirdi{reference}. PayPal hesabınızı kontrol edin. Ödemeyi aldığınızı onayladığınızda sipariş ödendi olarak işaretlenir.",
     "buyerReportedPaypal": "Alıcı PayPal ile ödeme yaptığını bildirdi{reference}. PayPal hesabınızı kontrol edin. Ödemeyi aldığınızı onayladığınızda sipariş ödendi olarak işaretlenir.",
     "yes": "Evet",
-    "no": "Hayır"
+    "no": "Hayır",
+    "checkingListingPaymentDetails": "İlanın ödeme ayrıntıları kontrol ediliyor…",
+    "couldnTLoadListingPaymentDetails": "İlanın ödeme ayrıntıları yüklenemedi",
+    "paymentOptionsArePausedUntilTheListingMetadata": "İlanın üst verileri satıcının ana sunucusundan okunana kadar ödeme seçenekleri duraklatıldı.",
+    "tryAgain": "Tekrar dene"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Bu ortamda elden teslimin desteklenip desteklenmediği kontrol ediliyor…",
@@ -2394,7 +2398,7 @@
     "dismiss": "Kapat"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "Bu sepet için USDT kullanılamıyor:",
+    "usdtIsnTAvailableForThisCart": "Bu sepetteki tüm satıcılar için USDT kullanılamıyor:",
     "doesnT": "ödeme yöntemi olarak",
     "donT": "ödeme yöntemi olarak",
     "acceptUsdt": "USDT kabul etmiyor."
@@ -3561,6 +3565,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Pazar yeri oturumunuzun süresi doldu. Yeniden bağlanıp tekrar deneyin.",
     "checkoutCouldNotBeCompleted": "Ödeme işlemi tamamlanamadı.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Locks ile açılan dijital ürünleri diğer ürünlerden ayrı olarak satın alın.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Locks ile açılan dijital ürünler bu ortamda kullanılamıyor.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "Pazar yerinin kalıcı işlem hizmeti, bildirimlerin okunma durumunu henüz saklamıyor.",
     "couldNotMarkCommerceNotificationsRead": "Ticaret bildirimleri okunmuş olarak işaretlenemedi.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "Pazar yerinin kalıcı işlem hizmeti, bildirim tercihlerini henüz saklamıyor.",
@@ -4721,6 +4726,7 @@
     "deliveryLoading": "Teslimat seçenekleri yüklendikten sonra ödeme yapabilirsiniz.",
     "paykitOutage": "Şu anda Paykit’e ulaşılamıyor. Yeniden deneniyor…",
     "locksSeparate": "Locks ile açılan dijital ürünleri diğer ürünlerden ayrı satın alın.",
+    "locksUnavailable": "Locks ile açılan dijital ürünler bu ortamda kullanılamıyor.",
     "viaBitkit": "Bitkit üzerinden",
     "sendToBitkit": "Bitkit’e istek gönder",
     "continuePaypal": "PayPal’a devam et",
@@ -4731,6 +4737,10 @@
     "unsupportedWithPaypal": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor. Şimdi ödemek için PayPal’ı seçin.",
     "unverifiedWallet": "Bitcoin ile ödeme yapmak için Bitcoin cüzdanınızı yeniden kontrol edin.",
     "unverifiedWithPaypal": "Bitcoin ile ödeme yapmak için Bitcoin cüzdanınızı yeniden kontrol edin veya PayPal’ı seçin.",
+    "unverifiedWalletBody": "Mağaza bu pubky’nin hangi Bitkit sürümünü kullandığını kontrol edemediği için Bitcoin ile ödeme duraklatıldı. Birazdan tekrar kontrol edin. Sorun devam ederse çıkış yapıp Bitkit ile yeniden giriş yapın.",
+    "unverifiedWalletBodyWithPaypal": "Mağaza bu pubky’nin hangi Bitkit sürümünü kullandığını kontrol edemediği için Bitcoin ile ödeme duraklatıldı. Birazdan tekrar kontrol edin. Sorun devam ederse çıkış yapıp Bitkit ile yeniden giriş yapın. PayPal ile de ödeme yapabilirsiniz.",
+    "unverifiedWalletUpstreamBody": "Mağaza şu anda Bitkit cüzdan bağlantınızı doğrulayamadı. Birazdan tekrar kontrol edin.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "Mağaza şu anda Bitkit cüzdan bağlantınızı doğrulayamadı. Birazdan tekrar kontrol edin. PayPal ile de ödeme yapabilirsiniz.",
     "refundAddressMissing": "Önce alıcıdan sipariş sayfasında para iadesi adresini onaylamasını isteyin.",
     "refundHint": "Önce Bitkit’ten bu adrese para iadesini gönderin, ardından Arbitrum işlem kimliğini (hash) buraya kaydedin.",
     "referenceLabel": "Arbitrum işlem kimliği (hash, zorunlu)",
@@ -4769,9 +4779,12 @@
     "approve": "Onayla",
     "approvePrivate": "Özel depolamaya izin ver",
     "assetChoices": "Bitcoin veya USDT",
+    "assetBothSellers": "Bitcoin ve USDT",
     "paykitBoth": "Paykit ile ödeme için Bitkit gerekir. Bitcoin veya USDT seçimini Bitkit’te yaparsınız.",
     "paykitUsdt": "Paykit ile ödeme için Bitkit gerekir. Ödemeyi Bitkit’te USDT ile yaparsınız.",
     "paykitBitcoin": "Bitcoin ile ödeme için Bitkit gerekir. Pazar şu anda yalnızca Bitcoin zinciri üzerindeki ödemeleri destekliyor.",
+    "paykitSeparateOrders": "Paykit ile ödeme için Bitkit gerekir. Bu sepetteki satıcılar ayrı siparişlerde Bitcoin ve USDT kabul ediyor.",
+    "paykitGeneric": "Paykit ile ödeme için Bitkit gerekir.",
     "bitcoinCodeNote": "Satıcının ödemenizi eşleştirebilmesi için bitcoin ödemelerine ₿1 ile ₿999 arasında eklenir.",
     "regionUnavailable": "AB veya Birleşik Krallık’taki alıcılar için kullanılamıyor",
     "limitReached": "Bu satıcı şu anda yeni sipariş almıyor.",

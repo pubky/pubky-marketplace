@@ -245,6 +245,22 @@ describe('NexusMarketplaceService', () => {
     expect(mockFetchNexus).not.toHaveBeenCalled();
   });
 
+  it('reads listing details and shop/listing reviews via fetchNexusIfFound so 404 resolves null without retries', async () => {
+    const seller = 's'.repeat(52);
+    mockFetchNexus.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    await expect(
+      NexusMarketplaceService.fetchListingDetails({ seller_id: seller, listing_id: 'deleted_01' }),
+    ).resolves.toBeNull();
+    await expect(NexusMarketplaceService.fetchShopReviews({ seller_id: seller, limit: 1 })).resolves.toBeNull();
+    await expect(
+      NexusMarketplaceService.fetchListingReviews({ seller_id: seller, listing_id: 'deleted_01' }),
+    ).resolves.toBeNull();
+
+    expect(mockFetchNexus).toHaveBeenCalledTimes(3);
+    expect(mockQueryNexus).not.toHaveBeenCalled();
+  });
+
   it('propagates Nexus errors to the caller', async () => {
     mockQueryNexus.mockRejectedValue(new Error('nexus unreachable'));
 
@@ -340,12 +356,21 @@ describe('Commerce tags on the social Nexus', () => {
     });
   });
 
-  it('keeps the legacy Market projection partial even when its page is empty', async () => {
+  it('keeps the legacy Market projection partial via fetchNexusIfFound even on empty or 404 pages', async () => {
     const { socialNexusServesV1 } = await import('@/services/nexus/social-v1');
-    vi.mocked(socialNexusServesV1).mockResolvedValueOnce(false);
-    vi.mocked(queryNexus).mockResolvedValueOnce([]);
-    const page = await NexusMarketplaceService.fetchShopTags({ seller_id: seller });
-    expect(page).toEqual({ tags: [], completeResource: false });
+    vi.mocked(socialNexusServesV1).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    vi.mocked(fetchNexusIfFound).mockResolvedValueOnce([]).mockResolvedValueOnce(null);
+    vi.mocked(queryNexus).mockClear();
+
+    expect(await NexusMarketplaceService.fetchShopTags({ seller_id: seller })).toEqual({
+      tags: [],
+      completeResource: false,
+    });
+    expect(await NexusMarketplaceService.fetchListingTags({ seller_id: seller, listing_id: 'boots' })).toEqual({
+      tags: [],
+      completeResource: false,
+    });
+    expect(queryNexus).not.toHaveBeenCalled();
   });
 
   it('returns no tags for an absent shop resource on a v1 index without reviving a stale Market projection', async () => {

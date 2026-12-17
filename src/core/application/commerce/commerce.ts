@@ -2168,7 +2168,7 @@ export class CommerceApplication {
         publicRead: true,
       });
     } catch {
-      return 'unverified';
+      return upstream ? 'unknown' : 'unverified';
     }
     // Upstream Paykit delivers only to an App Registry wallet that also
     // published its signed key authorization: markers never decide. The
@@ -2183,7 +2183,7 @@ export class CommerceApplication {
         });
         return authorization.found ? 'payable' : 'not_payable';
       } catch {
-        return 'unverified';
+        return 'unknown';
       }
     }
     if (registry.found && foundAppRegistryShowsNewWallet(registry.json)) return 'unsupported';
@@ -3645,9 +3645,9 @@ export class CommerceApplication {
     }
 
     try {
-      const entry = CommerceRecordNormalizer.nexusListingDetails(
-        await NexusMarketplaceService.fetchListingDetails({ seller_id: sellerId, listing_id: id }),
-      );
+      const details = await NexusMarketplaceService.fetchListingDetails({ seller_id: sellerId, listing_id: id });
+      if (details === null) return null;
+      const entry = CommerceRecordNormalizer.nexusListingDetails(details);
       freshEntries.push(entry);
       return {
         revision: entry.revision,
@@ -5748,8 +5748,8 @@ export class CommerceApplication {
     }
 
     try {
-      await NexusMarketplaceService.fetchShopReviews({ seller_id: sellerPubky, limit: 1 });
-      return { status: 'new_seller' };
+      const probe = await NexusMarketplaceService.fetchShopReviews({ seller_id: sellerPubky, limit: 1 });
+      return probe === null ? { status: 'unavailable' } : { status: 'new_seller' };
     } catch (error) {
       Logger.warn('Review index probe failed; rendering no reputation surface', { sellerPubky, error });
       return { status: 'unavailable' };
@@ -5772,6 +5772,7 @@ export class CommerceApplication {
         seller_id: sellerPubky,
         ...reviewsQuery(page),
       });
+      if (payload === null) return { status: 'unavailable' };
       return reviewsResult(payload, page);
     } catch (error) {
       if (page.filter !== undefined && hasHttpStatus(error, HttpStatusCode.BAD_REQUEST)) return { status: 'rejected' };
@@ -5793,6 +5794,7 @@ export class CommerceApplication {
         listing_id: listingId,
         ...reviewsQuery(page),
       });
+      if (payload === null) return { status: 'unavailable' };
       return reviewsResult(payload, page);
     } catch (error) {
       if (page.filter !== undefined && hasHttpStatus(error, HttpStatusCode.BAD_REQUEST)) return { status: 'rejected' };

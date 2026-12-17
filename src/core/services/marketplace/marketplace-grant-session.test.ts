@@ -171,14 +171,84 @@ describe('MarketplaceGrantSessionService.mint', () => {
     expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
   });
 
-  it('deletes the proof document when the mint request fails on the network', async () => {
+  it('deletes the proof document and marks ambiguousCommit without changing error category on final-POST network loss', async () => {
     service({
       mint: async () => {
         throw new TypeError('Failed to fetch');
       },
     });
 
-    await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toBeDefined();
+    await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toMatchObject({
+      category: ErrorCategory.Network,
+      context: { ambiguousCommit: true },
+    });
+    expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+
+    // Challenge network failures happen pre-commit and must NOT carry ambiguousCommit.
+    service({
+      challenge: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    try {
+      await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+      expect.fail('Expected challenge network failure');
+    } catch (error) {
+      expect(error).toMatchObject({ category: ErrorCategory.Network });
+      expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+    }
+  });
+
+  it.each([504, 502])(
+    'marks ambiguousCommit on HTTP %s gateway failure of the final mint POST but leaves initial challenge failures retryable',
+    async (status) => {
+      service({
+        mint: async () => new Response('<html>Gateway error</html>', { status }),
+      });
+
+      await expect(MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY })).rejects.toMatchObject({
+        category: ErrorCategory.Server,
+        context: { statusCode: status, ambiguousCommit: true },
+      });
+      expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+
+      vi.mocked(HomeserverService.request).mockClear();
+      vi.mocked(HomeserverService.delete).mockClear();
+      service({
+        challenge: async () => new Response('<html>Gateway error</html>', { status }),
+      });
+
+      try {
+        await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+        expect.fail(`Expected challenge HTTP ${status} failure`);
+      } catch (error) {
+        expect(error).toMatchObject({
+          category: ErrorCategory.Server,
+          context: { statusCode: status },
+        });
+        expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+      }
+      expect(HomeserverService.request).not.toHaveBeenCalled();
+      expect(HomeserverService.delete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves pre-commit 503 homeserver_unavailable on the final mint POST retryable without ambiguousCommit', async () => {
+    service({
+      mint: async () => respond(503, { error: 'homeserver_unavailable' }),
+    });
+
+    try {
+      await MarketplaceGrantSessionService.mint({ grant: grant().grant, pubky: PUBKY });
+      expect.fail('Expected 503 homeserver_unavailable');
+    } catch (error) {
+      expect(error).toMatchObject({
+        category: ErrorCategory.Server,
+        message: 'homeserver_unavailable',
+        context: { statusCode: 503 },
+      });
+      expect((error as AppError).context?.ambiguousCommit).toBeUndefined();
+    }
     expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
   });
 

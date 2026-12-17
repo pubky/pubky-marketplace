@@ -1,6 +1,6 @@
-import { Pubky, PublicKey } from '@synonymdev/pubky';
+import { Client, Pubky, PublicKey } from '@synonymdev/pubky';
 import { z } from 'zod';
-import { getHomeserver, getHomeserverUrl } from '@/libs/runtime-config/runtime-config';
+import { getHomeserver, getHomeserverUrl, getPkarrRelays, getTestnet } from '@/libs/runtime-config/runtime-config';
 import type { CliGrantConfig } from './config';
 import { canonicalJson, encodeBase64Url, sha256Bytes } from './crypto';
 import { assertSafeHomeserverTarget, HomeserverFetchDenied, proofPath } from './ssrf';
@@ -81,12 +81,32 @@ export type HomeserverProofDeps = {
   checkTarget: (url: URL) => Promise<void>;
 };
 
+let cachedPubkyClient: { key: string; client: Pubky } | null = null;
+
+function getConfiguredPubky(): Pubky {
+  const testnet = getTestnet();
+  const relays = getPkarrRelays();
+  const key = JSON.stringify({ testnet, relays });
+  if (cachedPubkyClient?.key === key) return cachedPubkyClient.client;
+  const client = testnet ? Pubky.testnet() : Pubky.withClient(new Client({ pkarr: { relays } }));
+  cachedPubkyClient = { key, client };
+  return client;
+}
+
+// exported for unit tests
+export function resetHomeserverProofClientForTests(): void {
+  cachedPubkyClient = null;
+}
+
+// exported for unit tests
+export async function resolveHomeserverZ32Default(pubky: string): Promise<string | null> {
+  const user = PublicKey.from(pubky);
+  const resolved = await getConfiguredPubky().getHomeserverOf(user);
+  return resolved?.z32() ?? null;
+}
+
 const defaultDeps: HomeserverProofDeps = {
-  async resolveHomeserverZ32(pubky) {
-    const user = PublicKey.from(pubky);
-    const resolved = await new Pubky().getHomeserverOf(user);
-    return resolved?.z32() ?? null;
-  },
+  resolveHomeserverZ32: resolveHomeserverZ32Default,
   homeserverHttpsOrigin: () => getHomeserverUrl(),
   configuredHomeserverZ32: () => getHomeserver(),
   fetchProof: (url, init) => fetch(url, init),

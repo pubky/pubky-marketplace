@@ -5,13 +5,17 @@ import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { getRuntimeConfig } from '@/libs/runtime-config/runtime-config';
 import { FRAME_ANCESTOR_SELF, type RuntimeConfig } from '@/libs/runtime-config/runtime-config.schema';
-import { type CliGrantConfig, getBrowserBootstrapConfig } from './config';
+import { type CliGrantConfig, getBrowserBootstrapConfig, marketplaceGrantEnabled } from './config';
 import { grantDatabaseTls } from './db-tls';
 
 type EmbeddedShopSettings = Pick<
   RuntimeConfig,
   'embedded' | 'frameAncestors' | 'shopPublicPath' | 'defaultUrl' | 'marketplaceGrantFlowEnabled'
 >;
+
+function isEmbeddedDeployment(runtime: Pick<RuntimeConfig, 'embedded'>): boolean {
+  return runtime.embedded || Env.NEXT_PUBLIC_BASE_PATH === '/shop-embed';
+}
 
 /** Return only a usable embedded configuration; never propagate secret-bearing parse errors. */
 function embeddedConfig(runtime: EmbeddedShopSettings): CliGrantConfig | null {
@@ -38,10 +42,31 @@ function embeddedConfig(runtime: EmbeddedShopSettings): CliGrantConfig | null {
   }
 }
 
+/**
+ * Standalone and single-seller deployments with the Grant BFF enabled require
+ * matching client/server grant flags, a valid BFF config, and origin parity,
+ * without embedded `/shop-embed`, `shop-franky`, or frame-ancestor constraints.
+ */
+function standaloneBffConfig(runtime: EmbeddedShopSettings): CliGrantConfig | null {
+  try {
+    if (!runtime.marketplaceGrantFlowEnabled || !marketplaceGrantEnabled()) return null;
+    const config = getBrowserBootstrapConfig();
+    if (
+      !config ||
+      new URL(runtime.defaultUrl).origin !== config.publicOrigin ||
+      !config.allowedOrigins.includes(config.publicOrigin)
+    )
+      return null;
+    return config;
+  } catch {
+    return null;
+  }
+}
+
 /** Static deploy validation. Database/service outages belong to readiness, never startup config. */
 export function assertEmbeddedShopDeployment(runtime: EmbeddedShopSettings): void {
   // A mounted image must not silently turn standalone when the runtime flag is forgotten.
-  if (!runtime.embedded && Env.NEXT_PUBLIC_BASE_PATH !== '/shop-embed') return;
+  if (!isEmbeddedDeployment(runtime)) return;
   if (!embeddedConfig(runtime))
     throw Err.validation(
       ValidationErrorCode.INVALID_INPUT,
@@ -57,21 +82,9 @@ let probeSql: Sql | null = null;
 let cachedResult = false;
 let cacheUntil = 0;
 
-/**
- * Public, identity-independent BFF readiness: valid configuration and a readable schema v2.
- * One read is shared by concurrent callers. Timed-out reads remain fenced until the driver
- * settles, so an unhealthy database cannot accumulate a fresh query on every browser retry.
- */
-export async function isEmbeddedShopReady(): Promise<boolean> {
+function probeGrantDatabase(config: CliGrantConfig): Promise<boolean> {
   if (activeProbe) return activeProbe;
-  if (Date.now() < cacheUntil) return cachedResult;
-  let config: CliGrantConfig | null;
-  try {
-    config = embeddedConfig(getRuntimeConfig());
-  } catch {
-    return false;
-  }
-  if (!config) return false;
+  if (Date.now() < cacheUntil) return Promise.resolve(cachedResult);
 
   const timeoutMs = Math.min(config.databaseTimeoutMs, MAX_PROBE_TIMEOUT_MS);
   const tls = grantDatabaseTls(config);
@@ -119,6 +132,51 @@ export async function isEmbeddedShopReady(): Promise<boolean> {
     );
   });
   return activeProbe;
+}
+
+/**
+ * Public, identity-independent embedded BFF readiness: valid embedded
+ * configuration and a readable schema v2.
+ * Exported for integration tests (`db-tls.test.ts`, `readiness.test.ts`).
+ */
+export async function isEmbeddedShopReady(): Promise<boolean> {
+  if (activeProbe) return activeProbe;
+  if (Date.now() < cacheUntil) return cachedResult;
+  let config: CliGrantConfig | null;
+  try {
+    config = embeddedConfig(getRuntimeConfig());
+  } catch {
+    return false;
+  }
+  if (!config) return false;
+  return probeGrantDatabase(config);
+}
+
+/**
+ * Public, identity-independent Shop health readiness across embedded,
+ * standalone, and single-seller deployments:
+ * - Embedded (`/shop-embed` or `embedded=true`): full embedded config + schema v2 probe.
+ * - Standalone/single-seller with Grant BFF enabled: standalone BFF config + schema v2 probe.
+ * - Standalone/single-seller without Grant BFF: valid runtime config is sufficient.
+ */
+export async function isShopBffReady(): Promise<boolean> {
+  let runtime: EmbeddedShopSettings;
+  try {
+    runtime = getRuntimeConfig();
+  } catch {
+    return false;
+  }
+  if (isEmbeddedDeployment(runtime)) {
+    return isEmbeddedShopReady();
+  }
+  if (!runtime.marketplaceGrantFlowEnabled && !marketplaceGrantEnabled()) {
+    return true;
+  }
+  if (activeProbe) return activeProbe;
+  if (Date.now() < cacheUntil) return cachedResult;
+  const config = standaloneBffConfig(runtime);
+  if (!config) return false;
+  return probeGrantDatabase(config);
 }
 
 export async function resetEmbeddedShopReadinessForTests(): Promise<void> {

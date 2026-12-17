@@ -49,22 +49,29 @@ export function isTransactionalCommerceMode(mode: CommerceAdapterMode): boolean 
  * Transaction Service (Pubky AuthToken sessions, snake_case wire, role-scoped
  * projections). The two durable modes COMPOSE rather than exclude:
  *
- * - `transaction-service`: the durable authority alone; payments stay on its
- *   sandbox adapter and this client refuses to simulate them, so orders
- *   honestly sit awaiting payment.
- * - `locks-paykit`: the same durable authority PLUS the real Locks/Paykit
- *   payment rails. The client submits the buyer's proof bundle to the Lock
- *   Server and registers the correlation via `payment.register_locks`; the
- *   service's worker — never this client — verifies the Locks lifecycle and
- *   confirms the payment.
+ * - `transaction-service`: the durable authority plus seller-direct payment
+ *   rails (PayPal and Paykit Bitcoin/USDT) without requiring Locks (for example
+ *   Locks-off single-seller deployments). The client refuses to simulate
+ *   payments against the durable service.
+ * - `locks-paykit`: the same durable authority and seller-direct payment rails
+ *   PLUS Locks-gated digital checkout when `PUBKY_RUNTIME_LOCKS_URL` is
+ *   configured. The client submits the buyer's proof bundle to the Lock Server
+ *   and registers the correlation via `payment.register_locks`; the service's
+ *   worker — never this client — verifies the Locks lifecycle and confirms the
+ *   payment.
  */
 export function isDurableCommerceMode(mode: CommerceAdapterMode): boolean {
   return mode === 'transaction-service' || mode === 'locks-paykit';
 }
 
-/** True when the real Locks/Paykit buyer payment rails are active. */
+/** True when `locks-paykit` commerce mode is active. */
 export function isLocksPaykitCommerceMode(mode: CommerceAdapterMode): boolean {
   return mode === 'locks-paykit';
+}
+
+/** True when `locks-paykit` mode is active AND a Lock Server URL is explicitly configured. */
+export function isLocksPaymentAvailable(mode: CommerceAdapterMode = getCommerceAdapterMode()): boolean {
+  return isLocksPaykitCommerceMode(mode) && getLocksUrl() !== null;
 }
 
 export const COMMERCE_CONTRACT_VERSION = 1 as const;

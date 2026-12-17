@@ -2000,7 +2000,11 @@
     "paypalReportedAmount": "PayPal melaporkan pembayaran sebesar {amount}{reference}. Periksa akun PayPal Anda. Setelah Anda mengonfirmasi penerimaan, pesanan ini akan ditandai lunas.",
     "buyerReportedPaypal": "Pembeli melaporkan pembayaran melalui PayPal{reference}. Periksa akun PayPal Anda. Setelah Anda mengonfirmasi penerimaan, pesanan ini akan ditandai lunas.",
     "yes": "Ya",
-    "no": "Tidak"
+    "no": "Tidak",
+    "checkingListingPaymentDetails": "Memeriksa rincian pembayaran iklan…",
+    "couldnTLoadListingPaymentDetails": "Tidak dapat memuat rincian pembayaran iklan",
+    "paymentOptionsArePausedUntilTheListingMetadata": "Opsi pembayaran dijeda sampai metadata iklan dapat dibaca dari homeserver penjual.",
+    "tryAgain": "Coba lagi"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Memeriksa dukungan untuk opsi ambil di tempat...",
@@ -2394,7 +2398,7 @@
     "dismiss": "Tutup"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "USDT tidak tersedia untuk keranjang ini:",
+    "usdtIsnTAvailableForThisCart": "USDT tidak tersedia untuk semua penjual di keranjang ini:",
     "doesnT": "tidak",
     "donT": "tidak",
     "acceptUsdt": "menerima USDT."
@@ -3561,6 +3565,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Sesi marketplace Anda telah kedaluwarsa. Hubungkan kembali, lalu coba lagi.",
     "checkoutCouldNotBeCompleted": "Checkout tidak dapat diselesaikan.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Lakukan checkout terpisah untuk barang digital yang aksesnya dibuka melalui Locks.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Barang digital yang dibuka melalui Locks tidak tersedia di instalasi ini.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "Layanan marketplace dengan penyimpanan persisten belum menyimpan status sudah dibaca.",
     "couldNotMarkCommerceNotificationsRead": "Notifikasi transaksi tidak dapat ditandai sudah dibaca.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "Layanan marketplace dengan penyimpanan persisten belum menyimpan preferensi notifikasi.",
@@ -4721,6 +4726,7 @@
     "deliveryLoading": "Anda dapat membayar setelah opsi pengiriman dimuat.",
     "paykitOutage": "Paykit sementara tidak dapat dihubungi. Mencoba lagi…",
     "locksSeparate": "Beli barang digital yang dibuka melalui Locks secara terpisah dari barang lainnya.",
+    "locksUnavailable": "Barang digital yang dibuka melalui Locks tidak tersedia di instalasi ini.",
     "viaBitkit": "melalui Bitkit",
     "sendToBitkit": "Kirim permintaan ke Bitkit",
     "continuePaypal": "Lanjutkan ke PayPal",
@@ -4731,6 +4737,10 @@
     "unsupportedWithPaypal": "Pembayaran bitcoin belum mendukung Bitkit 2.6. Pilih PayPal untuk membayar sekarang.",
     "unverifiedWallet": "Periksa kembali dompet Bitcoin Anda untuk membayar dengan bitcoin.",
     "unverifiedWithPaypal": "Periksa kembali dompet Bitcoin Anda untuk membayar dengan bitcoin, atau pilih PayPal.",
+    "unverifiedWalletBody": "Toko tidak dapat memeriksa versi Bitkit yang digunakan pubky ini, sehingga pembayaran bitcoin dijeda sementara. Periksa kembali sebentar lagi. Jika terus gagal, keluar lalu masuk kembali dengan Bitkit.",
+    "unverifiedWalletBodyWithPaypal": "Toko tidak dapat memeriksa versi Bitkit yang digunakan pubky ini, sehingga pembayaran bitcoin dijeda sementara. Periksa kembali sebentar lagi. Jika terus gagal, keluar lalu masuk kembali dengan Bitkit. Anda juga dapat membayar dengan PayPal.",
+    "unverifiedWalletUpstreamBody": "Toko tidak dapat memverifikasi koneksi dompet Bitkit Anda saat ini. Periksa kembali sebentar lagi.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "Toko tidak dapat memverifikasi koneksi dompet Bitkit Anda saat ini. Periksa kembali sebentar lagi. Anda juga dapat membayar dengan PayPal.",
     "refundAddressMissing": "Minta pembeli mengonfirmasi alamat pengembalian dana di halaman pesanannya terlebih dahulu.",
     "refundHint": "Kirim pengembalian dana dari Bitkit ke alamat ini terlebih dahulu, lalu catat hash transaksi Arbitrum di sini.",
     "referenceLabel": "Hash transaksi Arbitrum (wajib)",
@@ -4769,9 +4779,12 @@
     "approve": "Izinkan",
     "approvePrivate": "Izinkan penyimpanan pribadi",
     "assetChoices": "Bitcoin atau USDT",
+    "assetBothSellers": "Bitcoin & USDT",
     "paykitBoth": "Pembayaran Paykit memerlukan Bitkit. Pilih Bitcoin atau USDT di Bitkit.",
     "paykitUsdt": "Pembayaran Paykit memerlukan Bitkit. Bayar dengan USDT di Bitkit.",
     "paykitBitcoin": "Pembayaran bitcoin memerlukan Bitkit. Saat ini pasar hanya mendukung pembayaran bitcoin on-chain.",
+    "paykitSeparateOrders": "Pembayaran Paykit memerlukan Bitkit. Penjual di keranjang ini menerima Bitcoin dan USDT dalam pesanan terpisah.",
+    "paykitGeneric": "Pembayaran Paykit memerlukan Bitkit.",
     "bitcoinCodeNote": "Pembayaran bitcoin menyertakan tambahan ₿1–₿999 agar penjual dapat mencocokkan pembayaran Anda.",
     "regionUnavailable": "Tidak tersedia untuk pembeli di Uni Eropa atau Inggris Raya",
     "limitReached": "Penjual ini sedang tidak menerima pesanan baru.",

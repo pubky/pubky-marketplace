@@ -250,7 +250,7 @@ describe('runtimeEnvInputSchema', () => {
     expect(parsed.auctionDurationsMinutes).toEqual([15, 60, 10080]);
   });
 
-  it('refuses auctions shorter than a day on a production deploy', () => {
+  it('refuses auctions shorter than a day on a multi-seller production deploy, but allows them in single-seller store mode', () => {
     expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, auctionDurationsMinutes: '[15, 10080]' })).toThrow(
       /PUBKY_RUNTIME_AUCTION_DURATIONS_MINUTES/,
     );
@@ -258,6 +258,13 @@ describe('runtimeEnvInputSchema', () => {
       runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, auctionDurationsMinutes: '[1440, 10080]' })
         .auctionDurationsMinutes,
     ).toEqual([1440, 10080]);
+    expect(
+      runtimeEnvInputSchema.parse({
+        ...VALID_ENV_INPUT,
+        storeSeller: 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u',
+        auctionDurationsMinutes: '[15, 60, 1440]',
+      }).auctionDurationsMinutes,
+    ).toEqual([15, 60, 1440]);
   });
 
   it('rejects malformed auction lengths', () => {
@@ -331,29 +338,62 @@ describe('runtimeEnvInputSchema', () => {
     expect(runtimeEnvInputSchema.parse(VALID_ENV_INPUT).commerceAdapterMode).toBe('unavailable');
   });
 
-  it('refuses to activate locks-paykit mode unless every payment-rail URL is explicitly set', () => {
+  it('refuses to activate locks-paykit mode unless required payment-rail URLs are explicitly set', () => {
     const rails = {
       marketplaceUrl: 'https://marketplace.example.com',
       locksUrl: 'https://locks.example.com',
       paykitSetupUrl: 'https://paykit.example.com/setup',
     };
+    const embeddedEnv = { ...VALID_ENV_INPUT, embedded: 'true' };
 
     // Fully configured: activates.
     expect(
-      runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, ...rails, commerceAdapterMode: 'locks-paykit' })
+      runtimeEnvInputSchema.parse({ ...embeddedEnv, ...rails, commerceAdapterMode: 'locks-paykit' })
         .commerceAdapterMode,
     ).toBe('locks-paykit');
 
-    // Any missing or blank rail URL fails the whole parse — the deployment
-    // refuses to start rather than running real payments on defaulted URLs.
+    // Embedded deployments require all three rail URLs.
     for (const key of ['marketplaceUrl', 'locksUrl', 'paykitSetupUrl'] as const) {
-      const withoutKey: Record<string, string> = { ...VALID_ENV_INPUT, ...rails, commerceAdapterMode: 'locks-paykit' };
+      const withoutKey: Record<string, string> = { ...embeddedEnv, ...rails, commerceAdapterMode: 'locks-paykit' };
       delete withoutKey[key];
       expect(() => runtimeEnvInputSchema.parse(withoutKey)).toThrow(/locks-paykit requires/);
       expect(() => runtimeEnvInputSchema.parse({ ...withoutKey, [key]: '   ' })).toThrow(/locks-paykit requires/);
       expect(() =>
-        runtimeEnvInputSchemaWithDefaults.parse({ ...rails, [key]: '', commerceAdapterMode: 'locks-paykit' }),
+        runtimeEnvInputSchemaWithDefaults.parse({
+          ...rails,
+          embedded: 'true',
+          [key]: '',
+          commerceAdapterMode: 'locks-paykit',
+        }),
       ).toThrow(/locks-paykit requires/);
+    }
+
+    // Standalone and single-seller deployments may omit PUBKY_RUNTIME_LOCKS_URL when Locks is not configured,
+    // while still requiring marketplaceUrl and paykitSetupUrl. Omitted locksUrl stays undefined (never localhost).
+    const { locksUrl: _omitted, ...coreRails } = rails;
+    const standalone = runtimeEnvInputSchema.parse({
+      ...VALID_ENV_INPUT,
+      ...coreRails,
+      commerceAdapterMode: 'locks-paykit',
+    });
+    expect(standalone.commerceAdapterMode).toBe('locks-paykit');
+    expect(standalone.locksUrl).toBeUndefined();
+    const singleSeller = runtimeEnvInputSchema.parse({
+      ...VALID_ENV_INPUT,
+      ...coreRails,
+      storeSeller: 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u',
+      commerceAdapterMode: 'locks-paykit',
+    });
+    expect(singleSeller.commerceAdapterMode).toBe('locks-paykit');
+    expect(singleSeller.locksUrl).toBeUndefined();
+    for (const key of ['marketplaceUrl', 'paykitSetupUrl'] as const) {
+      const withoutCoreKey: Record<string, string> = {
+        ...VALID_ENV_INPUT,
+        ...coreRails,
+        commerceAdapterMode: 'locks-paykit',
+      };
+      delete withoutCoreKey[key];
+      expect(() => runtimeEnvInputSchema.parse(withoutCoreKey)).toThrow(/locks-paykit requires/);
     }
 
     // The other modes never require the rail URLs.

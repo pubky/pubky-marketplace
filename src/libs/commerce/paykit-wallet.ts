@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
+import type { PaykitServerApi } from '@/libs/runtime-config/runtime-config.schema';
 
 /**
  * Paykit rc59 and later (Bitkit 2.6+) publish one identity-wide App Registry
@@ -25,10 +27,13 @@ export function paykitReaderAuthorizationUrl(ownerPubky: string): string {
  * - `not_payable`: nothing published takes them;
  * - `unsupported`: the wallet takes them only on Paykit rc59+ (Bitkit 2.6+),
  *   which the fork Paykit server cannot reach (fork mode only);
- * - `unverified`: the registry could not be read, so a Bitkit 2.6 wallet
- *   cannot be ruled out; Bitcoin waits for a successful recheck.
+ * - `unverified`: the registry could not be read in fork mode, so a Bitkit 2.6
+ *   wallet cannot be ruled out; Bitcoin waits for a successful recheck;
+ * - `unknown`: a transient homeserver read error prevented verification when
+ *   version disambiguation is not needed (`upstream` mode or post-registry
+ *   marker read); Pay is not hard-blocked and can be retried.
  */
-export type BuyerPaykitWallet = 'payable' | 'not_payable' | 'unsupported' | 'unverified';
+export type BuyerPaykitWallet = 'payable' | 'not_payable' | 'unsupported' | 'unverified' | 'unknown';
 
 const appRegistrySchema = z.object({
   version: z.literal(1),
@@ -94,8 +99,15 @@ export function bitcoinWalletUnsupportedPayReason(canPayWithPaypal: boolean): st
 
 export const BITCOIN_WALLET_UNVERIFIED_TITLE = "Couldn't verify your Bitcoin wallet";
 
-export function bitcoinWalletUnverifiedBody(canPayWithPaypal: boolean): string {
-  return `The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit.${canPayWithPaypal ? ' You can also pay with PayPal.' : ''}`;
+export function bitcoinWalletUnverifiedBody(
+  canPayWithPaypal: boolean,
+  paykitServerApi: PaykitServerApi,
+  text: CommerceFlowContext['text'],
+): string {
+  if (paykitServerApi === 'upstream') {
+    return text(canPayWithPaypal ? 'unverifiedWalletUpstreamBodyWithPaypal' : 'unverifiedWalletUpstreamBody');
+  }
+  return text(canPayWithPaypal ? 'unverifiedWalletBodyWithPaypal' : 'unverifiedWalletBody');
 }
 
 export function bitcoinWalletUnverifiedPayReason(canPayWithPaypal: boolean): string {

@@ -1,4 +1,7 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
+import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
+import spanish from '../../../messages/es.json';
 import {
   bitcoinWalletUnsupportedBody,
   bitcoinWalletUnsupportedPayReason,
@@ -101,13 +104,42 @@ describe('Bitkit 2.6 fallback copy', () => {
 
 describe('unverified wallet copy', () => {
   it('asks for a recheck and offers PayPal only when the seller takes it', () => {
-    expect(bitcoinWalletUnverifiedBody(true)).toBe(
+    expect(bitcoinWalletUnverifiedBody(true, 'fork', englishCommerceFlow.text)).toBe(
       "The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit. You can also pay with PayPal.",
     );
-    expect(bitcoinWalletUnverifiedBody(false)).not.toMatch(/PayPal/);
+    expect(bitcoinWalletUnverifiedBody(false, 'fork', englishCommerceFlow.text)).not.toMatch(/PayPal/);
     expect(bitcoinWalletUnverifiedPayReason(true)).toBe(
       'Check your Bitcoin wallet again to pay with Bitcoin, or choose PayPal.',
     );
     expect(bitcoinWalletUnverifiedPayReason(false)).toBe('Check your Bitcoin wallet again to pay with Bitcoin.');
+  });
+
+  it('uses connection-focused copy in upstream mode instead of fork-era Bitkit 2.6 wording', () => {
+    expect(bitcoinWalletUnverifiedBody(true, 'upstream', englishCommerceFlow.text)).toBe(
+      "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment. You can also pay with PayPal.",
+    );
+    expect(bitcoinWalletUnverifiedBody(false, 'upstream', englishCommerceFlow.text)).toBe(
+      "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment.",
+    );
+    expect(bitcoinWalletUnverifiedBody(true, 'upstream', englishCommerceFlow.text)).not.toMatch(
+      /which Bitkit version/i,
+    );
+  });
+
+  it('uses the active locale catalog rather than hardcoded English', () => {
+    const spanishFlow = createTranslator({
+      locale: 'es',
+      messages: spanish.CommerceFlow as Record<string, string>,
+    });
+    expect(bitcoinWalletUnverifiedBody(true, 'upstream', spanishFlow)).toBe(
+      spanish.CommerceFlow.unverifiedWalletUpstreamBodyWithPaypal,
+    );
+    expect(bitcoinWalletUnverifiedBody(false, 'upstream', spanishFlow)).toBe(
+      spanish.CommerceFlow.unverifiedWalletUpstreamBody,
+    );
+    expect(bitcoinWalletUnverifiedBody(true, 'fork', spanishFlow)).toBe(
+      spanish.CommerceFlow.unverifiedWalletBodyWithPaypal,
+    );
+    expect(bitcoinWalletUnverifiedBody(false, 'fork', spanishFlow)).toBe(spanish.CommerceFlow.unverifiedWalletBody);
   });
 });

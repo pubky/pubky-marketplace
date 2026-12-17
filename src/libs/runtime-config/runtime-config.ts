@@ -239,7 +239,8 @@ export const getMarketplaceTagsBackfilled = (): boolean => getRuntimeConfig().ma
 export const getInboxUrl = (): string | null => getRuntimeConfig().inboxUrl ?? null;
 /** Audience the inbox expects in session proofs; defaults to the inbox URL. */
 export const getInboxAudience = (): string | null => getRuntimeConfig().inboxAudience ?? getInboxUrl();
-export const getLocksUrl = (): string => getRuntimeConfig().locksUrl;
+/** Lock Server URL for Locks-gated digital checkout; `null` when Locks is not configured. */
+export const getLocksUrl = (): string | null => getRuntimeConfig().locksUrl ?? null;
 export const getPaykitSetupUrl = (): string => getRuntimeConfig().paykitSetupUrl;
 export const getPaykitSetupCreatorParam = (): boolean => getRuntimeConfig().paykitSetupCreatorParam;
 export const getPaykitServerApi = (): PaykitServerApi => getRuntimeConfig().paykitServerApi;

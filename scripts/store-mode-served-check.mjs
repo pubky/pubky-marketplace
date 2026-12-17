@@ -164,7 +164,11 @@ try {
   check('kept /api/build', build.status === 200, `status ${build.status}`);
 
   const health = await get('/api/marketplace/health');
-  check('kept /api/marketplace/health', health.body.includes('pubky-shop-bff'), `status ${health.status}`);
+  check(
+    'kept /api/marketplace/health',
+    health.status === 200 && health.body.includes('pubky-shop-bff'),
+    `status ${health.status}`,
+  );
 
   // The handler refuses a missing creator before any Paykit read, so this needs no Paykit Server.
   const paykitCreator = await get('/api/paykit-creator', { 'Sec-Fetch-Site': 'same-origin' });
