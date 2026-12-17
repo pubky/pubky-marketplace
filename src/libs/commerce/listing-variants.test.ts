@@ -13,6 +13,7 @@ import {
   projectionReadsSoldOut,
   soldOutVariantIds,
   tracksVariantStock,
+  UNIDENTIFIED_VARIANT_IDENTITY,
   variantDisplayDetails,
   variantIdentityKey,
 } from './listing-variants';
@@ -298,5 +299,22 @@ describe('made-to-order stock', () => {
         listing: { record: { variants: [mediumReusingId, large] } },
       }),
     ).toBe(false);
+
+    // Unidentified legacy sentinel stays flagged even if the same variant ID comes back as a new enabled option.
+    const xlReusingId = { id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, enabled: true };
+    expect(
+      cartItemHasVariantIdentityMismatch({
+        variantId: 'variant_3',
+        variantIdentity: UNIDENTIFIED_VARIANT_IDENTITY,
+        listing: { record: { variants: [xlReusingId] } },
+      }),
+    ).toBe(true);
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_3',
+        variantIdentity: UNIDENTIFIED_VARIANT_IDENTITY,
+        listing: { record: { variants: [xlReusingId] } },
+      }),
+    ).toBe(true);
   });
 });

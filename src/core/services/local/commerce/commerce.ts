@@ -7,7 +7,11 @@ import {
   planListingDraftBlobTrim,
   planListingDraftEviction,
 } from '@/libs/commerce/listing-drafts';
-import { variantDisplayDetails, variantIdentityKey } from '@/libs/commerce/listing-variants';
+import {
+  UNIDENTIFIED_VARIANT_IDENTITY,
+  variantDisplayDetails,
+  variantIdentityKey,
+} from '@/libs/commerce/listing-variants';
 import type { CommerceListingRecord, CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import { DatabaseErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -151,7 +155,7 @@ export class LocalCommerceService {
           throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Selected option changed before updating the cart.', {
             service: ErrorService.Local,
             operation: 'upsertCartItem',
-            context: { listingId, variantId, expectedVariantIdentity, actualIdentity },
+            context: { reason: 'variant_identity_mismatch', identityChanged: true },
           });
         }
         const current = await CommerceCartItemModel.findById(id);
@@ -166,7 +170,7 @@ export class LocalCommerceService {
             {
               service: ErrorService.Local,
               operation: 'upsertCartItem',
-              context: { listingId, variantId, existingVariantIdentity: current.variant_identity, actualIdentity },
+              context: { reason: 'variant_reselection_required', identityChanged: true },
             },
           );
         }
@@ -650,9 +654,7 @@ export class LocalCommerceService {
             });
           }
           for (const { previous, next } of listingUpdates) {
-            if (previous) {
-              await this.stampLegacyCartVariantIdentities(next.id, previous.record);
-            }
+            await this.stampLegacyCartVariantIdentities(next.id, previous?.record);
           }
           await CommerceCatalogEntryModel.table.bulkPut(entries);
           await CommerceListingModel.table.bulkPut(listingUpdates.map(({ next }) => next));
@@ -709,9 +711,7 @@ export class LocalCommerceService {
             }
           }
         }
-        if (current) {
-          await this.stampLegacyCartVariantIdentities(id, current.record);
-        }
+        await this.stampLegacyCartVariantIdentities(id, current?.record);
         await CommerceListingModel.upsert(this.toListingModel(record, syncStatus, current ?? undefined));
       });
     } catch (error) {
@@ -904,9 +904,7 @@ export class LocalCommerceService {
         CommerceCartItemModel.table,
         async () => {
           const current = await CommerceListingModel.table.get(compositeListingId);
-          if (current) {
-            await this.stampLegacyCartVariantIdentities(compositeListingId, current.record);
-          }
+          await this.stampLegacyCartVariantIdentities(compositeListingId, current?.record);
           await CommerceListingModel.table.delete(compositeListingId);
           await CommerceListingProjectionModel.table.delete(compositeListingId);
           await CommerceCatalogEntryModel.table.delete(compositeListingId);
@@ -947,9 +945,7 @@ export class LocalCommerceService {
         async () => {
           const id = `${record.ownerPubky}:${record.listingId}`;
           const current = await CommerceListingModel.table.get(id);
-          if (current) {
-            await this.stampLegacyCartVariantIdentities(id, current.record);
-          }
+          await this.stampLegacyCartVariantIdentities(id, current?.record);
           const listing = this.toListingModel(record, 'pending', {
             registration_status: registrationStatus ?? current?.registration_status,
             auction_registration: current?.auction_registration,
@@ -1467,26 +1463,37 @@ export class LocalCommerceService {
   }
 
   /**
-   * Before replacing a cached listing record in Dexie, stamps any legacy cart
-   * rows (written before `variant_identity` existed) with the prior cached
-   * variant's fingerprint and display label so a positional variant-ID reuse
-   * in the incoming revision can never silently substitute a different option.
+   * Before replacing or removing a cached listing record in Dexie, stamps any
+   * legacy cart rows (written before `variant_identity` existed) with the prior
+   * cached variant's fingerprint and display label — or with
+   * {@link UNIDENTIFIED_VARIANT_IDENTITY} when the prior variant is missing,
+   * disabled, or no prior listing record was cached — so a subsequent refresh
+   * reusing that variant ID can never silently bind the row to a new option.
    */
   private static async stampLegacyCartVariantIdentities(
     listingId: string,
-    previousRecord: CommerceListingRecord,
+    previousRecord: CommerceListingRecord | undefined,
   ): Promise<void> {
     const cartRows = await CommerceCartItemModel.table.where('listing_id').equals(listingId).toArray();
     if (cartRows.length === 0) return;
 
-    const previousById = new Map(previousRecord.variants.map((variant) => [variant.id, variant]));
+    const previousById = previousRecord
+      ? new Map(previousRecord.variants.map((variant) => [variant.id, variant]))
+      : null;
     const updates: CommerceCartItemModelSchema[] = [];
 
     for (const row of cartRows) {
       if (row.pricing_source === 'offer') continue;
       if (row.variant_identity !== undefined) continue;
-      const previousVariant = previousById.get(row.variant_id);
-      if (!previousVariant) continue;
+      const previousVariant = previousById?.get(row.variant_id);
+      if (!previousVariant || !previousVariant.enabled) {
+        updates.push({
+          ...row,
+          variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+          ...(previousVariant ? { variant_label: variantDisplayDetails(previousVariant) } : {}),
+        });
+        continue;
+      }
       updates.push({
         ...row,
         variant_identity: variantIdentityKey(previousVariant),

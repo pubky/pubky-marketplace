@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/database/franky/franky';
 import { clearDatabase } from '@/database/franky/franky.helpers';
-import { variantIdentityKey } from '@/libs/commerce/listing-variants';
+import { UNIDENTIFIED_VARIANT_IDENTITY, variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
 import { DatabaseErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { isAppError } from '@/libs/error/error.utils';
+import { sanitizeForSentry } from '@/libs/observability/sentry.utils';
 import {
   CommerceActivityCheckpointModel,
   CommerceCartItemModel,
@@ -1118,6 +1119,201 @@ describe('LocalCommerceService', () => {
         updated_at: 45,
       }),
     ]);
+  });
+
+  it('stamps missing, disabled, and orphaned legacy cart rows with UNIDENTIFIED_VARIANT_IDENTITY so reused IDs stay blocked across refreshes', async () => {
+    const rev1OnlySM = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_4', sku: 'TEE-XS', options: { size: 'XS' }, quantity: 2, mediaIds: [], enabled: false },
+      ],
+    });
+    const rev2BringsXL = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 2,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_4', sku: 'TEE-XXL', options: { size: 'XXL' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev3Restock = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 3,
+      variants: rev2BringsXL.variants.map((variant) => ({ ...variant, quantity: 5 })),
+    });
+    const listingId = `${rev1OnlySM.ownerPubky}:${rev1OnlySM.listingId}`;
+    const xlIdentity = variantIdentityKey(rev2BringsXL.variants[2]);
+
+    // 1. Seed cached rev 1 (S, M, disabled XS) and unstamped legacy cart rows for missing variant_3 and disabled variant_4.
+    await LocalCommerceService.upsertListing(rev1OnlySM, 'synced');
+    const missingRowId = `${COMMERCE_FIXTURE_BUYER}|${listingId}|variant_3`;
+    const disabledRowId = `${COMMERCE_FIXTURE_BUYER}|${listingId}|variant_4`;
+    await CommerceCartItemModel.upsert({
+      id: missingRowId,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: listingId,
+      variant_id: 'variant_3',
+      quantity: 1,
+      added_at: 50,
+      updated_at: 50,
+    });
+    await CommerceCartItemModel.upsert({
+      id: disabledRowId,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: listingId,
+      variant_id: 'variant_4',
+      quantity: 1,
+      added_at: 60,
+      updated_at: 60,
+    });
+
+    // Automatic refresh brings back variant_3 as XL and re-enables variant_4 as XXL.
+    await LocalCommerceService.upsertListing(rev2BringsXL, 'synced', { preservePending: true });
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: missingRowId,
+          variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+          added_at: 50,
+          updated_at: 50,
+        }),
+        expect.objectContaining({
+          id: disabledRowId,
+          variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+          variant_label: ['XS'],
+          added_at: 60,
+          updated_at: 60,
+        }),
+      ]),
+    );
+
+    // Subsequent refresh keeps UNIDENTIFIED_VARIANT_IDENTITY intact.
+    await LocalCommerceService.upsertListing(rev3Restock, 'synced', { preservePending: true });
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.id === missingRowId)
+        ?.variant_identity,
+    ).toBe(UNIDENTIFIED_VARIANT_IDENTITY);
+
+    // Unverified upsertCartItem cannot clear the sentinel; only explicit XL reselection clears it.
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_3', 2, 200),
+    ).rejects.toThrow();
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_3', 1, 300, xlIdentity);
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.id === missingRowId),
+    ).toEqual(
+      expect.objectContaining({
+        id: missingRowId,
+        variant_identity: xlIdentity,
+        variant_label: ['XL'],
+        added_at: 50,
+        updated_at: 300,
+      }),
+    );
+
+    // 2. Orphaned legacy row with no prior cached listing in Dexie is also stamped UNIDENTIFIED_VARIANT_IDENTITY on arrival.
+    const orphanListing = createCommerceListingFixture({
+      listingId: 'orphan_tee',
+      revision: 2,
+      variants: [{ id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const orphanListingId = `${orphanListing.ownerPubky}:${orphanListing.listingId}`;
+    const orphanBuyer = 'i'.repeat(52);
+    const orphanRowId = `${orphanBuyer}|${orphanListingId}|variant_3`;
+    await CommerceCartItemModel.upsert({
+      id: orphanRowId,
+      owner_id: orphanBuyer,
+      listing_id: orphanListingId,
+      variant_id: 'variant_3',
+      quantity: 1,
+      added_at: 80,
+      updated_at: 80,
+    });
+    await LocalCommerceService.upsertListing(orphanListing, 'synced');
+    expect(await LocalCommerceService.getCartItems(orphanBuyer)).toEqual([
+      expect.objectContaining({
+        id: orphanRowId,
+        variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+        added_at: 80,
+        updated_at: 80,
+      }),
+    ]);
+  });
+
+  it('omits serialized SKU and option values from both upsertCartItem mismatch validation error contexts', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'privacy_tee',
+      revision: 1,
+      variants: [
+        {
+          id: 'variant_1',
+          sku: 'SECRET-SKU-S',
+          options: { fit: 'TailoredSmall' },
+          quantity: 2,
+          mediaIds: [],
+          enabled: true,
+        },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'privacy_tee',
+      revision: 2,
+      variants: [
+        {
+          id: 'variant_1',
+          sku: 'SECRET-SKU-M',
+          options: { fit: 'TailoredMedium' },
+          quantity: 2,
+          mediaIds: [],
+          enabled: true,
+        },
+      ],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 1, 100, smallIdentity);
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    const captureError = async (call: () => Promise<void>) => {
+      try {
+        await call();
+      } catch (error) {
+        return error;
+      }
+      throw new Error('Expected upsertCartItem to reject');
+    };
+
+    const mismatchError = await captureError(() =>
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 2, 200, smallIdentity),
+    );
+    const reselectError = await captureError(() =>
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 2, 200),
+    );
+
+    for (const [error, expectedReason] of [
+      [mismatchError, 'variant_identity_mismatch'],
+      [reselectError, 'variant_reselection_required'],
+    ] as const) {
+      expect(isAppError(error)).toBe(true);
+      if (!isAppError(error)) continue;
+      expect(error.context).toEqual({ reason: expectedReason, identityChanged: true });
+      const rawJson = JSON.stringify(error.context);
+      const sanitizedJson = JSON.stringify(sanitizeForSentry(error.context));
+      for (const serialized of [rawJson, sanitizedJson]) {
+        expect(serialized).not.toContain('SECRET-SKU-S');
+        expect(serialized).not.toContain('SECRET-SKU-M');
+        expect(serialized).not.toContain('TailoredSmall');
+        expect(serialized).not.toContain('TailoredMedium');
+        expect(serialized).not.toContain('privacy_tee');
+      }
+    }
   });
 
   const watchListingId = `${COMMERCE_FIXTURE_SELLER}:boots_01`;

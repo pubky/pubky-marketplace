@@ -700,8 +700,9 @@ export interface CommerceCartItemModelSchema {
   /**
    * Normalized identity fingerprint (`variantIdentityKey`) of the variant
    * chosen when the line was added, or stamped from the prior cached listing
-   * before a refresh replaced it. Client-only optional field; no index or DB
-   * version bump.
+   * before a refresh replaced it (`UNIDENTIFIED_VARIANT_IDENTITY` when the
+   * prior variant was missing/disabled or no prior listing was cached).
+   * Client-only optional field; no index or DB version bump.
    */
   variant_identity?: string;
   /**

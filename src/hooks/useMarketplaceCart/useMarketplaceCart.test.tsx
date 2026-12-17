@@ -622,6 +622,115 @@ describe('useMarketplaceCart variant identity protection across listing refreshe
     expect(result.current.ordinaryItems[0]?.variantLabel).toEqual(['S']);
   });
 
+  it('keeps an already-missing legacy variant_3 row blocked when refresh brings back variant_3 as XL until explicit Buy', async () => {
+    const rev1OnlySM = createCommerceListingFixture({
+      listingId: 'legacy_xl_tee',
+      title: 'Legacy XL Tee',
+      revision: 1,
+      sale: {
+        format: 'fixed_price',
+        unitPrice: { amountMinor: 3_000, currency: 'USD', exponent: 2 },
+        acceptsOffers: false,
+      },
+      shippingOptions: [
+        {
+          id: 'ship_flat_tee',
+          pricing: 'flat',
+          label: 'Standard',
+          estimatedMinDays: 3,
+          estimatedMaxDays: 5,
+          price: { amountMinor: 600, currency: 'USD', exponent: 2 },
+        },
+      ],
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2BringsXL = createCommerceListingFixture({
+      listingId: 'legacy_xl_tee',
+      title: 'Legacy XL Tee',
+      revision: 2,
+      sale: rev1OnlySM.sale,
+      shippingOptions: rev1OnlySM.shippingOptions,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const unchanged = createCommerceListingFixture({
+      listingId: 'unchanged_mug',
+      title: 'Ceramic Mug',
+      revision: 1,
+      sale: {
+        format: 'fixed_price',
+        unitPrice: { amountMinor: 1_500, currency: 'USD', exponent: 2 },
+        acceptsOffers: false,
+      },
+      shippingOptions: [
+        {
+          id: 'ship_flat_mug',
+          pricing: 'flat',
+          label: 'Standard',
+          estimatedMinDays: 3,
+          estimatedMaxDays: 5,
+          price: { amountMinor: 400, currency: 'USD', exponent: 2 },
+        },
+      ],
+      variants: [{ id: 'variant_1', sku: 'MUG-1', options: {}, quantity: 3, mediaIds: [], enabled: true }],
+    });
+    const teeId = `${rev1OnlySM.ownerPubky}:${rev1OnlySM.listingId}`;
+    const mugId = `${unchanged.ownerPubky}:${unchanged.listingId}`;
+
+    await LocalCommerceService.upsertListing(rev1OnlySM, 'synced');
+    await LocalCommerceService.upsertListing(unchanged, 'synced');
+    await CommerceCartItemModel.upsert({
+      id: `${COMMERCE_FIXTURE_BUYER}|${teeId}|variant_3`,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: teeId,
+      variant_id: 'variant_3',
+      quantity: 1,
+      added_at: 100,
+      updated_at: 100,
+    });
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, mugId, 'variant_1', 1, 110);
+
+    const { result } = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(result.current.ordinaryItems).toHaveLength(2));
+    expect(result.current.hasVariantReselection).toBe(true);
+    expect(result.current.subtotals).toEqual([{ amountMinor: 1_500, currency: 'USD', exponent: 2 }]);
+
+    // Automatic refresh brings back variant_3 as XL: the legacy line must stay flagged and excluded from totals/shipping.
+    await act(async () => {
+      await LocalCommerceService.upsertListing(rev2BringsXL, 'synced', { preservePending: true });
+    });
+
+    await waitFor(() =>
+      expect(result.current.ordinaryItems.find((line) => line.listingId === teeId)?.listing.revision).toBe(2),
+    );
+    const flaggedLine = result.current.ordinaryItems.find((line) => line.listingId === teeId);
+    expect(flaggedLine?.variantNeedsReselection).toBe(true);
+    expect(flaggedLine ? priceForCartItem(flaggedLine) : undefined).toBeNull();
+    expect(result.current.hasVariantReselection).toBe(true);
+    expect(result.current.subtotals).toEqual([{ amountMinor: 1_500, currency: 'USD', exponent: 2 }]);
+    expect(marketplaceCartShippingTotals(result.current.groups, () => 'shipping')).toEqual({
+      totals: [{ amountMinor: 400, currency: 'USD', exponent: 2 }],
+      hasCalculatedShipping: false,
+    });
+
+    // Only an explicit buyer Buy for XL clears the block and restores XL's price and shipping.
+    await act(async () => {
+      await result.current.add(teeId, 'variant_3', 1, variantIdentityKey(rev2BringsXL.variants[2]));
+    });
+    await waitFor(() => expect(result.current.hasVariantReselection).toBe(false));
+    expect(result.current.subtotals).toEqual([{ amountMinor: 4_500, currency: 'USD', exponent: 2 }]);
+    expect(marketplaceCartShippingTotals(result.current.groups, () => 'shipping')).toEqual({
+      totals: [{ amountMinor: 1_000, currency: 'USD', exponent: 2 }],
+      hasCalculatedShipping: false,
+    });
+  });
+
   it('rejects stale-render cart.add and cart.update races when Dexie refreshed to a shifted variant before lock acquisition', async () => {
     const rev1 = createCommerceListingFixture({
       listingId: 'race_tee',

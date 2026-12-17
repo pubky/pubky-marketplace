@@ -17,6 +17,14 @@ export interface ListingVariantStockInput {
 }
 
 /**
+ * Sentinel `variant_identity` persisted on a legacy cart row when its prior
+ * variant cannot be identified (missing, disabled, or no prior cached listing).
+ * Valid `variantIdentityKey` strings are JSON arrays (`"[...]"`), so this
+ * sentinel can never match any incoming variant until explicit reselection.
+ */
+export const UNIDENTIFIED_VARIANT_IDENTITY = 'missing';
+
+/**
  * Normalized buyer-facing identity fingerprint for a variant: combines its
  * id, trimmed SKU, and sorted option entries. Used to detect when a seller
  * edit removes a variant and shifts another option into the same positional
@@ -74,6 +82,7 @@ export function cartItemHasVariantIdentityMismatch(item: CartItemVariantCheckInp
   if (item.pricingSource === 'offer') return false;
   if (item.variantNeedsReselection === true) return true;
   if (item.variantIdentity === undefined) return false;
+  if (item.variantIdentity === UNIDENTIFIED_VARIANT_IDENTITY) return true;
   const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
   if (!variant || variant.enabled === false) return true;
   return (
