@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreState } from '@/config/store-mode';
 import { LANGUAGE_COOKIE } from '@/i18n/locales';
-import { renderStoreUnavailableHtml, STORE_UNAVAILABLE_HTML } from '@/libs/store-claim/store-unavailable-document';
+import { renderStoreUnavailableHtml } from '@/libs/store-claim/store-unavailable-document';
 import { config, proxy } from './proxy';
 
 const runtime = vi.hoisted(() => ({
@@ -208,7 +208,7 @@ describe('proxy in store mode', () => {
     expect(response.headers.get('x-middleware-rewrite')).toBeNull();
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('vary')).toBe('Accept-Language, Cookie');
-    expect(await response.text()).toBe(STORE_UNAVAILABLE_HTML);
+    expect(await response.text()).toBe(renderStoreUnavailableHtml('en-US'));
   });
 
   it('localizes the served 503 page using cookie, Accept-Language, and deployment locale precedence', async () => {

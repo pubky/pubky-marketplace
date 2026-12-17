@@ -13,7 +13,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useStoreSetupStore } from '@/stores/storeSetup/storeSetup.store';
 import { SignInPage } from '@/templates/Auth/SignInPage/SignInPage';
 import { setStoreMode, setStoreSeller, setStoreState } from '@/test-utils/store-mode';
-import { StoreStateProvider, useStoreSeller, useStoreState } from './StoreStateProvider';
+import { StoreStateProvider, useStoreState } from './StoreStateProvider';
 
 const SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
 const BUYER = 'o'.repeat(52);
@@ -57,7 +57,7 @@ vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
 
 function Probe() {
   const state = useStoreState();
-  const seller = useStoreSeller();
+  const seller = state.kind === 'claimed' ? state.seller : null;
   return <a href={getShopHomeRoute(state)}>{`${state.kind}:${seller ?? 'none'}`}</a>;
 }
 

@@ -4,16 +4,13 @@
 /* eslint-disable simple-import-sort/imports */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
+import english from '../../../../messages/en-US.json';
 import spanish from '../../../../messages/es.json';
 import { expectVrtSurface, preloadImages, renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { createZustandLikeHook } from '@/test-utils/stores';
 import { STORE_CLAIM_CODE_SESSION_KEY } from '@/libs/store-claim/store-claim-code';
-import {
-  STORE_UNAVAILABLE_HTML,
-  STORE_UNAVAILABLE_MESSAGE,
-  STORE_UNAVAILABLE_TITLE,
-} from '@/libs/store-claim/store-unavailable-document';
+import { renderStoreUnavailableHtml } from '@/libs/store-claim/store-unavailable-document';
 import { StoreClaimedView } from '@/molecules/StoreClaim/StoreClaimedView';
 import { StoreClaimFlow } from '@/organisms/StoreClaim/StoreClaimFlow';
 import { StoreHolding } from '@/templates/Store/StoreHolding/StoreHolding';
@@ -180,21 +177,23 @@ describe('Solo store claim setup — visual regression', () => {
     { name: 'desktop', viewport: VRT_VIEWPORT_DESKTOP },
     { name: 'mobile', viewport: VRT_VIEWPORT_MOBILE },
   ])('renders the proxy 503 unavailable document at $name viewport', async ({ name, viewport }) => {
+    const unavailableTitle = english.StoreClaim.unavailableTitle;
+    const unavailableMessage = english.StoreClaim.unavailableMessage;
     const screen = await renderForVRT(
       <iframe
-        title={STORE_UNAVAILABLE_TITLE}
-        srcDoc={STORE_UNAVAILABLE_HTML}
+        title={unavailableTitle}
+        srcDoc={renderStoreUnavailableHtml('en-US')}
         style={{ display: 'block', width: `${viewport.width}px`, height: `${viewport.height}px`, border: 0 }}
       />,
       { viewport, disableHover: true },
     );
-    const frame = screen.getByTitle(STORE_UNAVAILABLE_TITLE);
+    const frame = screen.getByTitle(unavailableTitle);
     await expect(frame).toBeVisible();
     await vi.waitFor(async () => {
       const iframe = frame.element() as HTMLIFrameElement;
       const doc = iframe.contentDocument;
-      expect(doc?.querySelector('h1')?.textContent).toBe(STORE_UNAVAILABLE_TITLE);
-      expect(doc?.querySelector('p')?.textContent).toBe(STORE_UNAVAILABLE_MESSAGE);
+      expect(doc?.querySelector('h1')?.textContent).toBe(unavailableTitle);
+      expect(doc?.querySelector('p')?.textContent).toBe(unavailableMessage);
       await doc?.fonts.ready;
     });
     await expect(frame).toMatchScreenshot(`store-unavailable-${name}`);

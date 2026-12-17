@@ -2,7 +2,7 @@ import type { Session } from '@synonymdev/pubky';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceApplication } from '@/application/commerce/commerce';
 import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-grant-session/marketplace-grant-session';
-import { ServerErrorCode } from '@/libs/error/error.codes';
+import { ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { HomeserverService } from '@/services/homeserver/homeserver';
@@ -742,6 +742,63 @@ describe('MarketplaceGrantSessionCoordinator', () => {
       expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
     } finally {
       vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries non-ambiguous Timeout errors after cooldown while treating ambiguousCommit Timeout as permanent', async () => {
+    vi.useFakeTimers();
+    try {
+      const preCommitTimeout = Err.timeout(
+        TimeoutErrorCode.REQUEST_TIMEOUT,
+        'The request took too long. Please retry.',
+        {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { timeoutMs: 15_000, ioDeadline: true },
+        },
+      );
+      mint.mockRejectedValueOnce(preCommitTimeout).mockResolvedValueOnce(MINTED);
+
+      const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+      coordinator.start();
+      signIn();
+      await flushMicrotasks();
+
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBe(15_000);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(2);
+      expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+
+      // Final mint POST timeout with ambiguousCommit: true must remain permanent and never auto-retry.
+      mint.mockClear();
+      useCommerceStore.getState().setMarketplaceSession(null);
+      const ambiguousTimeout = Err.timeout(
+        TimeoutErrorCode.REQUEST_TIMEOUT,
+        'The request took too long. Please retry.',
+        {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { timeoutMs: 15_000, ioDeadline: true, ambiguousCommit: true },
+        },
+      );
+      mint.mockRejectedValueOnce(ambiguousTimeout);
+
+      signIn(OTHER_PUBKY);
+      await flushMicrotasks();
+
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+    } finally {
       vi.useRealTimers();
     }
   });

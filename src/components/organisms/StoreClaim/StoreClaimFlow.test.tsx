@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as intl from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORE_CLAIM_CODE_ERROR_MESSAGES } from '@/hooks/useStoreClaim/useStoreClaim.types';
 import { AppError } from '@/libs/error/error';
 import { ServerErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
@@ -13,6 +12,7 @@ import {
   STORE_CLAIM_CODE_SESSION_KEY,
 } from '@/libs/store-claim/store-claim-code';
 import { navigateToClaimedStudio } from '@/libs/store-claim/store-claim-navigation';
+import english from '../../../../messages/en-US.json';
 import spanish from '../../../../messages/es.json';
 import indonesian from '../../../../messages/id.json';
 import brazilian from '../../../../messages/pt-BR.json';
@@ -258,7 +258,7 @@ describe('StoreClaimFlow', () => {
     window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, 'not-a-valid-code');
     render(<StoreClaimFlow />);
 
-    expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES.length)).toBeInTheDocument();
+    expect(await screen.findByText(english.Validation.storeCodeLength)).toBeInTheDocument();
     expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
   });
 
@@ -287,7 +287,7 @@ describe('StoreClaimFlow', () => {
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
 
-      expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES.length)).toBeInTheDocument();
+      expect(await screen.findByText(english.Validation.storeCodeLength)).toBeInTheDocument();
       expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
     } finally {
       for (const listener of listeners) window.removeEventListener('hashchange', listener);
@@ -613,25 +613,25 @@ describe('StoreClaimFlow', () => {
     expect(input).toHaveAttribute('spellcheck', 'false');
 
     fireEvent.change(input, { target: { value: 'too-short' } });
-    expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES.length)).toBeInTheDocument();
+    expect(await screen.findByText(english.Validation.storeCodeLength)).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
 
     fireEvent.change(input, { target: { value: `${CODE.slice(0, 31)}!` } });
-    expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES['alphabet-32'])).toBeInTheDocument();
+    expect(await screen.findByText(english.Validation.storeCodeAlphabet32)).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
 
     fireEvent.change(input, { target: { value: `${'0123456789ABCDEF'.repeat(3)}0123456789ABCDEG` } });
-    expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES['alphabet-64'])).toBeInTheDocument();
+    expect(await screen.findByText(english.Validation.storeCodeAlphabet64)).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
 
-    // Ten raw characters collapse to nine distinct normalized characters after O maps to 0.
+    // Ten raw characters collapse to nine distinct normalized characters after O/I/L normalization.
     fireEvent.change(input, { target: { value: `${'012345678O'.repeat(3)}01` } });
-    expect(await screen.findByText(STORE_CLAIM_CODE_ERROR_MESSAGES.distinct)).toBeInTheDocument();
+    expect(await screen.findByText(english.Validation.storeCodeDistinct)).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
 
     const operatorCodeWithU = `${CODE.slice(0, 31)}U`;
     fireEvent.change(input, { target: { value: operatorCodeWithU.toLowerCase() } });
-    await waitFor(() => expect(screen.queryByText(STORE_CLAIM_CODE_ERROR_MESSAGES.distinct)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(english.Validation.storeCodeDistinct)).not.toBeInTheDocument());
     expect(input).toHaveAttribute('aria-invalid', 'false');
     expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBe(operatorCodeWithU);
 
