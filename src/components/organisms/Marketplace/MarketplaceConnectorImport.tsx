@@ -16,6 +16,8 @@ type MarketplaceConnectorImportProps = {
   connection: Pick<ConnectorConnection, 'provider' | 'domain'> & { variantMode?: ConnectorConnection['variantMode'] };
   /** Back to the product list. */
   onBack: () => void;
+  /** Stops reading chosen products and returns to the product list without discarding what is already loaded. */
+  onCancel?: () => void;
   /** Changes how the store's variants become listings; resolves true when the connection took the setting. */
   onVariantMode?: (mode: VariantMode) => Promise<boolean>;
   variantModeBusy?: boolean;
@@ -29,6 +31,7 @@ export function MarketplaceConnectorImport({
   flow,
   connection,
   onBack,
+  onCancel,
   onVariantMode,
   variantModeBusy = false,
 }: MarketplaceConnectorImportProps) {
@@ -36,11 +39,28 @@ export function MarketplaceConnectorImport({
   const { importer, stage, linkState } = flow;
 
   if (stage === 'loading') {
+    const progress = flow.progress;
+    const loadingText =
+      progress && progress.page > 1
+        ? ui('readingYourChosenProductsPage', { page: progress.page, count: progress.found })
+        : ui('readingYourChosenProductsFromTheStore');
     return (
       <Card className="rounded-md p-0" data-testid="connector-import-loading">
-        <CardContent className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
-          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-          {ui('readingYourChosenProductsFromTheStore')}
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2" role="status" aria-live="polite">
+            <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+            <span>{loadingText}</span>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            onClick={onCancel ?? onBack}
+            data-testid="connector-import-cancel"
+          >
+            {ui('cancel')}
+          </Button>
         </CardContent>
       </Card>
     );

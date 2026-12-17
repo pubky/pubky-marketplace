@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Reading your chosen products from the store.",
+    "readingYourChosenProductsPage": "Reading your chosen products from the store (page {page}, {count} {count, plural, one {product} other {products}} found so far).",
+    "cancel": "Cancel",
     "noneOfTheChosenProductsCouldBeListed": "None of the chosen products could be listed on Pubky. The report below says why for each one.",
     "theListingsArePublishedButTheyAreNot": "The listings are published, but they are not linked to your store yet, so orders for them will not reach it.",
     "linkAgain": "Link again",
@@ -2709,6 +2711,7 @@
     "publishChosenProducts": "Publish chosen products",
     "publishingOpensWhenAllYourProductsAreShown": "Publishing opens when all your products are shown.",
     "saveYourChoiceToPublishIt": "Save your choice to publish it.",
+    "chooseAndSaveProductsToPublish": "Choose at least one product and save your choice to publish.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Choose which products of {domain} ({value2}) to also publish on Pubky."
   },
   "MarketplaceDashboard": {
@@ -3220,7 +3223,12 @@
     "couldNotSaveYourChoice": "Could not save your choice"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Could not link to your store"
+    "couldNotLinkToYourStore": "Could not link to your store",
+    "noSelection": "Choose at least one product and save your choice first.",
+    "profileUnusable": "The chosen shipping profile could not be read, or no longer prices in this currency. Check Settings > Shipping and try again.",
+    "unsupportedCurrency": "Your store prices in {currency}, which Pubky listings do not support yet, so nothing was imported.",
+    "missingCurrency": "Your chosen products have no readable price or currency, so nothing was imported.",
+    "signInRequired": "Sign in before publishing your chosen products."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Some photos were not added because a listing holds as many as it can.",
@@ -5141,6 +5149,7 @@
     "start": "Could not start the connection. Check the address and try again.",
     "keys": "The keys were not saved. Check them and try again.",
     "chosenProducts": "The chosen products could not be read from your store. Check the connection and try again.",
+    "chosenProductsTimeout": "Reading your chosen products from the store took too long. Check that the store is responding and try again.",
     "connections": "Your store connections could not be loaded. Try again in a moment.",
     "stillActive": "The connection is still active. Try again in a moment.",
     "unchanged": "The setting is unchanged. Try again in a moment.",

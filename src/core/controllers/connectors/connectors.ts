@@ -1,4 +1,4 @@
-import { ConnectorsApplication } from '@/application/connectors/connectors';
+import { ConnectorsApplication, type SelectedProductsProgress } from '@/application/connectors/connectors';
 import { StoreSellerGate } from '@/controllers/store-seller-gate/store-seller-gate';
 import type {
   ConnectorChangeResolution,
@@ -76,8 +76,16 @@ export class ConnectorsController {
     return await ConnectorsApplication.catalogPage(this.actor(), connectionId, options);
   }
 
-  static async fetchSelectedProducts(connectionId: string) {
-    return await ConnectorsApplication.selectedProducts(this.actor(), connectionId);
+  static async fetchSelectedProducts(
+    connectionId: string,
+    options: {
+      signal?: AbortSignal;
+      onProgress?: (progress: SelectedProductsProgress) => void;
+      pageTimeoutMs?: number;
+      totalTimeoutMs?: number;
+    } = {},
+  ) {
+    return await ConnectorsApplication.selectedProducts(this.actor(), connectionId, options);
   }
 
   static async fetchSelection(connectionId: string) {

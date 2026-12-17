@@ -76,9 +76,37 @@ function flow(overrides: Record<string, unknown> = {}, importer: Record<string, 
 const CONNECTION = { provider: 'woocommerce' as const, domain: 'dezentralshop.ch' };
 
 describe('MarketplaceConnectorImport', () => {
-  it('shows a progress note while the chosen products are read', () => {
-    render(<MarketplaceConnectorImport flow={flow({ stage: 'loading' })} connection={CONNECTION} onBack={vi.fn()} />);
-    expect(screen.getByTestId('connector-import-loading')).toHaveTextContent('Reading your chosen products');
+  it('shows a progress note while the chosen products are read, updates per page, and allows cancelling', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const onBack = vi.fn();
+    const { rerender } = render(
+      <MarketplaceConnectorImport
+        flow={flow({ stage: 'loading', progress: { page: 1, found: 0 } })}
+        connection={CONNECTION}
+        onBack={onBack}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByTestId('connector-import-loading')).toHaveTextContent(
+      'Reading your chosen products from the store.',
+    );
+
+    rerender(
+      <MarketplaceConnectorImport
+        flow={flow({ stage: 'loading', progress: { page: 2, found: 3 } })}
+        connection={CONNECTION}
+        onBack={onBack}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByTestId('connector-import-loading')).toHaveTextContent(
+      'Reading your chosen products from the store (page 2, 3 products found so far).',
+    );
+
+    await user.click(screen.getByTestId('connector-import-cancel'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
   });
 
   it('shows the settings stage', async () => {

@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Lendo os produtos escolhidos da loja.",
+    "readingYourChosenProductsPage": "Lendo os produtos escolhidos da loja (página {page}, {count, plural, one {# produto encontrado} other {# produtos encontrados}} até agora).",
+    "cancel": "Cancelar",
     "noneOfTheChosenProductsCouldBeListed": "Não foi possível publicar nenhum dos produtos escolhidos no Pubky. Consulte o motivo de cada falha no relatório abaixo.",
     "theListingsArePublishedButTheyAreNot": "Os anúncios foram publicados, mas ainda não estão vinculados à sua loja. A loja ainda não recebe os pedidos desses produtos.",
     "linkAgain": "Vincular novamente",
@@ -2709,6 +2711,7 @@
     "publishChosenProducts": "Publicar produtos escolhidos",
     "publishingOpensWhenAllYourProductsAreShown": "Poderá publicar quando todos os produtos aparecerem na lista.",
     "saveYourChoiceToPublishIt": "Salve a seleção para publicar os produtos.",
+    "chooseAndSaveProductsToPublish": "Escolha pelo menos um produto e salve a seleção para publicar.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Escolha os produtos de {domain} ({value2}) que quer publicar também no Pubky."
   },
   "MarketplaceDashboard": {
@@ -3220,7 +3223,12 @@
     "couldNotSaveYourChoice": "Não foi possível salvar a sua escolha"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Não foi possível vincular à sua loja"
+    "couldNotLinkToYourStore": "Não foi possível vincular à sua loja",
+    "noSelection": "Escolha pelo menos um produto e salve a seleção primeiro.",
+    "profileUnusable": "Não foi possível ler o perfil de frete escolhido ou ele não usa mais esta moeda. Verifique Configurações > Frete e tente novamente.",
+    "unsupportedCurrency": "Sua loja usa preços em {currency}, moeda que os anúncios do Pubky ainda não aceitam, por isso nada foi importado.",
+    "missingCurrency": "Os produtos escolhidos não têm preço nem moeda legíveis, por isso nada foi importado.",
+    "signInRequired": "Entre na sua conta antes de publicar os produtos escolhidos."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Algumas fotos não foram adicionadas porque um anúncio atingiu o limite de fotos.",
@@ -5141,6 +5149,7 @@
     "start": "Não foi possível iniciar a conexão. Confira o endereço e tente novamente.",
     "keys": "As chaves não foram salvas. Confira as chaves e tente novamente.",
     "chosenProducts": "Não foi possível ler os produtos selecionados na sua loja. Verifique a conexão e tente novamente.",
+    "chosenProductsTimeout": "A leitura dos produtos selecionados demorou demais. Verifique se a loja está respondendo e tente novamente.",
     "connections": "Não foi possível carregar as conexões das suas lojas. Tente novamente em instantes.",
     "stillActive": "A conexão continua ativa. Tente novamente em instantes.",
     "unchanged": "A configuração não mudou. Tente novamente em instantes.",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
@@ -31,11 +31,22 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
   const catalog = useConnectorCatalog(connection);
   const importFlow = useConnectorCatalogImport(connection);
   const [view, setView] = useState<'pick' | 'import'>('pick');
+  const importRunRef = useRef(0);
 
   const openImport = async () => {
-    if (await importFlow.start()) setView('import');
+    const runId = importRunRef.current + 1;
+    importRunRef.current = runId;
+    setView('import');
+    const opened = await importFlow.start();
+    if (!opened && importRunRef.current === runId) setView('pick');
+  };
+  const cancelImport = () => {
+    importRunRef.current += 1;
+    importFlow.reset();
+    setView('pick');
   };
   const backToProducts = () => {
+    importRunRef.current += 1;
     importFlow.reset();
     setView('pick');
     void catalog.reload();
@@ -68,10 +79,11 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
         </div>
         {connections.isLoading ? (
           <Skeleton className="h-48 w-full" />
-        ) : connections.needsSession || catalog.needsSession ? (
+        ) : connections.needsSession || catalog.needsSession || importFlow.needsSession ? (
           <MarketplaceSessionRequiredCard
             intent="sell"
             onConnected={async () => {
+              importFlow.reset();
               await connections.refresh();
               await catalog.reload();
             }}
@@ -109,6 +121,7 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
               flow={importFlow}
               connection={connection}
               onBack={backToProducts}
+              onCancel={cancelImport}
               onVariantMode={(mode) => connections.setVariantMode(connection, mode)}
               variantModeBusy={connections.workingId === connection.id}
             />
@@ -132,12 +145,7 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
                     type="button"
                     size="sm"
                     className="rounded-full"
-                    disabled={
-                      catalog.dirty ||
-                      catalog.saved.size === 0 ||
-                      catalog.isLoadingMore ||
-                      importFlow.stage === 'loading'
-                    }
+                    disabled={catalog.dirty || catalog.saved.size === 0 || catalog.isLoadingMore}
                     onClick={() => void openImport()}
                   >
                     <Upload className="size-4" aria-hidden="true" />
@@ -151,6 +159,11 @@ export function MarketplaceConnectorCatalog({ connectionId }: { connectionId: st
                   {catalog.dirty && (
                     <span className="text-xs text-muted-foreground" data-testid="connector-import-save-first">
                       {ui('saveYourChoiceToPublishIt')}
+                    </span>
+                  )}
+                  {!catalog.isLoadingMore && !catalog.dirty && catalog.saved.size === 0 && (
+                    <span className="text-xs text-muted-foreground" data-testid="connector-import-choose-first">
+                      {ui('chooseAndSaveProductsToPublish')}
                     </span>
                   )}
                 </>

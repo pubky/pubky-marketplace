@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import type { SelectedProductsProgress } from '@/application/connectors/connectors';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import { useMarketplaceInventoryImport } from '@/hooks/useMarketplaceInventoryImport/useMarketplaceInventoryImport';
@@ -20,6 +21,10 @@ import {
   type VariantMode,
 } from '@/libs/commerce/connectors';
 import { markShopBuiltImportFile } from '@/libs/commerce/shop-built-import-file';
+import { isAppError } from '@/libs/error/error';
+import { TimeoutErrorCode } from '@/libs/error/error.codes';
+import { ErrorCategory } from '@/libs/error/error.types';
+import { isMarketplaceSessionRequiredError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
 import {
   type ConnectorImportLink,
@@ -29,6 +34,7 @@ import {
 } from '@/pipes/commerce/connector-catalog-rows';
 import { type ImportLossReport, lossReportToCsv, summarizeLossReport } from '@/pipes/commerce/import-loss-report';
 import { useAuthStore } from '@/stores/auth/auth.store';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 export type ConnectorImportStage = 'idle' | 'loading' | 'settings' | 'review' | 'blocked';
 
@@ -38,10 +44,17 @@ export type ConnectorLinkState =
   | { status: 'failed'; message: string };
 
 type ImportConnection = Pick<ConnectorConnection, 'id' | 'provider' | 'domain'> & { variantMode?: VariantMode };
+type MarketplaceSession = ReturnType<typeof useCommerceStore.getState>['marketplaceSession'];
 
-const NO_SELECTION = 'Choose at least one product and save your choice first.';
-const PROFILE_UNUSABLE =
-  'The chosen shipping profile could not be read, or no longer prices in this currency. Check Settings > Shipping and try again.';
+function hasActiveSellerSession(session: MarketplaceSession, sellerPubky: string | null): boolean {
+  return Boolean(sellerPubky && session && session.pubky === sellerPubky);
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!isAppError(error)) return false;
+  if (error.category === ErrorCategory.Timeout && error.code === TimeoutErrorCode.REQUEST_TIMEOUT) return true;
+  return error.context?.statusCode === 504;
+}
 
 function download(content: string, type: string, fileName: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -67,6 +80,7 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
   const syncText = useTranslations('StoreSync');
   const ui = useTranslations('useConnectorCatalogImport');
   const sellerPubky = useAuthStore((state) => state.currentUserPubky) ?? null;
+  const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const importer = useMarketplaceInventoryImport(sellerPubky);
   const [stage, setStage] = useState<ConnectorImportStage>('idle');
   const [products, setProducts] = useState<readonly ConnectorCatalogProduct[]>([]);
@@ -76,6 +90,36 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
   const [linkState, setLinkState] = useState<ConnectorLinkState>({ status: 'none' });
   const [planning, setPlanning] = useState(false);
   const [nothingToImport, setNothingToImport] = useState(false);
+  const [progress, setProgress] = useState<SelectedProductsProgress | null>(null);
+  const [needsSession, setNeedsSession] = useState(false);
+  const run = useRef<{ id: number; controller: AbortController | null }>({ id: 0, controller: null });
+
+  const beginRun = () => {
+    run.current.controller?.abort();
+    const controller = new AbortController();
+    const id = run.current.id + 1;
+    run.current = { id, controller };
+    return { signal: controller.signal, isCurrent: () => run.current.id === id };
+  };
+
+  const cancelRun = () => {
+    run.current.controller?.abort();
+    run.current = { id: run.current.id + 1, controller: null };
+  };
+
+  useEffect(
+    () => () => {
+      run.current.controller?.abort();
+      run.current = { id: run.current.id + 1, controller: null };
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (hasActiveSellerSession(marketplaceSession, sellerPubky)) {
+      setNeedsSession(false);
+    }
+  }, [marketplaceSession, sellerPubky]);
 
   const form = importer.form;
   const currency = connectorStoreCurrency(products);
@@ -91,10 +135,11 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
     0,
   );
 
-  const prefillFromShop = async (storeCurrency: string) => {
+  const prefillFromShop = async (storeCurrency: string, isCurrent: () => boolean) => {
     if (!sellerPubky) return;
     try {
       const defaults = await CommerceController.inventoryImportDefaults(sellerPubky);
+      if (!isCurrent()) return;
       if (defaults.countryCode) form.setValue(IMPORT_SETTINGS_FIELDS.COUNTRY_CODE, defaults.countryCode);
       if (defaults.shipping && (defaults.shipping.mode === 'free' || defaults.currency === storeCurrency)) {
         const values = shippingFormValues(defaults.shipping, storeCurrency);
@@ -110,34 +155,75 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
 
   /** Reads the chosen products and opens the settings. */
   const start = async (): Promise<boolean> => {
-    if (!connection || !sellerPubky) return false;
+    if (!sellerPubky) {
+      cancelRun();
+      setProgress(null);
+      setNeedsSession(true);
+      setMessage(ui('signInRequired'));
+      setStage('idle');
+      return false;
+    }
+    if (!connection) {
+      cancelRun();
+      setProgress(null);
+      setNeedsSession(false);
+      setMessage(errorText('chosenProducts'));
+      setStage('idle');
+      return false;
+    }
+    const { signal, isCurrent } = beginRun();
+    const startedSession = useCommerceStore.getState().marketplaceSession;
+    setNeedsSession(false);
     setStage('loading');
+    setProgress({ page: 1, found: 0 });
     setMessage(null);
     setLinkState({ status: 'none' });
     setNothingToImport(false);
     try {
-      const selected = await ConnectorsController.fetchSelectedProducts(connection.id);
+      const selected = await ConnectorsController.fetchSelectedProducts(connection.id, {
+        signal,
+        onProgress: (next) => {
+          if (isCurrent()) setProgress(next);
+        },
+      });
+      if (!isCurrent()) return false;
       if (selected.length === 0) {
-        setMessage(NO_SELECTION);
+        setProgress(null);
+        setMessage(ui('noSelection'));
         setStage('idle');
         return false;
       }
       const storeCurrency = connectorStoreCurrency(selected);
       if (!storeCurrency || !IMPORT_CURRENCY_OPTIONS.includes(storeCurrency)) {
-        setMessage(
-          `Your store prices in ${storeCurrency ?? 'a currency'} that Pubky listings do not support yet, so nothing was imported.`,
-        );
+        setProgress(null);
+        setMessage(storeCurrency ? ui('unsupportedCurrency', { currency: storeCurrency }) : ui('missingCurrency'));
         setStage('blocked');
         return false;
       }
       importer.reset();
       form.setValue(IMPORT_SETTINGS_FIELDS.CURRENCY, storeCurrency as ImportSettingsFormData['currency']);
-      await prefillFromShop(storeCurrency);
+      await prefillFromShop(storeCurrency, isCurrent);
+      if (!isCurrent()) return false;
+      setProgress(null);
       setProducts(selected);
       setStage('settings');
       return true;
     } catch (error) {
-      setMessage(connectorErrorMessage(error, errorText('chosenProducts'), refusalText));
+      if (!isCurrent() || signal.aborted) return false;
+      setProgress(null);
+      if (isMarketplaceSessionRequiredError(error)) {
+        const currentSession = useCommerceStore.getState().marketplaceSession;
+        const supersededByActiveSession =
+          currentSession !== startedSession && hasActiveSellerSession(currentSession, sellerPubky);
+        setNeedsSession(!supersededByActiveSession);
+        setStage('idle');
+        return false;
+      }
+      setMessage(
+        isTimeoutError(error)
+          ? errorText('chosenProductsTimeout')
+          : connectorErrorMessage(error, errorText('chosenProducts'), refusalText),
+      );
       setStage('idle');
       return false;
     }
@@ -153,7 +239,7 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
       values.shippingMode === 'profile' ? await readShippingProfilesNow(sellerPubky) : [],
     );
     if (values.shippingMode === 'profile' && settings.shipping?.mode !== 'profile') {
-      setMessage(PROFILE_UNUSABLE);
+      setMessage(ui('profileUnusable'));
       return false;
     }
     setMessage(null);
@@ -232,6 +318,8 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
   return {
     stage,
     message,
+    progress,
+    needsSession,
     planning,
     nothingToImport,
     productCount: products.length,
@@ -255,8 +343,11 @@ export function useConnectorCatalogImport(connection: ImportConnection | null) {
     resume,
     link,
     reset: () => {
+      cancelRun();
       importer.reset();
       setStage('idle');
+      setProgress(null);
+      setNeedsSession(false);
       setMessage(null);
       setLinkState({ status: 'none' });
     },

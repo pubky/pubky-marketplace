@@ -4,9 +4,15 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import { type ConnectorCatalogProduct, connectorCatalogProductSchema } from '@/libs/commerce/connectors';
 import { isShopBuiltImportFile } from '@/libs/commerce/shop-built-import-file';
+import { AuthErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import { toast } from '@/molecules/Toaster/toast';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { connectorRefusal } from '@/test-utils/connector-errors';
 import { useConnectorCatalogImport } from './useConnectorCatalogImport';
+
+const authState = vi.hoisted(() => ({ currentUserPubky: 'y'.repeat(52) as string | null }));
 
 const importerFns = vi.hoisted(() => ({
   planFile: vi.fn(async (_file: File) => {}),
@@ -53,8 +59,7 @@ vi.mock('@/controllers/connectors/connectors', () => ({
 vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
 
 vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
-    selector({ currentUserPubky: 'y'.repeat(52) }),
+  useAuthStore: (selector: (state: { currentUserPubky: string | null }) => unknown) => selector(authState),
 }));
 
 const CONNECTION = { id: 'c1', provider: 'woocommerce' as const, domain: 'dezentralshop.ch' };
@@ -85,6 +90,8 @@ async function planned(): Promise<PlannedRow[]> {
 describe('useConnectorCatalogImport', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.currentUserPubky = 'y'.repeat(52);
+    useCommerceStore.setState({ marketplaceSession: null });
     vi.mocked(ConnectorsController.fetchSelectedProducts).mockResolvedValue([product('1'), product('2', null)]);
     vi.mocked(CommerceController.inventoryImportDefaults).mockResolvedValue({
       countryCode: 'CH',
@@ -396,6 +403,243 @@ describe('useConnectorCatalogImport', () => {
       expect(await result.current.start()).toBe(false);
     });
     expect(result.current.message).toBe('The store did not accept those keys. Check them and try again.');
+  });
+
+  it('tracks live page progress while reading chosen products and clears it once loaded', async () => {
+    let finish: (value: ConnectorCatalogProduct[]) => void = () => {};
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockImplementation((_id, options) => {
+      options?.onProgress?.({ page: 2, found: 3 });
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const { result } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+
+    let pending: Promise<boolean> | undefined;
+    act(() => {
+      pending = result.current.start();
+    });
+    expect(result.current.stage).toBe('loading');
+    expect(result.current.progress).toEqual({ page: 2, found: 3 });
+
+    await act(async () => {
+      finish([product('1')]);
+      expect(await pending).toBe(true);
+    });
+    expect(result.current.stage).toBe('settings');
+    expect(result.current.progress).toBeNull();
+  });
+
+  it('shows a timeout message when reading chosen products times out or returns 504', async () => {
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockRejectedValueOnce(
+      Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, 'Request timed out', {
+        service: ErrorService.Marketplace,
+        operation: 'selectedProducts',
+      }),
+    );
+    const { result } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+    await act(async () => {
+      expect(await result.current.start()).toBe(false);
+    });
+    expect(result.current.stage).toBe('idle');
+    expect(result.current.message).toBe(
+      'Reading your chosen products from the store took too long. Check that the store is responding and try again.',
+    );
+
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockRejectedValueOnce(
+      connectorRefusal('gateway_timeout', 504),
+    );
+    await act(async () => {
+      expect(await result.current.start()).toBe(false);
+    });
+    expect(result.current.message).toBe(
+      'Reading your chosen products from the store took too long. Check that the store is responding and try again.',
+    );
+  });
+
+  it('flags needsSession when the marketplace session is missing or expired instead of failing silently', async () => {
+    authState.currentUserPubky = null;
+    const { result, rerender } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+    await act(async () => {
+      expect(await result.current.start()).toBe(false);
+    });
+    expect(result.current.needsSession).toBe(true);
+    expect(result.current.message).toBe('Sign in before publishing your chosen products.');
+    expect(ConnectorsController.fetchSelectedProducts).not.toHaveBeenCalled();
+
+    authState.currentUserPubky = 'y'.repeat(52);
+    rerender();
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockRejectedValueOnce(
+      Err.auth(AuthErrorCode.SESSION_EXPIRED, 'Session expired', {
+        service: ErrorService.Marketplace,
+        operation: 'getConnectorCatalog',
+        context: { statusCode: 401 },
+      }),
+    );
+    await act(async () => {
+      expect(await result.current.start()).toBe(false);
+    });
+    expect(ConnectorsController.fetchSelectedProducts).toHaveBeenCalledTimes(1);
+    expect(result.current.needsSession).toBe(true);
+    expect(result.current.stage).toBe('idle');
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: 'y'.repeat(52),
+          capabilities: '/pub/pubky.app/:rw',
+          issuedAt: '2026-12-16T10:05:00.000Z',
+          expiresAt: '2026-12-16T11:05:00.000Z',
+        },
+      });
+    });
+    expect(result.current.needsSession).toBe(false);
+  });
+
+  it('ignores a delayed 401 from a superseded session after the seller has already recovered a new session', async () => {
+    const seller = 'y'.repeat(52);
+    const sessionA = {
+      pubky: seller,
+      capabilities: '/pub/pubky.app/:rw',
+      issuedAt: '2026-12-16T10:00:00.000Z',
+      expiresAt: '2026-12-16T11:00:00.000Z',
+    };
+    const sessionB = {
+      pubky: seller,
+      capabilities: '/pub/pubky.app/:rw',
+      issuedAt: '2026-12-16T10:05:00.000Z',
+      expiresAt: '2026-12-16T12:00:00.000Z',
+    };
+    useCommerceStore.setState({ marketplaceSession: sessionA });
+
+    let rejectSessionARead: (error: unknown) => void = () => {};
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSessionARead = reject;
+        }),
+    );
+
+    const { result } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+    let pending: Promise<boolean> | undefined;
+    act(() => {
+      pending = result.current.start();
+    });
+    expect(result.current.stage).toBe('loading');
+
+    act(() => {
+      useCommerceStore.setState({ marketplaceSession: sessionB });
+    });
+
+    await act(async () => {
+      rejectSessionARead(
+        Err.auth(AuthErrorCode.SESSION_EXPIRED, 'Session expired', {
+          service: ErrorService.Marketplace,
+          operation: 'getConnectorCatalog',
+          context: { statusCode: 401 },
+        }),
+      );
+      expect(await pending).toBe(false);
+    });
+
+    expect(result.current.needsSession).toBe(false);
+    expect(result.current.stage).toBe('idle');
+  });
+
+  it('surfaces an error instead of returning silently when the connection is missing', async () => {
+    const { result } = renderHook(() => useConnectorCatalogImport(null));
+    await act(async () => {
+      expect(await result.current.start()).toBe(false);
+    });
+    expect(result.current.message).toBe(
+      'The chosen products could not be read from your store. Check the connection and try again.',
+    );
+  });
+
+  it('aborts an in-flight selected-products read on reset and on unmount without surfacing a stale error', async () => {
+    const signals: AbortSignal[] = [];
+    vi.mocked(ConnectorsController.fetchSelectedProducts).mockImplementation((_id, options) => {
+      if (options?.signal) signals.push(options.signal);
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+
+    const { result, unmount } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+    let first: Promise<boolean> | undefined;
+    act(() => {
+      first = result.current.start();
+    });
+    expect(signals[0]?.aborted).toBe(false);
+
+    await act(async () => {
+      result.current.reset();
+      expect(await first).toBe(false);
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(result.current.stage).toBe('idle');
+    expect(result.current.message).toBeNull();
+
+    act(() => {
+      void result.current.start();
+    });
+    expect(signals[1]?.aborted).toBe(false);
+    unmount();
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it('ignores stale inventory defaults from a cancelled run so they cannot overwrite a newer settings form', async () => {
+    type Defaults = Awaited<ReturnType<typeof CommerceController.inventoryImportDefaults>>;
+    let resolveStaleDefaults: (value: Defaults) => void = () => {};
+    vi.mocked(CommerceController.inventoryImportDefaults)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Defaults>((resolve) => {
+            resolveStaleDefaults = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        countryCode: 'CH',
+        shipping: { mode: 'free', minDays: 3, maxDays: 7 },
+        currency: 'USD',
+      });
+
+    const { result } = renderHook(() => useConnectorCatalogImport(CONNECTION));
+
+    let firstRun: Promise<boolean> | undefined;
+    await act(async () => {
+      firstRun = result.current.start();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      result.current.reset();
+      expect(await result.current.start()).toBe(true);
+    });
+    expect(result.current.stage).toBe('settings');
+    expect(result.current.form.getValues()).toMatchObject({
+      countryCode: 'CH',
+      shippingMode: 'free',
+      shippingMinDays: '3',
+      shippingMaxDays: '7',
+    });
+
+    await act(async () => {
+      resolveStaleDefaults({
+        countryCode: 'DE',
+        shipping: { mode: 'flat', priceMinor: 1500, minDays: 1, maxDays: 2 },
+        currency: 'USD',
+      });
+      expect(await firstRun).toBe(false);
+    });
+
+    expect(result.current.stage).toBe('settings');
+    expect(result.current.form.getValues()).toMatchObject({
+      countryCode: 'CH',
+      shippingMode: 'free',
+      shippingMinDays: '3',
+      shippingMaxDays: '7',
+    });
   });
 
   describe('after publishing', () => {
