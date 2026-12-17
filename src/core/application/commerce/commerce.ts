@@ -72,7 +72,16 @@ import {
   openDigitalDeliverable,
 } from '@/libs/commerce/digital-file';
 import { listingPublishNeedsMarketplaceSession } from '@/libs/commerce/listing-publish-guards';
-import { hasNewThresholdShippingRates } from '@/libs/commerce/listing-shipping';
+import {
+  hasNewThresholdShippingRates,
+  isShippingThresholdsRefusal,
+  SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_MESSAGE,
+  SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_REFUSAL,
+  SHIPPING_PROFILE_UNVERIFIED_MESSAGE,
+  SHIPPING_PROFILE_UNVERIFIED_REFUSAL,
+  SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE,
+  SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL,
+} from '@/libs/commerce/listing-shipping';
 import { buildRegisterVariants, type RegisterListingVariant } from '@/libs/commerce/listing-variants';
 import { locksAdmissionView } from '@/libs/commerce/locks-lifecycle';
 import {
@@ -6067,6 +6076,17 @@ export class CommerceApplication {
     assertPublishableListingStock(record, 'commitUpsertListing');
     const now = Date.now();
     const url = CommerceRecordNormalizer.listingUri(record.ownerPubky, record.listingId);
+    if (hasThresholdShippingRate(record.shippingZones ?? []) || record.shippingProfileId !== undefined) {
+      const published = await CommerceHomeserverService.fetchJsonIfFound(url);
+      const publishedRecord =
+        published.found &&
+        published.json !== null &&
+        typeof published.json === 'object' &&
+        !Array.isArray(published.json)
+          ? (published.json as Record<string, unknown>)
+          : null;
+      await this.assertShippingThresholdsAllowed(record, publishedRecord, 'commitUpsertListing');
+    }
     const publishJob = this.createSyncJob({
       ownerId: record.ownerPubky,
       entityType: 'listing',
@@ -6083,19 +6103,31 @@ export class CommerceApplication {
       mode === 'unavailable' ? 'unavailable' : pausingWithoutSession ? undefined : 'unregistered';
     this.assertListingRegistrationFence(attempt);
     attempt.observed = await LocalCommerceService.stageListingSync(record, publishJob, registrationStatus);
-    if (registering && record.sale.format === 'auction' && isDurableCommerceMode(mode)) {
-      // The command is chosen before the public write, so a reserve conflict leaves the homeserver untouched.
-      await this.sweepOwnAuctionReserves(record.ownerPubky);
-      await this.withListingRegistrationLock(attempt, 'publish', async () => {
+    let verified: boolean;
+    try {
+      if (registering && record.sale.format === 'auction' && isDurableCommerceMode(mode)) {
+        // The command is chosen before the public write, so a reserve conflict leaves the homeserver untouched.
+        await this.sweepOwnAuctionReserves(record.ownerPubky);
+        await this.withListingRegistrationLock(attempt, 'publish', async () => {
+          await this.assertRowHoldsPublish(attempt);
+          attempt.signal = AbortSignal.timeout(LISTING_REGISTRATION_TIMEOUT_MS);
+          const prepared = await this.prepareAuctionRegistration(record, attempt, reservePrice);
+          if (prepared === 'superseded') throw this.listingChangedConflict();
+        });
+      }
+      verified = await this.putVerifiedPublicListing(record, url, attempt, async () => {
         await this.assertRowHoldsPublish(attempt);
-        attempt.signal = AbortSignal.timeout(LISTING_REGISTRATION_TIMEOUT_MS);
-        const prepared = await this.prepareAuctionRegistration(record, attempt, reservePrice);
-        if (prepared === 'superseded') throw this.listingChangedConflict();
       });
+    } catch (error) {
+      if (isShippingThresholdsRefusal(error)) {
+        await LocalCommerceService.discardStagedListingSync(
+          `${record.ownerPubky}:${record.listingId}`,
+          attempt.observed,
+          publishJob,
+        ).catch(() => undefined);
+      }
+      throw error;
     }
-    const verified = await this.putVerifiedPublicListing(record, url, attempt, async () => {
-      await this.assertRowHoldsPublish(attempt);
-    });
     this.assertListingRegistrationFence(attempt);
     const synced = await LocalCommerceService.markPublishedListingSynced(record, attempt.observed, !verified);
     if (synced === null) throw this.listingChangedConflict();
@@ -6766,6 +6798,7 @@ export class CommerceApplication {
   private static async assertShippingThresholdsAllowed(
     record: CommerceListingRecord,
     publishedRecord: Record<string, unknown> | null,
+    operation = 'putVerifiedPublicListing',
   ): Promise<void> {
     const needsInlineCheck = hasNewThresholdShippingRates(record.shippingZones, publishedRecord?.shippingZones);
     const publishedProfileId =
@@ -6781,27 +6814,28 @@ export class CommerceApplication {
     if (await this.fetchShippingThresholdsAvailableFailClosed()) return;
 
     if (needsInlineCheck) {
-      throw Err.validation(
-        ValidationErrorCode.INVALID_INPUT,
-        'Free-shipping thresholds are not available on this deployment. Switch to a standard rate before saving.',
-        {
-          service: ErrorService.Marketplace,
-          operation: 'putVerifiedPublicListing',
-        },
-      );
+      throw Err.validation(ValidationErrorCode.INVALID_INPUT, SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE, {
+        service: ErrorService.Marketplace,
+        operation,
+        context: { refusal: SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL },
+      });
     }
 
     if (newlySelectedProfileId !== undefined) {
       const zones = await this.fetchShippingProfileZonesForThresholdCheck(record.ownerPubky, newlySelectedProfileId);
-      if (zones === null || hasThresholdShippingRate(zones)) {
-        throw Err.validation(
-          ValidationErrorCode.INVALID_INPUT,
-          'This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before saving.',
-          {
-            service: ErrorService.Marketplace,
-            operation: 'putVerifiedPublicListing',
-          },
-        );
+      if (zones === null) {
+        throw Err.validation(ValidationErrorCode.INVALID_INPUT, SHIPPING_PROFILE_UNVERIFIED_MESSAGE, {
+          service: ErrorService.Marketplace,
+          operation,
+          context: { refusal: SHIPPING_PROFILE_UNVERIFIED_REFUSAL },
+        });
+      }
+      if (hasThresholdShippingRate(zones)) {
+        throw Err.validation(ValidationErrorCode.INVALID_INPUT, SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_MESSAGE, {
+          service: ErrorService.Marketplace,
+          operation,
+          context: { refusal: SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_REFUSAL },
+        });
       }
     }
   }

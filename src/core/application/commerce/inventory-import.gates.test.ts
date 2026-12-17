@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CommerceApplication } from '@/application/commerce/commerce';
 import { CommerceInventoryImportApplication } from '@/application/commerce/inventory-import';
 import { listingToCanonicalRows } from '@/application/commerce/inventory-listing-map';
 import type { SellerDeliveryKeyPublication } from '@/libs/commerce/listing-publish-guards';
@@ -6,6 +7,8 @@ import type { CommerceListingRecord, CommerceShopRecord } from '@/libs/commerce/
 import type { SellerPaymentConfig } from '@/libs/commerce/payment-methods';
 import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
 import { DEFAULT_IMPORT_SETTINGS, type ImportSettings } from '@/pipes/commerce/import-settings';
+import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
+import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import { MarketplaceShopClientService, type SyncManyEnvelope } from '@/services/marketplace/marketplace-shop-client';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
 import { IMPORT_SETTINGS_COMPLETE } from '@/test-utils/import-settings';
@@ -708,6 +711,7 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
     stored?: CommerceListingRecord[];
     thresholdsAvailable: () => Promise<boolean>;
     loadShippingProfile?: (owner: string, profileId: string) => Promise<ShippingProfileSnapshot | null>;
+    loadPublishedListing?: (url: string) => Promise<Record<string, unknown> | null>;
   }) {
     const store = new MemoryImportStore();
     const puts: CommerceListingRecord[] = [];
@@ -721,6 +725,7 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
         puts.push(record);
       },
       listingExists: async () => false,
+      loadPublishedListing: opts.loadPublishedListing ?? (async () => null),
       syncMany: async (listings) => syncAll(listings),
       loadPaymentConfig: async () => WITH_METHOD,
       loadUsdtPaymentsAvailable: async () => true,
@@ -885,7 +890,7 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
       return null;
     };
 
-    // 1. Newly selected threshold profile with capability false -> blocked, no PUT.
+    // 1. Newly selected threshold profile with capability false -> blocked with threshold-profile copy, no PUT.
     const blockedRun = makeHarness({ thresholdsAvailable: async () => false, loadShippingProfile });
     const blockedPlan = await blockedRun.importer.planFile(wooCsv, settingsFor('threshold_prof'));
     if (blockedPlan.status !== 'planned') throw new Error('plan');
@@ -893,8 +898,10 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
     const blockedResult = await blockedRun.importer.publish(blockedPlan.manifestId);
     expect(blockedResult).toMatchObject({ status: 'complete', published: 0, failed: 1 });
     expect(blockedRun.puts).toEqual([]);
+    const blockedFailure = blockedRun.store.manifests.get(blockedPlan.manifestId)?.rows[0]?.failureCode ?? '';
+    expect(blockedFailure).toMatch(/shipping profile uses free-shipping thresholds/i);
 
-    // 2. Newly selected unreadable/missing profile with capability false -> fails closed, no PUT.
+    // 2. Newly selected unreadable/missing profile with capability false -> fails closed with unverified-profile reason, no PUT.
     const unreadableRun = makeHarness({ thresholdsAvailable: async () => false, loadShippingProfile });
     const unreadablePlan = await unreadableRun.importer.planFile(wooCsv, settingsFor('missing_prof'));
     if (unreadablePlan.status !== 'planned') throw new Error('plan');
@@ -902,6 +909,9 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
     const unreadableResult = await unreadableRun.importer.publish(unreadablePlan.manifestId);
     expect(unreadableResult).toMatchObject({ status: 'complete', published: 0, failed: 1 });
     expect(unreadableRun.puts).toEqual([]);
+    const unreadableFailure = unreadableRun.store.manifests.get(unreadablePlan.manifestId)?.rows[0]?.failureCode ?? '';
+    expect(unreadableFailure).toMatch(/could not verify this shipping profile/i);
+    expect(unreadableFailure).not.toMatch(/uses free-shipping thresholds/i);
 
     // 3. Newly selected standard non-threshold profile with capability false -> allowed.
     const standardRun = makeHarness({ thresholdsAvailable: async () => false, loadShippingProfile });
@@ -935,5 +945,145 @@ describe('import publishes enforce shipping_thresholds capability for inline rat
     const gfResult = await grandfatheredRun.importer.publish(gfPlan.manifestId);
     expect(gfResult).toMatchObject({ status: 'complete', published: 1, failed: 0 });
     expect(grandfatheredRun.puts[0]?.shippingProfileId).toBe('threshold_prof');
+  });
+
+  it('resolves a cold-cache title edit of a published threshold listing against the homeserver while still blocking a genuinely new threshold listing with no PUT', async () => {
+    const publishedRev1 = createCommerceListingFixture({
+      listingId: 'cold_cache_existing',
+      ownerPubky: PUBKY,
+      revision: 1,
+      title: 'Original Title',
+      fulfillmentMethods: ['physical', 'shipping'],
+      shippingZones: thresholdZones,
+    });
+    const exportedRows = listingToCanonicalRows(publishedRev1).map((row) => ({
+      ...row,
+      title: 'Edited Title on Second Device',
+    }));
+    const genuinelyNew = createCommerceListingFixture({
+      listingId: 'cold_cache_new',
+      ownerPubky: PUBKY,
+      revision: 1,
+      title: 'Brand New Threshold',
+      fulfillmentMethods: ['physical', 'shipping'],
+      shippingZones: thresholdZones,
+    });
+    const rows = [...exportedRows, ...listingToCanonicalRows(genuinelyNew)];
+    const file = new BytesFile(new TextEncoder().encode(JSON.stringify(rows)), 'cold-cache.json', 'application/json');
+
+    const publishedOnHomeserver = new Map<string, Record<string, unknown>>([
+      [`pubky://${PUBKY}/pub/pubky.app/marketplace/v1/listings/cold_cache_existing`, structuredClone(publishedRev1)],
+    ]);
+    const fetchIfFound = vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async (url) => {
+      const record = publishedOnHomeserver.get(url);
+      return record ? { found: true, json: structuredClone(record) } : { found: false };
+    });
+    const fetchJson = vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+      const record = publishedOnHomeserver.get(url);
+      if (!record) throw new Error('404');
+      return structuredClone(record);
+    });
+    const putJson = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementation(async (url, body) => {
+      publishedOnHomeserver.set(url, structuredClone(body as Record<string, unknown>));
+    });
+    const capSpy = vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+
+    try {
+      const store = new MemoryImportStore();
+      // Uses the default createHost loadPublishedListing + real putPublicListingForImport, with an empty local cache!
+      const importer = CommerceInventoryImportApplication.forSeller(PUBKY, {
+        store,
+        currentItems: async () => ({}),
+        localRecords: async () => [],
+        putListing: CommerceApplication.putPublicListingForImport.bind(CommerceApplication),
+        listingExists: async (url) => publishedOnHomeserver.has(url),
+        syncMany: async (listings) => syncAll(listings),
+        loadPaymentConfig: async () => WITH_METHOD,
+        loadUsdtPaymentsAvailable: async () => true,
+        loadShippingThresholdsAvailable: async () => false,
+        loadDeliveryKeyPublication: async () => 'matches',
+        loadShop: async () => null,
+      });
+
+      const planned = await importer.planFile(file);
+      if (planned.status !== 'planned') throw new Error('plan');
+      const result = await importer.publish(planned.manifestId);
+
+      // Existing published threshold listing succeeded as revision 2; genuinely new threshold failed with no PUT.
+      expect(result).toMatchObject({ status: 'complete', published: 1, failed: 1 });
+      expect(putJson).toHaveBeenCalledTimes(1);
+      expect(putJson).toHaveBeenCalledWith(
+        `pubky://${PUBKY}/pub/pubky.app/marketplace/v1/listings/cold_cache_existing`,
+        expect.objectContaining({
+          listingId: 'cold_cache_existing',
+          revision: 2,
+          title: 'Edited Title on Second Device',
+        }),
+        expect.anything(),
+      );
+      expect(publishedOnHomeserver.has(`pubky://${PUBKY}/pub/pubky.app/marketplace/v1/listings/cold_cache_new`)).toBe(
+        false,
+      );
+    } finally {
+      fetchIfFound.mockRestore();
+      fetchJson.mockRestore();
+      putJson.mockRestore();
+      capSpy.mockRestore();
+    }
+  });
+
+  it('translates a typed threshold refusal from putListing into a per-group failure without aborting the rest of the batch', async () => {
+    const newThreshold = createCommerceListingFixture({
+      listingId: 'race_new_thresh',
+      ownerPubky: PUBKY,
+      revision: 1,
+      fulfillmentMethods: ['physical', 'shipping'],
+      shippingZones: thresholdZones,
+    });
+    const plainPhysical = physical('race_plain_ok');
+    const publishedOnHomeserver = new Map<string, Record<string, unknown>>();
+    const fetchIfFound = vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async (url) => {
+      const record = publishedOnHomeserver.get(url);
+      return record ? { found: true, json: structuredClone(record) } : { found: false };
+    });
+    const putJson = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementation(async (url, body) => {
+      publishedOnHomeserver.set(url, structuredClone(body as Record<string, unknown>));
+    });
+    // Import pre-check sees true, then shared writer sees false at PUT time.
+    const capSpy = vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+
+    try {
+      const store = new MemoryImportStore();
+      const importer = CommerceInventoryImportApplication.forSeller(PUBKY, {
+        store,
+        currentItems: async () => ({}),
+        localRecords: async () => [],
+        putListing: CommerceApplication.putPublicListingForImport.bind(CommerceApplication),
+        listingExists: async () => false,
+        syncMany: async (listings) => syncAll(listings),
+        loadPaymentConfig: async () => WITH_METHOD,
+        loadUsdtPaymentsAvailable: async () => true,
+        loadShippingThresholdsAvailable: async () => true,
+        loadDeliveryKeyPublication: async () => 'matches',
+        loadShop: async () => null,
+      });
+
+      const planned = await importer.planFile(jsonFile([newThreshold, plainPhysical]));
+      if (planned.status !== 'planned') throw new Error('plan');
+      const result = await importer.publish(planned.manifestId);
+
+      expect(result).toMatchObject({ status: 'complete', published: 1, failed: 1 });
+      expect(putJson).toHaveBeenCalledTimes(1);
+      expect(publishedOnHomeserver.has(`pubky://${PUBKY}/pub/pubky.app/marketplace/v1/listings/race_plain_ok`)).toBe(
+        true,
+      );
+      expect(publishedOnHomeserver.has(`pubky://${PUBKY}/pub/pubky.app/marketplace/v1/listings/race_new_thresh`)).toBe(
+        false,
+      );
+    } finally {
+      fetchIfFound.mockRestore();
+      putJson.mockRestore();
+      capSpy.mockRestore();
+    }
   });
 });

@@ -1504,12 +1504,12 @@ describe('CommerceApplication', () => {
       );
       expect(put).not.toHaveBeenCalled();
 
-      // Newly selected unreadable profile -> fails closed before PUT.
+      // Newly selected unreadable profile -> fails closed with unverified-profile reason (not threshold copy) before PUT.
       await expect(
         CommerceApplication.putPublicListingForImport(
           makeListing({ shippingZones: undefined, shippingProfileId: 'missing_prof' }),
         ),
-      ).rejects.toThrow(/shipping profile uses free-shipping thresholds/i);
+      ).rejects.toThrow(/could not verify this shipping profile/i);
       expect(put).not.toHaveBeenCalled();
 
       // Newly selected standard non-threshold profile -> allowed.
@@ -1531,6 +1531,133 @@ describe('CommerceApplication', () => {
         }),
       );
       expect(put).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps Dexie clean and allows reopening revision 1 and saving a revision 2 downgrade when commitUpsertListing refuses an unsupported threshold edit', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const flatZones = [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat' as const,
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 500,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ];
+      const publishedRev1 = makeListing({
+        listingId: 'edit_rollback_01',
+        revision: 1,
+        shippingZones: flatZones,
+      });
+      const compositeId = `${publishedRev1.ownerPubky}:${publishedRev1.listingId}`;
+      await LocalCommerceService.upsertListing(publishedRev1, 'synced');
+
+      let serverRecord: Record<string, unknown> = structuredClone(publishedRev1);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () => ({
+        found: true,
+        json: structuredClone(serverRecord),
+      }));
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () => structuredClone(serverRecord));
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementation(async (_url, body) => {
+        serverRecord = structuredClone(body as Record<string, unknown>);
+      });
+
+      // 1. Pre-stage refusal: capability is already false when commitUpsertListing starts -> never stages or PUTs.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const rejectedRev2 = makeListing({
+        ...publishedRev1,
+        revision: 2,
+        title: 'Threshold Edit',
+        shippingZones: thresholdZones,
+      });
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      const reopenedAfterPreStage = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterPreStage?.revision).toBe(1);
+
+      // 2. Mid-flight refusal: capability returns true pre-stage, then flips false at the final PUT guard ->
+      //    staged revision 2 and publish job are rolled back cleanly so revision 1 reopens and revision 2 downgrade succeeds.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(1);
+
+      const reopenedAfterRollback = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterRollback?.revision).toBe(1);
+
+      const downgradedRev2 = makeListing({
+        ...publishedRev1,
+        revision: (reopenedAfterRollback?.revision ?? 0) + 1,
+        title: 'Downgraded Flat Edit',
+        shippingZones: flatZones,
+      });
+      await CommerceApplication.commitUpsertListing(downgradedRev2);
+      expect(put).toHaveBeenCalledTimes(1);
+      expect((serverRecord as { revision?: number }).revision).toBe(2);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(2);
+    });
+
+    it('removes the staged row and sync job when a brand-new threshold create is refused at the final PUT guard, without clobbering a newer write', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const brandNew = makeListing({ listingId: 'create_rollback_01', revision: 1 });
+      const compositeId = `${brandNew.ownerPubky}:${brandNew.listingId}`;
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: false });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await expect(CommerceApplication.commitUpsertListing(brandNew)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListing(compositeId)).toBeNull();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+
+      // Concurrent write safety: discardStagedListingSync does not overwrite a newer row generation.
+      const newer = makeListing({ listingId: 'create_rollback_01', revision: 2, title: 'Newer write' });
+      const now = Date.now();
+      const stagedJob = {
+        id: 'job_stale',
+        owner_id: brandNew.ownerPubky,
+        entity_type: 'listing' as const,
+        entity_id: brandNew.listingId,
+        operation: 'publish' as const,
+        payload: {},
+        status: 'pending' as const,
+        attempts: 0,
+        next_attempt_at: now,
+        last_error_code: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const staleGen = await LocalCommerceService.stageListingSync(brandNew, stagedJob);
+      await LocalCommerceService.upsertListing(newer, 'synced');
+      await LocalCommerceService.discardStagedListingSync(compositeId, staleGen, stagedJob);
+      expect((await LocalCommerceService.getListing(compositeId))?.record.title).toBe('Newer write');
+      expect(await CommerceSyncJobModel.table.get(stagedJob.id)).toBeUndefined();
     });
   });
 

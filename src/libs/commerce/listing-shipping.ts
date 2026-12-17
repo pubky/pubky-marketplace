@@ -10,6 +10,8 @@ import {
   shippingZonesFromForm,
   shippingZonesToForm,
 } from '@/libs/commerce/shipping-zones-form';
+import { AppError } from '@/libs/error/error';
+import { isAppError } from '@/libs/error/error.utils';
 
 /** How a shipped listing is priced: one flat option, a shared profile, or zones of its own. */
 export const listingShippingModeSchema = z.enum(['flat', 'profile', 'custom']);
@@ -162,6 +164,29 @@ function extractPublishedThresholdKeys(publishedZones: unknown): ReadonlySet<str
     }
   }
   return keys;
+}
+
+export const SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL = 'shipping_thresholds_unsupported';
+export const SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_REFUSAL = 'shipping_profile_thresholds_unsupported';
+export const SHIPPING_PROFILE_UNVERIFIED_REFUSAL = 'shipping_profile_unverified';
+
+export const SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE =
+  'Free-shipping thresholds are not available on this deployment. Switch to a standard rate before publishing.';
+export const SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_MESSAGE =
+  'This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before publishing.';
+export const SHIPPING_PROFILE_UNVERIFIED_MESSAGE =
+  'Could not verify this shipping profile on your homeserver. Try again or choose another shipping profile before publishing.';
+
+const SHIPPING_THRESHOLD_REFUSALS = new Set<string>([
+  SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL,
+  SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_REFUSAL,
+  SHIPPING_PROFILE_UNVERIFIED_REFUSAL,
+]);
+
+export function isShippingThresholdsRefusal(error: unknown): error is AppError {
+  if (!isAppError(error)) return false;
+  const refusal = error.context?.refusal;
+  return typeof refusal === 'string' && SHIPPING_THRESHOLD_REFUSALS.has(refusal);
 }
 
 /**

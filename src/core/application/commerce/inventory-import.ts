@@ -17,7 +17,13 @@ import {
   type ListingPublishBlockReason,
   type SellerDeliveryKeyPublication,
 } from '@/libs/commerce/listing-publish-guards';
-import { hasNewThresholdShippingRates } from '@/libs/commerce/listing-shipping';
+import {
+  hasNewThresholdShippingRates,
+  isShippingThresholdsRefusal,
+  SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_MESSAGE,
+  SHIPPING_PROFILE_UNVERIFIED_MESSAGE,
+  SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE,
+} from '@/libs/commerce/listing-shipping';
 import type { CommerceListingRecord, CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import type { SellerPaymentConfig } from '@/libs/commerce/payment-methods';
 import {
@@ -239,6 +245,7 @@ export type InventoryImportHost = {
   ) => Promise<PlannedStoreCatalog>;
   putListing: (record: CommerceListingRecord) => Promise<void>;
   listingExists: (url: string) => Promise<boolean>;
+  loadPublishedListing: (url: string) => Promise<Record<string, unknown> | null>;
   syncMany: (listings: readonly SyncManyListing[]) => Promise<SdkResult<SyncManyEnvelope>>;
   currentItems: () => Promise<Readonly<Record<string, CurrentImportItem>>>;
   localRecords: () => Promise<readonly CommerceListingRecord[]>;
@@ -371,6 +378,20 @@ export class CommerceInventoryImportApplication {
           MarketplaceShopClientService.planStoreCatalog(catalog, manifestStore, currentItems, config)),
       putListing: overrides.putListing ?? CommerceApplication.putPublicListingForImport.bind(CommerceApplication),
       listingExists: overrides.listingExists ?? ((url) => CommerceHomeserverService.exists(url)),
+      loadPublishedListing:
+        overrides.loadPublishedListing ??
+        (async (url) => {
+          const published = await CommerceHomeserverService.fetchJsonIfFound(url);
+          if (
+            !published.found ||
+            published.json === null ||
+            typeof published.json !== 'object' ||
+            Array.isArray(published.json)
+          ) {
+            return null;
+          }
+          return published.json as Record<string, unknown>;
+        }),
       syncMany:
         overrides.syncMany ??
         (async (listings) => {
@@ -556,13 +577,21 @@ export class CommerceInventoryImportApplication {
 
     let thresholdsAvailablePromise: Promise<boolean> | null = null;
     const profileZonesPromises = new Map<string, Promise<readonly ShippingZone[] | null>>();
+    const loadPublishedSafe = async (url: string): Promise<Record<string, unknown> | null> => {
+      try {
+        return await this.host.loadPublishedListing(url);
+      } catch {
+        return null;
+      }
+    };
     const checkShippingThresholds = async (
       record: CommerceListingRecord,
-      published: CommerceListingRecord | undefined,
+      localExisting: CommerceListingRecord | undefined,
+      url: string,
     ): Promise<string | null> => {
-      const needsInlineCheck = hasNewThresholdShippingRates(record.shippingZones, published?.shippingZones);
+      const needsInlineCheck = hasNewThresholdShippingRates(record.shippingZones, localExisting?.shippingZones);
       const newlySelectedProfileId =
-        record.shippingProfileId !== undefined && record.shippingProfileId !== published?.shippingProfileId
+        record.shippingProfileId !== undefined && record.shippingProfileId !== localExisting?.shippingProfileId
           ? record.shippingProfileId
           : undefined;
       if (!needsInlineCheck && newlySelectedProfileId === undefined) return null;
@@ -574,7 +603,11 @@ export class CommerceInventoryImportApplication {
       if (await thresholdsAvailablePromise) return null;
 
       if (needsInlineCheck) {
-        return 'Free-shipping thresholds are not available on this deployment. Switch to a standard rate before publishing.';
+        const published = await loadPublishedSafe(url);
+        if (published !== null && !hasNewThresholdShippingRates(record.shippingZones, published.shippingZones)) {
+          return null;
+        }
+        return SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE;
       }
 
       if (newlySelectedProfileId !== undefined) {
@@ -587,9 +620,18 @@ export class CommerceInventoryImportApplication {
           profileZonesPromises.set(newlySelectedProfileId, zonesPromise);
         }
         const zones = await zonesPromise;
-        if (zones === null || hasThresholdShippingRate(zones)) {
-          return 'This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before publishing.';
+        if (zones !== null && !hasThresholdShippingRate(zones)) return null;
+
+        const published = await loadPublishedSafe(url);
+        if (
+          published !== null &&
+          typeof published.shippingProfileId === 'string' &&
+          published.shippingProfileId === newlySelectedProfileId
+        ) {
+          return null;
         }
+        if (zones === null) return SHIPPING_PROFILE_UNVERIFIED_MESSAGE;
+        return SHIPPING_PROFILE_THRESHOLDS_UNSUPPORTED_MESSAGE;
       }
       return null;
     };
@@ -1453,6 +1495,7 @@ export class CommerceInventoryImportApplication {
     checkShippingThresholds: (
       record: CommerceListingRecord,
       published: CommerceListingRecord | undefined,
+      url: string,
     ) => Promise<string | null>,
   ): Promise<
     | {
@@ -1523,7 +1566,7 @@ export class CommerceInventoryImportApplication {
       }
     }
 
-    const thresholdRefusal = await checkShippingThresholds(record, existing);
+    const thresholdRefusal = await checkShippingThresholds(record, existing, url);
     if (thresholdRefusal !== null) {
       const failure = classifyListingPublishFailure(thresholdRefusal);
       const failureCode = `${failure.code}: ${failure.message.slice(0, 200)}`;
@@ -1536,6 +1579,13 @@ export class CommerceInventoryImportApplication {
     try {
       await this.host.putListing(record);
     } catch (error) {
+      if (isShippingThresholdsRefusal(error)) {
+        const failure = classifyListingPublishFailure(error.message);
+        const failureCode = `${failure.code}: ${failure.message.slice(0, 200)}`;
+        await this.checkpointGroup(manifestId, group, 'failed');
+        await this.annotateGroup(manifestId, group, failureCode);
+        return { status: 'invalid', failure };
+      }
       if (isAppError(error) && error.code === ClientErrorCode.CONFLICT) {
         await this.checkpointGroup(manifestId, group, 'conflict');
         return { status: 'conflict', listingId, message: IMPORT_CONFLICT_COPY };
