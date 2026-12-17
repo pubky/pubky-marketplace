@@ -11,7 +11,6 @@ import vectorsV2 from './shipping-quotes-v2.vectors.json';
 import {
   type BitcoinRailDiscountErrorCode,
   bitcoinRailDiscountMinor,
-  freeOverMinor,
   legacyShippingOption,
   quoteAllShippingRates,
   quoteAllShippingRatesV2,
@@ -169,8 +168,8 @@ describe('zone validation', () => {
         ],
       }),
     ]);
-    expect(freeOverMinor(valid[0]!.rates[0]!)).toBe(5_000);
-    expect(freeOverMinor(valid[0]!.rates[1]!)).toBe(7_500);
+    expect(valid[0]!.rates[0]).toMatchObject({ pricing: 'flat_free_over', freeOverMinor: 5_000 });
+    expect(valid[0]!.rates[1]).toMatchObject({ pricing: 'per_item_free_over', freeOverMinor: 7_500 });
     expect(
       shippingZonesSchema.safeParse([
         zone('us', ['US'], { rates: [{ ...rate, pricing: 'flat_free_over', freeOverMinor: 0 }] }),

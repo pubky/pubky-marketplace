@@ -105,7 +105,7 @@ function foreignMembers(stored: object | undefined, known: ReadonlySet<string>):
 
 export type ShippingZonesFormResult = { ok: true; zones: ShippingZone[] } | { ok: false; errors: string[] };
 
-export type ShippingZonesFormMessages = {
+type ShippingZonesFormMessages = {
   positiveFreeOverThreshold?: (where: string, currency: string) => string;
 };
 

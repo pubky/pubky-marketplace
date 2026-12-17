@@ -56,7 +56,7 @@ function daysInMonth(year: number, month: number): number {
  * calendar date and `00..=59` clock fields, optional 1-9 fractional digits,
  * and `Z` or `[+-]HH:MM` offset within `00..=23` / `00..=59`.
  */
-export function parseRfc3339Instant(value: string): { epochSeconds: number; subsecNanos: number } | null {
+function parseRfc3339Instant(value: string): { epochSeconds: number; subsecNanos: number } | null {
   const match = RFC3339_INSTANT_PATTERN.exec(value);
   if (!match) return null;
   const year = Number(match[1]);

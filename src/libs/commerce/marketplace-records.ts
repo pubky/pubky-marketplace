@@ -537,18 +537,18 @@ const commerceTransactionServiceSchema = z
     );
   }, 'Expected a plain https URL without credentials, query, or fragment');
 
-export const COMMERCE_SHOP_ANNOUNCEMENT_TEXT_MAX_CHARS = 160;
-export const COMMERCE_SHOP_ANNOUNCEMENT_HREF_MAX_CHARS = 512;
-export const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MIN = 1;
-export const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MAX = 100;
-export const COMMERCE_COLLECTION_SLUG_MAX_CHARS = 80;
-export const COMMERCE_COLLECTION_RULE_MAX_TAGS = 10;
-export const COMMERCE_COLLECTION_RULE_TAG_MAX_CHARS = 40;
+const COMMERCE_SHOP_ANNOUNCEMENT_TEXT_MAX_CHARS = 160;
+const COMMERCE_SHOP_ANNOUNCEMENT_HREF_MAX_CHARS = 512;
+const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MIN = 1;
+const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MAX = 100;
+const COMMERCE_COLLECTION_SLUG_MAX_CHARS = 80;
+const COMMERCE_COLLECTION_RULE_MAX_TAGS = 10;
+const COMMERCE_COLLECTION_RULE_TAG_MAX_CHARS = 40;
 
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F-\u009F]/;
 const FORBIDDEN_ANNOUNCEMENT_CHAR_PATTERN = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069]/;
 
-export function isValidAnnouncementHref(value: string): boolean {
+function isValidAnnouncementHref(value: string): boolean {
   const length = codePointLength(value);
   if (length < 1 || length > COMMERCE_SHOP_ANNOUNCEMENT_HREF_MAX_CHARS) return false;
   if (FORBIDDEN_ANNOUNCEMENT_CHAR_PATTERN.test(value) || /\s/.test(value) || value.includes('\\')) return false;
@@ -579,6 +579,7 @@ export function isValidAnnouncementHref(value: string): boolean {
  * `shop.announcement.href`: relative store paths (`/path`) are always allowed,
  * while `https://` URLs must match `currentOrigin` exactly.
  */
+// exported for storefront announcement href validation tests
 export function isSafeSameOriginAnnouncementHref(href: string, currentOrigin: string): boolean {
   if (!isValidAnnouncementHref(href)) return false;
   if (href.startsWith('/')) return true;
@@ -589,7 +590,7 @@ export function isSafeSameOriginAnnouncementHref(href: string, currentOrigin: st
   }
 }
 
-export const commerceShopAnnouncementSchema = z
+const commerceShopAnnouncementSchema = z
   .object({
     text: trimmedText({
       min: 1,
@@ -609,8 +610,6 @@ export const commerceShopAnnouncementSchema = z
     updatedAt: commerceTimestampSchema,
   })
   .passthrough();
-
-export type CommerceShopAnnouncement = z.infer<typeof commerceShopAnnouncementSchema>;
 
 /** Whole days, `COMMERCE_SHOP_TERM_DAYS_MIN` to `COMMERCE_SHOP_TERM_DAYS_MAX`. */
 const commerceShopTermDaysSchema = z.number().int().min(COMMERCE_SHOP_TERM_DAYS_MIN).max(COMMERCE_SHOP_TERM_DAYS_MAX);
@@ -957,7 +956,7 @@ const commerceListingRecordSchemaInner = commercePublicRecordBaseSchema
     });
   });
 
-export const commerceShippingProfileSourceSchema = z
+const commerceShippingProfileSourceSchema = z
   .object({
     provider: z
       .string()
@@ -971,8 +970,6 @@ export const commerceShippingProfileSourceSchema = z
     syncedAt: commerceTimestampSchema,
   })
   .passthrough();
-
-export type CommerceShippingProfileSource = z.infer<typeof commerceShippingProfileSourceSchema>;
 
 /**
  * A seller's reusable shipping rules at `shipping_profiles/{profileId}`: where
@@ -1051,7 +1048,7 @@ const commerceReviewResponseRecordSchemaInner = commercePublicRecordBaseSchema
   .passthrough()
   .superRefine(validateRecordDates);
 
-export const commerceCollectionSlugSchema = z
+const commerceCollectionSlugSchema = z
   .string()
   .min(1)
   .max(COMMERCE_COLLECTION_SLUG_MAX_CHARS)
@@ -1062,7 +1059,7 @@ export const commerceCollectionSlugSchema = z
  * unknown fields are rejected in both Rust (`deny_unknown_fields`) and OpenAPI
  * (`additionalProperties: false`), mirrored here with `.strict()`.
  */
-export const commerceCollectionRuleSchema = z
+const commerceCollectionRuleSchema = z
   .discriminatedUnion('kind', [
     z.object({ kind: z.literal('listing_ids') }).strict(),
     z
@@ -1080,8 +1077,6 @@ export const commerceCollectionRuleSchema = z
       validateUniqueValues(rule.tags, ['tags'], 'Collection rule tags must be unique', context);
     }
   });
-
-export type CommerceCollectionRule = z.infer<typeof commerceCollectionRuleSchema>;
 
 const commerceCollectionRecordSchemaInner = commercePublicRecordBaseSchema
   .extend({

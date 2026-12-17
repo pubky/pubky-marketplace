@@ -20,7 +20,7 @@ export const SHIPPING_MAX_DELIVERY_DAYS = 365;
 /** The most units one shipping group may quote. */
 export const SHIPPING_MAX_GROUP_UNITS = 1_000_000;
 /** Maximum basis points (`100.00%`) for rail discount calculations. */
-export const SHIPPING_MAX_DISCOUNT_BPS = 10_000;
+const SHIPPING_MAX_DISCOUNT_BPS = 10_000;
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 const ZERO_BIGINT = BigInt(0);
@@ -182,9 +182,10 @@ export type ShippingQuoteErrorCode =
 
 export type ShippingQuoteResult<T> = { ok: true; value: T } | { ok: false; code: ShippingQuoteErrorCode };
 
+// exported for shipping-quotes-v2 conformance tests
 export type BitcoinRailDiscountErrorCode = 'INVALID_SUBTOTAL' | 'INVALID_DISCOUNT_BPS';
 
-export type BitcoinRailDiscountResult = { ok: true; value: number } | { ok: false; code: BitcoinRailDiscountErrorCode };
+type BitcoinRailDiscountResult = { ok: true; value: number } | { ok: false; code: BitcoinRailDiscountErrorCode };
 
 const fail = (code: ShippingQuoteErrorCode): { ok: false; code: ShippingQuoteErrorCode } => ({ ok: false, code });
 
@@ -383,6 +384,7 @@ export function quoteAllShippingRatesV2(
  * exact arbitrary-precision integer math matching Rust's `i128` calculation.
  * Applies strictly to post-coupon merchandise and never to shipping.
  */
+// exported for shipping-quotes-v2 conformance tests
 export function bitcoinRailDiscountMinor(
   postCouponMerchandiseMinor: number,
   bitcoinDiscountBps: number,
@@ -412,19 +414,6 @@ export function firstItemMinor(rate: ShippingRate): number {
     case 'per_item':
     case 'per_item_free_over':
       return rate.firstMinor;
-  }
-}
-
-/** The group merchandise subtotal threshold at or above which this rate charges `0`, or `null`. */
-export function freeOverMinor(rate: ShippingRate): number | null {
-  switch (rate.pricing) {
-    case 'flat_free_over':
-    case 'per_item_free_over':
-      return rate.freeOverMinor;
-    case 'free':
-    case 'flat':
-    case 'per_item':
-      return null;
   }
 }
 

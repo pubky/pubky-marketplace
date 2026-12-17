@@ -31,7 +31,7 @@ import {
   locksPublicUriSchema,
   marketplacePublicUriSchema,
 } from './marketplace-records';
-import { commerceTimestampSchema, compareRfc3339Instants, parseRfc3339Instant } from './transaction-contracts';
+import { commerceTimestampSchema, compareRfc3339Instants } from './transaction-contracts';
 import { toCamelCaseWire } from './wire-casing';
 
 const SELLER_PUBKY = 'y'.repeat(52);
@@ -1360,7 +1360,6 @@ describe('strict RFC 3339 timestamp validation and sub-millisecond ordering', ()
     ['lowercase t separator', '2026-01-01t00:00:00Z'],
     ['lowercase z offset', '2026-01-01T00:00:00z'],
   ])('rejects invalid RFC 3339 timestamp: %s (%s)', (_label, bad) => {
-    expect(parseRfc3339Instant(bad)).toBeNull();
     expect(commerceTimestampSchema.safeParse(bad).success).toBe(false);
     expect(compareRfc3339Instants(bad, '2026-01-01T00:00:00Z')).toBeNull();
     expect(compareRfc3339Instants('2026-01-01T00:00:00Z', bad)).toBeNull();
