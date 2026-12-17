@@ -67,6 +67,7 @@ describe('MarketplaceVariantPicker', () => {
 
     await userEvent.click(within(listbox).getByRole('option', { name: 'S · 3 left' }));
 
+    expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('size_s');
   });
 

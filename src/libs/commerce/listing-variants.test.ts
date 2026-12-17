@@ -11,6 +11,7 @@ import {
   projectionReadsSoldOut,
   soldOutVariantIds,
   tracksVariantStock,
+  variantIdentityKey,
 } from './listing-variants';
 
 const USD = (amountMinor: number) => ({ amountMinor, currency: 'USD', exponent: 2 });
@@ -218,5 +219,25 @@ describe('made-to-order stock', () => {
         ],
       }),
     ).toEqual(new Set(['variant_01']));
+  });
+
+  it('fingerprints variant identity by id, trimmed SKU, and normalized options to detect reused positional IDs', () => {
+    // Reordered option keys and whitespace produce the same fingerprint.
+    expect(variantIdentityKey({ id: 'variant_1', sku: ' SKU-S ', options: { size: 'S', color: 'Blue' } })).toBe(
+      variantIdentityKey({ id: 'variant_1', sku: 'SKU-S', options: { color: 'Blue', size: 'S' } }),
+    );
+
+    // Reusing variant_1 for a different option value or SKU changes the fingerprint.
+    expect(variantIdentityKey({ id: 'variant_1', options: { size: 'S' } })).not.toBe(
+      variantIdentityKey({ id: 'variant_1', options: { size: 'M' } }),
+    );
+    expect(variantIdentityKey({ id: 'variant_1', sku: 'SKU-S', options: {} })).not.toBe(
+      variantIdentityKey({ id: 'variant_1', sku: 'SKU-M', options: {} }),
+    );
+
+    // Implicit single-variant listings with empty options and no SKU remain stable across restocks.
+    expect(variantIdentityKey({ id: 'variant_1', options: {} })).toBe(
+      variantIdentityKey({ id: 'variant_1', sku: undefined, options: {} }),
+    );
   });
 });

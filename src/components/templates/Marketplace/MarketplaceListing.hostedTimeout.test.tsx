@@ -804,4 +804,113 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
     expect(mocks.refreshListing).not.toHaveBeenCalled();
     expect(mocks.getProjection).toHaveBeenCalledTimes(2);
   });
+
+  it('rejects a queued purchase and prompts to choose again when approval resolves on rev 2 with a reused positional variant ID', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    const rev1 = createCommerceListingFixture({
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    mocks.listing = toCommerceListingModel(rev1);
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    const element = () => <MarketplaceListing sellerPubky={rev1.ownerPubky} listingId={rev1.listingId} />;
+    const { rerender } = render(element());
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    // Queue S (variant_1) on cached revision 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+    // Revision 2 updates the cached record (M shifted into variant_1) before approval resolves.
+    mocks.listing = toCommerceListingModel(rev2);
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+      mocks.onSessionConnect?.();
+    });
+    rerender(element());
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+
+    // Authenticated rev-2 projection settles with variant_1 (now M) available.
+    await act(async () => {
+      resolveAuthenticatedRead(
+        createListingProjectionFixture({
+          listingRevision: 2,
+          state: 'available',
+          availableQuantity: 4,
+          variants: [
+            { variantId: 'variant_1', soldOut: false },
+            { variantId: 'variant_2', soldOut: false },
+          ],
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'That option is no longer listed. Reload the item and choose again.',
+      }),
+    );
+    expect(mocks.cartAdd).not.toHaveBeenCalled();
+    expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+
+    // Only after the buyer explicitly picks M (variant_1) and clicks Buy again does cart.add run once.
+    fireEvent.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+    expect(screen.queryByTestId('marketplace-listing-variant-reselect-notice')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(mocks.cartAdd).toHaveBeenCalledTimes(1);
+    expect(mocks.cartAdd).toHaveBeenCalledWith(`${rev2.ownerPubky}:${rev2.listingId}`, 'variant_1', 1);
+  });
 });

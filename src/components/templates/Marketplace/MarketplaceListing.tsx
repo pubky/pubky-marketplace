@@ -71,6 +71,7 @@ import {
   madeToOrderVariantIds,
   missingAvailabilityVariantIds,
   projectionReadsSoldOut,
+  variantIdentityKey,
 } from '@/libs/commerce/listing-variants';
 import {
   commerceListingFulfillmentMethods,
@@ -134,6 +135,7 @@ interface PendingPurchaseIntent {
   sellerPubky: string;
   listingId: string;
   variantId: string;
+  variantIdentity: string;
   source: 'existing-session' | 'session-dialog';
   refreshStarted: boolean;
   queuedSession: MarketplaceSessionValue;
@@ -285,7 +287,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // fetch, the page flashes "Listing unavailable" before the record lands.
   const [isFetchSettled, setIsFetchSettled] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [explicitChoice, setExplicitChoice] = useState<{ scope: string; variantId: string } | null>(null);
+  const [explicitChoice, setExplicitChoice] = useState<{
+    scope: string;
+    variantId: string;
+    variantIdentity: string;
+  } | null>(null);
   const [removedChoiceScope, setRemovedChoiceScope] = useState<string | null>(null);
   const [listingRefreshState, setListingRefreshState] =
     useState<ListingRevisionRefreshState>(IDLE_LISTING_REFRESH_STATE);
@@ -359,7 +365,12 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const listing = useLiveQuery(() => CommerceController.getListing(sellerPubky, listingId), [sellerPubky, listingId]);
   const listingIsSynced = listing?.sync_status === 'synced';
   const listingWriteId = listing?.write_id;
-  const soldOutVariants = listingIsSynced ? listingSoldOutVariantIds(availability) : EMPTY_VARIANT_IDS;
+  // Staged (pending/local/failed) local stock overrides apply only when the
+  // listing's owner is viewing their own edit; a different buyer on the same
+  // browser still sees authoritative service stock and cannot buy unconfirmed data.
+  const ownerViewingStagedListing = isOwner && listing !== undefined && listing !== null && !listingIsSynced;
+  const applyServerAvailability = !ownerViewingStagedListing;
+  const soldOutVariants = applyServerAvailability ? listingSoldOutVariantIds(availability) : EMPTY_VARIANT_IDS;
   const madeToOrderVariants = madeToOrderVariantIds(
     negotiation.projection ?? publicStock,
     listing?.record.variants ?? [],
@@ -397,10 +408,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const declaration = shop ? sellerDeclaration(shop.record) : 'unknown';
 
   const listingScope = `${sellerPubky}:${listingId}`;
-  const explicitVariantId = explicitChoice?.scope === listingScope ? explicitChoice.variantId : null;
+  const activeExplicitChoice = explicitChoice?.scope === listingScope ? explicitChoice : null;
   const removedChoicePrompt = removedChoiceScope === listingScope;
-  const missingAvailabilityVariants = listingIsSynced
-    ? missingAvailabilityVariantIds(listing.record.variants, availability)
+  const missingAvailabilityVariants = applyServerAvailability
+    ? missingAvailabilityVariantIds(listing?.record.variants ?? [], availability)
     : EMPTY_VARIANT_IDS;
   const projectionTargetRevision =
     adapterMode !== 'sandbox' && isDurableCommerceMode(adapterMode) && negotiation.projection
@@ -468,18 +479,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   useEffect(() => {
     const variants = listing?.record.variants;
     if (!variants) return;
-    if (explicitVariantId !== null) {
-      const chosen = variants.find(({ id }) => id === explicitVariantId);
+    if (activeExplicitChoice !== null) {
+      const chosen = variants.find(({ id }) => id === activeExplicitChoice.variantId);
       if (
         !chosen ||
         !chosen.enabled ||
-        (listingIsSynced && isVariantMissingFromAvailability(chosen.id, availability))
+        variantIdentityKey(chosen) !== activeExplicitChoice.variantIdentity ||
+        (applyServerAvailability && isVariantMissingFromAvailability(chosen.id, availability))
       ) {
         setSelectedVariantId('');
         setExplicitChoice(null);
         setRemovedChoiceScope(listingScope);
-      } else if (selectedVariantId !== explicitVariantId) {
-        setSelectedVariantId(explicitVariantId);
+      } else if (selectedVariantId !== activeExplicitChoice.variantId) {
+        setSelectedVariantId(activeExplicitChoice.variantId);
       }
       return;
     }
@@ -501,10 +513,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       setSelectedVariantId('');
     }
   }, [
+    activeExplicitChoice,
+    applyServerAvailability,
     availability,
-    explicitVariantId,
     listing,
-    listingIsSynced,
     listingScope,
     madeToOrderVariants,
     missingAvailabilityVariants,
@@ -678,11 +690,18 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
     pendingPurchaseRef.current = null;
+    if (currentIsDurable && !listingIsSynced) {
+      toast({ variant: 'error', description: ui('unavailableForCheckout') });
+      return;
+    }
     if (projectionReadsSoldOut(negotiation.projection)) {
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
     }
     if (isVariantMissingFromAvailability(pending.variantId, negotiation.projection)) {
+      setSelectedVariantId('');
+      setExplicitChoice(null);
+      setRemovedChoiceScope(listingScope);
       toast({ variant: 'error', description: checkout('variant_unknown_variant') });
       return;
     }
@@ -692,7 +711,17 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     }
     const requestedVariant = currentRecord.variants.find(({ id }) => id === pending.variantId);
     if (!requestedVariant || !requestedVariant.enabled) {
+      setSelectedVariantId('');
+      setExplicitChoice(null);
+      setRemovedChoiceScope(listingScope);
       toast({ variant: 'error', description: ui('noAvailableVariantToBuy') });
+      return;
+    }
+    if (variantIdentityKey(requestedVariant) !== pending.variantIdentity) {
+      setSelectedVariantId('');
+      setExplicitChoice(null);
+      setRemovedChoiceScope(listingScope);
+      toast({ variant: 'error', description: checkout('variant_unknown_variant') });
       return;
     }
     if (isVariantSoldOut(requestedVariant, soldOutVariants, madeToOrderVariants)) {
@@ -710,6 +739,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     isOwner,
     listing,
     listingId,
+    listingIsSynced,
+    listingScope,
     madeToOrderVariants,
     negotiation.error,
     negotiation.isLoading,
@@ -779,11 +810,14 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     ? record.variants.filter((variant) => !missingAvailabilityVariants.has(variant.id))
     : record.variants;
   const explicitChoiceRemoved =
-    explicitVariantId !== null &&
+    activeExplicitChoice !== null &&
     (() => {
-      const chosen = record.variants.find(({ id }) => id === explicitVariantId);
+      const chosen = record.variants.find(({ id }) => id === activeExplicitChoice.variantId);
       return (
-        !chosen || !chosen.enabled || (listingIsSynced && isVariantMissingFromAvailability(chosen.id, availability))
+        !chosen ||
+        !chosen.enabled ||
+        variantIdentityKey(chosen) !== activeExplicitChoice.variantIdentity ||
+        (applyServerAvailability && isVariantMissingFromAvailability(chosen.id, availability))
       );
     })();
   const needsVariantReselection = removedChoicePrompt || explicitChoiceRemoved;
@@ -833,19 +867,22 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const projectionIsSoldOut = negotiation.projection !== null && projectionReadsSoldOut(negotiation.projection);
   const publicStockIsSoldOut =
     negotiation.projection === null && publicStock !== null && projectionReadsSoldOut(publicStock);
-  const isSoldOut = isDurable
-    ? listingIsSynced
-      ? projectionIsSoldOut || publicStockIsSoldOut
-      : recordQuantity <= 0 && madeToOrderVariants.size === 0
-    : (listing.purchasableQuantity ?? recordQuantity) <= 0;
-  const listingSoldOut =
-    isSoldOut ||
-    (canonicalRefreshKey === null && everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants));
-  const selectedMadeToOrder = selectedVariant !== undefined && madeToOrderVariants.has(selectedVariant.id);
-  const isPurchasable = record.state === 'active';
   const availabilityPending = isDurable && negotiation.isLoading;
   const availabilityNeedsSession = isDurable && negotiation.needsSession;
   const publicAvailabilityPending = availabilityNeedsSession && publicAvailability.isPending;
+  const initialAvailabilityPending = listingIsSynced && (availabilityPending || publicAvailabilityPending);
+  const isSoldOut = isDurable
+    ? ownerViewingStagedListing
+      ? recordQuantity <= 0 && madeToOrderVariants.size === 0
+      : projectionIsSoldOut || publicStockIsSoldOut
+    : (listing.purchasableQuantity ?? recordQuantity) <= 0;
+  const listingSoldOut =
+    isSoldOut ||
+    (canonicalRefreshKey === null &&
+      !initialAvailabilityPending &&
+      everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants));
+  const selectedMadeToOrder = selectedVariant !== undefined && madeToOrderVariants.has(selectedVariant.id);
+  const isPurchasable = record.state === 'active';
   const sessionPending = isAuthPending || (isDurable && isMarketplaceSessionRestoring);
   // Without a session the projection is unreadable, so another buyer's hold
   // comes from the public availability read instead.
@@ -876,11 +913,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     !selectedVariant.enabled ||
     isVariantMissingFromAvailability(selectedVariant.id, availability) ||
     isVariantSoldOut(selectedVariant, soldOutVariants, madeToOrderVariants);
+  const stagedUnconfirmedForBuyer = !isOwner && isDurable && !listingIsSynced;
   const buyDisabled =
     regionBlocked ||
     buyBusy ||
     recordRevisionStale ||
     cachedStockObsolete ||
+    stagedUnconfirmedForBuyer ||
     isOwner ||
     adapterMode === 'unavailable' ||
     !isPurchasable ||
@@ -947,7 +986,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   };
   const handleSelectVariant = (variantId: string) => {
     setSelectedVariantId(variantId);
-    setExplicitChoice({ scope: listingScope, variantId });
+    const chosen = record.variants.find(({ id }) => id === variantId);
+    setExplicitChoice(chosen ? { scope: listingScope, variantId, variantIdentity: variantIdentityKey(chosen) } : null);
     setRemovedChoiceScope(null);
   };
   const triggerCanonicalListingRefresh = (overrideTargetRevision?: number) => {
@@ -982,6 +1022,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const addSelectedVariantToCart = () => {
     if (isOwner) {
       toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
+      return;
+    }
+    if (stagedUnconfirmedForBuyer) {
+      toast({ variant: 'error', description: ui('unavailableForCheckout') });
       return;
     }
     if (!selectedVariant || !selectedVariant.enabled) {
@@ -1019,6 +1063,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
         return;
       }
+      if (stagedUnconfirmedForBuyer) {
+        toast({ variant: 'error', description: ui('unavailableForCheckout') });
+        return;
+      }
       if (!selectedVariant || !selectedVariant.enabled) {
         toast({ variant: 'error', description: ui('noAvailableVariantToBuy') });
         return;
@@ -1033,13 +1081,15 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       }
       const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
       if (!activeBuyerPubky) return;
-      setExplicitChoice({ scope: listingScope, variantId: selectedVariant.id });
+      const selectedIdentity = variantIdentityKey(selectedVariant);
+      setExplicitChoice({ scope: listingScope, variantId: selectedVariant.id, variantIdentity: selectedIdentity });
       const hasExistingSession = Boolean(MarketplaceSessionService.getActiveSession());
       pendingPurchaseRef.current = {
         buyerPubky: activeBuyerPubky,
         sellerPubky,
         listingId,
         variantId: selectedVariant.id,
+        variantIdentity: selectedIdentity,
         source: hasExistingSession ? 'existing-session' : 'session-dialog',
         refreshStarted: false,
         queuedSession: marketplaceSession,
@@ -1321,27 +1371,31 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       {productText('isThisYourHoldApprovePurchasesToCheck')}
                     </Button>
                   )}
-                  {isPurchasable && commerceListingTakesOffers(record) && !viewerOfferHold && !listingSoldOut && (
-                    <MarketplaceOfferDialog
-                      aggregateId={aggregateId}
-                      expectedRevision={negotiation.projection?.serverRevision ?? null}
-                      priceAsset={price}
-                      askingPrice={record.sale.unitPrice}
-                      isSessionRequired={negotiation.needsSession}
-                      onSessionRequired={revealSessionRequired}
-                      onAccepted={negotiation.refresh}
-                      isOwner={isOwner}
-                      regionHeld={region.commerce.held}
-                      holdDisabled={projectionIsReserved || publicHold || regionRefused}
-                      holdLabel={
-                        holdOwnership === 'viewer'
-                          ? CHECKOUT_HOLD_COPY.heldForYouCta
-                          : holdOwnership === 'other_buyer' || publicHold
-                            ? CHECKOUT_HOLD_COPY.heldWhileAnotherPays
-                            : undefined
-                      }
-                    />
-                  )}
+                  {isPurchasable &&
+                    commerceListingTakesOffers(record) &&
+                    !viewerOfferHold &&
+                    !listingSoldOut &&
+                    !stagedUnconfirmedForBuyer && (
+                      <MarketplaceOfferDialog
+                        aggregateId={aggregateId}
+                        expectedRevision={negotiation.projection?.serverRevision ?? null}
+                        priceAsset={price}
+                        askingPrice={record.sale.unitPrice}
+                        isSessionRequired={negotiation.needsSession}
+                        onSessionRequired={revealSessionRequired}
+                        onAccepted={negotiation.refresh}
+                        isOwner={isOwner}
+                        regionHeld={region.commerce.held}
+                        holdDisabled={projectionIsReserved || publicHold || regionRefused}
+                        holdLabel={
+                          holdOwnership === 'viewer'
+                            ? CHECKOUT_HOLD_COPY.heldForYouCta
+                            : holdOwnership === 'other_buyer' || publicHold
+                              ? CHECKOUT_HOLD_COPY.heldWhileAnotherPays
+                              : undefined
+                        }
+                      />
+                    )}
                   {record.sale.acceptsOffers &&
                     offersDigital &&
                     (offersDigitalOnly || commerceListingTakesOffers(record)) && (
@@ -1413,6 +1467,16 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 hideTrigger
                 onConnected={onSessionConnected}
               />
+            )}
+            {stagedUnconfirmedForBuyer && !listingSoldOut && (
+              <Typography
+                as="p"
+                role="alert"
+                data-testid="marketplace-listing-staged-unconfirmed-notice"
+                className="text-center text-sm text-warning-foreground"
+              >
+                {ui('unavailableForCheckout')}
+              </Typography>
             )}
             {isTransactionalCommerceMode(adapterMode) && negotiation.error && !negotiation.needsSession && (
               <Typography as="p" role="alert" className="text-center text-sm text-warning-foreground">

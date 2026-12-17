@@ -16,6 +16,23 @@ export interface ListingVariantStockInput {
   priceOverride?: ListingVariantMoney;
 }
 
+/**
+ * Normalized buyer-facing identity fingerprint for a variant: combines its
+ * id, trimmed SKU, and sorted option entries. Used to detect when a seller
+ * edit removes a variant and shifts another option into the same positional
+ * id (for example, `variant_1` changing from S to M).
+ */
+export function variantIdentityKey(
+  variant: Pick<ListingVariantStockInput, 'id' | 'sku'> & { options: Readonly<Record<string, string>> },
+): string {
+  const normalizedOptions = Object.entries(variant.options)
+    .map(([key, value]) => [key.trim(), value.trim()] as const)
+    .sort(([keyA, valueA], [keyB, valueB]) =>
+      keyA < keyB ? -1 : keyA > keyB ? 1 : valueA < valueB ? -1 : valueA > valueB ? 1 : 0,
+    );
+  return JSON.stringify([variant.id, (variant.sku ?? '').trim(), normalizedOptions]);
+}
+
 /** One enabled variant as `listing.register` carries it. */
 export interface RegisterListingVariant {
   id: string;
