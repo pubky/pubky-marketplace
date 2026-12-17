@@ -11,7 +11,6 @@ import { commands, userEvent } from 'vitest/browser';
 import { renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { MarketplacePaymentSettings } from '@/templates/Marketplace/MarketplacePaymentSettings';
-import { LANGUAGES } from '@/i18n/locales';
 import { setSocialHost } from '@/test-utils/social-host';
 import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { sellerPaymentConfigOwnViewSchema } from '@/libs/commerce/payment-methods';
@@ -142,7 +141,7 @@ describe('Marketplace payment settings — visual regression', () => {
       const picker = screen.getByRole(phone ? 'dialog' : 'listbox');
       await expect.element(picker).toBeVisible();
       const options = picker.element().querySelectorAll<HTMLElement>('[lang]');
-      expect(Array.from(options, (option) => option.lang)).toEqual(Object.keys(LANGUAGES));
+      expect(Array.from(options, (option) => option.lang)).toEqual(['en-US', 'pt-PT', 'es', 'tr', 'id']);
       if (phone) {
         const bounds = picker.element().getBoundingClientRect();
         expect(Math.abs(bounds.bottom - window.innerHeight)).toBeLessThan(2);
