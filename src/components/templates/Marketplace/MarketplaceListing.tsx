@@ -164,16 +164,34 @@ type ListingRevisionRefreshState =
 
 const IDLE_LISTING_REFRESH_STATE: ListingRevisionRefreshState = { status: 'idle', key: null };
 
+type CachedListingValue = Awaited<ReturnType<typeof CommerceController.getListing>>;
+
 interface CanonicalListingRefreshContext {
   sellerPubky: string;
   listingId: string;
-  targetRevision: number;
+  targetRevision: number | null;
+  expectedVariantIds: ReadonlySet<string> | null;
   key: string;
   attemptKey: string;
   generationRef: MutableRefObject<number>;
   inFlightKeyRef: MutableRefObject<string | null>;
   autoAttemptedKeyRef: MutableRefObject<string | null>;
   setRefreshState: (state: ListingRevisionRefreshState) => void;
+}
+
+function isCachedListingCaughtUp(
+  cached: CachedListingValue,
+  targetRevision: number | null,
+  expectedVariantIds: ReadonlySet<string> | null,
+): boolean {
+  if (!cached) return false;
+  if (targetRevision !== null) {
+    return cached.record.revision >= targetRevision;
+  }
+  if (expectedVariantIds && expectedVariantIds.size > 0) {
+    return cached.record.variants.some((variant) => variant.enabled && expectedVariantIds.has(variant.id));
+  }
+  return true;
 }
 
 function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void {
@@ -188,38 +206,28 @@ function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void
   ctx.setRefreshState({ status: 'pending', key: ctx.key });
   void Promise.resolve()
     .then(() => CommerceController.refreshListing(ctx.sellerPubky, ctx.listingId))
-    .then(async (refreshed) => {
+    .then(async () => {
       if (ctx.generationRef.current !== generation) return;
-      const refreshedRevision =
-        refreshed && typeof refreshed === 'object' && 'revision' in refreshed && typeof refreshed.revision === 'number'
-          ? refreshed.revision
-          : null;
-      let cachedRevision: number | null = null;
+      let cached: CachedListingValue = null;
       if (typeof CommerceController.getListing === 'function') {
         try {
-          const cached = await CommerceController.getListing(ctx.sellerPubky, ctx.listingId);
-          cachedRevision = cached?.record.revision ?? null;
+          cached = await CommerceController.getListing(ctx.sellerPubky, ctx.listingId);
         } catch {
-          cachedRevision = null;
+          cached = null;
         }
       }
       if (ctx.generationRef.current !== generation) return;
       if (ctx.inFlightKeyRef.current === ctx.key) {
         ctx.inFlightKeyRef.current = null;
       }
-      if (
-        refreshedRevision !== null &&
-        refreshedRevision >= ctx.targetRevision &&
-        cachedRevision !== null &&
-        cachedRevision >= ctx.targetRevision
-      ) {
+      if (isCachedListingCaughtUp(cached, ctx.targetRevision, ctx.expectedVariantIds)) {
         ctx.setRefreshState(IDLE_LISTING_REFRESH_STATE);
         return;
       }
       ctx.setRefreshState({ status: 'failed', key: ctx.key });
     })
     .catch((refreshError: unknown) => {
-      Logger.debug('Listing refresh after newer projection revision failed', {
+      Logger.debug('Listing refresh after stale canonical record failed', {
         sellerPubky: ctx.sellerPubky,
         listingId: ctx.listingId,
         listingRevision: ctx.targetRevision,
@@ -369,12 +377,28 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     listing !== undefined &&
     listing !== null &&
     projectionTargetRevision > listing.record.revision;
-  const staleRevisionKey =
+  const buyableAvailabilityIds = new Set(
+    availability?.state === 'available'
+      ? (availability.variants ?? []).filter((row) => !row.soldOut).map((row) => row.variantId)
+      : [],
+  );
+  const buyableAvailabilityKey = buyableAvailabilityIds.size > 0 ? [...buyableAvailabilityIds].sort().join(',') : '';
+  const cachedVariantsObsolete =
+    adapterMode !== 'sandbox' &&
+    isDurableCommerceMode(adapterMode) &&
+    listing !== undefined &&
+    listing !== null &&
+    buyableAvailabilityIds.size > 0 &&
+    !listing.record.variants.some((variant) => variant.enabled && buyableAvailabilityIds.has(variant.id));
+  const canonicalRefreshTargetRevision = recordRevisionStale ? projectionTargetRevision : null;
+  const canonicalRefreshKey =
     recordRevisionStale && projectionTargetRevision !== null
-      ? `${sellerPubky}:${listingId}:${projectionTargetRevision}`
-      : null;
-  const staleRefreshAttemptKey =
-    staleRevisionKey !== null && listing ? `${staleRevisionKey}@${listing.record.revision}` : null;
+      ? `${sellerPubky}:${listingId}:rev:${projectionTargetRevision}`
+      : cachedVariantsObsolete
+        ? `${sellerPubky}:${listingId}:variants:${buyableAvailabilityKey}`
+        : null;
+  const canonicalRefreshAttemptKey =
+    canonicalRefreshKey !== null && listing ? `${canonicalRefreshKey}@${listing.record.revision}` : null;
 
   useEffect(() => {
     refreshGenerationRef.current += 1;
@@ -434,24 +458,36 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   ]);
 
   useEffect(() => {
-    if (staleRevisionKey === null || staleRefreshAttemptKey === null || projectionTargetRevision === null) {
+    if (canonicalRefreshKey === null || canonicalRefreshAttemptKey === null) {
       autoAttemptedRefreshKeyRef.current = null;
       setListingRefreshState((prev) => (prev.status === 'idle' ? prev : IDLE_LISTING_REFRESH_STATE));
       return;
     }
-    if (autoAttemptedRefreshKeyRef.current === staleRefreshAttemptKey) return;
+    if (autoAttemptedRefreshKeyRef.current === canonicalRefreshAttemptKey) return;
+    const expectedVariantIds =
+      canonicalRefreshTargetRevision === null && buyableAvailabilityKey.length > 0
+        ? new Set(buyableAvailabilityKey.split(','))
+        : null;
     startCanonicalListingRefresh({
       sellerPubky,
       listingId,
-      targetRevision: projectionTargetRevision,
-      key: staleRevisionKey,
-      attemptKey: staleRefreshAttemptKey,
+      targetRevision: canonicalRefreshTargetRevision,
+      expectedVariantIds,
+      key: canonicalRefreshKey,
+      attemptKey: canonicalRefreshAttemptKey,
       generationRef: refreshGenerationRef,
       inFlightKeyRef: inFlightRefreshKeyRef,
       autoAttemptedKeyRef: autoAttemptedRefreshKeyRef,
       setRefreshState: setListingRefreshState,
     });
-  }, [listingId, projectionTargetRevision, sellerPubky, staleRefreshAttemptKey, staleRevisionKey]);
+  }, [
+    buyableAvailabilityKey,
+    canonicalRefreshAttemptKey,
+    canonicalRefreshKey,
+    canonicalRefreshTargetRevision,
+    listingId,
+    sellerPubky,
+  ]);
 
   useEffect(() => {
     pendingPurchaseRef.current = null;
@@ -735,7 +771,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const isSoldOut = isDurable
     ? projectionIsSoldOut || publicStockIsSoldOut
     : (listing.purchasableQuantity ?? recordQuantity) <= 0;
-  const listingSoldOut = isSoldOut || everyOfferedVariantSoldOut(record.variants, soldOutVariants, madeToOrderVariants);
+  const listingSoldOut = isSoldOut || everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants);
   const selectedMadeToOrder = selectedVariant !== undefined && madeToOrderVariants.has(selectedVariant.id);
   const isPurchasable = record.state === 'active';
   const availabilityPending = isDurable && negotiation.isLoading;
@@ -755,16 +791,16 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
           : null;
   const availabilityReady =
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
-  const listingRevisionRefreshFailed =
-    staleRevisionKey !== null &&
+  const canonicalRefreshFailed =
+    canonicalRefreshKey !== null &&
     listingRefreshState.status === 'failed' &&
-    listingRefreshState.key === staleRevisionKey;
-  const listingRevisionRefreshPending = staleRevisionKey !== null && !listingRevisionRefreshFailed;
+    listingRefreshState.key === canonicalRefreshKey;
+  const canonicalRefreshPending = canonicalRefreshKey !== null && !canonicalRefreshFailed;
   const buyBusy =
     sessionPending ||
     availabilityPending ||
     publicAvailabilityPending ||
-    listingRevisionRefreshPending ||
+    canonicalRefreshPending ||
     region.commerce.checking;
   const selectedVariantUnavailable =
     !selectedVariant ||
@@ -844,12 +880,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     setExplicitChoice({ scope: listingScope, variantId });
     setRemovedChoiceScope(null);
   };
-  const triggerCanonicalListingRefresh = (targetRevision: number) => {
-    const key = `${sellerPubky}:${listingId}:${targetRevision}`;
+  const triggerCanonicalListingRefresh = (overrideTargetRevision?: number) => {
+    const targetRevision = overrideTargetRevision ?? canonicalRefreshTargetRevision;
+    const expectedVariantIds =
+      targetRevision === null && buyableAvailabilityIds.size > 0 ? buyableAvailabilityIds : null;
+    const key =
+      targetRevision !== null
+        ? `${sellerPubky}:${listingId}:rev:${targetRevision}`
+        : (canonicalRefreshKey ?? `${sellerPubky}:${listingId}:variants:${buyableAvailabilityKey}`);
     startCanonicalListingRefresh({
       sellerPubky,
       listingId,
       targetRevision,
+      expectedVariantIds,
       key,
       attemptKey: `${key}@${record.revision}`,
       generationRef: refreshGenerationRef,
@@ -1298,7 +1341,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 {projectionNotice}
               </Typography>
             )}
-            {listingRevisionRefreshFailed && projectionTargetRevision !== null && (
+            {canonicalRefreshFailed && canonicalRefreshKey !== null && (
               <div
                 role="alert"
                 data-testid="marketplace-listing-refresh-failed"
@@ -1312,7 +1355,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   size="sm"
                   variant="secondary"
                   className="rounded-full"
-                  onClick={() => triggerCanonicalListingRefresh(projectionTargetRevision)}
+                  onClick={() => triggerCanonicalListingRefresh()}
                 >
                   {ui('retryListingRefresh')}
                 </Button>

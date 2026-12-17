@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/database/franky/franky';
 import { clearDatabase } from '@/database/franky/franky.helpers';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
+import { isAppError } from '@/libs/error/error.utils';
 import {
   CommerceActivityCheckpointModel,
   CommerceCartItemModel,
@@ -54,6 +58,10 @@ describe('LocalCommerceService', () => {
       CommerceShippingPresetModel.table.clear(),
       CommerceActivityCheckpointModel.table.clear(),
     ]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('seeds the deterministic sandbox catalog once', async () => {
@@ -664,6 +672,58 @@ describe('LocalCommerceService', () => {
       record: rev3,
       sync_status: 'synced',
     });
+  });
+
+  it('preserves typed AppError details when reads, writes, or the transaction fail inside upsertListing', async () => {
+    const record = createCommerceListingFixture({ revision: 2 });
+
+    // 1. Failed write (e.g. QuotaExceededError) surfaces as WRITE_FAILED AppError with operation context.
+    const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError');
+    const putSpy = vi.spyOn(CommerceListingModel.table, 'put').mockRejectedValueOnce(quotaError);
+    const writeErr = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(writeErr)).toBe(true);
+    expect(writeErr).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'upsert',
+      cause: quotaError,
+    });
+    putSpy.mockRestore();
+
+    // 2. Failed read inside the transaction surfaces as QUERY_FAILED AppError with operation context.
+    const readError = new DOMException('Read failed', 'UnknownError');
+    const getSpy = vi.spyOn(CommerceListingModel.table, 'get').mockRejectedValueOnce(readError);
+    const caughtRead = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(caughtRead)).toBe(true);
+    expect(caughtRead).toMatchObject({
+      code: DatabaseErrorCode.QUERY_FAILED,
+      service: ErrorService.Local,
+      operation: 'findById',
+      cause: readError,
+    });
+    getSpy.mockRestore();
+
+    // 3. Transaction-level raw failure (e.g. QuotaExceededError on commit) is wrapped as WRITE_FAILED AppError.
+    const txQuotaError = new DOMException('Transaction quota exceeded', 'QuotaExceededError');
+    const txSpy = vi.spyOn(db, 'transaction').mockRejectedValueOnce(txQuotaError);
+    const caughtTx = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(caughtTx)).toBe(true);
+    expect(caughtTx).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'upsertListing',
+      cause: txQuotaError,
+    });
+    txSpy.mockRestore();
+
+    // 4. Existing AppError instances raised inside the transaction are preserved untouched.
+    const existingAppError = Err.database(DatabaseErrorCode.WRITE_FAILED, 'Already typed', {
+      service: ErrorService.Local,
+      operation: 'customOp',
+    });
+    const findSpy = vi.spyOn(CommerceListingModel, 'findById').mockRejectedValueOnce(existingAppError);
+    await expect(LocalCommerceService.upsertListing(record, 'synced')).rejects.toBe(existingAppError);
+    findSpy.mockRestore();
   });
 
   it('keeps award rows distinct and preserves them when ordinary checkout clears', async () => {

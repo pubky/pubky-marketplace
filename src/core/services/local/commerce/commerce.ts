@@ -606,13 +606,27 @@ export class LocalCommerceService {
 
   static async upsertListing(record: CommerceListingRecord, syncStatus: CommerceCacheStatus): Promise<void> {
     const id = `${record.ownerPubky}:${record.listingId}`;
-    await db.transaction('rw', CommerceListingModel.table, async () => {
-      const current = await CommerceListingModel.table.get(id);
-      if (syncStatus === 'synced' && current?.sync_status === 'synced' && current.revision > record.revision) {
-        return;
-      }
-      await CommerceListingModel.table.put(this.toListingModel(record, syncStatus, current));
-    });
+    try {
+      await db.transaction('rw', CommerceListingModel.table, async () => {
+        const current = await CommerceListingModel.findById(id);
+        if (syncStatus === 'synced' && current?.sync_status === 'synced' && current.revision > record.revision) {
+          return;
+        }
+        await CommerceListingModel.upsert(this.toListingModel(record, syncStatus, current ?? undefined));
+      });
+    } catch (error) {
+      if (isAppError(error)) throw error;
+      throw Err.database(
+        DatabaseErrorCode.WRITE_FAILED,
+        `Failed to upsert record in ${CommerceListingModel.table.name}`,
+        {
+          service: ErrorService.Local,
+          operation: 'upsertListing',
+          context: { table: CommerceListingModel.table.name, id },
+          cause: error,
+        },
+      );
+    }
   }
 
   /**

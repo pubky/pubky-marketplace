@@ -3222,6 +3222,143 @@ describe('MarketplaceListing', () => {
       expect(cartAdd).not.toHaveBeenCalled();
     });
 
+    it('refreshes the listing and supports Reload recovery without an approved Shop session when public stock reports buyable sizes that none of the cached variants match', async () => {
+      const user = userEvent.setup();
+      const staleSingleS = createCommerceListingFixture({
+        revision: 1,
+        variants: [{ id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true }],
+      });
+      const freshML = createCommerceListingFixture({
+        revision: 2,
+        variants: [
+          { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      });
+
+      // 1. Automatic refresh succeeds without an approved Shop session: obsolete S stays unbuyable while loading,
+      //    then M and L appear and Buy opens the approval dialog.
+      view.listing = toCommerceListingModel(staleSingleS);
+      view.needsSession = true;
+      view.projection = null;
+      publicAvailabilityRead.mockResolvedValue({
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+
+      let resolveFirstRefresh!: (value: CommerceListingRecord | null) => void;
+      refreshListingCalls.mockImplementationOnce(
+        () =>
+          new Promise<CommerceListingRecord | null>((resolve) => {
+            resolveFirstRefresh = resolve;
+          }),
+      );
+
+      const element = () => (
+        <MarketplaceListing sellerPubky={staleSingleS.ownerPubky} listingId={staleSingleS.listingId} />
+      );
+      const first = render(element());
+
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+      expect(refreshListingCalls).toHaveBeenCalledWith(staleSingleS.ownerPubky, staleSingleS.listingId);
+      const buyWhileLoading = screen.getByRole('button', { name: 'Buy' });
+      expect(buyWhileLoading).toBeDisabled();
+      expect(buyWhileLoading).toHaveAttribute('aria-busy', 'true');
+      expect(buyWhileLoading).toHaveAttribute('data-buy-ready', 'false');
+
+      await act(async () => {
+        view.listing = toCommerceListingModel(freshML);
+        resolveFirstRefresh(freshML);
+        await Promise.resolve();
+      });
+      first.rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('M · 2 left');
+
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+      first.unmount();
+
+      // 2. When automatic refresh fails (or returns stale S), busy stops, obsolete S remains unbuyable,
+      //    and the buyer can recover via the Reload listing button to pick M/L and open approval.
+      refreshListingCalls.mockReset();
+      view.listing = toCommerceListingModel(staleSingleS);
+      view.needsSession = true;
+      view.projection = null;
+
+      let rejectAuto!: (reason?: unknown) => void;
+      let resolveRetryStillStale!: (value: CommerceListingRecord | null) => void;
+      let resolveRetryFresh!: (value: CommerceListingRecord | null) => void;
+      refreshListingCalls
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((_resolve, reject) => {
+              rejectAuto = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveRetryStillStale = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveRetryFresh = resolve;
+            }),
+        );
+
+      const second = render(element());
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        rejectAuto(new Error('homeserver offline'));
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+
+      // Retry #1 still returns stale S: stops busy and keeps Reload listing available (no loop).
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        resolveRetryStillStale(staleSingleS);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+
+      // Retry #2 loads M & L: alert clears, valid sizes appear, and Buy opens Shop approval.
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        view.listing = toCommerceListingModel(freshML);
+        resolveRetryFresh(freshML);
+        await Promise.resolve();
+      });
+      second.rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('M · 2 left');
+
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+    });
+
     it('preserves implicit single-variant Buy when availability omits per-variant rows', async () => {
       const user = userEvent.setup();
       view.listing = toCommerceListingModel(

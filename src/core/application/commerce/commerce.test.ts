@@ -303,12 +303,38 @@ describe('CommerceApplication', () => {
     await expect(refreshFor3).resolves.toEqual(rev3);
 
     resolveRev2(rev2);
-    await expect(refreshFor2).resolves.toEqual(rev3);
+    await expect(refreshFor2).resolves.toEqual(rev2);
 
     await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
       record: rev3,
       revision: 3,
       sync_status: 'synced',
+    });
+  });
+
+  it('refreshListing returns the stale homeserver read for Store Sync confirmation while preserving a newer synced local row', async () => {
+    const rev1 = createCommerceListingFixture({ revision: 1, title: 'Old price' });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      title: 'Updated price',
+      updatedAt: '2026-04-18T12:00:00.000Z',
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const generation = await LocalCommerceService.getListingRowGeneration(listingId);
+    await LocalCommerceService.markPublishedListingSynced(rev2, generation, true);
+
+    vi.mocked(CommerceHomeserverService.fetchJson).mockResolvedValue(rev1);
+
+    // Callers like Store Sync must receive the actual homeserver response (rev1) so the proposal stays pending.
+    await expect(CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId)).resolves.toEqual(rev1);
+
+    // The local cache keeps the newer synced rev2 row (and its read-back marker) for the UI.
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'synced',
+      read_back_pending_since: expect.any(Number),
     });
   });
 

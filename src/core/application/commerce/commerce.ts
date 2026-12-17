@@ -3906,10 +3906,6 @@ export class CommerceApplication {
   static async refreshListing(ownerPubky: string, listingId: string): Promise<CommerceListingRecord> {
     const record = await this.fetchListing(ownerPubky, listingId);
     await LocalCommerceService.upsertListing(record, 'synced');
-    const latest = await LocalCommerceService.getListing(`${ownerPubky}:${listingId}`);
-    if (latest?.sync_status === 'synced' && latest.revision > record.revision) {
-      return latest.record;
-    }
     return record;
   }
 
