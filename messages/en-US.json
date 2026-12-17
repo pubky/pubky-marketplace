@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Flat rate, free over threshold",
     "pricingPerItemFreeOver": "Per item, free over threshold",
     "pricingFree": "Free",
-    "positiveFreeOverThresholdError": "{where}: enter a positive free-shipping threshold in {currency}.",
+    "positiveFreeOverThresholdError": "Zone {zone}, rate {rate}: enter a positive free-shipping threshold in {currency}.",
+    "thresholdNotSupportedError": "Zone {zone}, rate {rate}: free-shipping thresholds are not available on this deployment. Switch to a standard rate before saving.",
     "removeRateValue1OfZoneValue2": "Remove rate {value1} of zone {value2}",
     "removeZoneValue1": "Remove zone {value1}"
   },

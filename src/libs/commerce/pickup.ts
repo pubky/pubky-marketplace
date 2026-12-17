@@ -294,6 +294,22 @@ export type MarketplacePickupReveal = z.infer<typeof marketplacePickupRevealSche
 export type MarketplaceSellerPickupDetails = z.infer<typeof marketplaceSellerPickupDetailsSchema>;
 export type MarketplaceHealth = z.infer<typeof marketplaceHealthSchema>;
 
+/**
+ * Reads `capabilities.shipping_thresholds` strictly from the raw `/health` wire
+ * payload before `toCamelCaseWire` runs, failing closed on camelCase-only keys
+ * or ambiguous key collisions (`shipping_thresholds` + `shippingThresholds`).
+ */
+export function parseRawShippingThresholdsCapability(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const capabilities = (raw as Record<string, unknown>).capabilities;
+  if (capabilities === null || typeof capabilities !== 'object' || Array.isArray(capabilities)) return false;
+  const caps = capabilities as Record<string, unknown>;
+  const hasSnake = Object.prototype.hasOwnProperty.call(caps, 'shipping_thresholds');
+  const hasCamel = Object.prototype.hasOwnProperty.call(caps, 'shippingThresholds');
+  if (!hasSnake || hasCamel) return false;
+  return caps.shipping_thresholds === true;
+}
+
 // -----------------------------------------------------------------------------
 // Typed refusals (§A3/§A6/§A7). The service answers every pickup refusal with
 // the wire code INVALID_STATE and a stable message; the message is the only

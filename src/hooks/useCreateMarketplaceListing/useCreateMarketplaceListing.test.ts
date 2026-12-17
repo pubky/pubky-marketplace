@@ -132,6 +132,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
     })),
     getMyDeliveryKeyStatus: vi.fn(),
     fetchShippingProfile: vi.fn(),
+    fetchShippingThresholdsAvailable: vi.fn(async () => false),
   },
 }));
 
@@ -1054,6 +1055,88 @@ describe('useCreateMarketplaceListing', () => {
 
     expect(sessionStorage.getItem(LISTING_DRAFT_RESUME_STORAGE_KEY)).toBeNull();
     expect(CommerceController.commitUpdateListingDraft).not.toHaveBeenCalled();
+  });
+
+  it('blocks a duplicated listing draft carrying a $50 threshold when shipping_thresholds capability is false, keeps values visible, and allows publishing after downgrade', async () => {
+    vi.mocked(CommerceController.fetchShippingThresholdsAvailable).mockResolvedValue(false);
+    const source = createCommerceListingFixture({
+      listingId: 'source_threshold',
+      fulfillmentMethods: ['physical', 'shipping'],
+      shippingZones: [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over',
+              rateId: 'std_free',
+              label: 'Standard',
+              amountMinor: 500,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+    });
+    const duplicated = seedDraftFormFromListing(source, 'metric');
+    vi.mocked(CommerceController.getListingDrafts).mockResolvedValue([
+      listingDraftRow('dup_threshold_draft', duplicated),
+    ]);
+
+    const { result } = renderHook(() => useCreateMarketplaceListing());
+    await waitFor(() => expect(result.current.pendingRestore?.listingId).toBe('dup_threshold_draft'));
+
+    act(() => result.current.resumeDraft());
+    await waitFor(() => expect(result.current.restoredDraft).toBe(true));
+
+    // Copied threshold values stay visible so the seller does not lose work.
+    expect(result.current.form.getValues('shippingZoneValues')[0]?.rates[0]).toMatchObject({
+      pricing: 'flat_free_over',
+      amount: '5.00',
+      freeOverAmount: '50.00',
+    });
+
+    // Submitting as a new listing while capability is false is blocked.
+    let submitted: string | null = 'sentinel';
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBeNull();
+    expect(CommerceController.commitUpsertListing).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith({
+      variant: 'error',
+      description: expect.stringContaining('free-shipping thresholds are not available'),
+    });
+
+    // Downgrading the copied rate to flat publishes cleanly.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'flat' }],
+        },
+      ]);
+      result.current.form.clearErrors('shippingZoneValues');
+    });
+    await act(async () => {
+      submitted = await result.current.submit();
+    });
+    expect(submitted).toBe(`${OWNER}:dup_threshold_draft`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledOnce();
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shippingZones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat', amountMinor: 500 })],
+          }),
+        ],
+      }),
+      null,
+    );
   });
 });
 

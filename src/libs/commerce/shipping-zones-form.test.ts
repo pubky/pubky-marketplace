@@ -3,7 +3,7 @@ import { BTC_ASSET, USD_ASSET } from './pricing';
 import {
   emptyShippingRate,
   emptyShippingZone,
-  localizeShippingZoneFormError,
+  formatShippingZoneFormIssue,
   type ShippingZoneFormValue,
   shippingZonesFromForm,
   shippingZonesToForm,
@@ -93,8 +93,16 @@ describe('shippingZonesFromForm', () => {
 
   it('refuses a country in two zones and a missing zone list through the record schema', () => {
     const overlapping = shippingZonesFromForm([zone(), zone({ zoneId: 'b', name: 'Again' })], USD_ASSET);
-    expect(overlapping).toEqual({ ok: false, errors: ['A country may belong to only one shipping zone.'] });
-    expect(shippingZonesFromForm([], USD_ASSET)).toEqual({ ok: false, errors: ['Add at least one zone.'] });
+    expect(overlapping).toEqual({
+      ok: false,
+      errors: ['A country may belong to only one shipping zone.'],
+      issues: [{ code: 'message', message: 'A country may belong to only one shipping zone.' }],
+    });
+    expect(shippingZonesFromForm([], USD_ASSET)).toEqual({
+      ok: false,
+      errors: ['Add at least one zone.'],
+      issues: [{ code: 'message', message: 'Add at least one zone.' }],
+    });
   });
 
   it('accepts zero for further items that ship free', () => {
@@ -225,21 +233,58 @@ describe('shippingZonesFromForm with stored zones', () => {
     );
     expect(zeroThreshold.ok).toBe(false);
     if (!zeroThreshold.ok) {
+      expect(zeroThreshold.issues).toEqual([
+        { code: 'positive_free_over_threshold', zoneNumber: 1, rateNumber: 1, currency: 'USD' },
+      ]);
       expect(
-        localizeShippingZoneFormError(zeroThreshold.errors[0]!, {
-          positiveFreeOverThreshold: (where, currency) => `${where}: umbral positivo en ${currency}.`,
+        formatShippingZoneFormIssue(zeroThreshold.issues[0]!, {
+          positiveFreeOverThreshold: ({ zone: z, rate: r, currency }) =>
+            `Zona ${z}, tarifa ${r}: umbral positivo en ${currency}.`,
         }),
-      ).toBe('Zone 1, rate 1: umbral positivo en USD.');
+      ).toBe('Zona 1, tarifa 1: umbral positivo en USD.');
     }
 
-    const localizedThreshold = shippingZonesFromForm(
-      [zone({ rates: [rate({ pricing: 'flat_free_over', amount: '5.00', freeOverAmount: '' })] })],
+    const unsupportedNew = shippingZonesFromForm(
+      [zone({ rates: [rate({ rateId: 'f1', pricing: 'flat_free_over', amount: '5.00', freeOverAmount: '50.00' })] })],
       USD_ASSET,
       [],
-      {
-        positiveFreeOverThreshold: (where, currency) => `${where}: limiar positivo em ${currency}.`,
-      },
+      { shippingThresholdsAvailable: false },
     );
-    expect(localizedThreshold).toEqual({ ok: false, errors: ['Zone 1, rate 1: limiar positivo em USD.'] });
+    expect(unsupportedNew.ok).toBe(false);
+    if (!unsupportedNew.ok) {
+      expect(unsupportedNew.issues).toEqual([{ code: 'threshold_not_supported', zoneNumber: 1, rateNumber: 1 }]);
+    }
+
+    const grandfathered = shippingZonesFromForm(
+      [zone({ rates: [rate({ rateId: 'f1', pricing: 'flat_free_over', amount: '6.00', freeOverAmount: '75.00' })] })],
+      USD_ASSET,
+      parsed.zones,
+      { shippingThresholdsAvailable: false },
+    );
+    expect(grandfathered.ok).toBe(true);
+
+    // Changing pricing kind (flat_free_over -> per_item_free_over) on the same rateId is NOT grandfathered.
+    const changedKind = shippingZonesFromForm(
+      [
+        zone({
+          rates: [
+            rate({
+              rateId: 'f1',
+              pricing: 'per_item_free_over',
+              amount: '6.00',
+              additionalAmount: '2.00',
+              freeOverAmount: '75.00',
+            }),
+          ],
+        }),
+      ],
+      USD_ASSET,
+      parsed.zones,
+      { shippingThresholdsAvailable: false },
+    );
+    expect(changedKind.ok).toBe(false);
+    if (!changedKind.ok) {
+      expect(changedKind.issues).toEqual([{ code: 'threshold_not_supported', zoneNumber: 1, rateNumber: 1 }]);
+    }
   });
 });

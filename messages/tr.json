@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Sabit ücret, eşik üzerinde ücretsiz",
     "pricingPerItemFreeOver": "Ürün başına, eşik üzerinde ücretsiz",
     "pricingFree": "Ücretsiz",
-    "positiveFreeOverThresholdError": "{where}: {currency} cinsinden pozitif bir ücretsiz kargo eşiği girin.",
+    "positiveFreeOverThresholdError": "{zone}. bölge, {rate}. kargo ücreti: {currency} cinsinden pozitif bir ücretsiz kargo eşiği girin.",
+    "thresholdNotSupportedError": "{zone}. bölge, {rate}. kargo ücreti: bu dağıtımda ücretsiz kargo eşikleri desteklenmiyor. Kaydetmeden önce standart bir ücrete geçin.",
     "removeRateValue1OfZoneValue2": "{value2}. bölgenin {value1}. kargo ücretini kaldır",
     "removeZoneValue1": "{value1}. bölgeyi kaldır"
   },

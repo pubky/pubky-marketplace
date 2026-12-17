@@ -48,6 +48,7 @@ import {
   marketplacePickupRevealSchema,
   type MarketplaceSellerPickupDetails,
   marketplaceSellerPickupDetailsSchema,
+  parseRawShippingThresholdsCapability,
   PICKUP_REFUSAL_FAILURE_MESSAGES,
   pickupRefusalFailureMessage,
 } from '@/libs/commerce/pickup';
@@ -746,12 +747,22 @@ export class MarketplaceTransactionService {
           throw httpResponseToError(response, ErrorService.Marketplace, 'getHealth', url);
         }
         const raw = await parseResponseOrThrow<unknown>(response, ErrorService.Marketplace, 'getHealth', url);
-        const parsed = this.parseProjection(
+        const shippingThresholds = parseRawShippingThresholdsCapability(raw);
+        const parsedBase = this.parseProjection(
           'getHealth',
           marketplaceHealthSchema,
           toCamelCaseWire(raw),
           'Marketplace returned an invalid health read.',
         );
+        const parsed: MarketplaceHealth = parsedBase.capabilities
+          ? {
+              ...parsedBase,
+              capabilities: {
+                ...parsedBase.capabilities,
+                shippingThresholds,
+              },
+            }
+          : parsedBase;
         if (!signal.aborted) {
           this.healthCache = { url, value: parsed, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS };
         }

@@ -103,19 +103,54 @@ function foreignMembers(stored: object | undefined, known: ReadonlySet<string>):
   return Object.fromEntries(Object.entries(stored).filter(([key]) => !known.has(key)));
 }
 
-export type ShippingZonesFormResult = { ok: true; zones: ShippingZone[] } | { ok: false; errors: string[] };
+export type ShippingZonesFormIssue =
+  | { code: 'positive_free_over_threshold'; zoneNumber: number; rateNumber: number; currency: string }
+  | { code: 'threshold_not_supported'; zoneNumber: number; rateNumber: number }
+  | { code: 'message'; message: string };
 
-type ShippingZonesFormMessages = {
-  positiveFreeOverThreshold?: (where: string, currency: string) => string;
+type ShippingZonesFormResult =
+  | { ok: true; zones: ShippingZone[] }
+  | { ok: false; errors: string[]; issues: ShippingZonesFormIssue[] };
+
+type ShippingZonesFormIssueFormatters = {
+  positiveFreeOverThreshold: (params: { zone: number; rate: number; currency: string }) => string;
+  thresholdNotSupported?: (params: { zone: number; rate: number }) => string;
 };
 
-const DEFAULT_POSITIVE_THRESHOLD_PATTERN = /^(.+): enter a positive free-shipping threshold in ([A-Z0-9]+)\.$/;
+type ShippingZonesFormOptions = {
+  shippingThresholdsAvailable?: boolean;
+};
 
-export function localizeShippingZoneFormError(error: string, messages?: ShippingZonesFormMessages): string {
-  if (!messages?.positiveFreeOverThreshold) return error;
-  const match = DEFAULT_POSITIVE_THRESHOLD_PATTERN.exec(error);
-  if (!match) return error;
-  return messages.positiveFreeOverThreshold(match[1], match[2]);
+function isThresholdPricing(pricing: ShippingRateFormValue['pricing'] | ShippingRate['pricing']): boolean {
+  return pricing === 'flat_free_over' || pricing === 'per_item_free_over';
+}
+
+export function hasThresholdShippingRate(zones: readonly ShippingZoneFormValue[]): boolean {
+  return zones.some((zone) => zone.rates.some((rate) => isThresholdPricing(rate.pricing)));
+}
+
+export function formatShippingZoneFormIssue(
+  issue: ShippingZonesFormIssue,
+  formatters?: ShippingZonesFormIssueFormatters,
+): string {
+  if (issue.code === 'positive_free_over_threshold') {
+    return formatters
+      ? formatters.positiveFreeOverThreshold({
+          zone: issue.zoneNumber,
+          rate: issue.rateNumber,
+          currency: issue.currency,
+        })
+      : `Zone ${issue.zoneNumber}, rate ${issue.rateNumber}: enter a positive free-shipping threshold in ${issue.currency}.`;
+  }
+  if (issue.code === 'threshold_not_supported') {
+    return formatters?.thresholdNotSupported
+      ? formatters.thresholdNotSupported({
+          zone: issue.zoneNumber,
+          rate: issue.rateNumber,
+        })
+      : `Zone ${issue.zoneNumber}, rate ${issue.rateNumber}: free-shipping thresholds are not available on this deployment. Switch to a standard rate before saving.`;
+  }
+  return issue.message;
 }
 
 const WHOLE_DAYS = /^\d+$/;
@@ -123,14 +158,26 @@ const WHOLE_DAYS = /^\d+$/;
 function rateFromForm(
   rate: ShippingRateFormValue,
   asset: CommerceAsset,
-  where: string,
-  errors: string[],
+  zoneNumber: number,
+  rateNumber: number,
+  issues: ShippingZonesFormIssue[],
   stored?: ShippingRate,
-  messages?: ShippingZonesFormMessages,
+  shippingThresholdsAvailable = true,
 ): ShippingRate | null {
+  const where = `Zone ${zoneNumber}, rate ${rateNumber}`;
+  const hasThreshold = isThresholdPricing(rate.pricing);
+  const grandfatheredThreshold =
+    hasThreshold && stored !== undefined && stored.rateId === rate.rateId && stored.pricing === rate.pricing;
+  if (hasThreshold && !shippingThresholdsAvailable && !grandfatheredThreshold) {
+    issues.push({ code: 'threshold_not_supported', zoneNumber, rateNumber });
+    return null;
+  }
   const label = rate.label.trim();
   if (label === '' || label.length > SHIPPING_MAX_NAME_CHARS) {
-    errors.push(`${where}: give the rate a label of 1-${SHIPPING_MAX_NAME_CHARS} characters.`);
+    issues.push({
+      code: 'message',
+      message: `${where}: give the rate a label of 1-${SHIPPING_MAX_NAME_CHARS} characters.`,
+    });
   }
   const minDays = WHOLE_DAYS.test(rate.minDays.trim()) ? Number(rate.minDays) : null;
   const maxDays = WHOLE_DAYS.test(rate.maxDays.trim()) ? Number(rate.maxDays) : null;
@@ -140,9 +187,15 @@ function rateFromForm(
     minDays > SHIPPING_MAX_DELIVERY_DAYS ||
     maxDays > SHIPPING_MAX_DELIVERY_DAYS
   ) {
-    errors.push(`${where}: enter delivery estimates in whole days (0-${SHIPPING_MAX_DELIVERY_DAYS}).`);
+    issues.push({
+      code: 'message',
+      message: `${where}: enter delivery estimates in whole days (0-${SHIPPING_MAX_DELIVERY_DAYS}).`,
+    });
   } else if (maxDays < minDays) {
-    errors.push(`${where}: the longest delivery estimate cannot be shorter than the shortest.`);
+    issues.push({
+      code: 'message',
+      message: `${where}: the longest delivery estimate cannot be shorter than the shortest.`,
+    });
   }
   const base = {
     ...foreignMembers(stored, KNOWN_RATE_MEMBERS),
@@ -153,10 +206,12 @@ function rateFromForm(
   };
   if (rate.pricing === 'free') return { ...base, pricing: 'free' };
   const isPerItem = rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over';
-  const hasThreshold = rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over';
   const first = tryAmountInputToMoney(rate.amount.trim() === '' ? 'x' : rate.amount, asset);
   if (first === null) {
-    errors.push(`${where}: enter ${isPerItem ? 'the first item\u2019s' : 'the'} price in ${asset.currency}.`);
+    issues.push({
+      code: 'message',
+      message: `${where}: enter ${isPerItem ? 'the first item\u2019s' : 'the'} price in ${asset.currency}.`,
+    });
     return null;
   }
   let freeOverMinor: number | undefined;
@@ -164,11 +219,12 @@ function rateFromForm(
     const rawThreshold = (rate.freeOverAmount ?? '').trim();
     const threshold = tryAmountInputToMoney(rawThreshold === '' ? 'x' : rawThreshold, asset);
     if (threshold === null || threshold.amountMinor < 1) {
-      errors.push(
-        messages?.positiveFreeOverThreshold
-          ? messages.positiveFreeOverThreshold(where, asset.currency)
-          : `${where}: enter a positive free-shipping threshold in ${asset.currency}.`,
-      );
+      issues.push({
+        code: 'positive_free_over_threshold',
+        zoneNumber,
+        rateNumber,
+        currency: asset.currency,
+      });
       return null;
     }
     freeOverMinor = threshold.amountMinor;
@@ -179,7 +235,10 @@ function rateFromForm(
   }
   const additional = tryAmountInputToMoney(rate.additionalAmount.trim() === '' ? 'x' : rate.additionalAmount, asset);
   if (additional === null) {
-    errors.push(`${where}: enter the price of each further item in ${asset.currency} (0 if they ship free).`);
+    issues.push({
+      code: 'message',
+      message: `${where}: enter the price of each further item in ${asset.currency} (0 if they ship free).`,
+    });
     return null;
   }
   if (rate.pricing === 'per_item_free_over') {
@@ -203,33 +262,54 @@ export function shippingZonesFromForm(
   values: readonly ShippingZoneFormValue[],
   asset: CommerceAsset,
   stored: readonly ShippingZone[] = [],
-  messages?: ShippingZonesFormMessages,
+  options?: ShippingZonesFormOptions,
 ): ShippingZonesFormResult {
-  const errors: string[] = [];
-  if (values.length === 0) errors.push('Add at least one zone.');
-  if (values.length > SHIPPING_MAX_ZONES) errors.push(`A profile has at most ${SHIPPING_MAX_ZONES} zones.`);
+  const shippingThresholdsAvailable = options?.shippingThresholdsAvailable ?? true;
+  const issues: ShippingZonesFormIssue[] = [];
+  if (values.length === 0) issues.push({ code: 'message', message: 'Add at least one zone.' });
+  if (values.length > SHIPPING_MAX_ZONES) {
+    issues.push({ code: 'message', message: `A profile has at most ${SHIPPING_MAX_ZONES} zones.` });
+  }
   const zones: ShippingZone[] = [];
   values.forEach((zone, zoneIndex) => {
-    const where = `Zone ${zoneIndex + 1}`;
+    const zoneNumber = zoneIndex + 1;
+    const where = `Zone ${zoneNumber}`;
     const name = zone.name.trim();
     if (name === '' || name.length > SHIPPING_MAX_NAME_CHARS) {
-      errors.push(`${where}: give the zone a name of 1-${SHIPPING_MAX_NAME_CHARS} characters.`);
+      issues.push({
+        code: 'message',
+        message: `${where}: give the zone a name of 1-${SHIPPING_MAX_NAME_CHARS} characters.`,
+      });
     }
     const countries = parseShipsToField(zone.countries);
     const invalid = countries.filter((code) => !isAssignedCountryCode(code));
-    if (invalid.length > 0) errors.push(`${where}: not a two-letter country code: ${invalid.join(', ')}.`);
-    if (countries.length > SHIPPING_MAX_COUNTRIES)
-      errors.push(`${where}: list at most ${SHIPPING_MAX_COUNTRIES} countries.`);
+    if (invalid.length > 0) {
+      issues.push({ code: 'message', message: `${where}: not a two-letter country code: ${invalid.join(', ')}.` });
+    }
+    if (countries.length > SHIPPING_MAX_COUNTRIES) {
+      issues.push({ code: 'message', message: `${where}: list at most ${SHIPPING_MAX_COUNTRIES} countries.` });
+    }
     if (countries.length === 0 && !zone.restOfWorld) {
-      errors.push(`${where}: list the countries it serves, or make it the rest of the world.`);
+      issues.push({
+        code: 'message',
+        message: `${where}: list the countries it serves, or make it the rest of the world.`,
+      });
     }
     if (zone.rates.length === 0 || zone.rates.length > SHIPPING_MAX_RATES_PER_ZONE) {
-      errors.push(`${where}: give it 1-${SHIPPING_MAX_RATES_PER_ZONE} rates.`);
+      issues.push({ code: 'message', message: `${where}: give it 1-${SHIPPING_MAX_RATES_PER_ZONE} rates.` });
     }
     const storedZone = stored.find(({ zoneId }) => zoneId === zone.zoneId);
     const rates = zone.rates.flatMap((rate, rateIndex) => {
       const storedRate = storedZone?.rates.find(({ rateId }) => rateId === rate.rateId);
-      const parsed = rateFromForm(rate, asset, `${where}, rate ${rateIndex + 1}`, errors, storedRate, messages);
+      const parsed = rateFromForm(
+        rate,
+        asset,
+        zoneNumber,
+        rateIndex + 1,
+        issues,
+        storedRate,
+        shippingThresholdsAvailable,
+      );
       return parsed ? [parsed] : [];
     });
     zones.push({
@@ -241,12 +321,22 @@ export function shippingZonesFromForm(
       rates,
     });
   });
-  if (errors.length > 0) return { ok: false, errors };
-  const parsed = shippingZonesSchema.safeParse(zones);
-  if (!parsed.success) {
+  if (issues.length > 0) {
     return {
       ok: false,
-      errors: [...new Set(parsed.error.issues.map(({ message }) => `${message}.`.replace(/\.\.$/, '.')))],
+      errors: issues.map((issue) => formatShippingZoneFormIssue(issue)),
+      issues,
+    };
+  }
+  const parsed = shippingZonesSchema.safeParse(zones);
+  if (!parsed.success) {
+    const schemaIssues: ShippingZonesFormIssue[] = [
+      ...new Set(parsed.error.issues.map(({ message }) => `${message}.`.replace(/\.\.$/, '.'))),
+    ].map((message) => ({ code: 'message', message }));
+    return {
+      ok: false,
+      errors: schemaIssues.map((issue) => formatShippingZoneFormIssue(issue)),
+      issues: schemaIssues,
     };
   }
   return { ok: true, zones: parsed.data };

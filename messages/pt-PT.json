@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Tarifa fixa, grátis acima do limiar",
     "pricingPerItemFreeOver": "Por item, grátis acima do limiar",
     "pricingFree": "Grátis",
-    "positiveFreeOverThresholdError": "{where}: introduza um limiar positivo de envio grátis em {currency}.",
+    "positiveFreeOverThresholdError": "Zona {zone}, taxa {rate}: introduza um limiar positivo de envio grátis em {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, taxa {rate}: os limiares de envio grátis não estão disponíveis nesta implementação. Mude para uma taxa padrão antes de guardar.",
     "removeRateValue1OfZoneValue2": "Remover taxa {value1} da zona {value2}",
     "removeZoneValue1": "Remover zona {value1}"
   },

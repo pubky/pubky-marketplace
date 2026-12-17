@@ -13,6 +13,7 @@ import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { isListingCurrencyCode, LISTING_CURRENCY_CODES, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
+import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
 import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCapability/useShippingThresholdsCapability';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
@@ -20,6 +21,8 @@ import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
 import { shippedCountries } from '@/libs/commerce/shipping-zones';
 import {
   emptyShippingZone,
+  formatShippingZoneFormIssue,
+  hasThresholdShippingRate,
   type ShippingZoneFormValue,
   shippingZonesFromForm,
   shippingZonesToForm,
@@ -106,13 +109,38 @@ export function MarketplaceShippingProfilesCard() {
     }
     const storedZones =
       state.status === 'ready'
-        ? state.profiles.find(({ record }) => record.profileId === draft.profileId)?.record.zones
-        : undefined;
+        ? (state.profiles.find(({ record }) => record.profileId === draft.profileId)?.record.zones ?? [])
+        : [];
+    let thresholdsAvailableForSubmit = shippingThresholdsAvailable;
+    if (hasThresholdShippingRate(draft.zones)) {
+      try {
+        thresholdsAvailableForSubmit = (await CommerceController.fetchShippingThresholdsAvailable()) === true;
+      } catch {
+        thresholdsAvailableForSubmit = false;
+      }
+    }
     const zones = shippingZonesFromForm(draft.zones, asset, storedZones, {
-      positiveFreeOverThreshold: (where, currencyCode) =>
-        zonesUi('positiveFreeOverThresholdError', { where, currency: currencyCode }),
+      shippingThresholdsAvailable: thresholdsAvailableForSubmit,
     });
-    if (!zones.ok) found.push(...zones.errors);
+    if (!zones.ok) {
+      found.push(
+        ...zones.issues.map((issue) =>
+          formatShippingZoneFormIssue(issue, {
+            positiveFreeOverThreshold: ({ zone, rate, currency: currencyCode }) =>
+              zonesUi('positiveFreeOverThresholdError', {
+                zone: String(zone),
+                rate: String(rate),
+                currency: currencyCode,
+              }),
+            thresholdNotSupported: ({ zone, rate }) =>
+              zonesUi('thresholdNotSupportedError', {
+                zone: String(zone),
+                rate: String(rate),
+              }),
+          }),
+        ),
+      );
+    }
     setProblems(found);
     if (found.length > 0 || !zones.ok) return;
     setSaving(true);

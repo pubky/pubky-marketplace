@@ -5,6 +5,7 @@ import { shippingProfileFitsAsset, type ShippingProfileSnapshot } from '@/libs/c
 import { legacyShippingOption, type ShippingZone } from '@/libs/commerce/shipping-zones';
 import {
   type ShippingZoneFormValue,
+  type ShippingZonesFormIssue,
   shippingZonesFromForm,
   shippingZonesToForm,
 } from '@/libs/commerce/shipping-zones-form';
@@ -38,7 +39,12 @@ export type ListingShippingRecordFields = {
 
 export type ListingShippingResult =
   | { ok: true; fields: ListingShippingRecordFields }
-  | { ok: false; reason: 'profile-missing' | 'profile-currency' | 'zones-invalid'; errors: string[] };
+  | {
+      ok: false;
+      reason: 'profile-missing' | 'profile-currency' | 'zones-invalid';
+      errors: string[];
+      issues?: ShippingZonesFormIssue[];
+    };
 
 function flatOption(data: ListingShippingForm, asset: CommerceAsset): CommerceShippingOption {
   const common = {
@@ -65,6 +71,7 @@ export function buildListingShipping(
   data: ListingShippingForm,
   profile: ShippingProfileSnapshot | null,
   storedZones: readonly ShippingZone[] = [],
+  options?: { shippingThresholdsAvailable?: boolean },
 ): ListingShippingResult {
   const asset = assetForListingCurrency(data.currency);
   if (data.shippingMode === 'flat') {
@@ -90,8 +97,8 @@ export function buildListingShipping(
       fields: { shippingOptions: [option], shippingProfileId: profile.record.profileId, shippingZones: undefined },
     };
   }
-  const zones = shippingZonesFromForm(data.shippingZoneValues, asset, storedZones);
-  if (!zones.ok) return { ok: false, reason: 'zones-invalid', errors: zones.errors };
+  const zones = shippingZonesFromForm(data.shippingZoneValues, asset, storedZones, options);
+  if (!zones.ok) return { ok: false, reason: 'zones-invalid', errors: zones.errors, issues: zones.issues };
   return {
     ok: true,
     fields: {

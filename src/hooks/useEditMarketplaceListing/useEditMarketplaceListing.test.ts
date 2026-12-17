@@ -94,6 +94,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       paypalAvailable: false,
     })),
     getMyDeliveryKeyStatus: vi.fn(),
+    fetchShippingThresholdsAvailable: vi.fn(async () => false),
   },
 }));
 
@@ -896,5 +897,117 @@ describe('useEditMarketplaceListing', () => {
     const { result } = renderHook(() => useEditMarketplaceListing(OWNER, LISTING_ID));
 
     await waitFor(() => expect(result.current.status).toBe('not-found'));
+  });
+
+  it('allows editing or downgrading a grandfathered threshold rate on an existing listing when capability is false, while blocking a pricing-kind switch', async () => {
+    vi.mocked(CommerceController.fetchShippingThresholdsAvailable).mockResolvedValue(false);
+    vi.mocked(CommerceController.getOrFetchListing).mockResolvedValue({
+      ...structuredClone(publishedRecord),
+      fulfillmentMethods: ['physical' as const, 'shipping' as const],
+      package: { weightGrams: 500, lengthMillimeters: 300, widthMillimeters: 200, heightMillimeters: 100 },
+      shippingOptions: [
+        {
+          id: 'zone_pricing',
+          pricing: 'flat' as const,
+          label: 'Shipping',
+          price: { amountMinor: 500, currency: 'USD', exponent: 2 },
+          estimatedMinDays: 3,
+          estimatedMaxDays: 7,
+        },
+      ],
+      shippingZones: [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std_free',
+              label: 'Standard',
+              amountMinor: 500,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useEditMarketplaceListing(OWNER, LISTING_ID));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Switching the pricing kind (flat_free_over -> per_item_free_over) is NOT grandfathered and must be blocked.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'per_item_free_over', additionalAmount: '2.00' }],
+        },
+      ]);
+    });
+    let saved: string | null = 'sentinel';
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBeNull();
+    expect(CommerceController.commitUpsertListing).not.toHaveBeenCalled();
+
+    // Editing the grandfathered (zoneId, rateId, pricing) threshold rate succeeds.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'flat_free_over', freeOverAmount: '75.00' }],
+        },
+      ]);
+      result.current.form.clearErrors('shippingZoneValues');
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(1);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        shippingZones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat_free_over', freeOverMinor: 7_500 })],
+          }),
+        ],
+      }),
+      undefined,
+    );
+
+    // Downgrading the grandfathered threshold rate to flat also succeeds.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'flat' }],
+        },
+      ]);
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(2);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        shippingZones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat', amountMinor: 500 })],
+          }),
+        ],
+      }),
+      undefined,
+    );
   });
 });

@@ -18,7 +18,11 @@ import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCa
 import { type ListingShippingMode } from '@/libs/commerce/listing-shipping';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import { shippingProfileFitsAsset } from '@/libs/commerce/shipping-profile';
-import { emptyShippingZone, localizeShippingZoneFormError } from '@/libs/commerce/shipping-zones-form';
+import {
+  emptyShippingZone,
+  formatShippingZoneFormIssue,
+  shippingZonesFromForm,
+} from '@/libs/commerce/shipping-zones-form';
 import { MarketplaceShippingZonesEditor } from '@/organisms/Marketplace/MarketplaceShippingZonesEditor';
 
 const MODE_LABELS: Record<ListingShippingMode, string> = {
@@ -54,6 +58,29 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
   const usable = profiles.filter(({ record }) => shippingProfileFitsAsset(record, asset));
   const named = profiles.find(({ record }) => record.profileId === profileId);
   const error = form.formState.errors.shippingProfileId?.message ?? form.formState.errors.shippingMode?.message;
+
+  const rawZonesError = form.formState.errors.shippingZoneValues;
+  const shippingZonesError = (() => {
+    if (!rawZonesError?.message) return null;
+    if (rawZonesError.type === 'manual') return rawZonesError.message;
+    const check = shippingZonesFromForm(zones, asset);
+    if (!check.ok && check.issues[0]) {
+      return formatShippingZoneFormIssue(check.issues[0], {
+        positiveFreeOverThreshold: ({ zone, rate, currency: currencyCode }) =>
+          zonesUi('positiveFreeOverThresholdError', {
+            zone: String(zone),
+            rate: String(rate),
+            currency: currencyCode,
+          }),
+        thresholdNotSupported: ({ zone, rate }) =>
+          zonesUi('thresholdNotSupportedError', {
+            zone: String(zone),
+            rate: String(rate),
+          }),
+      });
+    }
+    return rawZonesError.message;
+  })();
 
   const chooseMode = (next: ListingShippingMode) => {
     form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE, next, { shouldDirty: true });
@@ -156,12 +183,9 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
               form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, { shouldDirty: true })
             }
           />
-          {form.formState.errors.shippingZoneValues?.message && (
+          {shippingZonesError && (
             <Typography as="p" className="text-sm text-destructive" role="alert">
-              {localizeShippingZoneFormError(form.formState.errors.shippingZoneValues.message, {
-                positiveFreeOverThreshold: (where, currencyCode) =>
-                  zonesUi('positiveFreeOverThresholdError', { where, currency: currencyCode }),
-              })}
+              {shippingZonesError}
             </Typography>
           )}
         </>

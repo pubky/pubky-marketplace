@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Taxa fixa, grátis acima do valor mínimo",
     "pricingPerItemFreeOver": "Por item, grátis acima do valor mínimo",
     "pricingFree": "Grátis",
-    "positiveFreeOverThresholdError": "{where}: informe um valor mínimo positivo para frete grátis em {currency}.",
+    "positiveFreeOverThresholdError": "Zona {zone}, taxa {rate}: informe um valor mínimo positivo para frete grátis em {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, taxa {rate}: valores mínimos para frete grátis não estão disponíveis nesta implantação. Altere para uma taxa padrão antes de salvar.",
     "removeRateValue1OfZoneValue2": "Remover taxa {value1} da zona {value2}",
     "removeZoneValue1": "Remover zona {value1}"
   },

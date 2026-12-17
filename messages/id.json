@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Tarif tetap, gratis di atas ambang batas",
     "pricingPerItemFreeOver": "Per barang, gratis di atas ambang batas",
     "pricingFree": "Gratis",
-    "positiveFreeOverThresholdError": "{where}: masukkan ambang batas gratis ongkir positif dalam {currency}.",
+    "positiveFreeOverThresholdError": "Zona {zone}, tarif {rate}: masukkan ambang batas gratis ongkir positif dalam {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, tarif {rate}: ambang batas gratis ongkir tidak tersedia pada layanan ini. Beralihlah ke tarif standar sebelum menyimpan.",
     "removeRateValue1OfZoneValue2": "Hapus tarif {value1} dari zona {value2}",
     "removeZoneValue1": "Hapus zona {value1}"
   },

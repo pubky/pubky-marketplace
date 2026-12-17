@@ -413,6 +413,32 @@ describe('MarketplaceGatewayService shipping thresholds capability', () => {
       { status: 'ok', capabilities: { shipping_thresholds: 'yes' } },
       false,
     ],
+    ['camelCase-only shippingThresholds is true', { status: 'ok', capabilities: { shippingThresholds: true } }, false],
+    [
+      'conflicting snake false then camel true',
+      { status: 'ok', capabilities: { shipping_thresholds: false, shippingThresholds: true } },
+      false,
+    ],
+    [
+      'conflicting camel true then snake false',
+      { status: 'ok', capabilities: { shippingThresholds: true, shipping_thresholds: false } },
+      false,
+    ],
+    [
+      'conflicting snake true then camel false',
+      { status: 'ok', capabilities: { shipping_thresholds: true, shippingThresholds: false } },
+      false,
+    ],
+    [
+      'conflicting camel false then snake true',
+      { status: 'ok', capabilities: { shippingThresholds: false, shipping_thresholds: true } },
+      false,
+    ],
+    [
+      'ambiguous snake true and camel true',
+      { status: 'ok', capabilities: { shipping_thresholds: true, shippingThresholds: true } },
+      false,
+    ],
   ])('reads /health when %s', async (_label, body, expected) => {
     config.mode = 'transaction-service';
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, body));

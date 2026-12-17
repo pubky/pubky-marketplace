@@ -2281,7 +2281,8 @@
     "pricingFlatFreeOver": "Tarifa fija, gratis a partir de un umbral",
     "pricingPerItemFreeOver": "Por artículo, gratis a partir de un umbral",
     "pricingFree": "Gratis",
-    "positiveFreeOverThresholdError": "{where}: introduce un umbral positivo de envío gratis en {currency}.",
+    "positiveFreeOverThresholdError": "Zona {zone}, tarifa {rate}: introduce un umbral positivo de envío gratis en {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, tarifa {rate}: los umbrales de envío gratis no están disponibles en esta implementación. Cambia a una tarifa estándar antes de guardar.",
     "removeRateValue1OfZoneValue2": "Eliminar tarifa {value1} de la zona {value2}",
     "removeZoneValue1": "Eliminar zona {value1}"
   },

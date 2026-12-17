@@ -52,6 +52,7 @@ import {
   listingCurrencyChoiceForAsset,
 } from '@/libs/commerce/pricing';
 import type { ShippingZone } from '@/libs/commerce/shipping-zones';
+import { formatShippingZoneFormIssue, hasThresholdShippingRate } from '@/libs/commerce/shipping-zones-form';
 import { publishedCountryCode } from '@/libs/commerce/ships-to';
 import {
   dimensionInputFromMillimeters,
@@ -66,6 +67,7 @@ import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import {
+  CREATE_MARKETPLACE_LISTING_FIELDS,
   type CreateMarketplaceListingData,
   createMarketplaceListingDefaults,
   type CreateMarketplaceListingDraftData,
@@ -142,6 +144,7 @@ export interface UseCreateMarketplaceListingResult {
 export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult {
   const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useCreateMarketplaceListing');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const measurementSystem = useMeasurementSystem();
@@ -384,7 +387,25 @@ export function useCreateMarketplaceListing(): UseCreateMarketplaceListingResult
 
       const shipping = await resolveListingShipping(currentUserPubky, data);
       if (!shipping.ok) {
-        toast({ variant: 'error', description: shipping.errors[0] });
+        const message = shipping.issues?.[0]
+          ? formatShippingZoneFormIssue(shipping.issues[0], {
+              positiveFreeOverThreshold: ({ zone, rate, currency }) =>
+                zonesUi('positiveFreeOverThresholdError', {
+                  zone: String(zone),
+                  rate: String(rate),
+                  currency,
+                }),
+              thresholdNotSupported: ({ zone, rate }) =>
+                zonesUi('thresholdNotSupportedError', {
+                  zone: String(zone),
+                  rate: String(rate),
+                }),
+            })
+          : shipping.errors[0];
+        if (shipping.reason === 'zones-invalid') {
+          form.setError(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, { type: 'manual', message });
+        }
+        toast({ variant: 'error', description: message });
         return;
       }
 
@@ -704,6 +725,14 @@ export async function uploadListingMedia(
   }
 }
 
+async function readShippingThresholdsAvailableForSubmit(): Promise<boolean> {
+  try {
+    return (await CommerceController.fetchShippingThresholdsAvailable()) === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The listing's shipping members for the studio's choice. A profile listing
  * reads the profile now, so the legacy option it carries matches the profile
@@ -725,7 +754,11 @@ export async function resolveListingShipping(
       profile = null;
     }
   }
-  return buildListingShipping(data, profile, storedZones);
+  const shippingThresholdsAvailable =
+    data.shippingMode === 'custom' && hasThresholdShippingRate(data.shippingZoneValues)
+      ? await readShippingThresholdsAvailableForSubmit()
+      : true;
+  return buildListingShipping(data, profile, storedZones, { shippingThresholdsAvailable });
 }
 
 function buildListingRecord(
