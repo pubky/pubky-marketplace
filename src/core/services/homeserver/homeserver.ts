@@ -82,6 +82,7 @@ import {
   forgetOwnedGrant,
   hasOwnedGrantMarker,
   holdOwnedGrant,
+  type MalformedOwnedGrantCache,
   type OwnedGrantFlow,
   type OwnedGrantKey,
   type PendingOwnedGrantScan,
@@ -886,7 +887,8 @@ export class HomeserverService {
         forgetOwnedGrant('retirement', id);
       });
     }
-    const scan = scanPendingOwnedGrants();
+    const malformedCache: MalformedOwnedGrantCache = new Map();
+    const scan = scanPendingOwnedGrants(malformedCache);
     const unresolvedRetirements = new Set(scan.retiringIds);
     let rescanMalformedError: AppError | undefined;
     const hasProtectedUncommittedRecord = (): boolean => {
@@ -902,7 +904,7 @@ export class HomeserverService {
     };
     const rescanUnderLock = (): PendingOwnedGrantScan | null => {
       try {
-        const rescan = scanPendingOwnedGrants();
+        const rescan = scanPendingOwnedGrants(malformedCache);
         if (rescan.malformed.length > 0) rescanMalformedError ??= rescan.malformed[0].error;
         return rescan;
       } catch (error) {

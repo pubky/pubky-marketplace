@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '@/libs/error/error';
 import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { Logger } from '@/libs/logger/logger';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 import {
   forgetOwnedGrant,
+  hasOwnedGrantMarker,
+  type MalformedOwnedGrantCache,
   pendingOwnedGrants,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
@@ -368,5 +374,86 @@ describe('scanPendingOwnedGrants malformed-marker isolation', () => {
       }),
     ]);
     expect(localStorage.getItem(emptyIdRetirementKey)).toBe('{corrupt');
+  });
+
+  it('reuses cached errors for unchanged malformed markers within an attempt and logs again if the marker changes', () => {
+    const loggerError = vi.spyOn(Logger, 'error').mockImplementation(() => {});
+    const badJsonKey = 'shop-owned-grant-v1:key:bad-json';
+    const badShapeKey = 'shop-owned-grant-v1:record:bad-shape';
+    localStorage.setItem(badJsonKey, '{corrupt');
+    localStorage.setItem(badShapeKey, JSON.stringify({ version: 99, kind: 'record', id: 'bad', expiresAt: 0 }));
+
+    try {
+      const malformedCache: MalformedOwnedGrantCache = new Map();
+      const first = scanPendingOwnedGrants(malformedCache);
+      const second = scanPendingOwnedGrants(malformedCache);
+
+      expect(first.malformed).toHaveLength(2);
+      expect(second.malformed).toHaveLength(2);
+      expect(second.malformed[0].error).toBe(first.malformed[0].error);
+      expect(second.malformed[1].error).toBe(first.malformed[1].error);
+      expect(loggerError).toHaveBeenCalledTimes(2);
+
+      // Mutating one malformed marker's payload records a new error only for the changed marker.
+      localStorage.setItem(badJsonKey, '{different corrupt');
+      const third = scanPendingOwnedGrants(malformedCache);
+      const thirdBadJson = third.malformed.find((entry) => entry.name === badJsonKey);
+      const thirdBadShape = third.malformed.find((entry) => entry.name === badShapeKey);
+      const firstBadJson = first.malformed.find((entry) => entry.name === badJsonKey);
+      const firstBadShape = first.malformed.find((entry) => entry.name === badShapeKey);
+      expect(thirdBadJson?.error).not.toBe(firstBadJson?.error);
+      expect(thirdBadShape?.error).toBe(firstBadShape?.error);
+      expect(loggerError).toHaveBeenCalledTimes(3);
+    } finally {
+      loggerError.mockRestore();
+    }
+  });
+});
+
+describe('hasOwnedGrantMarker', () => {
+  it('wraps raw localStorage read errors with storageFailure while preserving existing AppErrors', () => {
+    const loggerError = vi.spyOn(Logger, 'error').mockImplementation(() => {});
+    const rawError = new Error('storage unavailable');
+    const existingAppError = Err.database(DatabaseErrorCode.QUERY_FAILED, 'existing failure', {
+      service: ErrorService.Homeserver,
+      operation: 'customCheck',
+    });
+    loggerError.mockClear();
+
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+      throw rawError;
+    });
+    try {
+      let wrapped: unknown;
+      try {
+        hasOwnedGrantMarker('retirement', 'user:1');
+      } catch (error) {
+        wrapped = error;
+      }
+      expect(wrapped).toBeInstanceOf(AppError);
+      expect(wrapped).toMatchObject({
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.INIT_FAILED,
+        service: ErrorService.Homeserver,
+        operation: 'ownedGrantStorage',
+        cause: rawError,
+      });
+      expect(loggerError).toHaveBeenCalledTimes(1);
+
+      getItemSpy.mockImplementationOnce(() => {
+        throw existingAppError;
+      });
+      let preserved: unknown;
+      try {
+        hasOwnedGrantMarker('record', 'user:2');
+      } catch (error) {
+        preserved = error;
+      }
+      expect(preserved).toBe(existingAppError);
+      expect(loggerError).toHaveBeenCalledTimes(1);
+    } finally {
+      getItemSpy.mockRestore();
+      loggerError.mockRestore();
+    }
   });
 });

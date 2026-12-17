@@ -754,6 +754,8 @@ describe('HomeserverService', () => {
           await expect(HomeserverService.clearGrantSessions()).rejects.toMatchObject({
             code: DatabaseErrorCode.INIT_FAILED,
           });
+          // Each unchanged malformed marker is logged once across initial scan and lock-time rescans.
+          expect(Logger.error).toHaveBeenCalledTimes(2);
 
           // All valid obligations ran and cleared their markers.
           expect(mockState.grantStoreRemove).toHaveBeenCalledWith('valid-record');
@@ -1225,6 +1227,45 @@ describe('HomeserverService', () => {
           expect(localStorage.getItem('shop-owned-grant-v1:record:user:protected')).not.toBeNull();
           expect(localStorage.getItem('shop-owned-grant-v1:key:linked-key')).not.toBeNull();
 
+          // If reading the protected record marker throws, cleanup fails closed with a typed AppError and keeps key:K.
+          const { AppError: FreshAppError } = await import('@/libs/error/error');
+          const protectedRecordKey = 'shop-owned-grant-v1:record:user:protected';
+          const originalGetItem = Storage.prototype.getItem;
+          const protectedReadError = new Error('protected marker read blocked');
+          let protectedReads = 0;
+          const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
+            this: Storage,
+            keyName: string,
+          ) {
+            if (keyName === protectedRecordKey) {
+              protectedReads += 1;
+              // 1st read: initial scan; 2nd read: hasProtectedUncommittedRecord check before key cleanup.
+              if (protectedReads === 2) throw protectedReadError;
+            }
+            return originalGetItem.call(this, keyName);
+          });
+          try {
+            let caught: unknown;
+            try {
+              await HomeserverService.clearGrantSessions({ protectedRecordIds: ['user:protected'] });
+            } catch (error) {
+              caught = error;
+            }
+            expect(caught).toBeInstanceOf(FreshAppError);
+            expect(caught).toMatchObject({
+              name: 'AppError',
+              category: ErrorCategory.Database,
+              code: DatabaseErrorCode.INIT_FAILED,
+              service: ErrorService.Homeserver,
+              operation: 'ownedGrantStorage',
+              cause: protectedReadError,
+            });
+            expect(await readKeys()).toEqual(['app-key', 'linked-key']);
+            expect(localStorage.getItem('shop-owned-grant-v1:key:linked-key')).not.toBeNull();
+          } finally {
+            getItemSpy.mockRestore();
+          }
+
           // Once the protected record commits and clears its record marker, abandoned key cleanup proceeds.
           forgetOwnedGrant('record', 'user:protected');
           await HomeserverService.clearGrantSessions({ protectedRecordIds: ['user:protected'] });
@@ -1309,6 +1350,7 @@ describe('HomeserverService', () => {
           await expect(HomeserverService.clearGrantSessions()).rejects.toMatchObject({
             code: DatabaseErrorCode.INIT_FAILED,
           });
+          expect(Logger.error).toHaveBeenCalledTimes(1);
 
           expect(mockState.grantStoreRemove).not.toHaveBeenCalled();
           expect(await readKeys()).toEqual(['app-key', 'linked-key']);
@@ -1495,6 +1537,7 @@ describe('HomeserverService', () => {
           mockState.grantStoreRemove.mockResolvedValue(undefined);
 
           const originalGetItem = Storage.prototype.getItem;
+          const rawReadError = new Error('storage read failed');
           let retirementReads = 0;
           getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
             this: Storage,
@@ -1503,12 +1546,27 @@ describe('HomeserverService', () => {
             if (keyName === retirementKey) {
               retirementReads += 1;
               // 1st read: initial scan; 2nd read: withAbandonedOwnedGrant recheck; 3rd read: post-retirement check.
-              if (retirementReads === 3) throw new Error('storage read failed');
+              if (retirementReads === 3) throw rawReadError;
             }
             return originalGetItem.call(this, keyName);
           });
 
-          await expect(HomeserverService.clearGrantSessions()).rejects.toThrow('storage read failed');
+          const { AppError: FreshAppError } = await import('@/libs/error/error');
+          let caught: unknown;
+          try {
+            await HomeserverService.clearGrantSessions();
+          } catch (error) {
+            caught = error;
+          }
+          expect(caught).toBeInstanceOf(FreshAppError);
+          expect(caught).toMatchObject({
+            name: 'AppError',
+            category: ErrorCategory.Database,
+            code: DatabaseErrorCode.INIT_FAILED,
+            service: ErrorService.Homeserver,
+            operation: 'ownedGrantStorage',
+            cause: rawReadError,
+          });
 
           expect(retiringSession.signout).toHaveBeenCalledTimes(1);
           expect(await readKeys()).toEqual(['app-key', 'linked-key']);
