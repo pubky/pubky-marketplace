@@ -1,7 +1,8 @@
-import { buildCollection, buildListing, buildShippingProfile, buildShop } from 'pubky-market-specs';
+import { buildCollection, buildDrop, buildListing, buildShippingProfile, buildShop } from 'pubky-market-specs';
 import { describe, expect, it } from 'vitest';
 import {
   commerceCollectionRecordSchema,
+  commerceDropRecordSchema,
   commerceListingRecordSchema,
   commercePublicRecordSchema,
   commerceShippingProfileRecordSchema,
@@ -290,9 +291,80 @@ describe('pubky-market-specs v0.3.0 Zod <-> WASM parity', () => {
       expect(() => buildCollection(COMMERCE_FIXTURE_SELLER, ordered), `${createdAt} <= ${updatedAt}`).not.toThrow();
     }
 
+    // Malformed RFC 3339 timestamps (second-less, >9 fractional digits, invalid calendar/offset) must fail in both Zod and WASM.
+    for (const badTs of [
+      '2026-01-01T00:00Z',
+      '2026-01-01T00:00:00.0000000001Z',
+      '2026-01-01T00:00:00.Z',
+      '2023-02-29T00:00:00Z',
+      '2026-01-01T00:00:00+24:00',
+    ]) {
+      const bad = { ...record, createdAt: badTs, updatedAt: badTs };
+      expect(commerceCollectionRecordSchema.safeParse(bad).success, badTs).toBe(false);
+      expect(() => buildCollection(COMMERCE_FIXTURE_SELLER, bad), badTs).toThrow();
+    }
+
     // Collection buildCollection path owner must match record.ownerPubky.
     const otherOwner = 'b'.repeat(52);
     expect(() => buildCollection(otherOwner, record)).toThrow(/ownerPubky must match the collection path's owner/);
+  });
+
+  it('matches WASM RFC 3339 strictness and sub-millisecond ordering for auctions and drops', () => {
+    const validAuction = createCommerceListingFixture({
+      sale: {
+        format: 'auction',
+        startingPrice: { amountMinor: 1_000, currency: 'USD', exponent: 2 },
+        minimumIncrement: { amountMinor: 100, currency: 'USD', exponent: 2 },
+        startsAt: '2026-08-20T00:00:00.000000001Z',
+        endsAt: '2026-08-20T00:00:00.000000002Z',
+        antiSnipingWindowSeconds: 120,
+        antiSnipingExtensionSeconds: 120,
+      },
+    });
+    expect(commerceListingRecordSchema.safeParse(validAuction).success).toBe(true);
+    expect(() => buildListing(COMMERCE_FIXTURE_SELLER, validAuction)).not.toThrow();
+
+    for (const [startsAt, endsAt] of [
+      ['2026-08-20T00:00:00.000000002Z', '2026-08-20T00:00:00.000000001Z'],
+      ['2026-08-20T00:00Z', '2026-08-20T01:00:00Z'],
+      ['2026-08-20T00:00:00Z', '2026-08-20T00:00:00.0000000001Z'],
+    ]) {
+      const badAuction = { ...validAuction, sale: { ...validAuction.sale, startsAt, endsAt } };
+      expect(commerceListingRecordSchema.safeParse(badAuction).success, `${startsAt}..${endsAt}`).toBe(false);
+      expect(() => buildListing(COMMERCE_FIXTURE_SELLER, badAuction), `${startsAt}..${endsAt}`).toThrow();
+    }
+
+    const validDrop = {
+      schemaVersion: 1 as const,
+      recordType: 'drop' as const,
+      ownerPubky: COMMERCE_FIXTURE_SELLER,
+      revision: 1,
+      dropId: 'drop_v030_ts',
+      title: 'Strict Timestamp Drop',
+      description: 'Validates nanosecond RFC 3339 parity',
+      media: [],
+      format: 'fcfs' as const,
+      startsAt: '2026-08-20T00:00:00.000000001Z',
+      endsAt: '2026-08-20T00:00:00.000000002Z',
+      listingIds: ['listing_01'],
+      totalQuantity: 10,
+      perBuyerLimit: 1,
+      stockDisplay: 'exact' as const,
+      createdAt: COMMERCE_FIXTURE_CREATED_AT,
+      updatedAt: COMMERCE_FIXTURE_UPDATED_AT,
+    };
+    expect(commerceDropRecordSchema.safeParse(validDrop).success).toBe(true);
+    expect(() => buildDrop(COMMERCE_FIXTURE_SELLER, validDrop)).not.toThrow();
+
+    for (const [startsAt, endsAt] of [
+      ['2026-08-20T00:00:00.000000002Z', '2026-08-20T00:00:00.000000001Z'],
+      ['2026-08-20T00:00Z', '2026-08-20T01:00:00Z'],
+      ['2026-08-20T00:00:00Z', '2026-08-20T00:00:00.0000000001Z'],
+    ]) {
+      const badDrop = { ...validDrop, startsAt, endsAt };
+      expect(commerceDropRecordSchema.safeParse(badDrop).success, `${startsAt}..${endsAt}`).toBe(false);
+      expect(() => buildDrop(COMMERCE_FIXTURE_SELLER, badDrop), `${startsAt}..${endsAt}`).toThrow();
+    }
   });
 
   it('round-trips shipping profile threshold rates and source provenance in Zod and WASM', () => {

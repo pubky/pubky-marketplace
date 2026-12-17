@@ -14,6 +14,7 @@ import {
   type CreateMarketplaceListingData,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCapability/useShippingThresholdsCapability';
 import { type ListingShippingMode } from '@/libs/commerce/listing-shipping';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import { shippingProfileFitsAsset } from '@/libs/commerce/shipping-profile';
@@ -48,6 +49,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
   const currency = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.CURRENCY });
   const asset = assetForListingCurrency(currency);
   const { state } = useMarketplaceShippingProfiles();
+  const shippingThresholdsAvailable = useShippingThresholdsCapability();
   const profiles = state.status === 'ready' ? state.profiles : [];
   const usable = profiles.filter(({ record }) => shippingProfileFitsAsset(record, asset));
   const named = profiles.find(({ record }) => record.profileId === profileId);
@@ -149,6 +151,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
             zones={zones}
             asset={asset}
             disabled={isPublishing}
+            shippingThresholdsAvailable={shippingThresholdsAvailable}
             onChange={(next) =>
               form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, { shouldDirty: true })
             }

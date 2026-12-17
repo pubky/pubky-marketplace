@@ -319,6 +319,26 @@ describe('reveal and owner-read schemas (captured shapes from crates/service/tes
       available: false,
     });
   });
+
+  it('reads capabilities.shipping_thresholds with fail-closed defaults on absence or malformed input', () => {
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: true } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: true });
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: false } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: false });
+    expect(marketplaceHealthSchema.parse({ status: 'ok', capabilities: {} }).capabilities).toEqual({
+      shippingThresholds: false,
+    });
+    expect(marketplaceHealthSchema.parse({ status: 'ok' }).capabilities).toBeUndefined();
+    expect(marketplaceHealthSchema.parse({ status: 'ok', capabilities: 'on' }).capabilities).toBeUndefined();
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: 'yes' } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: false });
+  });
 });
 
 describe('classifyMarketplacePickupRefusal (the service INVALID_STATE vocabulary)', () => {

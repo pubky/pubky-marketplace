@@ -46,6 +46,7 @@ import {
   commercePositiveMoneySchema,
   commercePubkySchema,
   commerceTimestampSchema,
+  compareRfc3339Instants,
 } from './transaction-contracts';
 
 export const MARKETPLACE_FORBIDDEN_PUBLIC_RESERVE_KEYS = [
@@ -1117,47 +1118,9 @@ export const commercePublicRecordSchema = reserveFreePublicRecordInputSchema
     ]),
   );
 
-const RFC3339_INSTANT_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
-
-function parseRfc3339Instant(value: string): { epochSeconds: number; fraction: string } | null {
-  const match = RFC3339_INSTANT_PATTERN.exec(value);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const fraction = match[7] ?? '';
-  const offsetSeconds =
-    match[8] === 'Z' ? 0 : (match[9] === '+' ? 1 : -1) * (Number(match[10]) * 3_600 + Number(match[11]) * 60);
-  const utc = new Date(0);
-  utc.setUTCFullYear(year, month - 1, day);
-  utc.setUTCHours(hour, minute, second, 0);
-  return {
-    epochSeconds: Math.trunc(utc.getTime() / 1_000) - offsetSeconds,
-    fraction,
-  };
-}
-
-function compareRfc3339Instants(left: string, right: string): number {
-  const leftInstant = parseRfc3339Instant(left);
-  const rightInstant = parseRfc3339Instant(right);
-  if (!leftInstant || !rightInstant) {
-    return Date.parse(left) - Date.parse(right);
-  }
-  if (leftInstant.epochSeconds !== rightInstant.epochSeconds) {
-    return leftInstant.epochSeconds < rightInstant.epochSeconds ? -1 : 1;
-  }
-  const width = Math.max(leftInstant.fraction.length, rightInstant.fraction.length);
-  const leftFraction = leftInstant.fraction.padEnd(width, '0');
-  const rightFraction = rightInstant.fraction.padEnd(width, '0');
-  return leftFraction < rightFraction ? -1 : leftFraction > rightFraction ? 1 : 0;
-}
-
 function validateRecordDates(record: { createdAt: string; updatedAt: string }, context: z.RefinementCtx): void {
-  if (compareRfc3339Instants(record.updatedAt, record.createdAt) < 0) {
+  const order = compareRfc3339Instants(record.updatedAt, record.createdAt);
+  if (order === null || order < 0) {
     context.addIssue({
       code: 'custom',
       message: 'updatedAt must not precede createdAt',
@@ -1180,7 +1143,8 @@ function hasSameAsset(
 }
 
 function validateAuction(auction: z.infer<typeof auctionSaleSchema>, context: z.RefinementCtx): void {
-  if (compareRfc3339Instants(auction.endsAt, auction.startsAt) <= 0) {
+  const order = compareRfc3339Instants(auction.endsAt, auction.startsAt);
+  if (order === null || order <= 0) {
     context.addIssue({
       code: 'custom',
       message: 'Auction end must follow its start',
@@ -1307,8 +1271,11 @@ const commerceDropRecordSchemaInner = commercePublicRecordBaseSchema
   .passthrough()
   .superRefine((drop, context) => {
     validateRecordDates(drop, context);
-    if (drop.endsAt !== undefined && compareRfc3339Instants(drop.endsAt, drop.startsAt) <= 0) {
-      context.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+    if (drop.endsAt !== undefined) {
+      const order = compareRfc3339Instants(drop.endsAt, drop.startsAt);
+      if (order === null || order <= 0) {
+        context.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+      }
     }
     if (drop.perBuyerLimit > drop.totalQuantity) {
       context.addIssue({

@@ -382,6 +382,48 @@ describe('MarketplaceGatewayService USDT payments capability', () => {
   });
 });
 
+describe('MarketplaceGatewayService shipping thresholds capability', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    MarketplaceTransactionService.resetHealthCache();
+    config.mode = 'sandbox';
+  });
+
+  it.each(['sandbox', 'unavailable'])(
+    'reports shipping thresholds unavailable in %s mode without a network read',
+    async (mode) => {
+      config.mode = mode;
+      await expect(MarketplaceGatewayService.getShippingThresholdsCapability()).resolves.toBe(false);
+      expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['capabilities.shipping_thresholds is true', { status: 'ok', capabilities: { shipping_thresholds: true } }, true],
+    [
+      'capabilities.shipping_thresholds is false',
+      { status: 'ok', capabilities: { shipping_thresholds: false } },
+      false,
+    ],
+    ['capabilities is empty', { status: 'ok', capabilities: {} }, false],
+    ['capabilities is absent', { status: 'ok', pickup_available: true }, false],
+    ['capabilities is malformed', { status: 'ok', capabilities: 'on' }, false],
+    [
+      'capabilities.shipping_thresholds is malformed',
+      { status: 'ok', capabilities: { shipping_thresholds: 'yes' } },
+      false,
+    ],
+  ])('reads /health when %s', async (_label, body, expected) => {
+    config.mode = 'transaction-service';
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, body));
+
+    await expect(MarketplaceGatewayService.getShippingThresholdsCapability()).resolves.toBe(expected);
+
+    const [url] = vi.mocked(fetch).mock.calls[0] as [string];
+    expect(url).toBe('http://localhost:3100/health');
+  });
+});
+
 describe('MarketplaceGatewayService Paykit rail status', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -437,6 +479,7 @@ describe('MarketplaceGatewayService Paykit rail status', () => {
         MarketplaceGatewayService.getPickupAvailability(),
         MarketplaceGatewayService.getDigitalDeliveryCapability(),
         MarketplaceGatewayService.getUsdtPaymentsCapability(),
+        MarketplaceGatewayService.getShippingThresholdsCapability(),
         MarketplaceGatewayService.getPaymentConfirmationMode(),
         MarketplaceGatewayService.getPaykitRailStatus(),
       ]);
@@ -449,12 +492,20 @@ describe('MarketplaceGatewayService Paykit rail status', () => {
           digital_delivery_available: true,
           digital_delivery_max_bytes: 1024,
           usdt_payments: { available: true },
+          capabilities: { shipping_thresholds: true },
           payment_confirmation: 'automatic',
           paykit_rail: { bitcoin_offer_available: true, age_seconds: 5 },
         }),
       );
 
-      await expect(pending).resolves.toEqual([true, { available: true, maxBytes: 1024 }, true, 'automatic', 'ready']);
+      await expect(pending).resolves.toEqual([
+        true,
+        { available: true, maxBytes: 1024 },
+        true,
+        true,
+        'automatic',
+        'ready',
+      ]);
 
       // Sequential reads within TTL hit the in-memory cache with zero extra requests.
       await expect(MarketplaceGatewayService.getPickupAvailability()).resolves.toBe(true);

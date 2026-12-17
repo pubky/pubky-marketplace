@@ -34,6 +34,15 @@ const PRICING_LABEL_KEYS: Record<
 };
 
 const PRICING_OPTIONS = Object.keys(PRICING_LABEL_KEYS) as Array<ShippingRateFormValue['pricing']>;
+const THRESHOLD_PRICING_OPTIONS = new Set<ShippingRateFormValue['pricing']>(['flat_free_over', 'per_item_free_over']);
+
+function pricingOptionsForRate(
+  currentPricing: ShippingRateFormValue['pricing'],
+  shippingThresholdsAvailable: boolean,
+): Array<ShippingRateFormValue['pricing']> {
+  if (shippingThresholdsAvailable) return PRICING_OPTIONS;
+  return PRICING_OPTIONS.filter((pricing) => !THRESHOLD_PRICING_OPTIONS.has(pricing) || pricing === currentPricing);
+}
 
 type Props = {
   /** Distinguishes the field ids of two editors on one page. */
@@ -42,6 +51,13 @@ type Props = {
   onChange: (zones: ShippingZoneFormValue[]) => void;
   asset: CommerceAsset;
   disabled?: boolean;
+  /**
+   * Whether the deployment advertises `capabilities.shipping_thresholds`.
+   * Defaults to `false` (fail closed): new rates omit `flat_free_over` /
+   * `per_item_free_over`, while already-stored threshold rates keep their
+   * current option so sellers can still edit or downgrade them cleanly.
+   */
+  shippingThresholdsAvailable?: boolean;
 };
 
 /**
@@ -50,7 +66,14 @@ type Props = {
  * buyer picks from. Every field is typed text; `shippingZonesFromForm`
  * turns the result into the exact record, or says what to fix.
  */
-export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asset, disabled = false }: Props) {
+export function MarketplaceShippingZonesEditor({
+  idPrefix,
+  zones,
+  onChange,
+  asset,
+  disabled = false,
+  shippingThresholdsAvailable = false,
+}: Props) {
   const separator = decimalMark(useLocale());
   const ui = useTranslations('MarketplaceShippingZonesEditor');
   const unit = amountInputUnitLabel(asset);
@@ -137,7 +160,7 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {PRICING_OPTIONS.map((pricing) => (
+                            {pricingOptionsForRate(rate.pricing, shippingThresholdsAvailable).map((pricing) => (
                               <SelectItem key={pricing} value={pricing}>
                                 {ui(PRICING_LABEL_KEYS[pricing])}
                               </SelectItem>

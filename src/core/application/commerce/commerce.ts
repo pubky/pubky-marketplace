@@ -1170,6 +1170,11 @@ export class CommerceApplication {
     return await MarketplaceGatewayService.getUsdtPaymentsCapability();
   }
 
+  /** Whether the durable service advertises `capabilities.shipping_thresholds` on `/health`. */
+  static async fetchShippingThresholdsAvailable(): Promise<boolean> {
+    return await MarketplaceGatewayService.getShippingThresholdsCapability();
+  }
+
   /** Who marks orders paid on this deployment; null when the service does not say. */
   static async fetchPaymentConfirmationMode(): Promise<'seller' | 'automatic' | null> {
     return await MarketplaceGatewayService.getPaymentConfirmationMode();

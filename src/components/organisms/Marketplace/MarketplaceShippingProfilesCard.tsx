@@ -14,6 +14,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { isListingCurrencyCode, LISTING_CURRENCY_CODES, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCapability/useShippingThresholdsCapability';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
 import { shippedCountries } from '@/libs/commerce/shipping-zones';
@@ -79,6 +80,7 @@ export function MarketplaceShippingProfilesCard() {
   const ui = useTranslations('MarketplaceShippingProfilesCard');
   const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const { state, save, remove } = useMarketplaceShippingProfiles();
+  const shippingThresholdsAvailable = useShippingThresholdsCapability();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -230,6 +232,7 @@ export function MarketplaceShippingProfilesCard() {
               zones={draft.zones}
               asset={asset}
               disabled={saving}
+              shippingThresholdsAvailable={shippingThresholdsAvailable}
               onChange={(zones) => setDraft({ ...draft, zones })}
             />
             {problems.length > 0 && (
