@@ -2929,7 +2929,10 @@
     "unavailableForCheckout": "This listing isn't available for checkout right now.",
     "transactionUnavailable": "Transaction service is unavailable.",
     "noAvailableVariantToBuy": "Select an available option before buying.",
-    "selectedVariantSoldOut": "The selected option is sold out."
+    "selectedVariantSoldOut": "The selected option is sold out.",
+    "listingChanged": "This listing changed since you loaded it. Review the latest details and try again.",
+    "checkingReservationHold": "This item is currently reserved. Checking whether this hold belongs to you…",
+    "reservationHoldUnresolved": "This item is currently reserved. We couldn't confirm who holds it right now."
   },
   "MarketplaceMyShop": {
     "myStorefront": "My storefront",

@@ -117,6 +117,20 @@ export function madeToOrderVariantIds(
 }
 
 /**
+ * True when the service reports explicit per-size rows and the requested
+ * variant id is absent from them. When the service omits per-size rows
+ * (an implicit single-variant listing) or availability is absent, returns false.
+ */
+export function isVariantMissingFromAvailability(
+  variantId: string,
+  availability: { variants?: readonly ProjectedVariantAvailability[] | null } | null | undefined,
+): boolean {
+  const rows = availability?.variants;
+  if (!rows || rows.length === 0) return false;
+  return !rows.some((row) => row.variantId === variantId);
+}
+
+/**
  * A size is sold out when the service says so or the seller's record has none
  * left. A made-to-order size is never sold out: its record quantity is not a count.
  */

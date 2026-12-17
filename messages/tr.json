@@ -2929,7 +2929,10 @@
     "unavailableForCheckout": "Şu anda bu ilandan alışveriş yapılamıyor.",
     "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor.",
     "noAvailableVariantToBuy": "Satın almadan önce mevcut bir seçenek belirleyin.",
-    "selectedVariantSoldOut": "Seçilen seçenek tükendi."
+    "selectedVariantSoldOut": "Seçilen seçenek tükendi.",
+    "listingChanged": "Sayfayı açtığınızdan beri ilan değişti. Güncel bilgileri gözden geçirip tekrar deneyin.",
+    "checkingReservationHold": "Bu ürün şu anda ayrılmış durumda. Ürünün sizin için mi ayrıldığı kontrol ediliyor…",
+    "reservationHoldUnresolved": "Bu ürün şu anda ayrılmış durumda. Kimin için ayrıldığını şu anda doğrulayamadık."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mağaza vitrinim",

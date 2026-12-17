@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   requestHostAction: vi.fn(() => true),
   getProjection: vi.fn<() => Promise<MarketplaceListingProjection>>(),
+  refreshListing: vi.fn<(seller: unknown, id: unknown) => Promise<null>>(async () => null),
   onSessionConnect: undefined as (() => void) | undefined,
   listing: null as ReturnType<typeof toCommerceListingModel> | null,
   shop: null as ReturnType<typeof toCommerceShopModel> | null,
@@ -71,6 +72,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
     getListing: () => mocks.listing,
     getShop: () => mocks.shop,
     refreshShopOrGetCached: () => Promise.resolve(null),
+    refreshListing: (seller: unknown, id: unknown) => mocks.refreshListing(seller, id),
     getOrFetchListing: () => Promise.resolve(null),
     isListingConfirmedRemoved: () => Promise.resolve(false),
     getPublicListingAvailability: () => Promise.resolve({ state: 'available' as const }),
@@ -182,6 +184,8 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
     mocks.embedded = true;
     mocks.hosted = true;
     mocks.requestHostAction.mockReturnValue(true);
+    mocks.refreshListing.mockReset();
+    mocks.refreshListing.mockResolvedValue(null);
     mocks.listing = toCommerceListingModel(createCommerceListingFixture());
     mocks.shop = toCommerceShopModel(createCommerceShopFixture());
     mocks.pathname = `/marketplace/listing/${COMMERCE_FIXTURE_SELLER}/${mocks.listing.listing_id}`;
@@ -456,5 +460,343 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
       expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
     });
     expect(mocks.cartAdd).not.toHaveBeenCalled();
+  });
+
+  it('reuses the session-change projection read when marketplaceSession is written immediately before onConnected (2 reads total, 1 add)', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    const availableProjection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    const listing = mocks.listing!;
+    render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+    expect(mocks.getProjection).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+    // Match useMarketplaceSessionConnect: write marketplaceSession to the store immediately before firing onConnected.
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+      mocks.onSessionConnect?.();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
+    });
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+    expect(mocks.cartAdd).not.toHaveBeenCalled();
+
+    // Resolving that single authenticated response completes the Buy without starting a third read.
+    await act(async () => {
+      resolveAuthenticatedRead(availableProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(mocks.cartAdd).toHaveBeenCalledTimes(1));
+    expect(mocks.getProjection).toHaveBeenCalledTimes(2);
+    expect(mocks.cartAdd).toHaveBeenCalledWith(
+      `${listing.seller_id}:${listing.listing_id}`,
+      listing.record.variants[0]!.id,
+      1,
+    );
+  });
+
+  it('reuses an already in-flight session-change projection read when onConnected fires after the store write committed', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    const availableProjection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    const listing = mocks.listing!;
+    render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+    });
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+
+    act(() => {
+      mocks.onSessionConnect?.();
+    });
+
+    await act(async () => {
+      resolveAuthenticatedRead(availableProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(mocks.cartAdd).toHaveBeenCalledTimes(1));
+    expect(mocks.getProjection).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a queued variant dropped by a newer projection revision with zero cart adds and visible feedback', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    mocks.listing = toCommerceListingModel(
+      createCommerceListingFixture({
+        revision: 1,
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      }),
+    );
+    const listing = mocks.listing;
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    // Queue variant_01 on cached revision 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+      mocks.onSessionConnect?.();
+    });
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+
+    // Post-approval projection resolves at revision 2 with only variant_02 and variant_03.
+    await act(async () => {
+      resolveAuthenticatedRead(
+        createListingProjectionFixture({
+          listingRevision: 2,
+          state: 'available',
+          availableQuantity: 4,
+          variants: [
+            { variantId: 'variant_02', soldOut: false },
+            { variantId: 'variant_03', soldOut: false },
+          ],
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'That option is no longer listed. Reload the item and choose again.',
+      }),
+    );
+    expect(mocks.cartAdd).not.toHaveBeenCalled();
+    expect(mocks.refreshListing).toHaveBeenCalledWith(listing.seller_id, listing.listing_id);
+    expect(mocks.getProjection).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops with changed-listing feedback when a newer projection revision omits rows, while preserving implicit single-variant adds on matching revision', async () => {
+    mocks.embedded = false;
+    mocks.hosted = false;
+    mocks.requestHostAction.mockReturnValue(false);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({
+      hasHydrated: true,
+      currentUserPubky: buyer,
+      session: asOpaque<Session>({ grant: {} }),
+      hasProfile: true,
+      isRestoringSession: false,
+      isLoggingOut: false,
+      sessionRestoreDeferred: false,
+    });
+
+    // 1. Newer revision (2 > 1) with omitted per-variant rows: stop with changed-listing feedback and refresh canonical record.
+    const listing = mocks.listing!;
+    let resolveNewerRevision!: (value: MarketplaceListingProjection) => void;
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveNewerRevision = resolve;
+          }),
+      );
+
+    const first = render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+      mocks.onSessionConnect?.();
+    });
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveNewerRevision(
+        createListingProjectionFixture({
+          listingRevision: 2,
+          state: 'available',
+          availableQuantity: 1,
+          variants: undefined,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'This listing changed since you loaded it. Review the latest details and try again.',
+      }),
+    );
+    expect(mocks.cartAdd).not.toHaveBeenCalled();
+    expect(mocks.refreshListing).toHaveBeenCalledWith(listing.seller_id, listing.listing_id);
+    first.unmount();
+
+    // 2. Implicit single-variant case on matching revision (1 === 1, variants omitted): succeeds with 1 cart add.
+    mocks.toast.mockClear();
+    mocks.cartAdd.mockClear();
+    mocks.refreshListing.mockClear();
+    mocks.getProjection.mockReset();
+    useCommerceStore.setState({ marketplaceSession: null });
+
+    let resolveSameRevision!: (value: MarketplaceListingProjection) => void;
+    mocks.getProjection
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveSameRevision = resolve;
+          }),
+      );
+
+    render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          capabilities: '/marketplace/:rw',
+          issuedAt: '2026-04-17T00:00:00.000Z',
+        },
+      });
+      mocks.onSessionConnect?.();
+    });
+    await waitFor(() => expect(mocks.getProjection).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveSameRevision(
+        createListingProjectionFixture({
+          listingRevision: 1,
+          state: 'available',
+          availableQuantity: 1,
+          variants: undefined,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(mocks.cartAdd).toHaveBeenCalledTimes(1));
+    expect(mocks.refreshListing).not.toHaveBeenCalled();
+    expect(mocks.getProjection).toHaveBeenCalledTimes(2);
   });
 });

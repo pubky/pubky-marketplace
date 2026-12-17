@@ -2929,7 +2929,10 @@
     "unavailableForCheckout": "Por ahora no se puede comprar este artículo.",
     "transactionUnavailable": "El servicio de transacciones no está disponible.",
     "noAvailableVariantToBuy": "Selecciona una opción disponible antes de comprar.",
-    "selectedVariantSoldOut": "La opción seleccionada está agotada."
+    "selectedVariantSoldOut": "La opción seleccionada está agotada.",
+    "listingChanged": "Este anuncio cambió desde que lo cargaste. Revisa los detalles más recientes e inténtalo de nuevo.",
+    "checkingReservationHold": "Este artículo está reservado en este momento. Comprobando si la reserva es tuya…",
+    "reservationHoldUnresolved": "Este artículo está reservado en este momento. No pudimos confirmar a quién pertenece la reserva ahora mismo."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mi tienda",

@@ -3,6 +3,7 @@ import {
   buildRegisterVariants,
   everyOfferedVariantSoldOut,
   firstAvailableVariantId,
+  isVariantMissingFromAvailability,
   isVariantSoldOut,
   listingSoldOutVariantIds,
   madeToOrderVariantIds,
@@ -179,5 +180,29 @@ describe('made-to-order stock', () => {
     expect(firstAvailableVariantId([variant('size_s', 0), variant('size_m', 0)], new Set(), made)).toBe('size_m');
     expect(projectionReadsSoldOut({ state: 'available', availableQuantity: 0, madeToOrder: true })).toBe(false);
     expect(projectionReadsSoldOut({ state: 'available', availableQuantity: 0 })).toBe(true);
+  });
+
+  it('flags a missing variant only when explicit per-size rows are present', () => {
+    expect(isVariantMissingFromAvailability('variant_01', null)).toBe(false);
+    expect(isVariantMissingFromAvailability('variant_01', undefined)).toBe(false);
+    // Implicit single-variant listing omits rows (or uses an empty array).
+    expect(isVariantMissingFromAvailability('variant_01', {})).toBe(false);
+    expect(isVariantMissingFromAvailability('variant_01', { variants: [] })).toBe(false);
+    expect(
+      isVariantMissingFromAvailability('variant_01', {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      isVariantMissingFromAvailability('variant_02', {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toBe(false);
   });
 });

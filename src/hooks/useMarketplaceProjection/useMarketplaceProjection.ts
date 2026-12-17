@@ -145,6 +145,15 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
   const activeScopeRef = useRef<ProjectionScope>(currentScope);
 
   const refresh = () => {
+    if (
+      useCommerceStore.getState().marketplaceSession !== activeScopeRef.current.marketplaceSession ||
+      useAuthStore.getState().currentUserPubky !== activeScopeRef.current.currentUserPubky
+    ) {
+      // A session or account change is already queued in the store; the scope
+      // effect will mount a fresh poller and read once without discarding any
+      // in-flight response.
+      return;
+    }
     syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
     const willLoadNow = !pollerRef.current || typeof document === 'undefined' || document.visibilityState !== 'hidden';
     if (willLoadNow) {

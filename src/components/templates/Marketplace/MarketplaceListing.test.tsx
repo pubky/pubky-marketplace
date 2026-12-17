@@ -29,6 +29,7 @@ const hostRequest = vi.hoisted(() => vi.fn(() => false));
 const publicAvailabilityRead = vi.hoisted(() => vi.fn());
 const paymentBadgesRead = vi.hoisted(() => vi.fn());
 const projectionRefresh = vi.hoisted(() => vi.fn());
+const refreshListingCalls = vi.hoisted(() => vi.fn(async () => null));
 const confirmRemovedCalls = vi.hoisted(() => vi.fn());
 const listingRating = vi.hoisted((): { value: CommerceReputationSnippet | null | 'unavailable' | undefined } => ({
   value: null,
@@ -115,6 +116,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
     getListing: () => view.listing,
     getShop: () => view.shop,
     refreshShopOrGetCached: () => Promise.resolve(null),
+    refreshListing: refreshListingCalls,
     getOrFetchListing: () => (view.fetchFailure === null ? Promise.resolve(null) : Promise.reject(view.fetchFailure)),
     isListingConfirmedRemoved: (_seller: string, _listing: string, fetchError: unknown) => {
       confirmRemovedCalls(fetchError);
@@ -267,6 +269,8 @@ describe('MarketplaceListing', () => {
     view.fetchFailure = null;
     view.confirmedRemoved = false;
     confirmRemovedCalls.mockClear();
+    refreshListingCalls.mockReset();
+    refreshListingCalls.mockResolvedValue(null);
     view.needsSession = false;
     view.publicStock = null;
     view.publicStockFailure = false;
@@ -2333,9 +2337,13 @@ describe('MarketplaceListing', () => {
       });
       first.rerender(element());
 
-      // Still loading hold lists: must not misclassify as another buyer yet.
+      // Still loading hold lists: inline notice stays neutral and must not misclassify as another buyer yet.
       expect(toastSpy).not.toHaveBeenCalled();
       expect(cartAdd).not.toHaveBeenCalled();
+      expect(
+        screen.getByText('This item is currently reserved. Checking whether this hold belongs to you…'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
 
       const ownHold = createOrderFixture('pending_payment', {
         buyerPubky: authState.currentUserPubky ?? '',
@@ -2361,10 +2369,14 @@ describe('MarketplaceListing', () => {
         variant: 'error',
         description: expect.stringContaining('Another buyer is currently paying'),
       });
+      expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('This item is currently reserved. Checking whether this hold belongs to you…'),
+      ).not.toBeInTheDocument();
       expect(cartAdd).not.toHaveBeenCalled();
       first.unmount();
 
-      // 2. Both hold lists finish empty -> attributes hold to another buyer.
+      // 2. Both hold lists finish empty -> attributes hold to another buyer in both inline notice and toast.
       toastSpy.mockClear();
       view.orders = [];
       view.offers = [];
@@ -2387,6 +2399,10 @@ describe('MarketplaceListing', () => {
       });
       second.rerender(element());
       expect(toastSpy).not.toHaveBeenCalled();
+      expect(
+        screen.getByText('This item is currently reserved. Checking whether this hold belongs to you…'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
 
       view.ordersLoading = false;
       second.rerender(element());
@@ -2397,10 +2413,11 @@ describe('MarketplaceListing', () => {
           description: expect.stringContaining('Another buyer is currently paying'),
         }),
       );
+      expect(screen.getByText(CHECKOUT_HOLD_COPY.listingReserved)).toBeInTheDocument();
       expect(cartAdd).not.toHaveBeenCalled();
       second.unmount();
 
-      // 3. Hold-list read fails -> neutral unavailable feedback, never falsely blames another buyer.
+      // 3. Hold-list read fails -> neutral inline notice and toast, never falsely blames another buyer.
       toastSpy.mockClear();
       view.orders = [];
       view.offers = [];
@@ -2423,6 +2440,7 @@ describe('MarketplaceListing', () => {
       });
       third.rerender(element());
       expect(toastSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
 
       view.ordersLoading = false;
       view.ordersError = 'Failed to load orders';
@@ -2438,7 +2456,33 @@ describe('MarketplaceListing', () => {
         variant: 'error',
         description: expect.stringContaining('Another buyer is currently paying'),
       });
+      expect(
+        screen.getByText("This item is currently reserved. We couldn't confirm who holds it right now."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(CHECKOUT_HOLD_COPY.listingReserved)).not.toBeInTheDocument();
       expect(cartAdd).not.toHaveBeenCalled();
+    });
+
+    it('blocks normal Buy clicks and refreshes the canonical listing when the projection revision is newer than the cached record', async () => {
+      const user = userEvent.setup();
+      view.listing = toCommerceListingModel(createCommerceListingFixture({ revision: 1 }));
+      const listing = view.listing;
+      view.projection = createListingProjectionFixture({
+        listingRevision: 2,
+        state: 'available',
+        availableQuantity: 1,
+      });
+
+      render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledWith(listing.seller_id, listing.listing_id));
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+
+      expect(cartAdd).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'This listing changed since you loaded it. Review the latest details and try again.',
+      });
     });
 
     it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {

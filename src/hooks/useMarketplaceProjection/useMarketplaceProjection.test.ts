@@ -914,4 +914,64 @@ describe('useMarketplaceProjection', () => {
     expect(result.current.projection).toEqual(refreshedProjection);
     expect(result.current.needsSession).toBe(false);
   });
+
+  it('reuses the session-change reload instead of starting a third read when refresh() runs right after a marketplaceSession store write', async () => {
+    config.mode = 'transaction-service';
+    const seller = 'y'.repeat(52);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({ currentUserPubky: buyer, isLoggingOut: false, isRestoringSession: false });
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    const availableProjection: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 14,
+      state: 'available',
+      availableQuantity: 1,
+      reservedQuantity: 0,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(result.current.needsSession).toBe(true));
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          capabilities: 'rw',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          issuedAt: '2026-08-19T20:00:00.000Z',
+        },
+      });
+      result.current.refresh();
+    });
+
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveAuthenticatedRead(availableProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(availableProjection);
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2);
+  });
 });

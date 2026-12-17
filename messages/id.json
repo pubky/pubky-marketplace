@@ -2929,7 +2929,10 @@
     "unavailableForCheckout": "Barang dalam iklan ini belum bisa dibeli saat ini.",
     "transactionUnavailable": "Layanan transaksi tidak tersedia.",
     "noAvailableVariantToBuy": "Pilih opsi yang tersedia sebelum membeli.",
-    "selectedVariantSoldOut": "Opsi yang dipilih sudah terjual habis."
+    "selectedVariantSoldOut": "Opsi yang dipilih sudah terjual habis.",
+    "listingChanged": "Iklan ini berubah sejak Anda membukanya. Tinjau rincian terbaru lalu coba lagi.",
+    "checkingReservationHold": "Barang ini sedang dicadangkan. Memeriksa apakah barang ini dicadangkan untuk Anda…",
+    "reservationHoldUnresolved": "Barang ini sedang dicadangkan. Kami belum dapat memastikan untuk siapa barang ini dicadangkan saat ini."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Etalase toko saya",
