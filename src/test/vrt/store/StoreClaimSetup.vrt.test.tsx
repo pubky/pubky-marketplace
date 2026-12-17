@@ -25,6 +25,7 @@ const SIGN_IN_IMAGE_URLS = ['/images/keyring.webp'];
 const authState = vi.hoisted(() => ({
   pubky: null as string | null,
   session: null as object | null,
+  hasProfile: null as boolean | null,
 }));
 
 vi.mock('@/hooks/useMobileAuth/useMobileAuth', () => ({
@@ -72,6 +73,7 @@ vi.mock('@/stores/auth/auth.store', () => {
   const getState = () => ({
     currentUserPubky: authState.pubky,
     session: authState.session,
+    hasProfile: authState.hasProfile,
   });
   const useAuthStore = Object.assign(
     (selector: (state: ReturnType<typeof getState>) => unknown) => selector(getState()),
@@ -112,6 +114,7 @@ describe('Solo store claim setup — visual regression', () => {
     window.sessionStorage.clear();
     authState.pubky = null;
     authState.session = null;
+    authState.hasProfile = null;
   });
 
   it.each([
@@ -140,6 +143,7 @@ describe('Solo store claim setup — visual regression', () => {
   ])('renders the /setup identity confirmation screen at $name viewport', async ({ name, viewport }) => {
     authState.pubky = SELLER_PUBKY;
     authState.session = {};
+    authState.hasProfile = true;
     window.sessionStorage.setItem(STORE_CLAIM_CODE_SESSION_KEY, SETUP_CODE);
 
     const screen = await renderForVRT(<StoreClaimFlow />, { viewport, disableHover: true });

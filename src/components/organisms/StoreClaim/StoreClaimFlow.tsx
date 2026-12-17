@@ -25,6 +25,7 @@ export function StoreClaimFlow() {
 
   const claimDisabled =
     !flow.hydrated ||
+    !flow.pubky ||
     !flow.validCode ||
     flow.busy ||
     flow.retryDisabled ||
@@ -69,7 +70,7 @@ export function StoreClaimFlow() {
                 spellCheck={false}
                 variant="default"
                 size="md"
-                disabled={!flow.hydrated || flow.submitting || flow.claimed}
+                disabled={!flow.hydrated || flow.submitting || flow.signingOut || flow.claimed}
               />
             </div>
             <div className="text-sm text-muted-foreground">
@@ -98,7 +99,9 @@ export function StoreClaimFlow() {
                 type="button"
                 className="mt-4"
                 variant="secondary"
-                disabled={flow.retryDisabled || flow.busy || (flow.notice.retry === 'claim' && !flow.validCode)}
+                disabled={
+                  !flow.pubky || flow.retryDisabled || flow.busy || (flow.notice.retry === 'claim' && !flow.validCode)
+                }
                 onClick={() => void (flow.notice?.retry === 'mint' ? flow.retryMint() : flow.submit())}
               >
                 {ui('tryAgain')}
@@ -172,7 +175,7 @@ export function StoreClaimFlow() {
 
       {!flow.claimed &&
         !flow.pubky &&
-        (flow.restoring ? (
+        (flow.restoring || flow.signingOut ? (
           <Card className="rounded-md p-0">
             <CardContent className="p-6" role="status">
               <Typography as="p" className="text-muted-foreground">
