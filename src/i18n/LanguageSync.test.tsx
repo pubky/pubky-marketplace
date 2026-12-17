@@ -21,8 +21,11 @@ it('coalesces language changes received offline and cancels the pending refresh 
     close() {}
   }
   vi.stubGlobal('BroadcastChannel', Channel);
-  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   const { unmount } = render(<LanguageSync />);
+  deliver({ data: 'pt-BR' });
+  expect(refresh).not.toHaveBeenCalled();
+  online.mockReturnValue(false);
   deliver({ data: 'tr' });
   deliver({ data: 'pt-PT' });
   expect(refresh).not.toHaveBeenCalled();

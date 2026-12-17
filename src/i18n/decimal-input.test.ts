@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@/pipes/money/money.format';
 import { parseMajorAmountToMinor } from '@/pipes/money/money.parse';
+import { catalogLocales } from '@/test-utils/catalog-locales';
 import { decimalMark, displayDecimal, readDecimal } from './decimal-input';
-import { LANGUAGES } from './locales';
 
 describe('localized price entry', () => {
-  it.each(Object.keys(LANGUAGES))('preserves minor units and currency in %s', (locale) => {
+  it.each(catalogLocales)('preserves minor units and currency in %s', (locale) => {
     const separator = decimalMark(locale);
     const entered = displayDecimal('1024.03', separator);
     expect(parseMajorAmountToMinor(readDecimal(entered, separator), 2)).toBe(102403);

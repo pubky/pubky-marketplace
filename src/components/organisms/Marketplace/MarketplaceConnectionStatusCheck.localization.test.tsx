@@ -2,9 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createTranslator, NextIntlClientProvider } from 'next-intl';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useConnectionStatusCheck } from '@/hooks/useConnectionStatusCheck/useConnectionStatusCheck';
-import { LANGUAGES } from '@/i18n/locales';
 import { MarketplaceConnectorsService } from '@/services/marketplace/marketplace-connectors';
 import { useAuthStore } from '@/stores/auth/auth.store';
+import { catalogLocales } from '@/test-utils/catalog-locales';
 import { connectorRefusal } from '@/test-utils/connector-errors';
 import { connectionFixture } from '@/test-utils/connector-fixtures';
 import english from '../../../../messages/en-US.json';
@@ -69,7 +69,7 @@ it.each(['missingScopes', 'rejectedKeys'] as const)(
     fireEvent.click(screen.getByRole('button', { name: english.MarketplaceConnectionStatusCheck.checkConnection }));
     await screen.findByRole('alert');
 
-    for (const locale of Object.keys(LANGUAGES)) {
+    for (const locale of catalogLocales) {
       const { default: messages } = await import(`../../../../messages/${locale}.json`);
       view.rerender(panel(locale, messages));
       const text = createTranslator({ locale, messages, namespace: 'StoreConnectionHealth' });
