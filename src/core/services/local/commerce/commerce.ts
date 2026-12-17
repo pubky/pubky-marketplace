@@ -119,6 +119,7 @@ export class LocalCommerceService {
     variantId: string,
     quantity: number,
     now: number,
+    expectedVariantIdentity?: string,
   ): Promise<void> {
     if (!Number.isSafeInteger(quantity) || quantity <= 0) {
       throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Cart quantity must be a positive safe integer.', {
@@ -145,14 +146,37 @@ export class LocalCommerceService {
             },
           );
         }
+        const actualIdentity = variantIdentityKey(variant);
+        if (expectedVariantIdentity !== undefined && actualIdentity !== expectedVariantIdentity) {
+          throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Selected option changed before updating the cart.', {
+            service: ErrorService.Local,
+            operation: 'upsertCartItem',
+            context: { listingId, variantId, expectedVariantIdentity, actualIdentity },
+          });
+        }
         const current = await CommerceCartItemModel.findById(id);
+        if (
+          expectedVariantIdentity === undefined &&
+          current?.variant_identity !== undefined &&
+          current.variant_identity !== actualIdentity
+        ) {
+          throw Err.validation(
+            ValidationErrorCode.INVALID_INPUT,
+            'Cart item option changed and must be reselected before updating.',
+            {
+              service: ErrorService.Local,
+              operation: 'upsertCartItem',
+              context: { listingId, variantId, existingVariantIdentity: current.variant_identity, actualIdentity },
+            },
+          );
+        }
         await CommerceCartItemModel.upsert({
           id,
           owner_id: ownerId,
           listing_id: listingId,
           variant_id: variantId,
           quantity,
-          variant_identity: variantIdentityKey(variant),
+          variant_identity: actualIdentity,
           variant_label: variantDisplayDetails(variant),
           added_at: current?.added_at ?? now,
           updated_at: now,
@@ -640,7 +664,11 @@ export class LocalCommerceService {
         service: ErrorService.Local,
         operation: 'commitSellerCatalogRefresh',
         context: {
-          tables: [CommerceCatalogEntryModel.table.name, CommerceListingModel.table.name],
+          tables: [
+            CommerceCatalogEntryModel.table.name,
+            CommerceListingModel.table.name,
+            CommerceCartItemModel.table.name,
+          ],
         },
         cause: error,
       });
@@ -798,10 +826,13 @@ export class LocalCommerceService {
     try {
       return await db.transaction(
         'rw',
-        CommerceListingModel.table,
-        CommerceListingProjectionModel.table,
-        CommerceCatalogEntryModel.table,
-        CommerceSyncJobModel.table,
+        [
+          CommerceListingModel.table,
+          CommerceListingProjectionModel.table,
+          CommerceCatalogEntryModel.table,
+          CommerceSyncJobModel.table,
+          CommerceCartItemModel.table,
+        ],
         async () => {
           const listing = await CommerceListingModel.table.get(compositeListingId);
           if (!sameListingRowGeneration(observed, listing)) return false;
@@ -815,6 +846,7 @@ export class LocalCommerceService {
               .filter((job) => job.entity_type === 'listing' && job.owner_id === listing.seller_id)
               .count();
             if (listing.sync_status === 'synced' && syncJobs === 0) {
+              await this.stampLegacyCartVariantIdentities(compositeListingId, listing.record);
               await CommerceListingModel.table.delete(compositeListingId);
               await CommerceListingProjectionModel.table.delete(compositeListingId);
               await CommerceCatalogEntryModel.table.delete(compositeListingId);
@@ -848,6 +880,7 @@ export class LocalCommerceService {
             CommerceListingProjectionModel.table.name,
             CommerceCatalogEntryModel.table.name,
             CommerceSyncJobModel.table.name,
+            CommerceCartItemModel.table.name,
           ],
         },
         cause: error,
@@ -868,7 +901,12 @@ export class LocalCommerceService {
         CommerceListingModel.table,
         CommerceListingProjectionModel.table,
         CommerceCatalogEntryModel.table,
+        CommerceCartItemModel.table,
         async () => {
+          const current = await CommerceListingModel.table.get(compositeListingId);
+          if (current) {
+            await this.stampLegacyCartVariantIdentities(compositeListingId, current.record);
+          }
           await CommerceListingModel.table.delete(compositeListingId);
           await CommerceListingProjectionModel.table.delete(compositeListingId);
           await CommerceCatalogEntryModel.table.delete(compositeListingId);
@@ -884,6 +922,7 @@ export class LocalCommerceService {
             CommerceListingModel.table.name,
             CommerceListingProjectionModel.table.name,
             CommerceCatalogEntryModel.table.name,
+            CommerceCartItemModel.table.name,
           ],
         },
         cause: error,
@@ -925,7 +964,9 @@ export class LocalCommerceService {
       throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to stage listing synchronization', {
         service: ErrorService.Local,
         operation: 'stageListingSync',
-        context: { tables: [CommerceListingModel.table.name, CommerceSyncJobModel.table.name] },
+        context: {
+          tables: [CommerceListingModel.table.name, CommerceSyncJobModel.table.name, CommerceCartItemModel.table.name],
+        },
         cause: error,
       });
     }

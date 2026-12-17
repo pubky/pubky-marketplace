@@ -982,8 +982,32 @@ describe('LocalCommerceService', () => {
       }),
     ]);
 
-    // 3. Explicit re-add on rev 2 replaces the stale identity with M's new identity.
-    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 300);
+    // 3. Updating a flagged line without proving the new identity (or with the stale S identity) rejects atomically.
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 2, 250),
+    ).rejects.toThrow();
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 2, 250, smallIdentity),
+    ).rejects.toThrow();
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.listing_id === teeId),
+    ).toEqual(
+      expect.objectContaining({
+        quantity: 1,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+      }),
+    );
+
+    // 4. Stale cart.add race (new buyer sends S identity after rev 2 committed M in variant_1) rejects without writing.
+    const racingBuyer = 'f'.repeat(52);
+    await expect(
+      LocalCommerceService.upsertCartItem(racingBuyer, teeId, 'variant_1', 1, 260, smallIdentity),
+    ).rejects.toThrow();
+    expect(await LocalCommerceService.getCartItems(racingBuyer)).toEqual([]);
+
+    // 5. Explicit re-add on rev 2 with M's identity replaces the stale identity with M's new identity.
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 300, mediumIdentity);
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -997,7 +1021,7 @@ describe('LocalCommerceService', () => {
       ]),
     );
 
-    // 4. Seller catalog bulk refresh also stamps legacy cart lines before replacing cached listings.
+    // 6. Seller catalog bulk refresh also stamps legacy cart lines before replacing cached listings.
     const rev3 = createCommerceListingFixture({
       listingId: 'tee_01',
       revision: 3,
@@ -1026,6 +1050,72 @@ describe('LocalCommerceService', () => {
         variant_label: ['M'],
         added_at: 75,
         updated_at: 75,
+      }),
+    ]);
+  });
+
+  it('stamps unstamped legacy cart rows before deleting a cached listing via deleteListing or settleListingRegistration', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'deleted_tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    // 1. deleteListing stamps legacy rows before removing the listing row.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const deleteBuyer = 'g'.repeat(52);
+    const deleteRowId = `${deleteBuyer}|${listingId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: deleteRowId,
+      owner_id: deleteBuyer,
+      listing_id: listingId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 40,
+      updated_at: 40,
+    });
+    await LocalCommerceService.deleteListing(listingId);
+    expect(await LocalCommerceService.getListing(listingId)).toBeNull();
+    expect(await LocalCommerceService.getCartItems(deleteBuyer)).toEqual([
+      expect.objectContaining({
+        id: deleteRowId,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 40,
+        updated_at: 40,
+      }),
+    ]);
+
+    // 2. settleListingRegistration({ recordDeleted: true }) also stamps legacy rows before deletion.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const generation = await LocalCommerceService.getListingRowGeneration(listingId);
+    const settleBuyer = 'h'.repeat(52);
+    const settleRowId = `${settleBuyer}|${listingId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: settleRowId,
+      owner_id: settleBuyer,
+      listing_id: listingId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 45,
+      updated_at: 45,
+    });
+    expect(await LocalCommerceService.settleListingRegistration(listingId, generation, { recordDeleted: true })).toBe(
+      true,
+    );
+    expect(await LocalCommerceService.getListing(listingId)).toBeNull();
+    expect(await LocalCommerceService.getCartItems(settleBuyer)).toEqual([
+      expect.objectContaining({
+        id: settleRowId,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 45,
+        updated_at: 45,
       }),
     ]);
   });

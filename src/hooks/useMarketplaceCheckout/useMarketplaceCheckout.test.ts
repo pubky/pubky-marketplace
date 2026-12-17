@@ -1055,7 +1055,14 @@ describe('useMarketplaceCheckout', () => {
       legacyHook.unmount();
 
       // 3. Explicit buyer reselection of M (variant_1) on rev 2 succeeds cleanly.
-      await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingCompositeId, 'variant_1', 1, 200);
+      await LocalCommerceService.upsertCartItem(
+        COMMERCE_FIXTURE_BUYER,
+        listingCompositeId,
+        'variant_1',
+        1,
+        200,
+        variantIdentityKey(rev2Record.variants[0]),
+      );
       const [reselectedRow] = await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER);
       const reselectedItem: MarketplaceCartItem = {
         id: reselectedRow!.id,

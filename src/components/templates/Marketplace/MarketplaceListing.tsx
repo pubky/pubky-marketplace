@@ -728,12 +728,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
     }
+    const requestedIdentity = variantIdentityKey(requestedVariant);
     setExplicitChoice({
       scope: listingScope,
       variantId: requestedVariant.id,
-      variantIdentity: variantIdentityKey(requestedVariant),
+      variantIdentity: requestedIdentity,
     });
-    void cart.add(`${currentRecord.ownerPubky}:${currentRecord.listingId}`, requestedVariant.id, 1);
+    void cart.add(`${currentRecord.ownerPubky}:${currentRecord.listingId}`, requestedVariant.id, 1, requestedIdentity);
   }, [
     adapterMode,
     aggregateId,
@@ -1060,12 +1061,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
     }
+    const selectedIdentity = variantIdentityKey(selectedVariant);
     setExplicitChoice({
       scope: listingScope,
       variantId: selectedVariant.id,
-      variantIdentity: variantIdentityKey(selectedVariant),
+      variantIdentity: selectedIdentity,
     });
-    void cart.add(`${record.ownerPubky}:${record.listingId}`, selectedVariant.id, 1);
+    void cart.add(`${record.ownerPubky}:${record.listingId}`, selectedVariant.id, 1, selectedIdentity);
   };
   const beginPurchase = () => {
     requireAuth(() => {

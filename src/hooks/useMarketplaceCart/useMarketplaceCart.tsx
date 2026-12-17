@@ -49,6 +49,7 @@ export function marketplaceCartShippingTotals(
   let hasCalculatedShipping = false;
   for (const group of groups) {
     for (const item of group.items) {
+      if (cartItemVariantNeedsReselection(item)) continue;
       if (fulfillmentForItem(item) !== 'shipping') continue;
       if (listingZonePricing(item.listing.record) !== null) continue;
       const options = item.listing.record.shippingOptions ?? [];
@@ -70,6 +71,13 @@ export function marketplaceCartShippingTotals(
     }
   }
   return { totals: sumMoneyByAsset(shippingLines), hasCalculatedShipping };
+}
+
+function cartItemExpectedVariantIdentity(item: MarketplaceCartItem): string | undefined {
+  if (item.variantIdentity !== undefined) return item.variantIdentity;
+  const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
+  if (!variant) return undefined;
+  return variantIdentityKey({ id: variant.id, sku: variant.sku, options: variant.options ?? {} });
 }
 
 export function priceForCartItem(item: MarketplaceCartItem) {
@@ -149,7 +157,7 @@ export function useMarketplaceCart() {
     return enriched.filter((item) => item !== null);
   }, [currentUserPubky]);
 
-  const add = async (listingId: string, variantId: string, quantity = 1) => {
+  const add = async (listingId: string, variantId: string, quantity = 1, expectedVariantIdentity?: string) => {
     const mutation = requireAuth(async () => {
       const activeUserPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
       if (activeUserPubky && listingId.startsWith(`${activeUserPubky}:`)) {
@@ -157,7 +165,11 @@ export function useMarketplaceCart() {
         return;
       }
       try {
-        await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
+        if (expectedVariantIdentity !== undefined) {
+          await CommerceController.commitUpsertCartItem(listingId, variantId, quantity, expectedVariantIdentity);
+        } else {
+          await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
+        }
         toast({
           title: ui('addedToCart'),
           action: {
@@ -178,7 +190,16 @@ export function useMarketplaceCart() {
       (item) => item.listingId === listingId && item.variantId === variantId && item.pricingSource !== 'offer',
     );
     if (existing && cartItemVariantNeedsReselection(existing)) return;
-    await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
+    const expectedIdentity = existing ? cartItemExpectedVariantIdentity(existing) : undefined;
+    try {
+      if (expectedIdentity !== undefined) {
+        await CommerceController.commitUpsertCartItem(listingId, variantId, quantity, expectedIdentity);
+      } else {
+        await CommerceController.commitUpsertCartItem(listingId, variantId, quantity);
+      }
+    } catch {
+      toast({ variant: 'error', description: ui('couldNotAddThisItemToTheCart') });
+    }
   };
 
   const addAward = async (
@@ -215,6 +236,7 @@ export function useMarketplaceCart() {
     )
       return;
 
+    const undoExpectedIdentity = cartItemExpectedVariantIdentity(removedItem);
     let undone = false;
     const undo = async () => {
       if (undone || useAuthStore.getState().currentUserPubky !== currentUserPubky) return;
@@ -233,19 +255,16 @@ export function useMarketplaceCart() {
             removedItem.awardOfferRevision,
           );
         } else {
-          if (removedItem.variantIdentity !== undefined) {
-            const separator = listingId.indexOf(':');
-            const latestListing = await CommerceController.getListing(
-              listingId.slice(0, separator),
-              listingId.slice(separator + 1),
+          if (undoExpectedIdentity !== undefined) {
+            await CommerceController.commitUpsertCartItem(
+              listingId,
+              variantId,
+              removedItem.quantity,
+              undoExpectedIdentity,
             );
-            const latestVariant = latestListing?.record.variants.find(({ id, enabled }) => id === variantId && enabled);
-            if (!latestVariant || variantIdentityKey(latestVariant) !== removedItem.variantIdentity) {
-              toast({ variant: 'error', description: ui('couldNotRestoreThisItemPleaseAddIt') });
-              return;
-            }
+          } else {
+            await CommerceController.commitUpsertCartItem(listingId, variantId, removedItem.quantity);
           }
-          await CommerceController.commitUpsertCartItem(listingId, variantId, removedItem.quantity);
         }
       } catch {
         toast({ variant: 'error', description: ui('couldNotRestoreThisItemPleaseAddIt') });

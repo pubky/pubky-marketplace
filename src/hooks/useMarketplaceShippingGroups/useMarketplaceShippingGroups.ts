@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { type MarketplaceCartItem, priceForCartItem } from '@/hooks/useMarketplaceCart/useMarketplaceCart';
+import { cartItemVariantNeedsReselection } from '@/libs/commerce/listing-variants';
 import { canonicalCountryCode } from '@/libs/commerce/postal-address';
 import {
   groupOptions,
@@ -53,13 +54,15 @@ const DESTINATION = /^[A-Z]{2}$/;
 
 /** The shipped lines whose listings are priced by zones, grouped the way the service groups them. */
 export function zonedLinesOf(items: readonly MarketplaceCartItem[]): ZonedLine[] {
-  return items.map((item) => ({
-    id: item.id,
-    sellerPubky: item.listing.record.ownerPubky,
-    listingId: item.listing.record.listingId,
-    quantity: item.quantity,
-    pricing: listingZonePricing(item.listing.record),
-  }));
+  return items
+    .filter((item) => !cartItemVariantNeedsReselection(item))
+    .map((item) => ({
+      id: item.id,
+      sellerPubky: item.listing.record.ownerPubky,
+      listingId: item.listing.record.listingId,
+      quantity: item.quantity,
+      pricing: listingZonePricing(item.listing.record),
+    }));
 }
 
 /**

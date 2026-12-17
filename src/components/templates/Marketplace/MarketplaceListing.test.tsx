@@ -5,6 +5,7 @@ import { CAPABILITIES } from '@/config/app';
 import { COMMERCE_LISTING_MAX_QUANTITY } from '@/config/commerce';
 import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import { getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import type { CommerceReputationSnippet } from '@/models/commerce/commerce.schema';
@@ -1078,7 +1079,12 @@ describe('MarketplaceListing', () => {
 
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
     });
 
     it('waits for a refreshed projection when an active session already exists before adding, blocking reserved, sold-out, and failed refreshes', async () => {
@@ -1105,7 +1111,12 @@ describe('MarketplaceListing', () => {
       first.rerender(element());
 
       await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
       first.unmount();
 
       // 2. Reserved after refresh: zero adds + feedback toast.
@@ -1248,7 +1259,12 @@ describe('MarketplaceListing', () => {
 
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
     });
 
     it('does not add to the cart after a cancel, even when a session arrived from another tab meanwhile', async () => {
@@ -1362,7 +1378,12 @@ describe('MarketplaceListing', () => {
     const listing = renderListing();
     await user.click(screen.getByRole('button', { name: 'Buy' }));
 
-    expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+    expect(cartAdd).toHaveBeenCalledWith(
+      `${listing.seller_id}:${listing.listing_id}`,
+      'variant_01',
+      1,
+      variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+    );
     expect(screen.queryByRole('button', { name: 'Authorize with Pubky Ring' })).not.toBeInTheDocument();
   });
 
@@ -1397,7 +1418,12 @@ describe('MarketplaceListing', () => {
       );
       await user.click(screen.getByRole('button', { name: 'Buy' }));
 
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'size_m', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'size_m',
+        1,
+        variantIdentityKey({ id: 'size_m', options: { size: 'SIZE_M' } }),
+      );
     });
 
     it('lists a sold-out size as unavailable in the picker', async () => {
@@ -2309,7 +2335,12 @@ describe('MarketplaceListing', () => {
       third.rerender(element());
 
       await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
     });
 
     it('waits for orders and offers to finish loading before attributing a reserved projection to another buyer', async () => {
@@ -2570,7 +2601,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buyReady);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
     });
 
     it('cleans up an in-flight canonical listing refresh when switching to another listing', async () => {
@@ -2877,7 +2913,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buyAfterPick);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_02', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_02',
+        1,
+        variantIdentityKey({ id: 'variant_02', options: { size: 'M' } }),
+      );
     });
 
     it('records an explicit choice when the buyer confirms the already-selected default size and prompts to choose again if it disappears', async () => {
@@ -2948,7 +2989,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buy);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_02', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_02',
+        1,
+        variantIdentityKey({ id: 'variant_02', options: { size: 'M' } }),
+      );
     });
 
     it("never silently substitutes a buyer's explicit size choice when public stock drops it before sign-in", async () => {
@@ -3096,7 +3142,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buy);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_02', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_02',
+        1,
+        variantIdentityKey({ id: 'variant_02', options: { size: 'M' } }),
+      );
     });
 
     it('resets removed-choice state cleanly when switching to a different single-variant listing', async () => {
@@ -3173,7 +3224,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buy);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listingB.seller_id}:${listingB.listing_id}`, 'sole_variant', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listingB.seller_id}:${listingB.listing_id}`,
+        'sole_variant',
+        1,
+        variantIdentityKey({ id: 'sole_variant', options: {} }),
+      );
     });
 
     it('keeps Buy disabled and selects nothing when zero matching options remain in explicit availability', async () => {
@@ -3785,7 +3841,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(screen.getByRole('button', { name: 'Buy' }));
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${rev2.ownerPubky}:${rev2.listingId}`, 'variant_1', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${rev2.ownerPubky}:${rev2.listingId}`,
+        'variant_1',
+        1,
+        variantIdentityKey(rev2.variants[0]),
+      );
     });
 
     it('keeps service stock authoritative and blocks purchases when a non-owner views a retained pending seller row', async () => {
@@ -3964,7 +4025,12 @@ describe('MarketplaceListing', () => {
 
       await user.click(buy);
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: {} }),
+      );
     });
 
     it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {
@@ -3995,7 +4061,12 @@ describe('MarketplaceListing', () => {
 
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument());
       expect(cartAdd).toHaveBeenCalledTimes(1);
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      expect(cartAdd).toHaveBeenCalledWith(
+        `${listing.seller_id}:${listing.listing_id}`,
+        'variant_01',
+        1,
+        variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
+      );
     });
   });
 });

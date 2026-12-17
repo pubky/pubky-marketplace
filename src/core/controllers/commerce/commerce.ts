@@ -2212,9 +2212,23 @@ export class CommerceController {
     return await CommerceApplication.getCartItems(this.getCurrentUserPubky());
   }
 
-  static async commitUpsertCartItem(listingCompositeId: unknown, variantId: unknown, quantity: unknown): Promise<void> {
+  static async commitUpsertCartItem(
+    listingCompositeId: unknown,
+    variantId: unknown,
+    quantity: unknown,
+    expectedVariantIdentity?: unknown,
+  ): Promise<void> {
     const parsedQuantity =
       typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0 ? quantity : Number.NaN;
+    if (
+      expectedVariantIdentity !== undefined &&
+      (typeof expectedVariantIdentity !== 'string' || expectedVariantIdentity.length === 0)
+    ) {
+      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Expected variant identity must be a non-empty string.', {
+        service: ErrorService.Local,
+        operation: 'commitUpsertCartItem',
+      });
+    }
     const listing = CommerceRecordNormalizer.listingCompositeId(listingCompositeId);
     const buyer = this.captureBuyer();
     await CommerceApplication.commitUpsertCartItem(
@@ -2222,6 +2236,7 @@ export class CommerceController {
       listing,
       CommerceRecordNormalizer.entityId(variantId),
       parsedQuantity,
+      expectedVariantIdentity,
     );
     this.autoFollowSellers(buyer, [this.sellerOfListingCompositeId(listing)]);
   }

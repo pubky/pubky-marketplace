@@ -2,6 +2,7 @@ import type { Session } from '@synonymdev/pubky';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthController } from '@/controllers/auth/auth';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { ShopHostSessionProvider } from '@/providers/ShopHostSessionProvider/ShopHostSessionProvider';
 import type { MarketplaceListingProjection } from '@/services/marketplace/marketplace';
 import { marketplaceSessionRequired } from '@/services/marketplace/marketplace-approval-failure';
@@ -327,6 +328,7 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
       `${listing.seller_id}:${listing.listing_id}`,
       listing.record.variants[0]!.id,
       1,
+      variantIdentityKey(listing.record.variants[0]!),
     );
   });
 
@@ -394,6 +396,7 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
           `${listing.seller_id}:${listing.listing_id}`,
           listing.record.variants[0]!.id,
           1,
+          variantIdentityKey(listing.record.variants[0]!),
         );
       } else {
         await waitFor(() =>
@@ -530,6 +533,7 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
       `${listing.seller_id}:${listing.listing_id}`,
       listing.record.variants[0]!.id,
       1,
+      variantIdentityKey(listing.record.variants[0]!),
     );
   });
 
@@ -911,6 +915,11 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
 
     fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
     expect(mocks.cartAdd).toHaveBeenCalledTimes(1);
-    expect(mocks.cartAdd).toHaveBeenCalledWith(`${rev2.ownerPubky}:${rev2.listingId}`, 'variant_1', 1);
+    expect(mocks.cartAdd).toHaveBeenCalledWith(
+      `${rev2.ownerPubky}:${rev2.listingId}`,
+      'variant_1',
+      1,
+      variantIdentityKey(rev2.variants[0]),
+    );
   });
 });

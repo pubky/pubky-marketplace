@@ -42,7 +42,11 @@ import {
   marketplaceRegionRefusalMessage,
   marketplaceShippingRefusalMessage,
 } from '@/libs/commerce/failure-messages';
-import { cartItemHasVariantIdentityMismatch, tracksVariantStock } from '@/libs/commerce/listing-variants';
+import {
+  cartItemHasVariantIdentityMismatch,
+  cartItemVariantNeedsReselection,
+  tracksVariantStock,
+} from '@/libs/commerce/listing-variants';
 import { locksCheckoutRoute } from '@/libs/commerce/locks-payment';
 import {
   commerceListingFulfillmentMethods,
@@ -479,7 +483,9 @@ export function useMarketplaceCheckout(
     ...(award && fulfillmentForSeller(award.sellerPubky) === 'shipping' ? [award.sellerPubky] : []),
   ];
   const shipsTo = useMarketplaceSellerShipsTo(shippedSellerPubkys);
-  const shippedItems = physicalItems.filter((item) => fulfillmentForItem(item.id) === 'shipping');
+  const shippedItems = physicalItems.filter(
+    (item) => fulfillmentForItem(item.id) === 'shipping' && !cartItemVariantNeedsReselection(item),
+  );
   const watchedDestination = useWatch({ control: form.control, name: 'countryCode' });
   const zoneShipping = useMarketplaceShippingGroups(shippedItems, watchedDestination ?? '');
   const storeShare = useConnectorStoreShare(shippedSellerPubkys);

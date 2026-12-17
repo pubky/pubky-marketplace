@@ -1,8 +1,10 @@
+import type { Session } from '@synonymdev/pubky';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDatabase } from '@/database/franky/franky.helpers';
 import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { CommerceCartItemModel } from '@/models/commerce/commerce.models';
+import type { ToastOptions } from '@/molecules/Toaster/toast';
 import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { COMMERCE_FIXTURE_BUYER, createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
@@ -15,8 +17,14 @@ import {
   useMarketplaceCart,
 } from './useMarketplaceCart';
 
+const toastSpy = vi.hoisted(() => vi.fn<(options: ToastOptions) => void>());
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock('@/molecules/Toaster/toast', () => ({
+  toast: toastSpy,
 }));
 
 function cartItem({
@@ -400,15 +408,56 @@ describe('groupMarketplaceCartItems', () => {
 
 describe('useMarketplaceCart variant identity protection across listing refreshes', () => {
   beforeEach(async () => {
+    vi.clearAllMocks();
     await clearDatabase();
     useAuthStore.setState({
       hasHydrated: true,
       currentUserPubky: COMMERCE_FIXTURE_BUYER,
-      session: null,
+      session: asOpaque<Session>({ grant: {} }),
       hasProfile: true,
       isRestoringSession: false,
       isLoggingOut: false,
       sessionRestoreDeferred: false,
+    });
+  });
+
+  it('skips flagged calculated-shipping lines in marketplaceCartShippingTotals while preserving unchanged siblings', () => {
+    const flaggedCalculated = asOpaque<MarketplaceCartItem>({
+      id: 'seller-a:tee:variant_1',
+      listingId: 'seller-a:tee',
+      variantId: 'variant_1',
+      quantity: 1,
+      variantIdentity: variantIdentityKey({ id: 'variant_1', sku: 'TEE-S', options: { size: 'S' } }),
+      listing: {
+        record: {
+          ownerPubky: 'seller-a',
+          title: 'Pubky Tee',
+          variants: [{ id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true }],
+          sale: { format: 'fixed_price', unitPrice: { amountMinor: 2_000, currency: 'USD', exponent: 2 } },
+          shippingOptions: [{ pricing: 'calculated', label: 'Carrier rate' }],
+        },
+      },
+    });
+    const unchangedFlat = cartItem({
+      sellerPubky: 'seller-a',
+      title: 'mug',
+      variantId: 'v1',
+      quantity: 1,
+      amountMinor: 1_500,
+      currency: 'USD',
+      exponent: 2,
+      shippingOptions: [{ pricing: 'flat', price: { amountMinor: 500, currency: 'USD', exponent: 2 } }],
+    });
+
+    expect(marketplaceCartShippingTotals(groupMarketplaceCartItems([flaggedCalculated]), () => 'shipping')).toEqual({
+      totals: [],
+      hasCalculatedShipping: false,
+    });
+    expect(
+      marketplaceCartShippingTotals(groupMarketplaceCartItems([flaggedCalculated, unchangedFlat]), () => 'shipping'),
+    ).toEqual({
+      totals: [{ amountMinor: 500, currency: 'USD', exponent: 2 }],
+      hasCalculatedShipping: false,
     });
   });
 
@@ -505,7 +554,14 @@ describe('useMarketplaceCart variant identity protection across listing refreshe
 
     // Explicit buyer reselection of M (variant_1) on rev 2 clears the reselection flag and restores subtotals.
     await act(async () => {
-      await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 200);
+      await LocalCommerceService.upsertCartItem(
+        COMMERCE_FIXTURE_BUYER,
+        teeId,
+        'variant_1',
+        1,
+        200,
+        variantIdentityKey(rev2.variants[0]),
+      );
     });
     await waitFor(() => expect(result.current.hasVariantReselection).toBe(false));
     expect(result.current.subtotals).toEqual([{ amountMinor: 7_500, currency: 'USD', exponent: 2 }]);
@@ -564,5 +620,163 @@ describe('useMarketplaceCart variant identity protection across listing refreshe
     await waitFor(() => expect(result.current.hasVariantReselection).toBe(true));
     expect(result.current.ordinaryItems[0]?.variantNeedsReselection).toBe(true);
     expect(result.current.ordinaryItems[0]?.variantLabel).toEqual(['S']);
+  });
+
+  it('rejects stale-render cart.add and cart.update races when Dexie refreshed to a shifted variant before lock acquisition', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'race_tee',
+      title: 'Race Tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 3, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 3, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'race_tee',
+      title: 'Race Tee',
+      revision: 2,
+      variants: [{ id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 3, mediaIds: [], enabled: true }],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    // 1. Stale cart.add race: caller sends S's expectedVariantIdentity after rev 2 (M in variant_1) committed.
+    await LocalCommerceService.upsertListing(rev2, 'synced');
+    const first = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await first.result.current.add(listingId, 'variant_1', 1, smallIdentity);
+    });
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+    expect(toastSpy).toHaveBeenCalledWith({
+      variant: 'error',
+      description: 'Could not add this item to the cart.',
+    });
+    first.unmount();
+
+    // 2. Stale cart.update race: hook rendered rev 1 (S), then rev 2 commits before the stale update handler runs.
+    toastSpy.mockClear();
+    await clearDatabase();
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 1, 100, smallIdentity);
+
+    const second = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(second.result.current.ordinaryItems).toHaveLength(1));
+    const staleUpdate = second.result.current.update;
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    await act(async () => {
+      await staleUpdate(listingId, 'variant_1', 2);
+    });
+
+    const rowsAfterRace = await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER);
+    expect(rowsAfterRace).toHaveLength(1);
+    expect(rowsAfterRace[0]).toEqual(
+      expect.objectContaining({
+        quantity: 1,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+      }),
+    );
+    expect(toastSpy).toHaveBeenCalledWith({
+      variant: 'error',
+      description: 'Could not add this item to the cart.',
+    });
+  });
+
+  it('suppresses undo on flagged lines and refuses undo for both new and legacy rows when variant_1 shifts during the undo window', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'undo_tee',
+      title: 'Undo Tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'undo_tee',
+      title: 'Undo Tee',
+      revision: 2,
+      variants: [{ id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    // 1. Flagged line removal does not offer Undo.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 1, 100, smallIdentity);
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    const flagged = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(flagged.result.current.hasVariantReselection).toBe(true));
+    await act(async () => {
+      await flagged.result.current.remove(listingId, 'variant_1');
+    });
+    expect(toastSpy).not.toHaveBeenCalled();
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+    flagged.unmount();
+
+    // 2. New cart row removed at rev 1 (S), then rev 2 (M in variant_1) refreshes before Undo -> Undo refuses.
+    await clearDatabase();
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 1, 100, smallIdentity);
+
+    const freshHook = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(freshHook.result.current.ordinaryItems).toHaveLength(1));
+    await act(async () => {
+      await freshHook.result.current.remove(listingId, 'variant_1');
+    });
+    const freshUndo = toastSpy.mock.calls.at(-1)?.[0]?.action?.onClick;
+    expect(freshUndo).toBeDefined();
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+    toastSpy.mockClear();
+    await act(async () => {
+      await freshUndo?.();
+    });
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+    expect(toastSpy).toHaveBeenCalledWith({
+      variant: 'error',
+      description: 'Could not restore this item. Please add it again.',
+    });
+    freshHook.unmount();
+
+    // 3. Legacy cart row (variant_identity === undefined) removed at rev 1 (S), then rev 2 refreshes -> Undo still refuses.
+    toastSpy.mockClear();
+    await clearDatabase();
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await CommerceCartItemModel.upsert({
+      id: `${COMMERCE_FIXTURE_BUYER}|${listingId}|variant_1`,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: listingId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 100,
+      updated_at: 100,
+    });
+
+    const legacyHook = renderHook(() => useMarketplaceCart());
+    await waitFor(() => expect(legacyHook.result.current.ordinaryItems).toHaveLength(1));
+    expect(legacyHook.result.current.ordinaryItems[0]?.variantIdentity).toBeUndefined();
+    await act(async () => {
+      await legacyHook.result.current.remove(listingId, 'variant_1');
+    });
+    const legacyUndo = toastSpy.mock.calls.at(-1)?.[0]?.action?.onClick;
+    expect(legacyUndo).toBeDefined();
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+    toastSpy.mockClear();
+    await act(async () => {
+      await legacyUndo?.();
+    });
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+    expect(toastSpy).toHaveBeenCalledWith({
+      variant: 'error',
+      description: 'Could not restore this item. Please add it again.',
+    });
   });
 });

@@ -2583,8 +2583,16 @@ export class CommerceApplication {
     listingId: string,
     variantId: string,
     quantity: number,
+    expectedVariantIdentity?: string,
   ): Promise<void> {
-    await LocalCommerceService.upsertCartItem(ownerPubky, listingId, variantId, quantity, Date.now());
+    await LocalCommerceService.upsertCartItem(
+      ownerPubky,
+      listingId,
+      variantId,
+      quantity,
+      Date.now(),
+      expectedVariantIdentity,
+    );
   }
 
   static async commitUpsertAwardCartItem(
