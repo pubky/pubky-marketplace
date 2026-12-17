@@ -3609,12 +3609,126 @@ EOF
   echo "forwarding-parent-and-npm-single-term ($backend) ok"
 }
 
+# Place the payload between the empty first snapshot and the holder fallback.
+# Stub process discovery and delivery so this interleaving is deterministic.
+late_shell_payload() (
+  local heavy_shell_waits_for_child=1 snapshots=0 delivered=""
+  local HEAVY_TRACK_SEEN=" " HEAVY_SIGNALED_PIDS=" "
+  local -a HEAVY_SIGNALED_LIST=() HEAVY_TRACK_PIDS=() HEAVY_TRACK_PPIDS=()
+  heavy_snapshot_subtree() {
+    if [ "$1" = 901 ]; then
+      snapshots=$((snapshots + 1))
+      if [ "$snapshots" = 2 ]; then
+        HEAVY_TRACK_PIDS=(902 903)
+        HEAVY_TRACK_PPIDS=(901 902)
+      fi
+    fi
+  }
+  kill() { delivered="$delivered $3"; }
+  heavy_signal_frontier_start TERM 901
+  [ "$delivered" = " 902 903" ] || fail "late shell payload: signaled$delivered"
+)
+
+echo "test: a shell discovered before the holder fallback owns its foreground command"
+late_shell_payload
+
+# A shell defers its TERM trap while waiting for a foreground command.
+# The command must stop, the trap must run, the slot must release promptly,
+# and the next statement must not execute.
+deferred_foreground_trap() {
+  local backend="$1" logdir wrapper_pid shell_pid worker_pid st=0
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  mkdir -p "$logdir"
+  cat > "$logdir/guard.sh" <<'GUARD'
+trap 'echo stopped > "$1/trap"; exit 143' TERM
+echo "$$" > "$1/shell"
+sh -c 'echo "$$" > "$1/worker"; exec sleep 60' _ "$1"
+echo unexpected > "$1/continued"
+GUARD
+  HEAVY_LOCK_BACKEND="$backend" "${BASH:-bash}" -c '
+    source "$1"
+    run_heavy --shell-waits-for-child vrt "${BASH:-bash}" "$2/guard.sh" "$2"
+  ' _ "$DIR/heavy-lock.sh" "$logdir" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+  wait_for "$logdir/worker" "[0-9]" || fail "deferred trap ($backend): foreground command did not start"
+  shell_pid=$(cat "$logdir/shell")
+  worker_pid=$(cat "$logdir/worker")
+  trial_child_pids="$shell_pid $worker_pid"
+  kill -s TERM "$wrapper_pid"
+  wait "$wrapper_pid" || st=$?
+  trial_pid=""
+  [ "$st" -eq 143 ] || fail "deferred trap ($backend): wrapper exited $st"
+  wait_for "$logdir/trap" stopped || fail "deferred trap ($backend): cleanup never ran"
+  process_gone "$worker_pid" || fail "deferred trap ($backend): foreground command is still running"
+  [ ! -e "$logdir/continued" ] || fail "deferred trap ($backend): canceled payload continued"
+  ls "$HEAVY_LOCK_DIR/vrt.q"/*.ticket >/dev/null 2>&1 \
+    && fail "deferred trap ($backend): leftover ticket"
+  HEAVY_LOCK_BACKEND="$backend" run_heavy vrt true \
+    || fail "deferred trap ($backend): slot was not released after cancellation"
+  trial_child_pids=""
+  echo "deferred-foreground-trap ($backend) ok"
+}
+
+# The worker holds its cleanup until after the outer wrapper returns. A
+# timeout-based guess about whether its parent forwarded TERM would send two.
+explicit_shell_forwarder() {
+  local backend="$1" logdir wrapper_pid shell_pid worker_pid deadline st=0
+  reset_lock_dir
+  logdir="$HEAVY_LOCK_DIR/logs"
+  mkdir -p "$logdir"
+  cat > "$logdir/worker.sh" <<'WORKER'
+trap 'echo term >> "$1/count"' TERM
+echo "$$" > "$1/worker"
+while [ ! -e "$1/release" ]; do sleep 0.05; done
+echo done > "$1/cleaned"
+WORKER
+  cat > "$logdir/forward.sh" <<'FORWARD'
+trap 'kill -TERM "$worker"; wait "$worker"; exit 143' TERM
+echo "$$" > "$1/shell"
+"${BASH:-bash}" "$1/worker.sh" "$1" &
+worker=$!
+wait "$worker"
+FORWARD
+  HEAVY_LOCK_BACKEND="$backend" "${BASH:-bash}" -c '
+    source "$1"
+    run_heavy vrt "${BASH:-bash}" "$2/forward.sh" "$2"
+  ' _ "$DIR/heavy-lock.sh" "$logdir" &
+  wrapper_pid=$!
+  trial_pid="$wrapper_pid"
+  wait_for "$logdir/worker" "[0-9]" || fail "explicit forwarder ($backend): worker did not start"
+  shell_pid=$(cat "$logdir/shell")
+  worker_pid=$(cat "$logdir/worker")
+  trial_child_pids="$shell_pid $worker_pid"
+  kill -s TERM "$wrapper_pid"
+  wait "$wrapper_pid" || st=$?
+  trial_pid=""
+  [ "$st" -eq 143 ] || fail "explicit forwarder ($backend): wrapper exited $st"
+  wait_for "$logdir/count" term || fail "explicit forwarder ($backend): no signal"
+  touch "$logdir/release"
+  wait_for "$logdir/cleaned" done || fail "explicit forwarder ($backend): cleanup did not finish"
+  [ "$(cat "$logdir/count")" = term ] || fail "explicit forwarder ($backend): worker received multiple signals"
+  deadline=$(( $(date +%s) + 5 ))
+  while ! process_gone "$shell_pid" || ! process_gone "$worker_pid"; do
+    [ "$(date +%s)" -gt "$deadline" ] \
+      && fail "explicit forwarder ($backend): shell or worker lingered after release"
+    sleep 0.02
+  done
+  trial_child_pids=""
+  echo "explicit-shell-forwarder ($backend) ok"
+}
+
 echo "test: forwarding parents and real npm tasks receive a single SIGTERM and finish delayed cleanup"
 if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
   forwarding_parent_and_npm_single_term flock
+  deferred_foreground_trap flock
+  explicit_shell_forwarder flock
 fi
 if command -v python3 >/dev/null 2>&1; then
   forwarding_parent_and_npm_single_term python3
+  deferred_foreground_trap python3
+  explicit_shell_forwarder python3
 fi
 
 echo "test: default HEAVY_LOCK_DIR is stable, declines nonexistent bases, and validates umask 0002 examples"
@@ -3680,12 +3794,9 @@ d_missing_tmp="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/mis
   || fail "default-dir: nonexistent TMPDIR was not declined: '$d_missing_tmp'"
 
 # Actually run a command when HOME and XDG_RUNTIME_DIR are missing (writable parent);
-# must fall through to existing TMPDIR without creating missing-home or missing-xdg.
-# Apple CPython writes its bytecode cache under HOME, which would create this
-# synthetic directory even though heavy-lock declined it. Suppress that cache
-# for this invocation only. The lock-dir mode and missing-base checks below
-# stay in place, and the variable is not exported to the rest of the suite.
-env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME PYTHONDONTWRITEBYTECODE=1 \
+# must fall through to existing TMPDIR without creating missing-home or missing-xdg,
+# even with PYTHONDONTWRITEBYTECODE unset (internal python3 calls pass -B).
+env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME -u PYTHONDONTWRITEBYTECODE \
   HOME="$default_root/missing-home" \
   XDG_RUNTIME_DIR="$default_root/missing-xdg" TMPDIR="$default_root/tmp2" \
   "${BASH:-bash}" -c 'source "$1"; run_heavy node true' _ "$DIR/heavy-lock.sh" \
@@ -3696,6 +3807,127 @@ env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME PYTHONDONTWRITEBYTECODE=1 \
 [ ! -e "$default_root/missing-home" ] || fail "default-dir: nonexistent HOME was created"
 [ ! -e "$default_root/missing-xdg" ] || fail "default-dir: nonexistent XDG_RUNTIME_DIR was created"
 [ ! -e "$default_root/missing-tmp" ] || fail "default-dir: nonexistent TMPDIR was created"
+
+# Two overlapping jobs with XDG paths unset, existing TMPDIR, and missing HOME
+# under a writable parent (and without PYTHONDONTWRITEBYTECODE) must share the
+# TMPDIR lock directory: the first must not create HOME, and the second must
+# receive ticket 2 and wait behind slot 1.
+run_missing_home_overlap() {
+  local label="$1" backend="$2" custom_path="${3:-}"
+  local workdir missing_home tmp_overlap ready_f rel_f ran2_f p1 p2 st1=0 st2=0
+  local run_path="${custom_path:-$PATH}"
+  workdir="$default_root/overlap-${label}"
+  missing_home="$workdir/missing-home"
+  tmp_overlap="$workdir/tmp"
+  ready_f="$workdir/job1.ready"
+  rel_f="$workdir/job1.release"
+  ran2_f="$workdir/job2.ran"
+  (umask 077 && mkdir -p "$workdir" "$tmp_overlap")
+
+  env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME -u XDG_RUNTIME_DIR -u PYTHONDONTWRITEBYTECODE \
+    PATH="$run_path" HEAVY_LOCK_BACKEND="$backend" \
+    HOME="$missing_home" TMPDIR="$tmp_overlap" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy vrt "${BASH:-bash}" -c '\''
+        printf ready > "$1"
+        deadline=$(( $(date +%s) + 10 ))
+        while [ ! -e "$2" ] && [ "$(date +%s)" -le "$deadline" ]; do sleep 0.05; done
+      '\'' _ "$2" "$3"
+    ' _ "$DIR/heavy-lock.sh" "$ready_f" "$rel_f" \
+    >"$workdir/j1.out" 2>"$workdir/j1.err" &
+  p1=$!
+  trial_pid="$p1"
+
+  wait_for "$ready_f" ready \
+    || fail "missing-home-overlap ($label): job 1 did not acquire slot ($(cat "$workdir/j1.err"))"
+  grep -q "heavy-lock: hold class=vrt slot=1 ticket=1" "$workdir/j1.err" \
+    || fail "missing-home-overlap ($label): job 1 did not hold slot 1 ticket 1 ($(cat "$workdir/j1.err"))"
+  [ ! -e "$missing_home" ] \
+    || fail "missing-home-overlap ($label): job 1 created missing HOME"
+
+  env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME -u XDG_RUNTIME_DIR -u PYTHONDONTWRITEBYTECODE \
+    PATH="$run_path" HEAVY_LOCK_BACKEND="$backend" \
+    HOME="$missing_home" TMPDIR="$tmp_overlap" \
+    "${BASH:-bash}" -c '
+      source "$1"
+      run_heavy vrt "${BASH:-bash}" -c '\''printf ran > "$1"'\'' _ "$2"
+    ' _ "$DIR/heavy-lock.sh" "$ran2_f" \
+    >"$workdir/j2.out" 2>"$workdir/j2.err" &
+  p2=$!
+  trial_child_pids="$p2"
+
+  wait_for "$workdir/j2.err" "heavy-lock: waiting class=vrt ticket=2 ahead=1 slots=1" \
+    || fail "missing-home-overlap ($label): job 2 did not get ticket 2 and wait ($(cat "$workdir/j2.err"))"
+  [ ! -e "$ran2_f" ] \
+    || fail "missing-home-overlap ($label): job 2 ran while job 1 still held slot 1"
+  [ ! -e "$missing_home" ] \
+    || fail "missing-home-overlap ($label): missing HOME appeared while job 2 waited"
+
+  : > "$rel_f"
+  wait "$p1" || st1=$?
+  wait "$p2" || st2=$?
+  trial_pid=""
+  trial_child_pids=""
+  [ "$st1" -eq 0 ] || fail "missing-home-overlap ($label): job 1 exited $st1 ($(cat "$workdir/j1.err"))"
+  [ "$st2" -eq 0 ] || fail "missing-home-overlap ($label): job 2 exited $st2 ($(cat "$workdir/j2.err"))"
+  [ "$(cat "$ran2_f" 2>/dev/null || true)" = "ran" ] \
+    || fail "missing-home-overlap ($label): job 2 did not run after job 1 released"
+  grep -q "heavy-lock: hold class=vrt slot=1 ticket=2" "$workdir/j2.err" \
+    || fail "missing-home-overlap ($label): job 2 did not hold slot 1 ticket 2 ($(cat "$workdir/j2.err"))"
+  [ ! -e "$missing_home" ] \
+    || fail "missing-home-overlap ($label): missing HOME was created"
+  [ "$(heavy_dir_mode "$tmp_overlap/pubky-marketplace-locks-${uid_now}")" = "700" ] \
+    || fail "missing-home-overlap ($label): fallback lock dir mode was not 700"
+  echo "missing-home-overlap ($label) ok"
+}
+
+run_missing_home_overlap auto auto
+if command -v python3 >/dev/null 2>&1; then
+  run_missing_home_overlap python3 python3
+
+  # Simulate Apple CPython creating HOME whenever python3 is invoked without -B
+  # (and PYTHONDONTWRITEBYTECODE is unset) across both the flock probe isolator
+  # (setsid masked) and the python3 lock backend.
+  real_py3="$(command -v python3)"
+  shim_auto_bin="$default_root/shim-py3-auto"
+  make_masked_path_dir "$shim_auto_bin" "setsid python3 flock"
+  cat > "$shim_auto_bin/python3" <<EOF
+#!/usr/bin/env bash
+has_b=0
+for arg in "\$@"; do
+  case "\$arg" in
+    -B) has_b=1 ;;
+    -c|--|-) break ;;
+    -*)
+      case "\$arg" in
+        *B*) has_b=1 ;;
+      esac
+      ;;
+    *) break ;;
+  esac
+done
+if [ "\$has_b" -eq 0 ] && [ -z "\${PYTHONDONTWRITEBYTECODE:-}" ] && [ -n "\${HOME:-}" ]; then
+  mkdir -p "\$HOME"
+fi
+exec "$real_py3" "\$@"
+EOF
+  chmod 700 "$shim_auto_bin/python3"
+  cat > "$shim_auto_bin/flock" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod 700 "$shim_auto_bin/flock"
+  run_missing_home_overlap shim-probe-and-python3 auto "$shim_auto_bin"
+
+  if [ "$HAS_COMPAT_FLOCK" -eq 1 ]; then
+    shim_flock_bin="$default_root/shim-py3-flock"
+    make_masked_path_dir "$shim_flock_bin" "setsid python3"
+    cp "$shim_auto_bin/python3" "$shim_flock_bin/python3"
+    chmod 700 "$shim_flock_bin/python3"
+    run_missing_home_overlap shim-probe-to-flock auto "$shim_flock_bin"
+  fi
+fi
 
 # Read-only HOME and XDG_RUNTIME_DIR fall back cleanly too.
 d_ro_fb="$(env -u HEAVY_LOCK_DIR -u XDG_STATE_HOME HOME="$default_root/ro" \
