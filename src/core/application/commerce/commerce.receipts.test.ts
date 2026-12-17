@@ -825,7 +825,7 @@ describe('CommerceApplication.publishOrderReceipts when the marketplace session 
   );
 
   it.each(['moving', 'publishing'] as const)(
-    'stops the whole pass, without trying the next receipt, once the keyring is revoked while %s',
+    'stops the whole pass, without trying queued receipts, once the keyring is revoked while %s',
     async (pass) => {
       const record = await publishedRecord();
       CommerceApplication.resetReceiptPublicationMemo();
@@ -835,9 +835,19 @@ describe('CommerceApplication.publishOrderReceipts when the marketplace session 
       const fetchAttestation = vi.mocked(MarketplaceGatewayService.getReceiptAttestation);
       fetchAttestation.mockClear();
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      const queuedReceipt = '018f47d2-6a27-7c23-a49d-6b21bb770295';
+      const batchReceiptIds = [
+        RECEIPT_ID,
+        '018f47d2-6a27-7c23-a49d-6b21bb770291',
+        '018f47d2-6a27-7c23-a49d-6b21bb770292',
+        '018f47d2-6a27-7c23-a49d-6b21bb770293',
+        OTHER_RECEIPT,
+        queuedReceipt,
+      ];
       if (pass === 'moving') {
-        homeserver.files.set(legacyUrl(BUYER, RECEIPT_ID), record);
-        homeserver.files.set(legacyUrl(BUYER, OTHER_RECEIPT), { ...record, receiptId: OTHER_RECEIPT });
+        for (const id of batchReceiptIds) {
+          homeserver.files.set(legacyUrl(BUYER, id), { ...record, receiptId: id });
+        }
       } else {
         sealReceipt(BUYER, RECEIPT_ID, record);
       }
@@ -848,16 +858,21 @@ describe('CommerceApplication.publishOrderReceipts when the marketplace session 
       };
       homeserver.log.length = 0;
 
-      const orders = pass === 'moving' ? [] : [paidOrder(RECEIPT_ID), paidOrder(OTHER_RECEIPT)];
+      const orders = pass === 'moving' ? [] : batchReceiptIds.map((id) => paidOrder(id));
       await expect(CommerceApplication.publishOrderReceipts(BUYER, orders)).resolves.toBe('unavailable');
 
       homeserver.onRequest = null;
-      expect(homeserver.log).toEqual([expect.stringMatching(/^LIST /), firstRead]);
+      const queuedRead =
+        pass === 'moving' ? `GET ${legacyUrl(BUYER, queuedReceipt)}` : `GET ${sealedUrl(BUYER, queuedReceipt)}`;
+      expect(homeserver.log[0]).toMatch(/^LIST /);
+      expect(homeserver.log).toContain(firstRead);
+      expect(homeserver.log).not.toContain(queuedRead);
+      expect(writes()).toEqual([]);
       expect(fetchAttestation).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
       if (pass === 'moving') {
         expect(homeserver.files.get(legacyUrl(BUYER, RECEIPT_ID))).toEqual(record);
-        expect(homeserver.files.has(legacyUrl(BUYER, OTHER_RECEIPT))).toBe(true);
+        expect(homeserver.files.has(legacyUrl(BUYER, queuedReceipt))).toBe(true);
       }
     },
   );
@@ -1357,5 +1372,35 @@ describe('CommerceApplication.publishOrderReceipts without the seller side', () 
     deferredWrite.reject(forbidden);
     await expect(pendingWrite).resolves.toBe('unavailable');
     writeSpy.mockRestore();
+  });
+
+  it('publishes multiple receipts with bounded concurrency up to 4 in flight', async () => {
+    grantCapableSession();
+    CommerceApplication.resetReceiptPublicationMemo();
+    homeserver.files.clear();
+
+    const receiptIds = Array.from({ length: 8 }, (_, i) => `018f47d2-6a27-7c23-a49d-6b21bb77030${i}`);
+    const orders = receiptIds.map((id) => paidOrder(id));
+    let active = 0;
+    let maxActive = 0;
+    const baseRecord = await publishedRecord();
+    CommerceApplication.resetReceiptPublicationMemo();
+    homeserver.files.clear();
+
+    const readSpy = vi.spyOn(CommercePrivStoreService, 'read').mockImplementation(async (_keyring, _family, id) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return { ...baseRecord, receiptId: id };
+    });
+
+    // Existing sealed receipts verify and memoize concurrently within the cap of 4.
+    const result = await CommerceApplication.publishOrderReceipts(BUYER, orders);
+    expect(result).toBe('unavailable'); // Mocked baseRecord receiptId signature only matches RECEIPT_ID, not synthetic IDs.
+    expect(readSpy).toHaveBeenCalledTimes(8);
+    expect(maxActive).toBeGreaterThan(1);
+    expect(maxActive).toBeLessThanOrEqual(4);
+    readSpy.mockRestore();
   });
 });

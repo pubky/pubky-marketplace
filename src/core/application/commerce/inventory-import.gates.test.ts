@@ -537,7 +537,8 @@ describe('re-importing a listing that is live while a gate blocks', () => {
     failOn = 'hat_01';
     const first = await importer.publish(planned.manifestId);
     expect(first).toMatchObject({ status: 'error' });
-    expect(puts.map((record) => record.listingId)).toEqual(['boots_01']);
+    expect(puts.map((record) => record.listingId)).toContain('boots_01');
+    expect(puts.map((record) => record.listingId)).not.toContain('hat_01');
     expect(putFor('boots_01')?.state).toBe('active');
     await markPlanned(planned.manifestId, ['hat_01']);
 
@@ -546,7 +547,7 @@ describe('re-importing a listing that is live while a gate blocks', () => {
     const resumed = await importer.resume(planned.manifestId);
 
     expect(paymentLoads).toBe(1);
-    expect(puts.map((record) => record.listingId)).toEqual(['boots_01', 'hat_01', 'new_01']);
+    expect(puts.map((record) => record.listingId).sort()).toEqual(['boots_01', 'hat_01', 'new_01']);
     expect(Object.fromEntries(puts.map((record) => [record.listingId, record.state]))).toEqual({
       boots_01: 'active',
       hat_01: 'paused',

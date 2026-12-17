@@ -8,6 +8,7 @@ import capturedParity from '@/test/fixtures/auth/marketplace-grant-priv-parity.s
 import {
   classifySyncManyItem,
   CommerceInventoryApplication,
+  INVENTORY_BOARD_PROJECTION_CONCURRENCY,
   type InventoryBoardRow,
   planInventoryAdjust,
 } from './inventory';
@@ -637,5 +638,71 @@ describe('CommerceInventoryApplication.retrySync', () => {
       status: 'synced',
       listingId: 'boots',
     });
+  });
+
+  it('loads board projections with bounded concurrency, preserves order, and isolates per-item errors', async () => {
+    vi.spyOn(MarketplaceSessionService, 'getActiveSession').mockReturnValue({
+      token: TOKEN,
+      pubky: PUBKY,
+      capabilities: '',
+      expiresAtMs: Date.now() + 60_000,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      issuedAt: new Date().toISOString(),
+    });
+    vi.spyOn(MarketplaceInventorySessionService, 'getCoveringBearer').mockReturnValue({
+      token: TOKEN,
+      source: 'inventory',
+    });
+
+    const totalListings = 25;
+    const listings = Array.from({ length: totalListings }, (_, index) => ({
+      projection: {
+        listing_id: `item_${index}`,
+        aggregate_id: `listing:${PUBKY}_item_${index}`,
+        title: `Item ${index}`,
+        state: 'available',
+        sale_format: 'fixed_price',
+        available_quantity: 5,
+        reserved_quantity: 0,
+        sold_quantity: 0,
+        total_quantity: 5,
+        server_revision: 1,
+      },
+      record: { listingId: `item_${index}`, title: `Item ${index}`, state: 'active' },
+    }));
+    vi.mocked(MarketplaceShopClientService.listSellerListings).mockResolvedValueOnce({
+      ok: true,
+      value: { listings, next_cursor: null },
+    } as Awaited<ReturnType<typeof MarketplaceShopClientService.listSellerListings>>);
+
+    let active = 0;
+    let maxActive = 0;
+    vi.mocked(MarketplaceShopClientService.getInventoryProjection).mockImplementation(async (_client, aggregateId) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      if (aggregateId.endsWith('_item_7')) {
+        throw new Error('transient single-listing failure');
+      }
+      return {
+        ok: true,
+        value: {
+          server_revision: BigInt(2),
+          stock: { available: BigInt(9), reserved: BigInt(1), sold: BigInt(2), total: BigInt(12) },
+        },
+      } as Awaited<ReturnType<typeof MarketplaceShopClientService.getInventoryProjection>>;
+    });
+
+    const board = await CommerceInventoryApplication.loadBoard(PUBKY);
+
+    expect(maxActive).toBe(INVENTORY_BOARD_PROJECTION_CONCURRENCY);
+    expect(board.status).toBe('ready');
+    if (board.status !== 'ready') return;
+    expect(board.rows.map((entry) => entry.listingId)).toEqual(
+      Array.from({ length: totalListings }, (_, index) => `item_${index}`),
+    );
+    expect(board.rows[7]).toMatchObject({ listingId: 'item_7', sync: 'missing', available: 5 });
+    expect(board.rows[8]).toMatchObject({ listingId: 'item_8', sync: 'synced', available: 9 });
   });
 });

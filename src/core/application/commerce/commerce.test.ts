@@ -17,7 +17,7 @@ import {
 import { UNLIMITED_STOCK_REFUSAL, UNLIMITED_STOCK_RESERVED_MESSAGE } from '@/libs/commerce/unlimited-stock';
 import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { AuthErrorCode, ClientErrorCode, NetworkErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { httpStatusCodeToError } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
@@ -3663,20 +3663,251 @@ describe('CommerceApplication', () => {
       expect(await CommerceListingModel.table.toArray()).toEqual(beforeListings);
     });
 
-    it('fails instead of claiming completeness when the bounded page cap is exhausted', async () => {
+    it('stops cleanly when pagination stalls on duplicate pages and supports catalogs past 3,000 listings', async () => {
       vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
-      const fullPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`page_${index}`, 1));
-      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(fullPage);
-      const bulkUpsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      const repeatedPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`dup_${index}`, 1));
+      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(repeatedPage);
+      const bulkUpsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      await CommerceApplication.fetchSellerCatalogListings(capturedSeller, {
+        strictIdentity: true,
+        paginate: true,
+      });
+      // Page 0 + 2 consecutive zero-new duplicate pages stops cleanly instead of looping to the cap.
+      expect(stream).toHaveBeenCalledTimes(3);
+      expect(bulkUpsert).toHaveBeenCalledTimes(1);
+      expect(bulkUpsert.mock.calls[0]?.[0]).toHaveLength(NEXUS_LISTINGS_PER_PAGE);
+
+      // A legitimate large seller with >3,000 listings (105 pages = 3,150 distinct items) succeeds without throwing.
+      stream.mockReset();
+      bulkUpsert.mockClear();
+      let pageNum = 0;
+      stream.mockImplementation(async () => {
+        if (pageNum >= 105) return [];
+        const base = pageNum * NEXUS_LISTINGS_PER_PAGE;
+        pageNum += 1;
+        return Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`big_${base + index}`, 1));
+      });
 
       await expect(
         CommerceApplication.fetchSellerCatalogListings(capturedSeller, {
           strictIdentity: true,
           paginate: true,
         }),
-      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-      expect(stream).toHaveBeenCalledTimes(100);
-      expect(bulkUpsert).not.toHaveBeenCalled();
+      ).resolves.toBeUndefined();
+      expect(bulkUpsert).toHaveBeenCalledTimes(1);
+      expect(bulkUpsert.mock.calls[0]?.[0]).toHaveLength(105 * NEXUS_LISTINGS_PER_PAGE);
+      warn.mockRestore();
+    });
+
+    it('hydrates uncached seller listings with bounded concurrency and isolates per-listing errors', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const total = 10;
+      const nexusRows = Array.from({ length: total }, (_, index) => nexusRow(`item_${index}`, 2));
+      const canonicalById = new Map(
+        Array.from({ length: total }, (_, index) => {
+          const fixture = createCommerceListingFixture({
+            ownerPubky: capturedSeller,
+            listingId: `item_${index}`,
+            revision: 2,
+            title: `Item ${index}`,
+          });
+          fixture.media = fixture.media.map((media) => ({
+            ...media,
+            url: media.url.replace('y'.repeat(52), capturedSeller),
+          }));
+          return [`item_${index}`, fixture];
+        }),
+      );
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? nexusRows : [],
+      );
+
+      let active = 0;
+      let maxActive = 0;
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        const id = url.split('/').pop()!;
+        if (id === 'item_3') throw new Error('corrupted single listing');
+        return canonicalById.get(id)!;
+      });
+
+      await CommerceApplication.refreshListingsBySeller(capturedSeller);
+
+      expect(maxActive).toBeGreaterThan(1);
+      expect(maxActive).toBeLessThanOrEqual(6);
+      const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
+      expect(saved).toHaveLength(total - 1);
+      expect(saved.some((row) => row.listing_id === 'item_3')).toBe(false);
+      warn.mockRestore();
+    });
+
+    it('propagates a read error when the local cache is empty and every canonical read rejects', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(networkError);
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('propagates a read error on an empty cache when non-deleted canonical reads reject alongside 404 tombstones', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const deletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+        if (url.endsWith(`/${deletedId}`)) {
+          throw Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+            service: ErrorService.Homeserver,
+            operation: 'fetchJson',
+            context: { statusCode: 404 },
+          });
+        }
+        throw networkError;
+      });
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('resolves empty cleanly when the local cache is empty and every Nexus listing is genuinely missing (404)', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleDeletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      await CommerceCatalogEntryModel.table.put(
+        createCommerceCatalogEntryFixture({
+          id: `${capturedSeller}:${staleDeletedId}`,
+          seller_id: capturedSeller,
+          listing_id: staleDeletedId,
+        }),
+      );
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+          context: { statusCode: 404 },
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+    });
+
+    it('preserves usable cached listings when all canonical hydration reads reject', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleId = '45b2aedff744407ea2d67c8069ed112e';
+      const staleCached = { ...capturedById.get(staleId)!, revision: 1 };
+      await LocalCommerceService.upsertListing(staleCached, 'synced');
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ listing_id: staleId, revision: 1 });
+      expect(warn).toHaveBeenCalledTimes(SELLER_REFRESH_FIXTURE.nexus.length);
+      warn.mockRestore();
+    });
+
+    it('returns page metadata with skip and hasMore for fetchCatalogListingsPage and fetchSellerCatalogListingsPage', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const fullPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`p0_${index}`, 1));
+      const tailPage = [nexusRow('p1_0', 1), nexusRow('p1_1', 1)];
+      const stream = vi
+        .spyOn(NexusMarketplaceService, 'fetchListingStream')
+        .mockResolvedValueOnce(fullPage)
+        .mockResolvedValueOnce(tailPage)
+        .mockResolvedValueOnce(fullPage)
+        .mockResolvedValueOnce(tailPage);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+      vi.spyOn(CommerceApplication, 'getOrFetchShop').mockResolvedValue(createCommerceShopFixture());
+
+      await expect(CommerceApplication.fetchCatalogListingsPage()).resolves.toEqual({
+        fetchedCount: NEXUS_LISTINGS_PER_PAGE,
+        hasMore: true,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE,
+      });
+      await expect(CommerceApplication.fetchCatalogListingsPage({ skip: NEXUS_LISTINGS_PER_PAGE })).resolves.toEqual({
+        fetchedCount: 2,
+        hasMore: false,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE + 2,
+      });
+      expect(stream.mock.calls[1]?.[0]).toMatchObject({
+        skip: NEXUS_LISTINGS_PER_PAGE,
+        limit: NEXUS_LISTINGS_PER_PAGE,
+      });
+
+      await expect(CommerceApplication.fetchSellerCatalogListingsPage(capturedSeller)).resolves.toEqual({
+        fetchedCount: NEXUS_LISTINGS_PER_PAGE,
+        hasMore: true,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE,
+      });
+      await expect(
+        CommerceApplication.fetchSellerCatalogListingsPage(capturedSeller, { skip: NEXUS_LISTINGS_PER_PAGE }),
+      ).resolves.toEqual({
+        fetchedCount: 2,
+        hasMore: false,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE + 2,
+      });
     });
 
     it('retains cached listings when the seller Nexus refresh fails', async () => {
@@ -4487,6 +4718,55 @@ describe('CommerceApplication', () => {
 
       await expect(CommerceApplication.sweepOwnAuctionReserves(owner, owner)).resolves.toBe(0);
       expect(listAll).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('catalog pagination cursor validation and offset-shift tolerance (M9-P2-4)', () => {
+    it('normalizes unsafe skip values (NaN, Infinity, negative, fractional, unsafe integer) to 0', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue([]);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      for (const badSkip of [Number.NaN, Number.POSITIVE_INFINITY, -10, 1.5, Number.MAX_SAFE_INTEGER + 2]) {
+        await CommerceApplication.fetchCatalogListingsPage({ skip: badSkip });
+        await CommerceApplication.fetchSellerCatalogListingsPage(COMMERCE_FIXTURE_SELLER, { skip: badSkip });
+      }
+
+      for (const [params] of stream.mock.calls) {
+        expect(params).not.toHaveProperty('skip');
+      }
+    });
+
+    it('stops pagination cleanly when nextSkip would exceed MAX_SAFE_INTEGER', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const fullPage = Array.from({ length: 30 }, (_, index) => nexusRow(`overflow_${index}`, 1));
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(fullPage);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      const page = await CommerceApplication.fetchSellerCatalogListingsPage(COMMERCE_FIXTURE_SELLER, {
+        skip: Number.MAX_SAFE_INTEGER - 10,
+      });
+
+      expect(page.hasMore).toBe(false);
+      expect(page.nextSkip).toBe(Number.MAX_SAFE_INTEGER - 10);
+    });
+
+    it('recovers from a single-page offset shift during seller catalog pagination', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const page0 = Array.from({ length: 30 }, (_, index) => nexusRow(`shift_${index}`, 1));
+      const page2 = Array.from({ length: 5 }, (_, index) => nexusRow(`shift_next_${index}`, 1));
+      const stream = vi
+        .spyOn(NexusMarketplaceService, 'fetchListingStream')
+        .mockResolvedValueOnce(page0)
+        // Page 1 shifted so all 30 items overlap page 0 (0 new IDs), then page 2 carries unseen items.
+        .mockResolvedValueOnce(page0)
+        .mockResolvedValueOnce(page2);
+      const upsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      await CommerceApplication.fetchSellerCatalogListings(COMMERCE_FIXTURE_SELLER, { paginate: true });
+
+      expect(stream).toHaveBeenCalledTimes(3);
+      expect(upsert.mock.calls[0]?.[0]).toHaveLength(35);
     });
   });
 });

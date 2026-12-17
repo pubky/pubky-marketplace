@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, LayoutDashboard, Store, User, UserCheck, UserPlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -57,12 +57,56 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   // missing record as "this seller has no shop". The hook also keeps it
   // current while the page is open.
   const shopFetchSettled = useLiveSellerShop(sellerPubky, { live: getCommerceAdapterMode() !== 'sandbox' });
+  const [hasMoreListings, setHasMoreListings] = useState(false);
+  const [nextSkip, setNextSkip] = useState(0);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const sellerEpochRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
+    sellerEpochRef.current += 1;
+    loadingMoreRef.current = false;
+    setHasMoreListings(false);
+    setNextSkip(0);
+    setIsLoadingMore(false);
+    let active = true;
     // Best-effort: hydrate this seller's listings from the Nexus index so a
     // direct shop visit is not limited to what this device already cached.
-    void CommerceController.fetchSellerCatalogListings(sellerPubky).catch(() => undefined);
+    void CommerceController.fetchSellerCatalogListingsPage(sellerPubky)
+      .then((page) => {
+        if (!active) return;
+        setHasMoreListings(page.hasMore);
+        setNextSkip(page.nextSkip);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [sellerPubky]);
+
+  const loadMoreListings = async () => {
+    if (!hasMoreListings || loadingMoreRef.current) return;
+    const epoch = sellerEpochRef.current;
+    loadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    try {
+      const page = await CommerceController.fetchSellerCatalogListingsPage(
+        sellerPubky,
+        nextSkip > 0 ? { skip: nextSkip } : undefined,
+      );
+      if (sellerEpochRef.current !== epoch) return;
+      const progressed = page.nextSkip > nextSkip && page.fetchedCount > 0;
+      setHasMoreListings(progressed && page.hasMore);
+      if (progressed) setNextSkip(page.nextSkip);
+    } catch {
+      // Retain already-loaded listings if the index is temporarily unreachable.
+    } finally {
+      if (sellerEpochRef.current === epoch) {
+        loadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  };
 
   const shop = useLiveQuery(() => CommerceController.getShop(sellerPubky), [sellerPubky]);
   // Same two catalog sources as the home grid: hydrated canonical records
@@ -161,7 +205,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                   <div className="flex gap-6 text-sm">
                     <div>
                       <Typography as="p" className="text-2xl font-bold">
-                        {listings.length}
+                        {hasMoreListings ? `${listings.length}+` : listings.length}
                       </Typography>
                       <Typography as="p" className="text-muted-foreground">
                         {ui('listings')}
@@ -189,7 +233,14 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
               {sellerDeliveryTermsCopy(resolveSellerDeliveryTerms(shop.record))}
             </Typography>
 
-            <ShopListingsGrid listings={listings} shopName={shop.record.name} isOwner={isOwner} />
+            <ShopListingsGrid
+              listings={listings}
+              shopName={shop.record.name}
+              isOwner={isOwner}
+              hasMore={hasMoreListings}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={() => void loadMoreListings()}
+            />
 
             {/* The section styles its own container and renders NOTHING when no
                 review index serves this deployment — no empty card shell. */}
@@ -241,7 +292,13 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
               </CardContent>
             </Card>
 
-            <ShopListingsGrid listings={listings} isOwner={isOwner} />
+            <ShopListingsGrid
+              listings={listings}
+              isOwner={isOwner}
+              hasMore={hasMoreListings}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={() => void loadMoreListings()}
+            />
 
             <MarketplaceReviewsSection reviews={reviews} className="rounded-md bg-card p-5" />
           </>
@@ -255,16 +312,44 @@ function ShopListingsGrid({
   listings,
   shopName,
   isOwner,
+  hasMore,
+  isLoadingMore,
+  onLoadMore,
 }: {
   listings: MarketplaceCatalogItem[];
   shopName?: string;
   isOwner: boolean;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  onLoadMore: () => void;
 }) {
   const ui = useTranslations('MarketplaceShop');
   const selling = useSellingAvailability();
   // An owner who can't sell from here is not pointed at Sell: it only leads to the block page.
   const canPublish = isOwner && !selling.held;
   if (listings.length === 0) {
+    if (hasMore) {
+      return (
+        <div className="flex min-h-64 flex-col items-center justify-center rounded-md bg-card/40 p-6 text-center">
+          <Store className="mb-4 size-10 text-muted-foreground" />
+          <Heading level={2} size="md">
+            {ui('noOpenListingsOnThisPage')}
+          </Heading>
+          <Typography as="p" className="mt-2 text-muted-foreground">
+            {ui('moreListingsFromThisSellerMayBeAvailable')}
+          </Typography>
+          <Button
+            variant="secondary"
+            className="mt-6 rounded-full"
+            data-testid="shop-load-more"
+            disabled={isLoadingMore}
+            onClick={onLoadMore}
+          >
+            {isLoadingMore ? ui('loadingMore') : ui('loadMoreListings')}
+          </Button>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-64 flex-col items-center justify-center rounded-md bg-card/40 p-6 text-center">
         <Store className="mb-4 size-10 text-muted-foreground" />
@@ -288,10 +373,25 @@ function ShopListingsGrid({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-5">
-      {listings.map((listing) => (
-        <MarketplaceListingCard key={listing.id} listing={listing} shopName={shopName} />
-      ))}
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-5">
+        {listings.map((listing) => (
+          <MarketplaceListingCard key={listing.id} listing={listing} shopName={shopName} />
+        ))}
+      </div>
+      {hasMore && (
+        <div className="flex justify-center">
+          <Button
+            variant="secondary"
+            className="rounded-full"
+            data-testid="shop-load-more"
+            disabled={isLoadingMore}
+            onClick={onLoadMore}
+          >
+            {isLoadingMore ? ui('loadingMore') : ui('loadMoreListings')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

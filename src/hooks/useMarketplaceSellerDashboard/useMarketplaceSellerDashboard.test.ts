@@ -138,6 +138,16 @@ describe('useMarketplaceSellerDashboard duplicateListing', () => {
     expect(result.current.isLoading).toBe(false);
   });
 
+  it('surfaces a load error instead of an empty settled state when refresh fails on an empty cache', async () => {
+    localListings = [];
+    vi.mocked(CommerceController.refreshListingsBySeller).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useMarketplaceSellerDashboard());
+
+    await waitFor(() => expect(result.current.error).toBe('Could not load your listings.'));
+    expect(result.current.listings).toEqual([]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it('starts one background refresh while rendering cached listings immediately', async () => {
     const listing = createCommerceListingFixture({ listingId: 'boots_01' });
     localListings = [{ state: 'active', record: listing }];

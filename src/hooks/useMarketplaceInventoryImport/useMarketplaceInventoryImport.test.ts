@@ -1621,4 +1621,95 @@ describe('useMarketplaceInventoryImport, an unfinished import', () => {
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(result.current.scene).toBe('upload');
   });
+
+  it('resets busy and scene cleanly on seller switch during a deferred store fetch and ignores Seller A late responses', async () => {
+    const sellerA = 'a'.repeat(52);
+    const sellerB = 'b'.repeat(52);
+    let resolveFetchA!: (value: unknown) => void;
+    mocks.findUnfinished.mockResolvedValue(null);
+    mocks.fetchCatalog.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetchA = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(({ seller }) => useMarketplaceInventoryImport(seller), {
+      initialProps: { seller: sellerA as string | null },
+    });
+
+    act(() => {
+      result.current.storeForm.setValue('storeUrl', 'https://shop.example.com');
+    });
+    let submittingA: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      submittingA = result.current.submitStoreUrl();
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(result.current.scene).toBe('fetch');
+
+    // Switch to Seller B while Seller A's store fetch is still pending.
+    rerender({ seller: sellerB });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.scene).toBe('upload');
+
+    // Seller A's deferred response arrives late and must be discarded cleanly.
+    await act(async () => {
+      resolveFetchA({ ok: false, message: 'stale error from seller A' });
+      await submittingA;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.scene).toBe('upload');
+    expect(result.current.message).toBeUndefined();
+  });
+
+  it('resets busy and scene cleanly on seller switch during a deferred image upload and discards late completions', async () => {
+    const sellerA = 'a'.repeat(52);
+    const sellerB = 'b'.repeat(52);
+    let resolveUploadA!: () => void;
+    mocks.findUnfinished.mockResolvedValue(null);
+    mocks.upload.mockImplementationOnce(async (params: { urls: string[] }) => {
+      await new Promise<void>((resolve) => {
+        resolveUploadA = resolve;
+      });
+      return {
+        fetchedBytes: 0,
+        results: params.urls.map((url) => ({ url, status: 'failed', reason: 'cancelled' })),
+      };
+    });
+
+    const { result, rerender } = renderHook(({ seller }) => useMarketplaceInventoryImport(seller), {
+      initialProps: { seller: sellerA as string | null },
+    });
+    await act(async () => {
+      await result.current.planFile(new File(['x'], 'p.csv'));
+    });
+
+    let publishingA: Promise<void> = Promise.resolve();
+    act(() => {
+      publishingA = result.current.publish();
+    });
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalled());
+    expect(result.current.busy).toBe(true);
+    expect(result.current.scene).toBe('progress');
+
+    // Switch to Seller B mid-upload.
+    await act(async () => {
+      rerender({ seller: sellerB });
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.scene).toBe('upload');
+    expect(result.current.step).toBe(1);
+    expect(result.current.progress).toBeUndefined();
+
+    // Seller A's deferred upload resolves late; Seller B's state stays clean and publish is never called.
+    mocks.findUnfinished.mockResolvedValue(FOUND);
+    await act(async () => {
+      resolveUploadA();
+      await publishingA;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.scene).toBe('upload');
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,7 @@
 import { CommerceAttestorApplication, type CommerceAttestorOrderRef } from '@/application/commerce/attestor';
 import {
   CommerceApplication,
+  type CommerceCatalogPageResult,
   type CommerceCatalogStreamFilters,
   type CommerceCheckoutFulfillmentInput,
   type CommerceReviewsPage,
@@ -359,6 +360,19 @@ export class CommerceController {
     await CommerceApplication.fetchCatalogListings(this.catalogStreamFilters(filters));
   }
 
+  /** Fetches one paginated slice of the Nexus catalog stream for incremental "Load more" browsing. */
+  static async fetchCatalogListingsPage(
+    filters: CommerceCatalogUiFilters,
+    options: { skip?: number } = {},
+  ): Promise<CommerceCatalogPageResult> {
+    void CommerceAttestorApplication.loadKeyWindows();
+    const skip = options.skip && options.skip > 0 ? options.skip : undefined;
+    return await CommerceApplication.fetchCatalogListingsPage({
+      ...this.catalogStreamFilters(filters),
+      ...(skip !== undefined ? { skip } : {}),
+    });
+  }
+
   /** The catalog UI filters Nexus can apply server-side. */
   private static catalogStreamFilters(filters: CommerceCatalogUiFilters): CommerceCatalogStreamFilters {
     return {
@@ -373,6 +387,17 @@ export class CommerceController {
 
   static async fetchSellerCatalogListings(sellerPubky: unknown): Promise<void> {
     await CommerceApplication.fetchSellerCatalogListings(CommerceRecordNormalizer.pubky(sellerPubky));
+  }
+
+  /** Fetches one paginated slice of a seller's active Nexus catalog for storefront "Load more" browsing. */
+  static async fetchSellerCatalogListingsPage(
+    sellerPubky: unknown,
+    options: { skip?: number } = {},
+  ): Promise<CommerceCatalogPageResult> {
+    return await CommerceApplication.fetchSellerCatalogListingsPage(
+      CommerceRecordNormalizer.pubky(sellerPubky),
+      options,
+    );
   }
 
   static async initializeSandboxCatalog(): Promise<boolean> {
@@ -583,12 +608,9 @@ export class CommerceController {
     media: Parameters<CommerceInventoryImportApplication['journalPhoto']>[3],
   ) {
     this.assertSellsHere();
-    return await CommerceInventoryImportApplication.forSeller(sellerPubky).journalPhoto(
-      manifestId,
-      rowIdentity,
-      url,
-      media,
-    );
+    const seller = CommerceRecordNormalizer.pubky(sellerPubky);
+    this.assertCurrentUserOwns(seller);
+    return await CommerceInventoryImportApplication.forSeller(seller).journalPhoto(manifestId, rowIdentity, url, media);
   }
 
   static async attachInventoryImportImages(
@@ -597,7 +619,9 @@ export class CommerceController {
     outcomes: Parameters<CommerceInventoryImportApplication['attachImages']>[1],
   ) {
     this.assertSellsHere();
-    await CommerceInventoryImportApplication.forSeller(sellerPubky).attachImages(manifestId, outcomes);
+    const seller = CommerceRecordNormalizer.pubky(sellerPubky);
+    this.assertCurrentUserOwns(seller);
+    await CommerceInventoryImportApplication.forSeller(seller).attachImages(manifestId, outcomes);
   }
 
   static async inventoryImportDefaults(sellerPubky: string) {
