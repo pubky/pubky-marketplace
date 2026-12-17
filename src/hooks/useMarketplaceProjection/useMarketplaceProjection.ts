@@ -146,6 +146,14 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
 
   const refresh = () => {
     syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
+    const willLoadNow = !pollerRef.current || typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    if (willLoadNow) {
+      setState((previous) =>
+        sameProjectionScope(previous.scope, activeScopeRef.current) && previous.needsSession
+          ? { ...previous, isLoading: true, needsSession: false, error: null, projection: null }
+          : previous,
+      );
+    }
     if (pollerRef.current) {
       pollerRef.current.restart();
       return;

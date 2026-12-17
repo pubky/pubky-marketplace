@@ -129,6 +129,8 @@ interface PendingPurchaseIntent {
   sellerPubky: string;
   listingId: string;
   variantId: string;
+  source: 'existing-session' | 'session-dialog';
+  refreshStarted: boolean;
 }
 
 export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: MarketplaceListingProps) {
@@ -261,10 +263,33 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   }, [sellerPubky, listingId, currentUserPubky]);
 
   useEffect(() => {
-    if (negotiation.needsSession || negotiation.isLoading) return;
+    if (negotiation.isLoading) {
+      if (pendingPurchaseRef.current) {
+        pendingPurchaseRef.current.refreshStarted = true;
+      }
+      return;
+    }
 
-    if (negotiation.projection === null) {
-      if (negotiation.error !== null && pendingPurchaseRef.current) {
+    if (negotiation.needsSession) {
+      const pending = pendingPurchaseRef.current;
+      if (pending && pending.refreshStarted && !showSessionRequired) {
+        if (pending.source === 'existing-session') {
+          pending.source = 'session-dialog';
+          pending.refreshStarted = false;
+          setShowSessionRequired(true);
+        } else {
+          pendingPurchaseRef.current = null;
+          toast({
+            variant: 'error',
+            description: negotiation.error ?? ui('unavailableForCheckout'),
+          });
+        }
+      }
+      return;
+    }
+
+    if (negotiation.error !== null) {
+      if (pendingPurchaseRef.current) {
         pendingPurchaseRef.current = null;
         setShowSessionRequired(false);
         toast({
@@ -280,10 +305,11 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
 
+    if (negotiation.projection === null) return;
+
     setShowSessionRequired(false);
     const pending = pendingPurchaseRef.current;
     if (!pending || region.commerce.checking || !listing) return;
-    pendingPurchaseRef.current = null;
 
     const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
     if (
@@ -292,19 +318,23 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       pending.sellerPubky !== sellerPubky ||
       pending.listingId !== listingId
     ) {
+      pendingPurchaseRef.current = null;
       return;
     }
 
     const currentRecord = listing.record;
     if (isOwner) {
+      pendingPurchaseRef.current = null;
       toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
       return;
     }
     if (regionBlocked) {
+      pendingPurchaseRef.current = null;
       toast({ variant: 'error', description: region.blockedNotice?.message ?? ui('unavailableForCheckout') });
       return;
     }
     if (adapterMode === 'unavailable' || currentRecord.state !== 'active') {
+      pendingPurchaseRef.current = null;
       const unavailableMessage =
         currentRecord.state === 'paused'
           ? ui('pausedNotice')
@@ -324,12 +354,22 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         ? findViewerAcceptedOfferHold(offers.offers, aggregateId, sessionPubky)
         : null;
       if (currentViewerHoldOrder || currentViewerOfferHold) {
+        pendingPurchaseRef.current = null;
         toast({ variant: 'info', description: CHECKOUT_HOLD_COPY.heldForYouCta });
+        return;
+      }
+      if (orders.isLoading || offers.isLoading) {
+        return;
+      }
+      pendingPurchaseRef.current = null;
+      if (orders.error || offers.error || orders.needsSession || offers.needsSession) {
+        toast({ variant: 'error', description: ui('unavailableForCheckout') });
       } else {
         toast({ variant: 'error', description: productText('anotherBuyerIsCurrentlyPayingForThisItemIf') });
       }
       return;
     }
+    pendingPurchaseRef.current = null;
     if (projectionReadsSoldOut(negotiation.projection)) {
       toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
       return;
@@ -359,7 +399,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     negotiation.isLoading,
     negotiation.needsSession,
     negotiation.projection,
+    offers.error,
+    offers.isLoading,
+    offers.needsSession,
     offers.offers,
+    orders.error,
+    orders.isLoading,
+    orders.needsSession,
     orders.orders,
     productText,
     region.blockedNotice,
@@ -367,6 +413,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     regionBlocked,
     sellerPubky,
     sessionPubky,
+    showSessionRequired,
     soldOutVariants,
     ui,
   ]);
@@ -499,10 +546,20 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const beginPurchaseAuth = () => {
     requireAuth(revealSessionRequired);
   };
+  const triggerPendingPurchaseRefresh = () => {
+    void Promise.resolve()
+      .then(() => negotiation.refresh())
+      .catch(() => {
+        if (!pendingPurchaseRef.current) return;
+        pendingPurchaseRef.current = null;
+        setShowSessionRequired(false);
+        toast({ variant: 'error', description: ui('unavailableForCheckout') });
+      });
+  };
   const onSessionConnected = () => {
     dialogConnectedCloseRef.current = true;
     setShowSessionRequired(false);
-    void negotiation.refresh();
+    triggerPendingPurchaseRefresh();
   };
   const addSelectedVariantToCart = () => {
     if (isOwner) {
@@ -533,21 +590,25 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         toast({ variant: 'error', description: ui('selectedVariantSoldOut') });
         return;
       }
-      if (MarketplaceSessionService.getActiveSession()) {
-        // The session is already restored; only this render's projection is stale.
-        addSelectedVariantToCart();
-        void negotiation.refresh();
-        return;
-      }
       const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
       if (!activeBuyerPubky) return;
+      const hasExistingSession = Boolean(MarketplaceSessionService.getActiveSession());
       pendingPurchaseRef.current = {
         buyerPubky: activeBuyerPubky,
         sellerPubky,
         listingId,
         variantId: selectedVariant.id,
+        source: hasExistingSession ? 'existing-session' : 'session-dialog',
+        refreshStarted: false,
       };
       dialogConnectedCloseRef.current = false;
+      if (hasExistingSession) {
+        // The session is already restored while this render's projection still
+        // reports needsSession; refresh and let the unified completion effect
+        // validate the requested variant once the fresh projection settles.
+        triggerPendingPurchaseRefresh();
+        return;
+      }
       revealSessionRequired();
     });
   };

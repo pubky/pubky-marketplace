@@ -65,7 +65,11 @@ const view = vi.hoisted(() => ({
   publicStockVariants: undefined as { variantId: string; soldOut: boolean }[] | undefined,
   hasFullHomeserverGrant: true,
   orders: [] as Array<{ order: ReturnType<typeof createOrderFixture> }>,
+  ordersLoading: false,
+  ordersError: null as string | null,
   offers: [] as MarketplaceOffer[],
+  offersLoading: false,
+  offersError: null as string | null,
   addressCountry: '',
   shippingProfile: null as unknown,
 }));
@@ -182,8 +186,8 @@ vi.mock('@/services/marketplace/marketplace-session', () => ({
 vi.mock('@/hooks/useMarketplaceOffers/useMarketplaceOffers', () => ({
   useMarketplaceOffers: () => ({
     offers: view.offers,
-    isLoading: false,
-    error: null,
+    isLoading: view.offersLoading,
+    error: view.offersError,
     needsSession: false,
     refresh: vi.fn(),
   }),
@@ -192,8 +196,8 @@ vi.mock('@/hooks/useMarketplaceOffers/useMarketplaceOffers', () => ({
 vi.mock('@/hooks/useMarketplaceOrders/useMarketplaceOrders', () => ({
   useMarketplaceOrders: () => ({
     orders: view.orders,
-    isLoading: false,
-    error: null,
+    isLoading: view.ordersLoading,
+    error: view.ordersError,
     needsSession: false,
     refresh: vi.fn(),
   }),
@@ -284,14 +288,18 @@ describe('MarketplaceListing', () => {
     paymentBadgesRead.mockResolvedValue([]);
     view.hasFullHomeserverGrant = true;
     view.orders = [];
+    view.ordersLoading = false;
+    view.ordersError = null;
     view.offers = [];
+    view.offersLoading = false;
+    view.offersError = null;
     sessionState.pubky = null;
     listingRating.value = null;
     cartAdd.mockClear();
     toastSpy.mockClear();
     hostRequest.mockReset();
     hostRequest.mockReturnValue(false);
-    projectionRefresh.mockClear();
+    projectionRefresh.mockReset();
     useCommerceStore.setState({ isRestoringMarketplaceSession: false });
     authState.currentUserPubky = 'b'.repeat(52);
     authState.session = { grant: {} };
@@ -1068,16 +1076,158 @@ describe('MarketplaceListing', () => {
       expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
     });
 
-    it('adds to the cart straight away when the session is already restored but the read is stale', async () => {
+    it('waits for a refreshed projection when an active session already exists before adding, blocking reserved, sold-out, and failed refreshes', async () => {
       const user = userEvent.setup();
       sessionState.pubky = 'b'.repeat(52);
-      const { listing } = renderNeedingSession();
+      const listing = view.listing!;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+
+      // 1. Available after refresh: does not add before refresh settles, then adds once without opening dialog.
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const first = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
 
       await user.click(screen.getByRole('button', { name: 'Buy' }));
-
-      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
-      expect(projectionRefresh).toHaveBeenCalled();
+      expect(projectionRefresh).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionError = null;
+      view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+      first.rerender(element());
+
+      await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+      first.unmount();
+
+      // 2. Reserved after refresh: zero adds + feedback toast.
+      cartAdd.mockClear();
+      toastSpy.mockClear();
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const second = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionError = null;
+      view.projection = createListingProjectionFixture({
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      second.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining('Another buyer is currently paying'),
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      second.unmount();
+
+      // 3. Sold out after refresh: zero adds + feedback toast.
+      cartAdd.mockClear();
+      toastSpy.mockClear();
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const third = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionError = null;
+      view.projection = createListingProjectionFixture({ state: 'sold', availableQuantity: 0, reservedQuantity: 0 });
+      third.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: 'The selected option is sold out.',
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      third.unmount();
+
+      // 4. Failed refresh with error state (even if a stale projection was retained): discards intent + toast.
+      cartAdd.mockClear();
+      toastSpy.mockClear();
+      view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const fourth = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      view.needsSession = false;
+      view.projectionError = 'Transaction service is unavailable.';
+      fourth.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining('unavailable'),
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      fourth.unmount();
+
+      // 5. Rejected refresh promise: discards intent + error toast and never completes on a later available projection.
+      cartAdd.mockClear();
+      toastSpy.mockClear();
+      projectionRefresh.mockRejectedValueOnce(new Error('network_down'));
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      const fifth = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining("isn't available for checkout"),
+        }),
+      );
+      view.needsSession = false;
+      view.projectionError = null;
+      view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
+      fifth.rerender(element());
+      expect(cartAdd).not.toHaveBeenCalled();
+      fifth.unmount();
+
+      // 6. Existing local session rejected on refresh (401 -> needsSession again): opens the approval dialog instead of silently dropping the click.
+      cartAdd.mockClear();
+      toastSpy.mockClear();
+      projectionRefresh.mockReset();
+      view.projection = null;
+      view.projectionError = 'A marketplace session is required.';
+      view.needsSession = true;
+      view.projectionLoading = false;
+      const sixth = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
+
+      // Refresh starts loading, then server rejects with 401 (needsSession: true again).
+      view.projectionLoading = true;
+      view.needsSession = false;
+      sixth.rerender(element());
+      view.projectionLoading = false;
+      view.needsSession = true;
+      sixth.rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument());
+      expect(cartAdd).not.toHaveBeenCalled();
     });
 
     it('adds to the cart once when the buyer approves in the dialog, without a second Buy tap', async () => {
@@ -2155,6 +2305,140 @@ describe('MarketplaceListing', () => {
 
       await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
       expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+    });
+
+    it('waits for orders and offers to finish loading before attributing a reserved projection to another buyer', async () => {
+      const listing = view.listing!;
+      const aggregateId = `listing:${listing.seller_id}_${listing.listing_id}`;
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const user = userEvent.setup();
+
+      // 1. Viewer's own hold order lands after orders.isLoading finishes -> info toast for own hold, never another buyer.
+      view.projection = null;
+      view.needsSession = true;
+      view.ordersLoading = true;
+      view.offersLoading = true;
+      const first = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+
+      view.needsSession = false;
+      view.projection = createListingProjectionFixture({
+        aggregateId,
+        sellerPubky: listing.seller_id,
+        listingId: listing.listing_id,
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      first.rerender(element());
+
+      // Still loading hold lists: must not misclassify as another buyer yet.
+      expect(toastSpy).not.toHaveBeenCalled();
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      const ownHold = createOrderFixture('pending_payment', {
+        buyerPubky: authState.currentUserPubky ?? '',
+        lines: [
+          {
+            ...createOrderFixture('pending_payment').lines[0],
+            listingAggregateId: aggregateId,
+          },
+        ],
+      });
+      view.orders = [{ order: ownHold }];
+      view.ordersLoading = false;
+      view.offersLoading = false;
+      first.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'info',
+          description: CHECKOUT_HOLD_COPY.heldForYouCta,
+        }),
+      );
+      expect(toastSpy).not.toHaveBeenCalledWith({
+        variant: 'error',
+        description: expect.stringContaining('Another buyer is currently paying'),
+      });
+      expect(cartAdd).not.toHaveBeenCalled();
+      first.unmount();
+
+      // 2. Both hold lists finish empty -> attributes hold to another buyer.
+      toastSpy.mockClear();
+      view.orders = [];
+      view.offers = [];
+      view.ordersLoading = true;
+      view.offersLoading = false;
+      view.projection = null;
+      view.needsSession = true;
+      const second = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+
+      view.needsSession = false;
+      view.projection = createListingProjectionFixture({
+        aggregateId,
+        sellerPubky: listing.seller_id,
+        listingId: listing.listing_id,
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      second.rerender(element());
+      expect(toastSpy).not.toHaveBeenCalled();
+
+      view.ordersLoading = false;
+      second.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining('Another buyer is currently paying'),
+        }),
+      );
+      expect(cartAdd).not.toHaveBeenCalled();
+      second.unmount();
+
+      // 3. Hold-list read fails -> neutral unavailable feedback, never falsely blames another buyer.
+      toastSpy.mockClear();
+      view.orders = [];
+      view.offers = [];
+      view.ordersLoading = true;
+      view.ordersError = null;
+      view.projection = null;
+      view.needsSession = true;
+      const third = render(element());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+
+      view.needsSession = false;
+      view.projection = createListingProjectionFixture({
+        aggregateId,
+        sellerPubky: listing.seller_id,
+        listingId: listing.listing_id,
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      third.rerender(element());
+      expect(toastSpy).not.toHaveBeenCalled();
+
+      view.ordersLoading = false;
+      view.ordersError = 'Failed to load orders';
+      third.rerender(element());
+
+      await waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith({
+          variant: 'error',
+          description: expect.stringContaining("isn't available for checkout"),
+        }),
+      );
+      expect(toastSpy).not.toHaveBeenCalledWith({
+        variant: 'error',
+        description: expect.stringContaining('Another buyer is currently paying'),
+      });
+      expect(cartAdd).not.toHaveBeenCalled();
     });
 
     it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {

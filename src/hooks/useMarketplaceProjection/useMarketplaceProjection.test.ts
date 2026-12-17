@@ -862,4 +862,56 @@ describe('useMarketplaceProjection', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.projection).toEqual(projectionB);
   });
+
+  it('transitions synchronously to loading and clears needsSession when refresh() runs after a session-required error', async () => {
+    config.mode = 'transaction-service';
+    const seller = 'y'.repeat(52);
+    let resolveRefreshed!: (value: MarketplaceListingProjection) => void;
+    const refreshedProjection: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 12,
+      state: 'reserved',
+      availableQuantity: 0,
+      reservedQuantity: 1,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveRefreshed = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(result.current.needsSession).toBe(true));
+    expect(result.current.isLoading).toBe(false);
+
+    act(() => {
+      result.current.refresh();
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(result.current.projection).toBeNull();
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      resolveRefreshed(refreshedProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(refreshedProjection);
+    expect(result.current.needsSession).toBe(false);
+  });
 });

@@ -42,6 +42,7 @@ describe('useMarketplacePublicAvailability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     config.mode = 'transaction-service';
+    vi.mocked(CommerceController.getPublicListingAvailability).mockReset();
     vi.mocked(CommerceController.getPublicListingAvailability).mockResolvedValue(availability('reserved'));
   });
 
@@ -265,5 +266,104 @@ describe('useMarketplacePublicAvailability', () => {
       setVisibility('visible');
       vi.useRealTimers();
     }
+  });
+
+  it('settles cleanly under React StrictMode double-effect replay without applying the aborted first read', async () => {
+    const firstMountRead = deferred<MarketplacePublicListingAvailability | null>();
+    const replayMountRead = deferred<MarketplacePublicListingAvailability | null>();
+    vi.mocked(CommerceController.getPublicListingAvailability)
+      .mockReturnValueOnce(firstMountRead.promise)
+      .mockReturnValueOnce(replayMountRead.promise);
+
+    const { result } = renderHook(() => useMarketplacePublicAvailability(SELLER, 'item-strict', true), {
+      reactStrictMode: true,
+    });
+
+    expect(result.current).toEqual({ stock: null, isPending: true });
+    expect(CommerceController.getPublicListingAvailability).toHaveBeenCalledTimes(2);
+
+    // Resolving the aborted initial StrictMode mount's request must not settle the active replay mount.
+    await act(async () => {
+      firstMountRead.resolve(availability('reserved'));
+      await firstMountRead.promise;
+    });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    await act(async () => {
+      replayMountRead.resolve(availability('available'));
+      await replayMountRead.promise;
+    });
+    expect(result.current).toEqual({
+      stock: { state: 'available', madeToOrder: false, variants: [] },
+      isPending: false,
+    });
+  });
+
+  it('ignores a late response spanning an enabled true -> false -> true re-activation cycle', async () => {
+    const firstActivation = deferred<MarketplacePublicListingAvailability | null>();
+    const secondActivation = deferred<MarketplacePublicListingAvailability | null>();
+    vi.mocked(CommerceController.getPublicListingAvailability)
+      .mockReturnValueOnce(firstActivation.promise)
+      .mockReturnValueOnce(secondActivation.promise);
+
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useMarketplacePublicAvailability(SELLER, 'item-cycle', enabled),
+      { initialProps: { enabled: true } },
+    );
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    rerender({ enabled: false });
+    expect(result.current).toEqual({ stock: null, isPending: false });
+
+    rerender({ enabled: true });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    // Late response from the first activation must not settle the second activation.
+    await act(async () => {
+      firstActivation.resolve(availability('reserved'));
+      await firstActivation.promise;
+    });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    await act(async () => {
+      secondActivation.resolve(availability('available'));
+      await secondActivation.promise;
+    });
+    expect(result.current).toEqual({
+      stock: { state: 'available', madeToOrder: false, variants: [] },
+      isPending: false,
+    });
+  });
+
+  it('ignores an in-flight initial read from a previous listing after switching listings', async () => {
+    const listingARead = deferred<MarketplacePublicListingAvailability | null>();
+    const listingBRead = deferred<MarketplacePublicListingAvailability | null>();
+    vi.mocked(CommerceController.getPublicListingAvailability)
+      .mockReturnValueOnce(listingARead.promise)
+      .mockReturnValueOnce(listingBRead.promise);
+
+    const { result, rerender } = renderHook(({ id }) => useMarketplacePublicAvailability(SELLER, id, true), {
+      initialProps: { id: 'item-a' },
+    });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    rerender({ id: 'item-b' });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    // Listing A's response lands after switching to B: B must remain pending and never show A's hold.
+    await act(async () => {
+      listingARead.resolve(availability('reserved'));
+      await listingARead.promise;
+    });
+    expect(result.current).toEqual({ stock: null, isPending: true });
+
+    await act(async () => {
+      listingBRead.resolve(availability('available'));
+      await listingBRead.promise;
+    });
+    expect(result.current).toEqual({
+      stock: { state: 'available', madeToOrder: false, variants: [] },
+      isPending: false,
+    });
   });
 });
