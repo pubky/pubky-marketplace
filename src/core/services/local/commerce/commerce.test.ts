@@ -726,6 +726,39 @@ describe('LocalCommerceService', () => {
     findSpy.mockRestore();
   });
 
+  it('reports QUERY_FAILED when commitSellerCatalogRefresh fails to read existing listings and WRITE_FAILED on write errors', async () => {
+    const record = createCommerceListingFixture({ revision: 2 });
+    const entry = createCommerceCatalogEntryFixture({ listing_id: record.listingId, revision: 2 });
+
+    const readError = new DOMException('Bulk read failed', 'UnknownError');
+    const bulkGetSpy = vi.spyOn(CommerceListingModel.table, 'bulkGet').mockRejectedValueOnce(readError);
+    const caughtRead = await LocalCommerceService.commitSellerCatalogRefresh([entry], [record]).catch(
+      (error: unknown) => error,
+    );
+    expect(isAppError(caughtRead)).toBe(true);
+    expect(caughtRead).toMatchObject({
+      code: DatabaseErrorCode.QUERY_FAILED,
+      service: ErrorService.Local,
+      operation: 'findByIdsPreserveOrder',
+      cause: readError,
+    });
+    bulkGetSpy.mockRestore();
+
+    const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError');
+    const bulkPutSpy = vi.spyOn(CommerceListingModel.table, 'bulkPut').mockRejectedValueOnce(quotaError);
+    const caughtWrite = await LocalCommerceService.commitSellerCatalogRefresh([entry], [record]).catch(
+      (error: unknown) => error,
+    );
+    expect(isAppError(caughtWrite)).toBe(true);
+    expect(caughtWrite).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'commitSellerCatalogRefresh',
+      cause: { name: 'QuotaExceededError' },
+    });
+    bulkPutSpy.mockRestore();
+  });
+
   it('keeps award rows distinct and preserves them when ordinary checkout clears', async () => {
     const listing = createCommerceListingFixture();
     await LocalCommerceService.upsertListing(listing, 'synced');

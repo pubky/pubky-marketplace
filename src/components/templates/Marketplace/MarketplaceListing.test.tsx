@@ -3359,6 +3359,215 @@ describe('MarketplaceListing', () => {
       expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
     });
 
+    it('keeps Buy busy and never flashes Sold out during refresh or retry when surviving cached variants are sold out and server adds a buyable size', async () => {
+      const user = userEvent.setup();
+      const cachedSM = createCommerceListingFixture({
+        revision: 1,
+        fulfillmentMethods: ['pickup'],
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      });
+      const freshSL = createCommerceListingFixture({
+        revision: 2,
+        fulfillmentMethods: ['pickup'],
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 0, mediaIds: [], enabled: true },
+          { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      });
+
+      view.listing = toCommerceListingModel(cachedSM);
+      view.needsSession = true;
+      view.projection = null;
+      publicAvailabilityRead.mockResolvedValue({
+        state: 'available',
+        availableQuantity: 2,
+        variants: [
+          { variantId: 'variant_01', soldOut: true },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+
+      let rejectFirst!: (reason?: unknown) => void;
+      let resolveRetry!: (value: CommerceListingRecord | null) => void;
+      refreshListingCalls
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((_resolve, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveRetry = resolve;
+            }),
+        );
+
+      const element = () => <MarketplaceListing sellerPubky={cachedSM.ownerPubky} listingId={cachedSM.listingId} />;
+      const { rerender } = render(element());
+
+      // Loading: surviving S is sold out, but L is buyable on the server -> show busy Buy, never Sold out.
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Make offer' })).toBeInTheDocument();
+      const buyLoading = screen.getByRole('button', { name: 'Buy' });
+      expect(buyLoading).toBeDisabled();
+      expect(buyLoading).toHaveAttribute('aria-busy', 'true');
+      expect(buyLoading).toHaveAttribute('data-buy-ready', 'false');
+
+      // Failure: stop busy, still no Sold out, surface Reload listing retry.
+      await act(async () => {
+        rejectFirst(new Error('homeserver error'));
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Make offer' })).toBeInTheDocument();
+      const buyFailed = screen.getByRole('button', { name: 'Buy' });
+      expect(buyFailed).toBeDisabled();
+      expect(buyFailed).toHaveAttribute('aria-busy', 'false');
+      expect(buyFailed).toHaveAttribute('data-buy-ready', 'false');
+
+      // Retry pending: back to busy Buy, still no Sold out.
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'true');
+
+      // Settled rev 2 with [S(soldOut), L(available)]: Buy enables for L and opens Shop approval.
+      await act(async () => {
+        view.listing = toCommerceListingModel(freshSL);
+        resolveRetry(freshSL);
+        await Promise.resolve();
+      });
+      rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'false');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('L · 2 left');
+
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+    });
+
+    it('refreshes without an approved Shop session when public stock restocks a cached zero-quantity non-made-to-order variant', async () => {
+      const user = userEvent.setup();
+      const staleZeroS = createCommerceListingFixture({
+        revision: 1,
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 0, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      });
+      const restockedS = createCommerceListingFixture({
+        revision: 2,
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 3, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 0, mediaIds: [], enabled: true },
+        ],
+      });
+
+      view.listing = toCommerceListingModel(staleZeroS);
+      view.needsSession = true;
+      view.projection = null;
+      publicAvailabilityRead.mockResolvedValue({
+        state: 'available',
+        availableQuantity: 3,
+        variants: [
+          { variantId: 'variant_01', soldOut: false },
+          { variantId: 'variant_02', soldOut: true },
+        ],
+      });
+
+      let resolveStale!: (value: CommerceListingRecord | null) => void;
+      let resolveRestocked!: (value: CommerceListingRecord | null) => void;
+      refreshListingCalls
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveStale = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveRestocked = resolve;
+            }),
+        );
+
+      const element = () => <MarketplaceListing sellerPubky={staleZeroS.ownerPubky} listingId={staleZeroS.listingId} />;
+      const { rerender } = render(element());
+
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+
+      // Still-stale rev 1 (S still qty 0) must not mark caught up: offers Reload listing instead of Sold out.
+      await act(async () => {
+        resolveStale(staleZeroS);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'false');
+
+      // Reload listing catches up to restocked rev 2: S is buyable and Buy opens Shop approval.
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        view.listing = toCommerceListingModel(restockedS);
+        resolveRestocked(restockedS);
+        await Promise.resolve();
+      });
+      rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('S · 3 left');
+
+      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument();
+    });
+
+    it('keeps a cached zero-quantity made-to-order variant buyable without triggering a refresh', async () => {
+      const madeToOrderListing = createCommerceListingFixture({
+        revision: 1,
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 0, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 0, mediaIds: [], enabled: true },
+        ],
+      });
+
+      view.listing = toCommerceListingModel(madeToOrderListing);
+      view.needsSession = true;
+      view.projection = null;
+      publicAvailabilityRead.mockResolvedValue({
+        state: 'available',
+        madeToOrder: true,
+        variants: [
+          { variantId: 'variant_01', soldOut: false, madeToOrder: true },
+          { variantId: 'variant_02', soldOut: true },
+        ],
+      });
+
+      render(
+        <MarketplaceListing sellerPubky={madeToOrderListing.ownerPubky} listingId={madeToOrderListing.listingId} />,
+      );
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(refreshListingCalls).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Sold out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
     it('preserves implicit single-variant Buy when availability omits per-variant rows', async () => {
       const user = userEvent.setup();
       view.listing = toCommerceListingModel(

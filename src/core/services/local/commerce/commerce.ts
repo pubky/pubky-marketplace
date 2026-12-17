@@ -570,7 +570,7 @@ export class LocalCommerceService {
             .filter((entry) => deleted.deletedListingIds.has(entry.listing_id))
             .delete();
         }
-        const currentListings = await CommerceListingModel.table.bulkGet(
+        const currentListings = await CommerceListingModel.findByIdsPreserveOrder(
           records.map((record) => `${record.ownerPubky}:${record.listingId}`),
         );
         const listings = records.flatMap((record, index) => {

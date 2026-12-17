@@ -171,6 +171,7 @@ interface CanonicalListingRefreshContext {
   listingId: string;
   targetRevision: number | null;
   expectedVariantIds: ReadonlySet<string> | null;
+  madeToOrderIds: ReadonlySet<string>;
   key: string;
   attemptKey: string;
   generationRef: MutableRefObject<number>;
@@ -183,13 +184,19 @@ function isCachedListingCaughtUp(
   cached: CachedListingValue,
   targetRevision: number | null,
   expectedVariantIds: ReadonlySet<string> | null,
+  madeToOrderIds: ReadonlySet<string>,
 ): boolean {
   if (!cached) return false;
   if (targetRevision !== null) {
     return cached.record.revision >= targetRevision;
   }
   if (expectedVariantIds && expectedVariantIds.size > 0) {
-    return cached.record.variants.some((variant) => variant.enabled && expectedVariantIds.has(variant.id));
+    return cached.record.variants.some(
+      (variant) =>
+        variant.enabled &&
+        expectedVariantIds.has(variant.id) &&
+        (variant.quantity > 0 || madeToOrderIds.has(variant.id)),
+    );
   }
   return true;
 }
@@ -220,7 +227,7 @@ function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void
       if (ctx.inFlightKeyRef.current === ctx.key) {
         ctx.inFlightKeyRef.current = null;
       }
-      if (isCachedListingCaughtUp(cached, ctx.targetRevision, ctx.expectedVariantIds)) {
+      if (isCachedListingCaughtUp(cached, ctx.targetRevision, ctx.expectedVariantIds, ctx.madeToOrderIds)) {
         ctx.setRefreshState(IDLE_LISTING_REFRESH_STATE);
         return;
       }
@@ -383,13 +390,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       : [],
   );
   const buyableAvailabilityKey = buyableAvailabilityIds.size > 0 ? [...buyableAvailabilityIds].sort().join(',') : '';
+  const madeToOrderKey = madeToOrderVariants.size > 0 ? [...madeToOrderVariants].sort().join(',') : '';
   const cachedVariantsObsolete =
     adapterMode !== 'sandbox' &&
     isDurableCommerceMode(adapterMode) &&
     listing !== undefined &&
     listing !== null &&
     buyableAvailabilityIds.size > 0 &&
-    !listing.record.variants.some((variant) => variant.enabled && buyableAvailabilityIds.has(variant.id));
+    !listing.record.variants.some(
+      (variant) =>
+        variant.enabled &&
+        buyableAvailabilityIds.has(variant.id) &&
+        !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
+    );
   const canonicalRefreshTargetRevision = recordRevisionStale ? projectionTargetRevision : null;
   const canonicalRefreshKey =
     recordRevisionStale && projectionTargetRevision !== null
@@ -468,11 +481,13 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       canonicalRefreshTargetRevision === null && buyableAvailabilityKey.length > 0
         ? new Set(buyableAvailabilityKey.split(','))
         : null;
+    const madeToOrderIds = madeToOrderKey.length > 0 ? new Set(madeToOrderKey.split(',')) : new Set<string>();
     startCanonicalListingRefresh({
       sellerPubky,
       listingId,
       targetRevision: canonicalRefreshTargetRevision,
       expectedVariantIds,
+      madeToOrderIds,
       key: canonicalRefreshKey,
       attemptKey: canonicalRefreshAttemptKey,
       generationRef: refreshGenerationRef,
@@ -486,6 +501,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     canonicalRefreshKey,
     canonicalRefreshTargetRevision,
     listingId,
+    madeToOrderKey,
     sellerPubky,
   ]);
 
@@ -771,7 +787,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const isSoldOut = isDurable
     ? projectionIsSoldOut || publicStockIsSoldOut
     : (listing.purchasableQuantity ?? recordQuantity) <= 0;
-  const listingSoldOut = isSoldOut || everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants);
+  const listingSoldOut =
+    isSoldOut ||
+    (canonicalRefreshKey === null && everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants));
   const selectedMadeToOrder = selectedVariant !== undefined && madeToOrderVariants.has(selectedVariant.id);
   const isPurchasable = record.state === 'active';
   const availabilityPending = isDurable && negotiation.isLoading;
@@ -811,6 +829,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     regionBlocked ||
     buyBusy ||
     recordRevisionStale ||
+    cachedVariantsObsolete ||
     isOwner ||
     adapterMode === 'unavailable' ||
     !isPurchasable ||
@@ -893,6 +912,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       listingId,
       targetRevision,
       expectedVariantIds,
+      madeToOrderIds: madeToOrderVariants,
       key,
       attemptKey: `${key}@${record.revision}`,
       generationRef: refreshGenerationRef,
