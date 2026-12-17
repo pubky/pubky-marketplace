@@ -2931,6 +2931,10 @@
     "noAvailableVariantToBuy": "Pilih opsi yang tersedia sebelum membeli.",
     "selectedVariantSoldOut": "Opsi yang dipilih sudah terjual habis.",
     "listingChanged": "Iklan ini berubah sejak Anda membukanya. Tinjau rincian terbaru lalu coba lagi.",
+    "listingChangedRefreshFailed": "Iklan ini berubah sejak Anda membukanya dan belum dapat diperbarui.",
+    "retryListingRefresh": "Muat ulang iklan",
+    "chooseOptionPlaceholder": "Pilih opsi",
+    "selectedOptionNoLongerAvailableChooseAgain": "Opsi yang Anda pilih tidak lagi tersedia. Pilih opsi lain sebelum membeli.",
     "checkingReservationHold": "Barang ini sedang dicadangkan. Memeriksa apakah barang ini dicadangkan untuk Anda…",
     "reservationHoldUnresolved": "Barang ini sedang dicadangkan. Kami belum dapat memastikan untuk siapa barang ini dicadangkan saat ini."
   },

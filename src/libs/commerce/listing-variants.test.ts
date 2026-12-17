@@ -7,6 +7,7 @@ import {
   isVariantSoldOut,
   listingSoldOutVariantIds,
   madeToOrderVariantIds,
+  missingAvailabilityVariantIds,
   projectionReadsSoldOut,
   soldOutVariantIds,
   tracksVariantStock,
@@ -204,5 +205,18 @@ describe('made-to-order stock', () => {
         ],
       }),
     ).toBe(false);
+
+    const three = [{ id: 'variant_01' }, { id: 'variant_02' }, { id: 'variant_03' }];
+    expect(missingAvailabilityVariantIds(three, null)).toEqual(new Set());
+    expect(missingAvailabilityVariantIds(three, {})).toEqual(new Set());
+    expect(missingAvailabilityVariantIds(three, { variants: [] })).toEqual(new Set());
+    expect(
+      missingAvailabilityVariantIds(three, {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toEqual(new Set(['variant_01']));
   });
 });

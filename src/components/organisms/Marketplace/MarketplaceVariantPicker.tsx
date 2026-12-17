@@ -17,6 +17,11 @@ export interface MarketplaceVariantPickerProps {
   soldOutVariantIds: ReadonlySet<string>;
   /** Sizes the seller's store makes to order: never sold out, and shown without a count. */
   madeToOrderVariantIds?: ReadonlySet<string>;
+  /**
+   * Sizes absent from the service's explicit per-size availability rows.
+   * Omitted from selectable options so removed sizes cannot be picked with stale stock counts.
+   */
+  unavailableVariantIds?: ReadonlySet<string>;
   /** Shown while no size is chosen. A caller that wants no default size passes no `selectedVariantId`. */
   placeholder?: string;
   /** False when the surrounding row already says what is being chosen. */
@@ -31,11 +36,17 @@ export function MarketplaceVariantPicker({
   onSelect,
   soldOutVariantIds,
   madeToOrderVariantIds,
+  unavailableVariantIds,
   placeholder,
   showHeading = true,
   className,
 }: MarketplaceVariantPickerProps) {
   const ui = useTranslations('MarketplaceVariantPicker');
+  const visibleVariants = unavailableVariantIds?.size
+    ? record.variants.filter((variant) => !unavailableVariantIds.has(variant.id))
+    : record.variants;
+  const effectiveValue =
+    selectedVariantId && visibleVariants.some((variant) => variant.id === selectedVariantId) ? selectedVariantId : '';
   return (
     <div data-surface="marketplace-variant-picker" className={className}>
       {showHeading && (
@@ -43,12 +54,12 @@ export function MarketplaceVariantPicker({
           {ui('variant')}
         </Typography>
       )}
-      <Select value={selectedVariantId} onValueChange={onSelect}>
+      <Select value={effectiveValue} onValueChange={onSelect} disabled={visibleVariants.length === 0}>
         <SelectTrigger theme="secondary" className="w-full" aria-label={ui('chooseListingVariant')}>
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
-          {record.variants.map((variant) => {
+          {visibleVariants.map((variant) => {
             const madeToOrder = madeToOrderVariantIds?.has(variant.id) === true;
             const soldOut = isVariantSoldOut(variant, soldOutVariantIds, madeToOrderVariantIds);
             const stock = formatStockQuantity(record, variant.quantity);

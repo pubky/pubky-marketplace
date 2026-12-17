@@ -131,6 +131,22 @@ export function isVariantMissingFromAvailability(
 }
 
 /**
+ * The record variant ids absent from the service's explicit per-size rows.
+ * Empty when the service omits per-size rows (an implicit single-variant
+ * listing) or availability is absent.
+ */
+export function missingAvailabilityVariantIds(
+  variants: readonly Pick<ListingVariantStockInput, 'id'>[],
+  availability: { variants?: readonly ProjectedVariantAvailability[] | null } | null | undefined,
+): ReadonlySet<string> {
+  const rows = availability?.variants;
+  if (!rows || rows.length === 0) return NONE;
+  const present = new Set(rows.map((row) => row.variantId));
+  const missing = variants.filter((variant) => !present.has(variant.id)).map((variant) => variant.id);
+  return missing.length > 0 ? new Set(missing) : NONE;
+}
+
+/**
  * A size is sold out when the service says so or the seller's record has none
  * left. A made-to-order size is never sold out: its record quantity is not a count.
  */

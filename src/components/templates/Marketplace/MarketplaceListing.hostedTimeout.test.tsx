@@ -677,6 +677,11 @@ describe('MarketplaceListing hosted handshake timeout and real projection compos
     expect(mocks.cartAdd).not.toHaveBeenCalled();
     expect(mocks.refreshListing).toHaveBeenCalledWith(listing.seller_id, listing.listing_id);
     expect(mocks.getProjection).toHaveBeenCalledTimes(2);
+    // Buyer's queued variant_01 must not be silently replaced by M after approval.
+    expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
   });
 
   it('stops with changed-listing feedback when a newer projection revision omits rows, while preserving implicit single-variant adds on matching revision', async () => {

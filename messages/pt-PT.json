@@ -2931,6 +2931,10 @@
     "noAvailableVariantToBuy": "Selecione uma opção disponível antes de comprar.",
     "selectedVariantSoldOut": "A opção selecionada está esgotada.",
     "listingChanged": "O anúncio mudou desde que o carregou. Reveja os detalhes mais recentes e tente novamente.",
+    "listingChangedRefreshFailed": "O anúncio mudou desde que o carregou e ainda não pôde ser atualizado.",
+    "retryListingRefresh": "Recarregar anúncio",
+    "chooseOptionPlaceholder": "Escolha uma opção",
+    "selectedOptionNoLongerAvailableChooseAgain": "A opção que selecionou já não está disponível. Escolha outra opção antes de comprar.",
     "checkingReservationHold": "Este artigo está reservado de momento. A verificar se a reserva é sua…",
     "reservationHoldUnresolved": "Este artigo está reservado de momento. Não foi possível confirmar de quem é a reserva agora."
   },

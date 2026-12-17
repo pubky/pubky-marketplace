@@ -2931,6 +2931,10 @@
     "noAvailableVariantToBuy": "Select an available option before buying.",
     "selectedVariantSoldOut": "The selected option is sold out.",
     "listingChanged": "This listing changed since you loaded it. Review the latest details and try again.",
+    "listingChangedRefreshFailed": "This listing changed since you loaded it and couldn't be updated yet.",
+    "retryListingRefresh": "Reload listing",
+    "chooseOptionPlaceholder": "Choose an option",
+    "selectedOptionNoLongerAvailableChooseAgain": "The option you selected is no longer available. Choose another option before buying.",
     "checkingReservationHold": "This item is currently reserved. Checking whether this hold belongs to you…",
     "reservationHoldUnresolved": "This item is currently reserved. We couldn't confirm who holds it right now."
   },

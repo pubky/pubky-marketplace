@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowLeft,
@@ -69,6 +69,7 @@ import {
   isVariantSoldOut,
   listingSoldOutVariantIds,
   madeToOrderVariantIds,
+  missingAvailabilityVariantIds,
   projectionReadsSoldOut,
 } from '@/libs/commerce/listing-variants';
 import {
@@ -156,17 +157,63 @@ function classifyReservedHoldOwnership(params: {
   return 'other_buyer';
 }
 
-function requestCanonicalListingRefresh(sellerPubky: string, listingId: string, targetRevision: number): void {
-  if (typeof CommerceController.refreshListing !== 'function') return;
+type ListingRevisionRefreshState =
+  | { status: 'idle'; key: null }
+  | { status: 'pending'; key: string }
+  | { status: 'failed'; key: string };
+
+const IDLE_LISTING_REFRESH_STATE: ListingRevisionRefreshState = { status: 'idle', key: null };
+
+interface CanonicalListingRefreshContext {
+  sellerPubky: string;
+  listingId: string;
+  targetRevision: number;
+  key: string;
+  generationRef: MutableRefObject<number>;
+  inFlightKeyRef: MutableRefObject<string | null>;
+  autoAttemptedKeyRef: MutableRefObject<string | null>;
+  setRefreshState: (state: ListingRevisionRefreshState) => void;
+}
+
+function startCanonicalListingRefresh(ctx: CanonicalListingRefreshContext): void {
+  if (ctx.inFlightKeyRef.current === ctx.key) return;
+  ctx.autoAttemptedKeyRef.current = ctx.key;
+  if (typeof CommerceController.refreshListing !== 'function') {
+    ctx.setRefreshState({ status: 'failed', key: ctx.key });
+    return;
+  }
+  const generation = ++ctx.generationRef.current;
+  ctx.inFlightKeyRef.current = ctx.key;
+  ctx.setRefreshState({ status: 'pending', key: ctx.key });
   void Promise.resolve()
-    .then(() => CommerceController.refreshListing(sellerPubky, listingId))
+    .then(() => CommerceController.refreshListing(ctx.sellerPubky, ctx.listingId))
+    .then((refreshed) => {
+      if (ctx.generationRef.current !== generation) return;
+      if (ctx.inFlightKeyRef.current === ctx.key) {
+        ctx.inFlightKeyRef.current = null;
+      }
+      const refreshedRevision =
+        refreshed && typeof refreshed === 'object' && 'revision' in refreshed && typeof refreshed.revision === 'number'
+          ? refreshed.revision
+          : null;
+      if (refreshedRevision !== null && refreshedRevision >= ctx.targetRevision) {
+        ctx.setRefreshState(IDLE_LISTING_REFRESH_STATE);
+        return;
+      }
+      ctx.setRefreshState({ status: 'failed', key: ctx.key });
+    })
     .catch((refreshError: unknown) => {
       Logger.debug('Listing refresh after newer projection revision failed', {
-        sellerPubky,
-        listingId,
-        listingRevision: targetRevision,
+        sellerPubky: ctx.sellerPubky,
+        listingId: ctx.listingId,
+        listingRevision: ctx.targetRevision,
         error: refreshError,
       });
+      if (ctx.generationRef.current !== generation) return;
+      if (ctx.inFlightKeyRef.current === ctx.key) {
+        ctx.inFlightKeyRef.current = null;
+      }
+      ctx.setRefreshState({ status: 'failed', key: ctx.key });
     });
 }
 
@@ -184,13 +231,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // fetch, the page flashes "Listing unavailable" before the record lands.
   const [isFetchSettled, setIsFetchSettled] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState('');
+  const [explicitVariantId, setExplicitVariantId] = useState<string | null>(null);
+  const [removedChoicePrompt, setRemovedChoicePrompt] = useState(false);
+  const [listingRefreshState, setListingRefreshState] =
+    useState<ListingRevisionRefreshState>(IDLE_LISTING_REFRESH_STATE);
   const [showSessionRequired, setShowSessionRequired] = useState(false);
   // The Buy intent that opened the approval card. Kept as structured IDs so both
   // dialog approval and background session restore re-validate against the
   // refreshed listing, availability, region, and variant state before adding.
   const pendingPurchaseRef = useRef<PendingPurchaseIntent | null>(null);
   const dialogConnectedCloseRef = useRef(false);
-  const refreshedListingRevisionRef = useRef<string | null>(null);
+  const refreshGenerationRef = useRef(0);
+  const inFlightRefreshKeyRef = useRef<string | null>(null);
+  const autoAttemptedRefreshKeyRef = useRef<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const adapterMode = getCommerceAdapterMode();
@@ -287,45 +340,99 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   );
   const declaration = shop ? sellerDeclaration(shop.record) : 'unknown';
 
+  const missingAvailabilityVariants = missingAvailabilityVariantIds(listing?.record.variants ?? [], availability);
+  const projectionTargetRevision =
+    adapterMode !== 'sandbox' && isDurableCommerceMode(adapterMode) && negotiation.projection
+      ? negotiation.projection.listingRevision
+      : null;
+  const recordRevisionStale =
+    projectionTargetRevision !== null &&
+    listing !== undefined &&
+    listing !== null &&
+    projectionTargetRevision > listing.record.revision;
+  const staleRevisionKey =
+    recordRevisionStale && projectionTargetRevision !== null
+      ? `${sellerPubky}:${listingId}:${projectionTargetRevision}`
+      : null;
+
+  useEffect(() => {
+    refreshGenerationRef.current += 1;
+    inFlightRefreshKeyRef.current = null;
+    autoAttemptedRefreshKeyRef.current = null;
+    setListingRefreshState((prev) => (prev.status === 'idle' ? prev : IDLE_LISTING_REFRESH_STATE));
+    setSelectedVariantId('');
+    setExplicitVariantId(null);
+    setRemovedChoicePrompt(false);
+    return () => {
+      refreshGenerationRef.current += 1;
+      inFlightRefreshKeyRef.current = null;
+    };
+  }, [sellerPubky, listingId]);
+
   useEffect(() => {
     const variants = listing?.record.variants;
     if (!variants) return;
-    const selected = variants.find(({ id }) => id === selectedVariantId);
-    if (
-      selected?.enabled &&
-      !isVariantMissingFromAvailability(selected.id, availability) &&
-      !isVariantSoldOut(selected, soldOutVariants, madeToOrderVariants)
-    ) {
+    if (variants.length <= 1) {
+      if (removedChoicePrompt) setRemovedChoicePrompt(false);
+      const sole = variants[0];
+      if (sole && sole.id !== selectedVariantId) setSelectedVariantId(sole.id);
+      return;
+    }
+    if (explicitVariantId !== null) {
+      const chosen = variants.find(({ id }) => id === explicitVariantId);
+      if (!chosen || !chosen.enabled || isVariantMissingFromAvailability(chosen.id, availability)) {
+        setSelectedVariantId('');
+        setExplicitVariantId(null);
+        setRemovedChoicePrompt(true);
+      } else if (selectedVariantId !== explicitVariantId) {
+        setSelectedVariantId(explicitVariantId);
+      }
+      return;
+    }
+    if (removedChoicePrompt) {
+      return;
+    }
+    const present = missingAvailabilityVariants.size
+      ? variants.filter((variant) => !missingAvailabilityVariants.has(variant.id))
+      : variants;
+    const selected = present.find(({ id }) => id === selectedVariantId);
+    if (selected?.enabled && !isVariantSoldOut(selected, soldOutVariants, madeToOrderVariants)) {
       return;
     }
     const next =
-      variants.find(
-        (variant) =>
-          variant.enabled &&
-          !isVariantMissingFromAvailability(variant.id, availability) &&
-          !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
-      )?.id ??
-      firstAvailableVariantId(variants, soldOutVariants, madeToOrderVariants) ??
+      present.find((variant) => variant.enabled && !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants))
+        ?.id ??
+      firstAvailableVariantId(present, soldOutVariants, madeToOrderVariants) ??
       selected?.id ??
-      variants[0]?.id;
+      present[0]?.id;
     if (next && next !== selectedVariantId) setSelectedVariantId(next);
-  }, [availability, listing, selectedVariantId, soldOutVariants, madeToOrderVariants]);
+  }, [
+    availability,
+    explicitVariantId,
+    listing,
+    madeToOrderVariants,
+    missingAvailabilityVariants,
+    removedChoicePrompt,
+    selectedVariantId,
+    soldOutVariants,
+  ]);
 
   useEffect(() => {
-    if (
-      adapterMode === 'sandbox' ||
-      !isDurableCommerceMode(adapterMode) ||
-      !listing ||
-      !negotiation.projection ||
-      negotiation.projection.listingRevision <= listing.record.revision
-    ) {
+    if (staleRevisionKey === null || projectionTargetRevision === null) {
       return;
     }
-    const revisionKey = `${sellerPubky}:${listingId}:${negotiation.projection.listingRevision}`;
-    if (refreshedListingRevisionRef.current === revisionKey) return;
-    refreshedListingRevisionRef.current = revisionKey;
-    requestCanonicalListingRefresh(sellerPubky, listingId, negotiation.projection.listingRevision);
-  }, [adapterMode, listing, listingId, negotiation.projection, sellerPubky]);
+    if (autoAttemptedRefreshKeyRef.current === staleRevisionKey) return;
+    startCanonicalListingRefresh({
+      sellerPubky,
+      listingId,
+      targetRevision: projectionTargetRevision,
+      key: staleRevisionKey,
+      generationRef: refreshGenerationRef,
+      inFlightKeyRef: inFlightRefreshKeyRef,
+      autoAttemptedKeyRef: autoAttemptedRefreshKeyRef,
+      setRefreshState: setListingRefreshState,
+    });
+  }, [listingId, projectionTargetRevision, sellerPubky, staleRevisionKey]);
 
   useEffect(() => {
     pendingPurchaseRef.current = null;
@@ -550,17 +657,26 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   }
 
   const record = listing.record;
+  const presentVariants = missingAvailabilityVariants.size
+    ? record.variants.filter((variant) => !missingAvailabilityVariants.has(variant.id))
+    : record.variants;
+  const explicitChoiceRemoved =
+    explicitVariantId !== null &&
+    record.variants.length > 1 &&
+    (() => {
+      const chosen = record.variants.find(({ id }) => id === explicitVariantId);
+      return !chosen || !chosen.enabled || isVariantMissingFromAvailability(chosen.id, availability);
+    })();
+  const needsVariantReselection = record.variants.length > 1 && (removedChoicePrompt || explicitChoiceRemoved);
   const defaultVariantId =
-    record.variants.find(
-      (variant) =>
-        variant.enabled &&
-        !isVariantMissingFromAvailability(variant.id, availability) &&
-        !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
-    )?.id ?? firstAvailableVariantId(record.variants, soldOutVariants, madeToOrderVariants);
-  const selectedVariant =
-    record.variants.find(({ id }) => id === selectedVariantId) ??
-    (defaultVariantId ? record.variants.find(({ id }) => id === defaultVariantId) : undefined) ??
-    record.variants[0];
+    presentVariants.find(
+      (variant) => variant.enabled && !isVariantSoldOut(variant, soldOutVariants, madeToOrderVariants),
+    )?.id ?? firstAvailableVariantId(presentVariants, soldOutVariants, madeToOrderVariants);
+  const selectedVariant = needsVariantReselection
+    ? undefined
+    : (presentVariants.find(({ id }) => id === selectedVariantId) ??
+      (defaultVariantId ? presentVariants.find(({ id }) => id === defaultVariantId) : undefined) ??
+      presentVariants[0]);
   const price = record.sale.format === 'fixed_price' ? record.sale.unitPrice : record.sale.startingPrice;
   const displayPrice =
     negotiation.projection?.auction?.currentPrice ?? commerceVariantUnitPrice(record, selectedVariant) ?? price;
@@ -624,7 +740,17 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
           : null;
   const availabilityReady =
     !isDurable || (!availabilityPending && !availabilityNeedsSession && negotiation.projection !== null);
-  const buyBusy = sessionPending || availabilityPending || publicAvailabilityPending || region.commerce.checking;
+  const listingRevisionRefreshFailed =
+    staleRevisionKey !== null &&
+    listingRefreshState.status === 'failed' &&
+    listingRefreshState.key === staleRevisionKey;
+  const listingRevisionRefreshPending = staleRevisionKey !== null && !listingRevisionRefreshFailed;
+  const buyBusy =
+    sessionPending ||
+    availabilityPending ||
+    publicAvailabilityPending ||
+    listingRevisionRefreshPending ||
+    region.commerce.checking;
   const selectedVariantUnavailable =
     !selectedVariant ||
     !selectedVariant.enabled ||
@@ -633,6 +759,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const buyDisabled =
     regionBlocked ||
     buyBusy ||
+    recordRevisionStale ||
     isOwner ||
     adapterMode === 'unavailable' ||
     !isPurchasable ||
@@ -697,6 +824,23 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     }
     triggerPendingPurchaseRefresh();
   };
+  const handleSelectVariant = (variantId: string) => {
+    setSelectedVariantId(variantId);
+    setExplicitVariantId(variantId);
+    setRemovedChoicePrompt(false);
+  };
+  const triggerCanonicalListingRefresh = (targetRevision: number) => {
+    startCanonicalListingRefresh({
+      sellerPubky,
+      listingId,
+      targetRevision,
+      key: `${sellerPubky}:${listingId}:${targetRevision}`,
+      generationRef: refreshGenerationRef,
+      inFlightKeyRef: inFlightRefreshKeyRef,
+      autoAttemptedKeyRef: autoAttemptedRefreshKeyRef,
+      setRefreshState: setListingRefreshState,
+    });
+  };
   const addSelectedVariantToCart = () => {
     if (isOwner) {
       toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
@@ -713,14 +857,14 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         negotiation.projection &&
         negotiation.projection.listingRevision > record.revision
       ) {
-        requestCanonicalListingRefresh(sellerPubky, listingId, negotiation.projection.listingRevision);
+        triggerCanonicalListingRefresh(negotiation.projection.listingRevision);
       }
       toast({ variant: 'error', description: checkout('variant_unknown_variant') });
       return;
     }
     if (isDurable && negotiation.projection && negotiation.projection.listingRevision > record.revision) {
       if (adapterMode !== 'sandbox') {
-        requestCanonicalListingRefresh(sellerPubky, listingId, negotiation.projection.listingRevision);
+        triggerCanonicalListingRefresh(negotiation.projection.listingRevision);
       }
       toast({ variant: 'error', description: ui('listingChanged') });
       return;
@@ -751,6 +895,9 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       }
       const activeBuyerPubky = useAuthStore.getState().currentUserPubky ?? currentUserPubky;
       if (!activeBuyerPubky) return;
+      if (record.variants.length > 1) {
+        setExplicitVariantId(selectedVariant.id);
+      }
       const hasExistingSession = Boolean(MarketplaceSessionService.getActiveSession());
       pendingPurchaseRef.current = {
         buyerPubky: activeBuyerPubky,
@@ -922,10 +1069,22 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               <MarketplaceVariantPicker
                 record={record}
                 selectedVariantId={selectedVariant?.id}
-                onSelect={setSelectedVariantId}
+                onSelect={handleSelectVariant}
                 soldOutVariantIds={soldOutVariants}
                 madeToOrderVariantIds={madeToOrderVariants}
+                unavailableVariantIds={missingAvailabilityVariants}
+                placeholder={needsVariantReselection ? ui('chooseOptionPlaceholder') : undefined}
               />
+            )}
+            {record.variants.length > 1 && needsVariantReselection && (
+              <Typography
+                as="p"
+                role="alert"
+                data-testid="marketplace-listing-variant-reselect-notice"
+                className="text-sm text-warning-foreground"
+              >
+                {ui('selectedOptionNoLongerAvailableChooseAgain')}
+              </Typography>
             )}
 
             {record.digitalLock && <MarketplaceDigitalDeliveryNotice adapterMode={adapterMode} />}
@@ -1123,6 +1282,26 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               <Typography as="p" role="alert" className="text-center text-sm text-warning-foreground">
                 {projectionNotice}
               </Typography>
+            )}
+            {listingRevisionRefreshFailed && projectionTargetRevision !== null && (
+              <div
+                role="alert"
+                data-testid="marketplace-listing-refresh-failed"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-warning-foreground"
+              >
+                <Typography as="p" className="text-sm text-warning-foreground">
+                  {ui('listingChangedRefreshFailed')}
+                </Typography>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="rounded-full"
+                  onClick={() => triggerCanonicalListingRefresh(projectionTargetRevision)}
+                >
+                  {ui('retryListingRefresh')}
+                </Button>
+              </div>
             )}
             {!isOwner && (
               <RegionAvailabilityNotice

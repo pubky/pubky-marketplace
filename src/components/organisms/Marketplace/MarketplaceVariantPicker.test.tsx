@@ -86,4 +86,46 @@ describe('MarketplaceVariantPicker', () => {
     expect(made).not.toHaveAttribute('aria-disabled', 'true');
     expect(within(listbox).getByRole('option', { name: 'S · 3 left' })).toBeInTheDocument();
   });
+
+  it('omits variants absent from explicit service availability rows so stale stock counts cannot be selected', async () => {
+    const onSelect = vi.fn();
+    render(
+      <MarketplaceVariantPicker
+        record={record}
+        selectedVariantId="size_m"
+        onSelect={onSelect}
+        soldOutVariantIds={new Set()}
+        unavailableVariantIds={new Set(['size_s'])}
+      />,
+    );
+    await userEvent.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'M · 4 left' })).toBeInTheDocument();
+  });
+
+  it('clears the displayed value to the placeholder when the previously selected variant is omitted', () => {
+    const { rerender } = render(
+      <MarketplaceVariantPicker
+        record={record}
+        selectedVariantId="size_s"
+        onSelect={vi.fn()}
+        soldOutVariantIds={new Set()}
+        placeholder="Choose an option"
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('S · 3 left');
+
+    rerender(
+      <MarketplaceVariantPicker
+        record={record}
+        selectedVariantId={undefined}
+        onSelect={vi.fn()}
+        soldOutVariantIds={new Set()}
+        unavailableVariantIds={new Set(['size_s'])}
+        placeholder="Choose an option"
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+  });
 });

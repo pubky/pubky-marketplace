@@ -2931,6 +2931,10 @@
     "noAvailableVariantToBuy": "Satın almadan önce mevcut bir seçenek belirleyin.",
     "selectedVariantSoldOut": "Seçilen seçenek tükendi.",
     "listingChanged": "Sayfayı açtığınızdan beri ilan değişti. Güncel bilgileri gözden geçirip tekrar deneyin.",
+    "listingChangedRefreshFailed": "Sayfayı açtığınızdan beri ilan değişti ve henüz güncellenemedi.",
+    "retryListingRefresh": "İlanı yenile",
+    "chooseOptionPlaceholder": "Bir seçenek seçin",
+    "selectedOptionNoLongerAvailableChooseAgain": "Seçtiğiniz seçenek artık kullanılamıyor. Satın almadan önce başka bir seçenek seçin.",
     "checkingReservationHold": "Bu ürün şu anda ayrılmış durumda. Ürünün sizin için mi ayrıldığı kontrol ediliyor…",
     "reservationHoldUnresolved": "Bu ürün şu anda ayrılmış durumda. Kimin için ayrıldığını şu anda doğrulayamadık."
   },

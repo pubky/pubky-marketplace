@@ -1,10 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAPABILITIES } from '@/config/app';
 import { COMMERCE_LISTING_MAX_QUANTITY } from '@/config/commerce';
 import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import { getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
+import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import type { CommerceReputationSnippet } from '@/models/commerce/commerce.schema';
 import type { MarketplaceOffer } from '@/services/marketplace/marketplace';
@@ -29,7 +30,7 @@ const hostRequest = vi.hoisted(() => vi.fn(() => false));
 const publicAvailabilityRead = vi.hoisted(() => vi.fn());
 const paymentBadgesRead = vi.hoisted(() => vi.fn());
 const projectionRefresh = vi.hoisted(() => vi.fn());
-const refreshListingCalls = vi.hoisted(() => vi.fn(async () => null));
+const refreshListingCalls = vi.hoisted(() => vi.fn<() => Promise<CommerceListingRecord | null>>(async () => null));
 const confirmRemovedCalls = vi.hoisted(() => vi.fn());
 const listingRating = vi.hoisted((): { value: CommerceReputationSnippet | null | 'unavailable' | undefined } => ({
   value: null,
@@ -2463,9 +2464,11 @@ describe('MarketplaceListing', () => {
       expect(cartAdd).not.toHaveBeenCalled();
     });
 
-    it('blocks normal Buy clicks and refreshes the canonical listing when the projection revision is newer than the cached record', async () => {
+    it('keeps Buy busy during a single deferred canonical listing refresh, surfaces retry on failure or still-stale response, and enables Buy once revision catches up', async () => {
       const user = userEvent.setup();
-      view.listing = toCommerceListingModel(createCommerceListingFixture({ revision: 1 }));
+      const rev1Record = createCommerceListingFixture({ revision: 1 });
+      const rev2Record = createCommerceListingFixture({ revision: 2 });
+      view.listing = toCommerceListingModel(rev1Record);
       const listing = view.listing;
       view.projection = createListingProjectionFixture({
         listingRevision: 2,
@@ -2473,16 +2476,387 @@ describe('MarketplaceListing', () => {
         availableQuantity: 1,
       });
 
+      let rejectFirst!: (reason?: unknown) => void;
+      let resolveSecond!: (value: CommerceListingRecord | null) => void;
+      let resolveThird!: (value: CommerceListingRecord | null) => void;
+      refreshListingCalls
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((_resolve, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveSecond = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<CommerceListingRecord | null>((resolve) => {
+              resolveThird = resolve;
+            }),
+        );
+
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const { rerender } = render(element());
+
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+      expect(refreshListingCalls).toHaveBeenCalledWith(listing.seller_id, listing.listing_id);
+
+      const buyWhilePending = screen.getByRole('button', { name: 'Buy' });
+      expect(buyWhilePending).toBeDisabled();
+      expect(buyWhilePending).toHaveAttribute('aria-busy', 'true');
+      expect(buyWhilePending).toHaveAttribute('data-buy-ready', 'false');
+
+      // Re-rendering while the first refresh is still in flight does not launch a duplicate request.
+      rerender(element());
+      expect(refreshListingCalls).toHaveBeenCalledTimes(1);
+
+      // 1. Settled failure stops busy, keeps Buy disabled, and exposes visible feedback + working Retry.
+      await act(async () => {
+        rejectFirst(new Error('network error'));
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      const buyAfterFailure = screen.getByRole('button', { name: 'Buy' });
+      expect(buyAfterFailure).toBeDisabled();
+      expect(buyAfterFailure).toHaveAttribute('aria-busy', 'false');
+      expect(buyAfterFailure).toHaveAttribute('data-buy-ready', 'false');
+      expect(
+        screen.getByText("This listing changed since you loaded it and couldn't be updated yet."),
+      ).toBeInTheDocument();
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      // 2. Clicking Retry issues a fresh refresh; a still-stale revision-1 response also stops busy and offers Retry.
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+
+      await act(async () => {
+        resolveSecond(rev1Record);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(screen.getByTestId('marketplace-listing-refresh-failed')).toBeInTheDocument());
+      const buyAfterStale = screen.getByRole('button', { name: 'Buy' });
+      expect(buyAfterStale).toBeDisabled();
+      expect(buyAfterStale).toHaveAttribute('aria-busy', 'false');
+      expect(buyAfterStale).toHaveAttribute('data-buy-ready', 'false');
+
+      // 3. Retrying again and catching up the cached record to revision 2 enables Buy and adds to cart on one click.
+      await user.click(screen.getByRole('button', { name: 'Reload listing' }));
+      expect(refreshListingCalls).toHaveBeenCalledTimes(3);
+
+      await act(async () => {
+        view.listing = toCommerceListingModel(rev2Record);
+        resolveThird(rev2Record);
+        await Promise.resolve();
+      });
+      rerender(element());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      const buyReady = screen.getByRole('button', { name: 'Buy' });
+      expect(buyReady).toHaveAttribute('aria-busy', 'false');
+      expect(buyReady).toHaveAttribute('data-buy-ready', 'true');
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+
+      await user.click(buyReady);
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
+    });
+
+    it('cleans up an in-flight canonical listing refresh when switching to another listing', async () => {
+      const listingA = toCommerceListingModel(createCommerceListingFixture({ listingId: 'listing_a', revision: 1 }));
+      const listingB = toCommerceListingModel(createCommerceListingFixture({ listingId: 'listing_b', revision: 1 }));
+      view.listing = listingA;
+      view.projection = createListingProjectionFixture({
+        listingId: 'listing_a',
+        listingRevision: 2,
+        state: 'available',
+        availableQuantity: 1,
+      });
+
+      let rejectListingA!: (reason?: unknown) => void;
+      refreshListingCalls.mockImplementationOnce(
+        () =>
+          new Promise<CommerceListingRecord | null>((_resolve, reject) => {
+            rejectListingA = reject;
+          }),
+      );
+
+      const { rerender } = render(
+        <MarketplaceListing sellerPubky={listingA.seller_id} listingId={listingA.listing_id} />,
+      );
+
+      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('aria-busy', 'true');
+
+      // Navigate to listing B whose cached record already matches its projection revision.
+      view.listing = listingB;
+      view.projection = createListingProjectionFixture({
+        listingId: 'listing_b',
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 1,
+      });
+      rerender(<MarketplaceListing sellerPubky={listingB.seller_id} listingId={listingB.listing_id} />);
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+
+      // Late rejection of listing A's slow refresh must not affect listing B.
+      await act(async () => {
+        rejectListingA(new Error('stale listing A failed'));
+        await Promise.resolve();
+      });
+
+      expect(screen.queryByTestId('marketplace-listing-refresh-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('omits sizes absent from explicit availability rows in the real variant picker for both public stock and projection', async () => {
+      const user = userEvent.setup();
+      const threeSizes = () =>
+        toCommerceListingModel(
+          createCommerceListingFixture({
+            variants: [
+              { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+              { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+              { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+            ],
+          }),
+        );
+
+      // 1. Public stock explicitly lists only M and L: S must not appear in the picker with stale stock.
+      view.listing = threeSizes();
+      view.needsSession = true;
+      view.projection = null;
+      publicAvailabilityRead.mockResolvedValue({
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+
+      const first = render(
+        <MarketplaceListing sellerPubky={view.listing.seller_id} listingId={view.listing.listing_id} />,
+      );
+
+      await waitFor(() =>
+        expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('M · 2 left'),
+      );
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const publicListbox = await screen.findByRole('listbox');
+      expect(within(publicListbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+      expect(within(publicListbox).getByRole('option', { name: 'M · 2 left' })).toBeInTheDocument();
+      expect(within(publicListbox).getByRole('option', { name: 'L · 2 left' })).toBeInTheDocument();
+      first.unmount();
+
+      // 2. Authenticated projection explicitly lists only M and L: S must not appear in the picker.
+      view.listing = threeSizes();
+      view.needsSession = false;
+      view.projection = createListingProjectionFixture({
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+
+      render(<MarketplaceListing sellerPubky={view.listing.seller_id} listingId={view.listing.listing_id} />);
+
+      await waitFor(() =>
+        expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('M · 2 left'),
+      );
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const projectionListbox = await screen.findByRole('listbox');
+      expect(within(projectionListbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+      expect(within(projectionListbox).getByRole('option', { name: 'M · 2 left' })).toBeInTheDocument();
+      expect(within(projectionListbox).getByRole('option', { name: 'L · 2 left' })).toBeInTheDocument();
+    });
+
+    it("never silently substitutes a buyer's explicit size choice when a refresh removes it, requiring an explicit replacement before Buy enables", async () => {
+      const user = userEvent.setup();
+      const threeSizesRecord = createCommerceListingFixture({
+        revision: 1,
+        variants: [
+          { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+          { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+        ],
+      });
+      view.listing = toCommerceListingModel(threeSizesRecord);
+      const listing = view.listing;
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 6,
+        variants: [
+          { variantId: 'variant_01', soldOut: false },
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+
+      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
+      const { rerender } = render(element());
+
+      // Buyer explicitly picks M, then explicitly picks S via the real picker.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'S · 2 left' }));
+
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('S · 2 left');
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+
+      // Refresh drops S from explicit availability rows while keeping M and L.
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 4,
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      });
+      rerender(element());
+
+      await waitFor(() =>
+        expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument(),
+      );
+      expect(
+        screen.getByText('The option you selected is no longer available. Choose another option before buying.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      // Open picker: S is gone; explicitly selecting M clears the prompt and enables Buy for M only.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const listbox = await screen.findByRole('listbox');
+      expect(within(listbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+      await user.click(within(listbox).getByRole('option', { name: 'M · 2 left' }));
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('marketplace-listing-variant-reselect-notice')).not.toBeInTheDocument(),
+      );
+      const buyAfterPick = screen.getByRole('button', { name: 'Buy' });
+      expect(buyAfterPick).toBeEnabled();
+      expect(buyAfterPick).toHaveAttribute('data-buy-ready', 'true');
+
+      await user.click(buyAfterPick);
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_02', 1);
+    });
+
+    it("never silently substitutes a buyer's explicit size choice when public stock drops it before sign-in", async () => {
+      const user = userEvent.setup();
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          revision: 1,
+          variants: [
+            { id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+            { id: 'variant_03', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+          ],
+        }),
+      );
+      const listing = view.listing;
+      view.needsSession = true;
+      view.projection = null;
+
+      let resolvePublicStock!: (value: {
+        state: 'available';
+        availableQuantity: number;
+        variants: Array<{ variantId: string; soldOut: boolean }>;
+      }) => void;
+      publicAvailabilityRead.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePublicStock = resolve;
+          }),
+      );
+
       render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
 
-      await waitFor(() => expect(refreshListingCalls).toHaveBeenCalledWith(listing.seller_id, listing.listing_id));
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      // Buyer explicitly picks M, then S while public stock is still loading.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'M · 2 left' }));
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'S · 2 left' }));
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('S · 2 left');
 
-      expect(cartAdd).not.toHaveBeenCalled();
-      expect(toastSpy).toHaveBeenCalledWith({
-        variant: 'error',
-        description: 'This listing changed since you loaded it. Review the latest details and try again.',
+      // Public stock resolves with only M and L: no silent switch to M, Buy stays disabled, prompt asks to choose again.
+      await act(async () => {
+        resolvePublicStock({
+          state: 'available',
+          availableQuantity: 4,
+          variants: [
+            { variantId: 'variant_02', soldOut: false },
+            { variantId: 'variant_03', soldOut: false },
+          ],
+        });
+        await Promise.resolve();
       });
+
+      await waitFor(() =>
+        expect(screen.getByTestId('marketplace-listing-variant-reselect-notice')).toBeInTheDocument(),
+      );
+      expect(screen.getByRole('combobox', { name: 'Choose listing variant' })).toHaveTextContent('Choose an option');
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'false');
+      expect(cartAdd).not.toHaveBeenCalled();
+
+      // Explicitly selecting M clears the prompt and enables Buy.
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      const listbox = await screen.findByRole('listbox');
+      expect(within(listbox).queryByRole('option', { name: /S ·/ })).not.toBeInTheDocument();
+      await user.click(within(listbox).getByRole('option', { name: 'M · 2 left' }));
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('marketplace-listing-variant-reselect-notice')).not.toBeInTheDocument(),
+      );
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Buy' })).toHaveAttribute('data-buy-ready', 'true');
+    });
+
+    it('preserves implicit single-variant Buy when availability omits per-variant rows', async () => {
+      const user = userEvent.setup();
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          revision: 1,
+          variants: [{ id: 'variant_01', options: {}, quantity: 2, mediaIds: [], enabled: true }],
+        }),
+      );
+      const listing = view.listing;
+      view.projection = createListingProjectionFixture({
+        listingRevision: 1,
+        state: 'available',
+        availableQuantity: 2,
+        variants: undefined,
+      });
+
+      render(<MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />);
+
+      const buy = screen.getByRole('button', { name: 'Buy' });
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute('data-buy-ready', 'true');
+      expect(buy).toHaveAttribute('aria-busy', 'false');
+
+      await user.click(buy);
+      expect(cartAdd).toHaveBeenCalledTimes(1);
+      expect(cartAdd).toHaveBeenCalledWith(`${listing.seller_id}:${listing.listing_id}`, 'variant_01', 1);
     });
 
     it('preserves the pending purchase across a transient projection reload while the approval dialog is open', async () => {
