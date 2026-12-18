@@ -80,6 +80,18 @@ describe('useMobileAuth', () => {
     expect(navigation.navigateTop).toHaveBeenCalledWith('pubkyauth://signin?token=test123');
   });
 
+  it('unlocks the mobile reload action if the QR is cancelled before the signer opens', () => {
+    const { result, rerender } = renderHook(() => useMobileAuth());
+    act(() => result.current.authorizeWith('ring'));
+    expect(result.current.openingSigner).toBe('ring');
+
+    mockUseAuthUrl.mockReturnValue({ ...defaultAuthUrlReturn, url: '', isExpired: true });
+    rerender();
+    expect(result.current.openingSigner).toBeNull();
+    act(() => result.current.authorizeWith('ring'));
+    expect(mockFetchUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the deeplink to the top window inside the tap, with no async boundary before it', () => {
     const { result } = renderHook(() => useMobileAuth());
 

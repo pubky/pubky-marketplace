@@ -10,6 +10,8 @@ import {
   type ShippingProfileSnapshot,
 } from '@/libs/commerce/shipping-profile';
 import { newShippingId } from '@/libs/commerce/shipping-zones-form';
+import { ClientErrorCode } from '@/libs/error/error.codes';
+import { isAppError } from '@/libs/error/error.utils';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
@@ -62,14 +64,10 @@ export function useMarketplaceShippingProfiles() {
     void reload();
   }, [reload]);
 
-  const save = async (profileId: string | null, input: ShippingProfileInput): Promise<boolean> => {
-    if (!ownerPubky) return false;
-    const existing =
-      profileId === null || state.status !== 'ready'
-        ? null
-        : (state.profiles.find(({ record }) => record.profileId === profileId)?.record ?? null);
+  const save = async (existing: ShippingProfileSnapshot | null, input: ShippingProfileInput): Promise<boolean> => {
+    if (!ownerPubky || (existing && existing.record.ownerPubky !== ownerPubky)) return false;
     if (
-      profileId === null &&
+      existing === null &&
       (state.status !== 'ready' ||
         state.truncated ||
         state.profiles.length + state.unreadable.length >= SHIPPING_PROFILE_MAX_COUNT)
@@ -83,16 +81,27 @@ export function useMarketplaceShippingProfiles() {
       return false;
     }
     try {
-      const record = buildShippingProfileRecord(ownerPubky, profileId ?? newShippingId(), input, existing, new Date());
-      await CommerceController.putShippingProfile(record);
+      const record = buildShippingProfileRecord(
+        ownerPubky,
+        existing?.record.profileId ?? newShippingId(),
+        input,
+        existing?.record ?? null,
+        new Date(),
+      );
+      await CommerceController.putShippingProfile(record, existing?.sha256 ?? null);
       toast({
         title: ui('shippingProfileSaved'),
         description: ui('nameIsReadyToUseOnYourListings', { name: String(record.name) }),
       });
       await reload();
       return true;
-    } catch {
-      toast({ variant: 'error', description: ui('theShippingProfileCouldNotBeSavedTry') });
+    } catch (error) {
+      const changed =
+        isAppError(error) && error.code === ClientErrorCode.CONFLICT && error.operation === 'putShippingProfile';
+      toast({
+        variant: 'error',
+        description: changed ? ui('profileChanged') : ui('theShippingProfileCouldNotBeSavedTry'),
+      });
       return false;
     }
   };

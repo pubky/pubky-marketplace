@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { COMMERCE_LISTING_MAX_QUANTITY } from '@/config/commerce';
 import { LISTING_CURRENCY_CODES } from '@/config/currencies';
+import { emptyShippingRate, emptyShippingZone } from '@/libs/commerce/shipping-zones-form';
 import { UNLIMITED_STOCK_RESERVED_MESSAGE } from '@/libs/commerce/unlimited-stock';
 import { setStoreSeller } from '@/test-utils/store-mode';
 import {
@@ -406,6 +407,13 @@ describe('isCreateMarketplaceListingPublishReady', () => {
     const ready = isCreateMarketplaceListingPublishReady(values, photoCount);
     expect(ready).toBe(expected);
     expect(ready).toBe(schemaValid && photoCount > 0);
+  });
+
+  it.each(['', '0'])('links an invalid free shipping threshold "%s" to Shipping details', (freeOverAmount) => {
+    const rate = emptyShippingRate({ pricing: 'flat_free_over', amount: '5', freeOverAmount });
+    const zone = emptyShippingZone({ name: 'Spain', countries: 'ES', rates: [rate] });
+    const values = { ...physicalReady, shippingMode: 'custom' as const, shippingZoneValues: [zone] };
+    expect(createMarketplaceListingPublishChecklist(values, 1)).toEqual(['Shipping details']);
   });
 
   // The Sell form marks these fields "Required"; each must really block publishing while empty.

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TimeoutErrorCode } from '@/libs/error/error.codes';
 import { HttpMethod } from '@/libs/http/http.types';
+import { AUTH_IO_TIMEOUT_MS } from '@/libs/http/io-deadline';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import { CommerceHomeserverService } from './commerce';
 
@@ -16,6 +18,20 @@ describe('CommerceHomeserverService', () => {
 
     await expect(CommerceHomeserverService.fetchJson(URL)).resolves.toEqual(response);
     expect(request).toHaveBeenCalledWith({ method: HttpMethod.GET, url: URL });
+  });
+
+  it('bounds a stalled record read while a shipping write owns the lock', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(HomeserverService, 'getBlob').mockReturnValue(new Promise(() => {}));
+      const failed = vi.fn();
+      const read = CommerceHomeserverService.getBytes(URL, 1024).catch(failed);
+      await vi.advanceTimersByTimeAsync(AUTH_IO_TIMEOUT_MS);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ code: TimeoutErrorCode.REQUEST_TIMEOUT }));
+      await read;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('writes public JSON through the authenticated owner path', async () => {

@@ -7,7 +7,7 @@ import { AUCTION_UNLIST_BLOCKED_NOTE } from '@/libs/commerce/auction-removal';
 import { toast } from '@/molecules/Toaster/toast';
 import { COMMERCE_FIXTURE_SELLER, createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
 import { toCommerceListingModel } from '@/test/fixtures/commerce/listing-models';
-import { setStoreSeller } from '@/test-utils/store-mode';
+import { setStoreSeller, setStoreState } from '@/test-utils/store-mode';
 import { MarketplaceDashboard } from './MarketplaceDashboard';
 
 const viewport = vi.hoisted(() => ({ isMobile: false }));
@@ -22,6 +22,8 @@ const dashboardFns = vi.hoisted(() => ({
 }));
 const dashboardState = vi.hoisted(() => ({
   listings: [] as unknown[],
+  error: null as string | null,
+  sellingHeld: false,
   nowMs: Date.parse('2026-09-21T12:00:00.000Z'),
   metrics: {
     activeListings: 0,
@@ -62,7 +64,7 @@ vi.mock('@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl', async () => {
 
 vi.mock('@/hooks/useSellingAvailability/useSellingAvailability', async () => {
   const { INERT_COMMERCE_AVAILABILITY } = await import('@/libs/commerce/commerce-availability');
-  return { useSellingAvailability: () => INERT_COMMERCE_AVAILABILITY };
+  return { useSellingAvailability: () => ({ ...INERT_COMMERCE_AVAILABILITY, held: dashboardState.sellingHeld }) };
 });
 
 vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
@@ -81,6 +83,7 @@ vi.mock('@/hooks/useMarketplaceSellerDashboard/useMarketplaceSellerDashboard', a
   return {
     useMarketplaceSellerDashboard: () => ({
       listings: dashboardState.listings,
+      error: dashboardState.error,
       tableRows: (dashboardState.listings as Array<Parameters<typeof toListingTableRow>[0]>).map((listing) =>
         toListingTableRow(listing, {
           nowMs: dashboardState.nowMs,
@@ -195,10 +198,13 @@ vi.mock('@/organisms/Marketplace/MarketplaceContentLayout', () => ({
 describe('MarketplaceDashboard', () => {
   afterEach(() => {
     setStoreSeller(undefined);
+    setStoreState(undefined);
   });
 
   beforeEach(() => {
     shopState.shop = SHOP_WITH_POLICIES;
+    dashboardState.error = null;
+    dashboardState.sellingHeld = false;
     dashboardState.unfinishedDrafts = [];
     dashboardState.needsSession = false;
     dashboardState.sessionError = null;
@@ -208,6 +214,28 @@ describe('MarketplaceDashboard', () => {
     paymentGate.isDurable = false;
     paymentGate.ready = true;
     paymentGate.reason = null;
+  });
+
+  it('shows finish setup only for a confirmed empty catalog and holds its Sell link with the dashboard', () => {
+    setStoreState({ kind: 'claimed', source: 'claim', seller: COMMERCE_FIXTURE_SELLER, claimMode: true });
+    dashboardState.listings = [];
+    dashboardState.error = 'Catalog unavailable';
+    const { rerender } = render(<MarketplaceDashboard />);
+    expect(screen.queryByTestId('finish-setup-panel')).not.toBeInTheDocument();
+
+    dashboardState.error = null;
+    dashboardState.sellingHeld = true;
+    rerender(<MarketplaceDashboard />);
+    const panel = within(screen.getByTestId('finish-setup-panel'));
+    expect(panel.queryByRole('link', { name: 'Create your first listing' })).not.toBeInTheDocument();
+    expect(panel.getByTestId('copy-field-value')).toBeInTheDocument();
+
+    dashboardState.sellingHeld = false;
+    rerender(<MarketplaceDashboard />);
+    expect(panel.getByRole('link', { name: 'Create your first listing' })).toHaveAttribute(
+      'href',
+      MARKETPLACE_ROUTES.SELL,
+    );
   });
 
   describe('store connections entry', () => {

@@ -66,6 +66,12 @@ function bffPairs(): Array<{ url: string; bearer: string; body: Record<string, u
     }));
 }
 
+// The deadline and the service each await the DELETE. Let its callbacks finish
+// before signing out, regardless of how many microtasks those wrappers need.
+function settleRevocation(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function serviceRevokes(): Array<{ url: string; bearer: string }> {
   return fetchSpy.mock.calls
     .filter(([url, init]) => init?.method === 'DELETE' && String(url).includes('/v1/auth/sessions/'))
@@ -635,8 +641,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     ]);
 
     // Flush the 204 revocation confirmation; sign-out then revokes B without duplicating A.
-    await Promise.resolve();
-    await Promise.resolve();
+    await settleRevocation();
     fetchSpy.mockClear();
     MarketplaceSessionService.clearForSignOut();
     expect(serviceRevokes()).toEqual([
@@ -655,8 +660,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
 
     window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: secondBlob }));
     await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
-    await Promise.resolve();
-    await Promise.resolve();
+    await settleRevocation();
 
     fetchSpy.mockClear();
     MarketplaceSessionService.clearForSignOut();
@@ -681,8 +685,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
 
     window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
     await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
-    await Promise.resolve();
-    await Promise.resolve();
+    await settleRevocation();
 
     // Switching to the same account keeps retained displaced sessions for future sign-out.
     fetchSpy.mockClear();
@@ -878,8 +881,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
         },
       ]),
     );
-    await Promise.resolve();
-    await Promise.resolve();
+    await settleRevocation();
 
     // Because immediate revocation failed, sign-out retries the overwritten persisted session too.
     fetchSpy.mockClear();
@@ -926,5 +928,139 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     window.localStorage.setItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY, ownFence);
     MarketplaceSessionService.clearOtherAccounts(PUBKY);
     expect(window.localStorage.getItem(MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY)).toBe(ownFence);
+  });
+
+  it('adopts a newer valid persisted bearer by opaque sessionRef without BFF/remote calls or onSessionEnded', async () => {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    const replaced = vi.fn();
+    const unbindEnded = MarketplaceSessionService.onSessionEnded(ended);
+    const unbindReplaced = MarketplaceSessionService.onSessionReplaced(replaced);
+    try {
+      const stale = thisTabHolds(HOUR);
+      const staleRef = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      expect(staleRef).not.toContain(THIS_TAB.token);
+      const newerBlob = otherTabPersists(2 * HOUR);
+      fetchSpy.mockClear();
+
+      expect(MarketplaceSessionService.adoptNewerSession('z'.repeat(52), staleRef)).toBeNull();
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, 'unknown-ref')).toBeNull();
+
+      const adopted = MarketplaceSessionService.adoptNewerSession(PUBKY, staleRef);
+      expect(adopted).not.toBeNull();
+      expect(adopted?.adoptedFromStorage).toBe(true);
+      expect(adopted?.session.pubky).toBe(PUBKY);
+      expect(Date.parse(adopted!.session.issuedAt)).toBeGreaterThan(Date.parse(stale.issuedAt));
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: OTHER_TAB.token, pubky: PUBKY });
+      const newerRef = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      expect(newerRef).not.toBe(staleRef);
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, newerRef)).toBeNull();
+      expect(stored()).toBe(newerBlob);
+      expect(replaced).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Flush queueMicrotask listeners before asserting onSessionEnded was not emitted.
+      await Promise.resolve();
+      expect(ended).not.toHaveBeenCalled();
+    } finally {
+      unbindEnded();
+      unbindReplaced();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['sign-out', 'account switch'])('revokes a memory-only bearer displaced by claim recovery on %s', (exit) => {
+    const newerBlob = otherTabPersists(2 * HOUR);
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    fetchSpy.mockClear();
+
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)?.adoptedFromStorage).toBe(true);
+    expect(stored()).toBe(newerBlob);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    if (exit === 'sign-out') MarketplaceSessionService.clearForSignOut();
+    else MarketplaceSessionService.clearOtherAccounts('z'.repeat(52));
+    expect(
+      serviceRevokes()
+        .map(({ bearer }) => bearer)
+        .sort(),
+    ).toEqual([`Bearer ${THIS_TAB.token}`, `Bearer ${OTHER_TAB.token}`]);
+  });
+
+  it('retains the bearer cleared for a claim retry until sign-out', () => {
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    fetchSpy.mockClear();
+    expect(MarketplaceSessionService.clearSessionIfRef(ref, 'cleared')).toBe(true);
+    expect(serviceRevokes()).toEqual([]);
+
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
+  });
+
+  it('ignores expired persisted records in adoptNewerSession', () => {
+    vi.useFakeTimers();
+    try {
+      thisTabHolds(HOUR);
+      const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+      otherTabPersists(10_000);
+      vi.advanceTimersByTime(20_000);
+
+      expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)).toBeNull();
+      expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses to downgrade a broader active bearer to a longer-lived narrower persisted bearer', () => {
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    window.localStorage.setItem(
+      MARKETPLACE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...OTHER_TAB,
+        pubky: PUBKY,
+        capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+        expiresAt: iso(Date.now() + 4 * HOUR),
+      }),
+    );
+
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)).toBeNull();
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: THIS_TAB.token });
+  });
+
+  it('clears only the matching session via clearSessionIfRef and drops remembered refs on sign-out', () => {
+    thisTabHolds(HOUR);
+    const refA = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    const refB = (() => {
+      MarketplaceSessionService.establishClaimedGrantSession(
+        { ...OTHER_TAB, pubky: PUBKY, capabilities: parity, expiresAt: iso(Date.now() + 2 * HOUR) },
+        PUBKY,
+      );
+      return MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    })();
+
+    // Old ref does not clear the newer active session.
+    expect(MarketplaceSessionService.clearSessionIfRef(refA, 'cleared')).toBe(false);
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: OTHER_TAB.token });
+
+    // Current ref clears it.
+    expect(MarketplaceSessionService.clearSessionIfRef(refB, 'cleared')).toBe(true);
+    expect(MarketplaceSessionService.getActiveSession()).toBeNull();
+
+    // Sign-out forgets prior refs so adoptNewerSession fails closed on stale refs.
+    thisTabHolds(HOUR);
+    const refBeforeSignOut = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    MarketplaceSessionService.clearForSignOut();
+    otherTabPersists(2 * HOUR);
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, refBeforeSignOut)).toBeNull();
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, null)).not.toBeNull();
   });
 });

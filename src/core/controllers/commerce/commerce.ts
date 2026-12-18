@@ -32,8 +32,9 @@ import {
   isTransactionalCommerceMode,
 } from '@/config/commerce';
 import { IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
-import { getStoreSeller } from '@/config/store-mode';
-import { captureAuthScope } from '@/controllers/auth/auth-scope';
+import { getStoreState } from '@/config/store-mode';
+import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { captureAuthScope, captureAuthWriteGuard } from '@/controllers/auth/auth-scope';
 import { captureTagViewer } from '@/controllers/commerce/tag-viewer';
 import { StoreSellerGate } from '@/controllers/store-seller-gate/store-seller-gate';
 import type { SellerDeliveryKey } from '@/libs/commerce/delivery-envelope';
@@ -61,6 +62,7 @@ import { isAppError } from '@/libs/error/error';
 import { ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { getRetryAfter } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
 import { getMarketplaceGrantSessionEnabled, getRegionPolicy } from '@/libs/runtime-config/runtime-config';
 import type { CommerceIndexedReview, CommerceListingProjectionModelSchema } from '@/models/commerce/commerce.schema';
@@ -78,6 +80,7 @@ import { MarketplaceNotificationNormalizer } from '@/pipes/marketplaceNotificati
 import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 import { isRecognizedMarketplaceNotification } from '@/services/marketplace/marketplace-projections';
 import type { MarketplaceSessionEndedEvent, MarketplaceSessionInfo } from '@/services/marketplace/marketplace-session';
+import { readPersistedAuthIdentity, readPersistedGrantSessionRecordId } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { buyerCountryFor, useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
@@ -102,8 +105,13 @@ export interface CommerceCatalogUiFilters {
 const GRANT_SESSION_TRANSIENT_COOLDOWN_MS = 15_000;
 const GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS = 60_000;
 const MAX_GRANT_SESSION_AUTO_RETRIES = 3;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type GrantSessionFailure = { permanent: boolean; retryAfterMs: number; attempts: number };
+
+type GrantSessionMintOutcome =
+  | { ok: true; session: MarketplaceSessionInfo | null; source: 'none' | 'restored' | 'minted' }
+  | { ok: false; error: unknown };
 
 function isTransientGrantSessionFailure(error: unknown): boolean {
   if (isAppError(error)) {
@@ -112,7 +120,11 @@ function isTransientGrantSessionFailure(error: unknown): boolean {
     if (typeof statusCode === 'number') {
       return statusCode >= 500 || statusCode === 408 || statusCode === 429;
     }
-    return error.category === ErrorCategory.Network || error.category === ErrorCategory.Server;
+    return (
+      error.category === ErrorCategory.Network ||
+      error.category === ErrorCategory.Server ||
+      error.category === ErrorCategory.Timeout
+    );
   }
   return (
     error instanceof TypeError ||
@@ -127,7 +139,11 @@ export class CommerceController {
   private static defaultShopSession = new Map<string, Promise<void>>();
 
   private static sessionEndedUnbind: (() => void) | null = null;
-  private static grantSessionMint: { session: object; promise: Promise<MarketplaceSessionInfo | null> } | null = null;
+  private static grantSessionMint: {
+    session: object;
+    isCurrent: () => boolean;
+    promise: Promise<GrantSessionMintOutcome>;
+  } | null = null;
   private static grantSessionFailures = new WeakMap<object, GrantSessionFailure>();
   /** The grant-minted session this tab installed, to recognise its rejection. */
   private static grantSessionInstalled: { authSession: object; issuedAt: string } | null = null;
@@ -197,9 +213,13 @@ export class CommerceController {
     );
   }
 
-  static async putShippingProfile(record: unknown) {
+  static async putShippingProfile(record: unknown, expectedSha256: string | null) {
     this.assertSellsHere();
-    return await CommerceShippingProfilesApplication.put(CommerceRecordNormalizer.shippingProfile(record));
+    return await CommerceShippingProfilesApplication.put(
+      CommerceRecordNormalizer.shippingProfile(record),
+      expectedSha256,
+      captureAuthWriteGuard(),
+    );
   }
 
   static async deleteShippingProfile(ownerPubky: unknown, profileId: unknown) {
@@ -207,6 +227,7 @@ export class CommerceController {
     await CommerceShippingProfilesApplication.delete(
       CommerceRecordNormalizer.pubky(ownerPubky),
       CommerceRecordNormalizer.entityId(profileId),
+      captureAuthWriteGuard(),
     );
   }
 
@@ -450,10 +471,11 @@ export class CommerceController {
    * Resolves null when the flag is off, the sign-in is not grant-backed, or
    * the service refused; the caller then offers the approval flow. A failed
    * attempt, or a minted session the service later rejected, is not repeated
-   * for the same sign-in unless `retryAfterFailure` (an explicit user retry).
+   * for the same sign-in unless `retryAfterFailure` or `forceFresh` (an
+   * explicit retry or forced refresh).
    */
   static async ensureMarketplaceSessionFromGrant(
-    options: { retryAfterFailure?: boolean } = {},
+    options: { retryAfterFailure?: boolean; throwOnFailure?: boolean; forceFresh?: boolean } = {},
   ): Promise<MarketplaceSessionInfo | null> {
     if (!getMarketplaceGrantSessionEnabled()) return null;
     const auth = useAuthStore.getState();
@@ -462,29 +484,70 @@ export class CommerceController {
     if (!session || !grant || auth.isLoggingOut) return null;
     const pubky = session.info.publicKey.z32();
     const current = useCommerceStore.getState().marketplaceSession;
-    if (CommerceApplication.hasActiveMarketplaceSession() && current?.pubky === pubky) return current;
-    if (this.grantSessionMint?.session === session) return await this.grantSessionMint.promise;
+    if (!options.forceFresh && CommerceApplication.hasActiveMarketplaceSession() && current?.pubky === pubky) {
+      return current;
+    }
+    const applyOutcome = (outcome: GrantSessionMintOutcome): MarketplaceSessionInfo | null => {
+      if (outcome.ok) return outcome.session;
+      if (options.throwOnFailure) throw outcome.error;
+      return null;
+    };
+    const inFlight = this.grantSessionMint;
+    if (inFlight?.session === session) {
+      const outcome = await inFlight.promise;
+      // Only a restore skipped minting. A failed POST may already have issued a bearer.
+      if (options.forceFresh && outcome.ok && outcome.source === 'restored') {
+        if (!inFlight.isCurrent()) return null;
+        return this.ensureMarketplaceSessionFromGrant(options);
+      }
+      return applyOutcome(outcome);
+    }
     const priorFailure = this.grantSessionFailures.get(session);
-    if (priorFailure && !options.retryAfterFailure) {
+    if (priorFailure && !options.retryAfterFailure && !options.forceFresh) {
       if (priorFailure.permanent || Date.now() < priorFailure.retryAfterMs) return null;
       this.grantSessionFailures.delete(session);
     }
-    const priorAttempts = options.retryAfterFailure
-      ? 0
-      : priorFailure && !priorFailure.permanent
-        ? priorFailure.attempts
-        : 0;
+    const priorAttempts =
+      options.retryAfterFailure || options.forceFresh
+        ? 0
+        : priorFailure && !priorFailure.permanent
+          ? priorFailure.attempts
+          : 0;
 
-    const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
+    const durableAuthEpoch = readAuthEpoch();
+    let isCurrent = () =>
+      useAuthStore.getState().session === session &&
+      !useAuthStore.getState().isLoggingOut &&
+      readAuthEpoch() === durableAuthEpoch;
     useCommerceStore.getState().setIsRestoringMarketplaceSession(true);
-    const attempt = (async (): Promise<MarketplaceSessionInfo | null> => {
+    const attempt = (async (): Promise<GrantSessionMintOutcome> => {
       try {
-        const restored = this.restorePersistedMarketplaceSession(pubky);
-        if (restored) return restored;
+        // Yield one microtask so zustand's persist middleware completes its
+        // synchronous storage.setItem() after subscriber notification (`init`).
+        await Promise.resolve();
+        const liveAtStart = useAuthStore.getState();
+        const capturedPersisted = readPersistedAuthIdentity();
+        const capturedGrantRecordId = liveAtStart.grantSessionRecordId ?? readPersistedGrantSessionRecordId();
+        isCurrent = () => {
+          const live = useAuthStore.getState();
+          if (live.session !== session || live.isLoggingOut) return false;
+          if (live.sessionOwner === 'host') return true;
+          if (readAuthEpoch() !== durableAuthEpoch) return false;
+          const persisted = readPersistedAuthIdentity();
+          if (capturedPersisted.present && !persisted.present) return false;
+          if (persisted.pubky !== null && persisted.pubky !== pubky) return false;
+          const persistedGrantRecordId = readPersistedGrantSessionRecordId();
+          if (persistedGrantRecordId !== null && persistedGrantRecordId !== capturedGrantRecordId) return false;
+          if (capturedGrantRecordId !== null && persistedGrantRecordId === null) return false;
+          return true;
+        };
+        if (!isCurrent()) return { ok: true, session: null, source: 'none' };
+        const restored = options.forceFresh ? null : this.restorePersistedMarketplaceSession(pubky);
+        if (restored) return { ok: true, session: restored, source: 'restored' };
         const minted = await CommerceApplication.mintMarketplaceSessionFromGrant({ grant, pubky });
         if (!isCurrent()) {
           await CommerceApplication.revokeGrantMarketplaceSession(minted);
-          return null;
+          return { ok: true, session: null, source: 'none' };
         }
         let installed: MarketplaceSessionInfo;
         try {
@@ -496,12 +559,13 @@ export class CommerceController {
         this.grantSessionInstalled = { authSession: session, issuedAt: installed.issuedAt };
         this.writeMarketplaceSessionStore(installed);
         this.grantSessionFailures.delete(session);
-        return installed;
+        return { ok: true, session: installed, source: 'minted' };
       } catch (error) {
         if (isCurrent()) {
           const transient = isTransientGrantSessionFailure(error);
           if (transient) {
             const attempts = priorAttempts + 1;
+            const retryAfter = isAppError(error) ? getRetryAfter(error) : undefined;
             const delayMs = Math.min(
               GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS,
               GRANT_SESSION_TRANSIENT_COOLDOWN_MS * 2 ** (attempts - 1),
@@ -509,7 +573,7 @@ export class CommerceController {
             this.grantSessionFailures.set(session, {
               permanent: false,
               attempts,
-              retryAfterMs: Date.now() + delayMs,
+              retryAfterMs: Date.now() + Math.max(delayMs, (retryAfter ?? 0) * 1_000),
             });
           } else {
             this.grantSessionFailures.set(session, {
@@ -525,12 +589,12 @@ export class CommerceController {
             errorName: error instanceof Error ? error.name : typeof error,
           });
         }
-        return null;
+        return { ok: false, error };
       }
     })();
-    this.grantSessionMint = { session, promise: attempt };
+    this.grantSessionMint = { session, isCurrent: () => isCurrent(), promise: attempt };
     try {
-      return await attempt;
+      return applyOutcome(await attempt);
     } finally {
       if (this.grantSessionMint?.promise === attempt) {
         this.grantSessionMint = null;
@@ -552,7 +616,9 @@ export class CommerceController {
     if (useCommerceStore.getState().marketplaceSession) return null;
     const failure = this.grantSessionFailures.get(session);
     if (!failure || failure.permanent || failure.attempts > MAX_GRANT_SESSION_AUTO_RETRIES) return null;
-    return Math.max(0, failure.retryAfterMs - Date.now());
+    // Longer server cooldowns would wrap a browser timer and retry immediately.
+    const delayMs = Math.max(0, failure.retryAfterMs - Date.now());
+    return delayMs <= MAX_TIMEOUT_MS ? delayMs : null;
   }
 
   /**
@@ -585,6 +651,21 @@ export class CommerceController {
     CommerceApplication.clearMarketplaceSession();
     this.clearMarketplaceSessionStore();
     this.clearInventorySession();
+  }
+
+  static adoptNewerMarketplaceSession(pubky: string, usedSessionRef: string | null): boolean {
+    const adopted = CommerceApplication.adoptNewerMarketplaceSession(pubky, usedSessionRef);
+    if (!adopted) return false;
+    this.writeMarketplaceSessionStore(adopted);
+    return true;
+  }
+
+  static clearMarketplaceSessionIfRef(sessionRef: string): boolean {
+    const cleared = CommerceApplication.clearMarketplaceSessionIfRef(sessionRef);
+    if (cleared) {
+      this.clearMarketplaceSessionStore();
+    }
+    return cleared;
   }
 
   /** Sign-out and account switch (`AuthController` local-state cleanup). */
@@ -1534,7 +1615,7 @@ export class CommerceController {
     const sellsHere = this.sellsHere();
     const viewerPubky = this.getCurrentUserPubky();
     const offers = await CommerceApplication.getMarketplaceOffers(viewerPubky);
-    return sellsHere ? offers : withoutSalesOutsideStoreSeller(offers, viewerPubky, getStoreSeller());
+    return sellsHere ? offers : withoutSalesOutsideStoreSeller(offers, viewerPubky, getStoreState());
   }
 
   static async getMarketplaceNotifications() {
@@ -1551,7 +1632,7 @@ export class CommerceController {
     const notifications = await CommerceApplication.getMarketplaceNotifications(viewerPubky, { sellerSide: sellsHere });
     if (sellsHere) return notifications;
     const roles = await this.resolveStoreNotificationRoles(viewerPubky, storeNotificationSubjects(notifications));
-    return withoutSalesNotificationsOutsideStoreSeller(notifications, viewerPubky, getStoreSeller(), roles);
+    return withoutSalesNotificationsOutsideStoreSeller(notifications, viewerPubky, getStoreState(), roles);
   }
 
   /**
@@ -1690,7 +1771,7 @@ export class CommerceController {
     const result = await CommerceApplication.fetchMarketplaceOrderList(viewerPubky);
     const orders = sellsHere
       ? result.orders
-      : withoutSalesOutsideStoreSeller(result.orders, viewerPubky, getStoreSeller());
+      : withoutSalesOutsideStoreSeller(result.orders, viewerPubky, getStoreState());
     this.noteOrderListings(orders);
     // A malformed row has no verified seller, so a buyer-only view cannot identify its side.
     return { orders, parseErrors: sellsHere ? result.parseErrors : [] };
@@ -1700,7 +1781,7 @@ export class CommerceController {
     const sellsHere = this.sellsHere();
     const viewerPubky = this.getCurrentUserPubky();
     const read = await CommerceApplication.getMarketplaceOrders(viewerPubky);
-    const orders = sellsHere ? read : withoutSalesOutsideStoreSeller(read, viewerPubky, getStoreSeller());
+    const orders = sellsHere ? read : withoutSalesOutsideStoreSeller(read, viewerPubky, getStoreState());
     this.noteOrderListings(orders);
     return orders;
   }

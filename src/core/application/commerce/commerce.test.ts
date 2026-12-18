@@ -1760,6 +1760,80 @@ describe('CommerceApplication', () => {
       expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(2);
     });
 
+    it('does not stage or publish a listing when sign-out raced the shipping preflight', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      vi.spyOn(CommerceApplication, 'hasActiveMarketplaceSession').mockReturnValue(true);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementationOnce(async () => {
+        bumpAuthEpoch();
+        return { found: false };
+      });
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(true);
+      const stage = vi.spyOn(LocalCommerceService, 'stageListingSync');
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+
+      await expect(CommerceApplication.commitUpsertListing(makeListing())).rejects.toMatchObject({
+        code: AuthErrorCode.SESSION_EXPIRED,
+      });
+      expect(stage).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])(
+      'restores the synced revision after two overlapping refusals (Web Locks available: %s)',
+      async (webLocks) => {
+        if (!webLocks) removeWebLocks();
+        vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+        const listing = makeListing({ shippingZones: undefined, shippingProfileId: 'old_prof' });
+        const id = `${listing.ownerPubky}:${listing.listingId}`;
+        await LocalCommerceService.upsertListing(listing, 'synced');
+        vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: true, json: listing });
+        vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+        const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+        const standard = profileBytes(listing.ownerPubky, 'new_prof', {
+          pricing: 'flat',
+          rateId: 'std',
+          label: 'Standard',
+          amountMinor: 500,
+          estimatedMinDays: 3,
+          estimatedMaxDays: 7,
+        });
+        const firstCheck = Promise.withResolvers<never>();
+        const secondCheck = Promise.withResolvers<never>();
+        const reads = vi
+          .spyOn(CommerceHomeserverService, 'getBytes')
+          .mockResolvedValueOnce(standard)
+          .mockImplementationOnce(() => firstCheck.promise)
+          .mockResolvedValueOnce(standard)
+          .mockImplementationOnce(() => secondCheck.promise);
+        const publish = (title: string) =>
+          CommerceApplication.commitUpsertListing({
+            ...listing,
+            title,
+            revision: 2,
+            shippingProfileId: 'new_prof',
+          });
+
+        const first = publish('Edit one');
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+        const second = publish('Edit two');
+        // Both preflights can succeed, but the second edit must not record the first as a rollback target.
+        await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3));
+        firstCheck.reject(new TypeError('offline'));
+        await expect(first).rejects.toThrow(/could not verify/i);
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(4));
+        secondCheck.reject(new TypeError('offline'));
+        await expect(second).rejects.toThrow(/could not verify/i);
+
+        expect(put).not.toHaveBeenCalled();
+        expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+        expect(await LocalCommerceService.getListing(id)).toMatchObject({
+          revision: 1,
+          sync_status: 'synced',
+          record: listing,
+        });
+      },
+    );
+
     it('removes the staged row and sync job when a brand-new threshold create is refused at the final PUT guard, without clobbering a newer write', async () => {
       vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
       const brandNew = makeListing({ listingId: 'create_rollback_01', revision: 1 });

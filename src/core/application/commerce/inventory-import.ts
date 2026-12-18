@@ -98,6 +98,7 @@ import { shippingDefaultFromListings, shopCountryForImport } from '@/pipes/comme
 import type { WooStoreCatalog } from '@/pipes/commerce/import-woo-store';
 import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
 import { LocalCommerceService } from '@/services/local/commerce/commerce';
+import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import {
   DexieManifestStore,
   type HostImportCheckpoint,
@@ -410,7 +411,8 @@ export class CommerceInventoryImportApplication {
       loadUsdtPaymentsAvailable:
         overrides.loadUsdtPaymentsAvailable ?? (() => CommerceApplication.fetchUsdtPaymentsAvailable()),
       loadShippingThresholdsAvailable:
-        overrides.loadShippingThresholdsAvailable ?? (() => CommerceApplication.fetchShippingThresholdsAvailable()),
+        overrides.loadShippingThresholdsAvailable ??
+        (() => MarketplaceGatewayService.getShippingThresholdsCapability()),
       loadShippingProfile:
         overrides.loadShippingProfile ??
         (async (pubky, profileId) => {

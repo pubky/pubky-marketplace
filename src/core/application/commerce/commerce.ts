@@ -1916,6 +1916,28 @@ export class CommerceApplication {
   }
 
   /**
+   * Returns a newer in-memory session for `pubky`, or adopts a newer valid
+   * persisted session from `localStorage` without wiping it or logging out.
+   */
+  static adoptNewerMarketplaceSession(pubky: string, usedSessionRef: string | null): MarketplaceSessionInfo | null {
+    this.ensureSessionLifecycleSubscribed();
+    const adopted = MarketplaceSessionService.adoptNewerSession(pubky, usedSessionRef);
+    if (!adopted) return null;
+    if (adopted.adoptedFromStorage) this.clearCommerceCaches({ preserveDeletedOwnReviews: true });
+    return adopted.session;
+  }
+
+  /**
+   * Drops the in-memory marketplace session only when it still matches opaque `sessionRef`.
+   * Returns true when a matching session was cleared.
+   */
+  static clearMarketplaceSessionIfRef(sessionRef: string): boolean {
+    const cleared = MarketplaceSessionService.clearSessionIfRef(sessionRef, 'cleared');
+    if (cleared) this.clearSessionScopedState();
+    return cleared;
+  }
+
+  /**
    * Sign-out and account switch: also removes the purchase bearer and Lock
    * Server creator session another tab persisted, because none may outlive
    * the user who is leaving.
@@ -6106,6 +6128,7 @@ export class CommerceApplication {
     record: CommerceListingRecord,
     reservePrice?: CommerceMoney | null,
   ): Promise<{ registered: boolean; verified: boolean }> {
+    const attempt = this.beginListingRegistration(record.ownerPubky, record.listingId);
     // A pause without a session keeps the row's registration status; the next publish or heal with a
     // session registers it.
     const missingDurableSession =
@@ -6126,7 +6149,9 @@ export class CommerceApplication {
     assertPublishableListingStock(record, 'commitUpsertListing');
     const now = Date.now();
     const url = CommerceRecordNormalizer.listingUri(record.ownerPubky, record.listingId);
-    if (hasThresholdShippingRate(record.shippingZones ?? []) || record.shippingProfileId !== undefined) {
+    const checkShipping =
+      hasThresholdShippingRate(record.shippingZones ?? []) || record.shippingProfileId !== undefined;
+    if (checkShipping) {
       const published = await CommerceHomeserverService.fetchJsonIfFound(url);
       const publishedRecord =
         published.found &&
@@ -6147,41 +6172,50 @@ export class CommerceApplication {
     });
 
     const mode = getCommerceAdapterMode();
-    const attempt = this.beginListingRegistration(record.ownerPubky, record.listingId);
     const registering = mode !== 'unavailable' && this.canCoordinateListingRegistration();
     const registrationStatus =
       mode === 'unavailable' ? 'unavailable' : pausingWithoutSession ? undefined : 'unregistered';
-    this.assertListingRegistrationFence(attempt);
-    attempt.observed = await LocalCommerceService.stageListingSync(record, publishJob, registrationStatus);
-    let verified: boolean;
-    try {
-      if (registering && record.sale.format === 'auction' && isDurableCommerceMode(mode)) {
-        // The command is chosen before the public write, so a reserve conflict leaves the homeserver untouched.
-        await this.sweepOwnAuctionReserves(record.ownerPubky);
-        await this.withListingRegistrationLock(attempt, 'publish', async () => {
+    const stageAndPublish = async () => {
+      this.assertListingRegistrationFence(attempt);
+      attempt.observed = await LocalCommerceService.stageListingSync(record, publishJob, registrationStatus);
+      let verified: boolean;
+      try {
+        if (registering && record.sale.format === 'auction' && isDurableCommerceMode(mode)) {
+          // The command is chosen before the public write, so a reserve conflict leaves the homeserver untouched.
+          await this.sweepOwnAuctionReserves(record.ownerPubky);
+          await this.withListingRegistrationLock(attempt, 'publish', async () => {
+            await this.assertRowHoldsPublish(attempt);
+            attempt.signal = AbortSignal.timeout(LISTING_REGISTRATION_TIMEOUT_MS);
+            const prepared = await this.prepareAuctionRegistration(record, attempt, reservePrice);
+            if (prepared === 'superseded') throw this.listingChangedConflict();
+          });
+        }
+        verified = await this.putVerifiedPublicListing(record, url, attempt, async () => {
           await this.assertRowHoldsPublish(attempt);
-          attempt.signal = AbortSignal.timeout(LISTING_REGISTRATION_TIMEOUT_MS);
-          const prepared = await this.prepareAuctionRegistration(record, attempt, reservePrice);
-          if (prepared === 'superseded') throw this.listingChangedConflict();
         });
+      } catch (error) {
+        if (isShippingThresholdsRefusal(error)) {
+          await LocalCommerceService.discardStagedListingSync(
+            `${record.ownerPubky}:${record.listingId}`,
+            attempt.observed,
+            publishJob,
+          ).catch(() => undefined);
+        }
+        throw error;
       }
-      verified = await this.putVerifiedPublicListing(record, url, attempt, async () => {
-        await this.assertRowHoldsPublish(attempt);
-      });
-    } catch (error) {
-      if (isShippingThresholdsRefusal(error)) {
-        await LocalCommerceService.discardStagedListingSync(
-          `${record.ownerPubky}:${record.listingId}`,
-          attempt.observed,
-          publishJob,
-        ).catch(() => undefined);
-      }
-      throw error;
-    }
-    this.assertListingRegistrationFence(attempt);
-    const synced = await LocalCommerceService.markPublishedListingSynced(record, attempt.observed, !verified);
-    if (synced === null) throw this.listingChangedConflict();
-    attempt.observed = synced;
+      this.assertListingRegistrationFence(attempt);
+      const synced = await LocalCommerceService.markPublishedListingSynced(record, attempt.observed, !verified);
+      if (synced === null) throw this.listingChangedConflict();
+      attempt.observed = synced;
+      return verified;
+    };
+
+    // Only a threshold refusal unwinds a staged row. Keep a second such publish from
+    // taking the first unfinished edit as its rollback target. This outer lock is
+    // always acquired before the per-PUT registration lock, never from inside it.
+    const verified = checkShipping
+      ? await withExclusiveLock(`pubky-shipping-publish|${attempt.aggregateId}`, stageAndPublish)
+      : await stageAndPublish();
 
     // Registration is idempotent (skipped when the aggregate already has a server
     // revision), so retrying the whole commit after a failure here is safe.

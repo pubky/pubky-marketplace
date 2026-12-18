@@ -44,10 +44,11 @@ export function useMobileAuth(options: UseAuthUrlOptions = {}): UseMobileAuthRet
   }, []);
 
   useEffect(() => {
-    if (isLoading) {
+    if (isLoading || isExpired) {
+      cleanup();
       setOpening(null);
     }
-  }, [isLoading]);
+  }, [isLoading, isExpired, cleanup]);
 
   useEffect(() => {
     return () => {

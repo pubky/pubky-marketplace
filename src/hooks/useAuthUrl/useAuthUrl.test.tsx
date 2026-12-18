@@ -206,6 +206,26 @@ describe('useAuthUrl', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
+  it('keeps the current URL active when a previous approval is cancelled late', async () => {
+    let cancel!: (error: Error) => void;
+    const first = new Promise<Session>((_, reject) => {
+      cancel = reject;
+    });
+    mockGetAuthUrl
+      .mockResolvedValueOnce({ authorizationUrl: 'first', awaitApproval: first })
+      .mockResolvedValueOnce({ authorizationUrl: 'next', awaitApproval: new Promise<Session>(() => {}) });
+    const { result } = renderHook(() => useAuthUrl());
+    await waitFor(() => expect(result.current.url).toBe('first'));
+
+    await act(async () => result.current.fetchUrl());
+    await act(async () => {
+      cancel(Object.assign(new Error('cancelled'), { name: 'AuthFlowCanceled' }));
+    });
+
+    expect(result.current.url).toBe('next');
+    expect(result.current.isExpired).toBe(false);
+  });
+
   it('marks flow as expired when SESSION_EXPIRED AppError rejects', async () => {
     let rejectApproval: (error: unknown) => void;
     const mockAwaitApproval = new Promise<Session>((_, reject) => {

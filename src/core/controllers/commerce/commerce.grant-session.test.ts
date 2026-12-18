@@ -1,15 +1,18 @@
 import type { Session } from '@synonymdev/pubky';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceApplication } from '@/application/commerce/commerce';
+import { bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-grant-session/marketplace-grant-session';
-import { ServerErrorCode } from '@/libs/error/error.codes';
+import { ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import type { MintedGrantSession } from '@/services/marketplace/marketplace-grant-session';
 import type { MarketplaceSessionEndedEvent } from '@/services/marketplace/marketplace-session';
+import { clearPersistedAuthIdentity } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
+import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { CommerceController } from './commerce';
 
@@ -39,6 +42,9 @@ const MINTED: MintedGrantSession = {
 const INFO = { pubky: PUBKY, capabilities: CAPS, expiresAt: MINTED.expiresAt, issuedAt: '2026-10-15T00:00:00.000Z' };
 
 function signIn(pubky = PUBKY, grant: object | null = {}) {
+  if (useAuthStore.getState().currentUserPubky !== pubky) {
+    clearPersistedAuthIdentity();
+  }
   const session = asOpaque<Session>({ grant: grant ?? undefined, info: { publicKey: { z32: () => pubky } } });
   useAuthStore.setState({ session, currentUserPubky: pubky, isLoggingOut: false });
   return session;
@@ -66,6 +72,7 @@ let restore: ReturnType<typeof vi.spyOn>;
 let active: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  window.localStorage.clear();
   runtime.grantSessions = true;
   useCommerceStore.getState().setMarketplaceSession(null);
   mint = vi.spyOn(CommerceApplication, 'mintMarketplaceSessionFromGrant').mockResolvedValue(MINTED);
@@ -80,6 +87,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   useAuthStore.setState({ session: null, currentUserPubky: null, isLoggingOut: false });
   useCommerceStore.getState().setMarketplaceSession(null);
+  window.localStorage.clear();
 });
 
 describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
@@ -143,11 +151,205 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
   });
 
+  it('surfaces a shared 429 or network failure to a throwing caller joining a non-throwing mint', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const rateLimited = new Error('rate_limited_429');
+
+    const coordinatorCall = CommerceController.ensureMarketplaceSessionFromGrant();
+    const setupCall = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+    });
+    pending.reject(rateLimited);
+
+    await expect(coordinatorCall).resolves.toBeNull();
+    await expect(setupCall).rejects.toBe(rateLimited);
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a non-throwing caller returning null when joining a failing throwing mint', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const networkFailure = new TypeError('Failed to fetch');
+
+    const setupCall = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+    });
+    const coordinatorCall = CommerceController.ensureMarketplaceSessionFromGrant();
+    pending.reject(networkFailure);
+
+    await expect(setupCall).rejects.toBe(networkFailure);
+    await expect(coordinatorCall).resolves.toBeNull();
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a forced fresh caller join a non-fresh restore', async () => {
+    signIn();
+    const restored = { ...INFO, issuedAt: '2026-10-15T00:00:01.000Z' };
+    restore.mockReturnValue(restored);
+
+    const restoring = CommerceController.ensureMarketplaceSessionFromGrant();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+
+    await expect(restoring).resolves.toEqual(restored);
+    await expect(forced).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses a fresh mint from a concurrent non-fresh flight instead of starting a second mint', async () => {
+    signIn();
+    const inFlight = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(inFlight.promise).mockRejectedValueOnce(new Error('unexpected_second_mint'));
+
+    const nonFresh = CommerceController.ensureMarketplaceSessionFromGrant();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+      forceFresh: true,
+    });
+    inFlight.resolve(MINTED);
+
+    await expect(nonFresh).resolves.toEqual(INFO);
+    await expect(forced).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the coordinator fresh mint triggered when clearing a rejected bearer during claim recovery', async () => {
+    signIn();
+    useCommerceStore.getState().setMarketplaceSession({ ...INFO, issuedAt: '2026-10-15T00:00:01.000Z' });
+    const coordinatorFlight = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(coordinatorFlight.promise).mockRejectedValueOnce(new Error('second_mint_must_not_run'));
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+
+    // Clearing the rejected bearer synchronously wakes the coordinator's normal flight.
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const recovered = CommerceController.ensureMarketplaceSessionFromGrant({
+      retryAfterFailure: true,
+      throwOnFailure: true,
+      forceFresh: true,
+    });
+    coordinatorFlight.resolve(MINTED);
+
+    await expect(recovered).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed coordinator mint single-flight for forced callers, including an ambiguous POST', async () => {
+    signIn();
+    useCommerceStore.getState().setMarketplaceSession(INFO);
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(pending.promise);
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const silent = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+    const throwing = CommerceController.ensureMarketplaceSessionFromGrant({
+      forceFresh: true,
+      throwOnFailure: true,
+      retryAfterFailure: true,
+    });
+    const failure = Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, 'timeout', {
+      service: ErrorService.Marketplace,
+      operation: 'marketplaceGrantSession',
+      context: { ambiguousCommit: true },
+    });
+    pending.reject(failure);
+
+    await expect(silent).resolves.toBeNull();
+    await expect(throwing).rejects.toBe(failure);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+
+    // A later explicit retry is still allowed.
+    await expect(CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true })).resolves.toEqual(INFO);
+    expect(mint).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces the shared 429 and honours Retry-After before the coordinator tries again', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn();
+      const failure = Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'rate_limited', {
+        service: ErrorService.Marketplace,
+        operation: 'marketplaceGrantSession',
+        context: { statusCode: 429, retryAfter: 90 },
+      });
+      mint.mockRejectedValueOnce(failure);
+      MarketplaceGrantSessionCoordinator.getInstance().start();
+      await expect(
+        CommerceController.ensureMarketplaceSessionFromGrant({
+          forceFresh: true,
+          throwOnFailure: true,
+          retryAfterFailure: true,
+        }),
+      ).rejects.toBe(failure);
+
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(mint).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mint).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not schedule a retry when the server cooldown would overflow a browser timer', async () => {
+    signIn();
+    mint.mockRejectedValueOnce(
+      Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'rate_limited', {
+        service: ErrorService.Marketplace,
+        operation: 'marketplaceGrantSession',
+        context: { statusCode: 429, retryAfter: 3_000_000 },
+      }),
+    );
+
+    await expect(CommerceController.ensureMarketplaceSessionFromGrant()).resolves.toBeNull();
+    expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+  });
+
+  it('does not let a waiting claim mint over a renewed sign-in for the same pubky', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(pending.promise);
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+    await flushMicrotasks();
+    signIn(PUBKY);
+    await flushMicrotasks();
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    pending.resolve(MINTED);
+    await expect(forced).resolves.toBeNull();
+    expect(mint).toHaveBeenCalledTimes(2);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+  });
+
+  it('does not mint if another tab signs out while the shared restore is finishing', async () => {
+    signIn();
+    restore.mockImplementationOnce(() => {
+      bumpAuthEpoch();
+      return INFO;
+    });
+    const restoring = CommerceController.ensureMarketplaceSessionFromGrant();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+
+    await restoring;
+    await expect(forced).resolves.toBeNull();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
   it('revokes and drops a session minted after the account changed', async () => {
     signIn();
     const pending = deferred<MintedGrantSession>();
     mint.mockReturnValue(pending.promise);
     const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
     signIn(OTHER_PUBKY);
     pending.resolve(MINTED);
     await expect(attempt).resolves.toBeNull();
@@ -177,6 +379,8 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     install.mockImplementation((minted: MintedGrantSession) => (minted.pubky === OTHER_PUBKY ? infoB : INFO));
 
     const attemptA = CommerceController.ensureMarketplaceSessionFromGrant();
+    await flushMicrotasks();
+    expect(mint).toHaveBeenCalledTimes(1);
     expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
 
     signIn(OTHER_PUBKY);
@@ -194,6 +398,51 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(revoke).toHaveBeenCalledWith(MINTED);
     expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
     expect(useCommerceStore.getState().marketplaceSession).toEqual(infoB);
+  });
+
+  it('revokes and drops a session minted after another tab persisted a different account in AUTH_PERSIST_KEY', async () => {
+    signIn(PUBKY);
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
+    window.localStorage.setItem(
+      AUTH_PERSIST_KEY,
+      JSON.stringify({ state: { currentUserPubky: OTHER_PUBKY, grantSessionRecordId: 'other-record' }, version: 0 }),
+    );
+    pending.resolve(MINTED);
+    await expect(attempt).resolves.toBeNull();
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+    expect(install).not.toHaveBeenCalled();
+    expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+  });
+
+  it('settles cleanly when revoking a superseded mint stalls past the revoke IO deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      revoke.mockRestore();
+      let capturedSignal: AbortSignal | undefined;
+      vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      });
+      signIn(PUBKY);
+      const pending = deferred<MintedGrantSession>();
+      mint.mockReturnValue(pending.promise);
+      const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      signIn(OTHER_PUBKY);
+      pending.resolve(MINTED);
+      await flushMicrotasks();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(attempt).resolves.toBeNull();
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('revokes a minted session the replacement guard refuses', async () => {
@@ -616,5 +865,174 @@ describe('MarketplaceGrantSessionCoordinator', () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  it('retries non-ambiguous Timeout errors after cooldown while treating ambiguousCommit Timeout as permanent', async () => {
+    vi.useFakeTimers();
+    try {
+      const preCommitTimeout = Err.timeout(
+        TimeoutErrorCode.REQUEST_TIMEOUT,
+        'The request took too long. Please retry.',
+        {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { timeoutMs: 15_000, ioDeadline: true },
+        },
+      );
+      mint.mockRejectedValueOnce(preCommitTimeout).mockResolvedValueOnce(MINTED);
+
+      const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+      coordinator.start();
+      signIn();
+      await flushMicrotasks();
+
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBe(15_000);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(2);
+      expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+
+      // Final mint POST timeout with ambiguousCommit: true must remain permanent and never auto-retry.
+      mint.mockClear();
+      useCommerceStore.getState().setMarketplaceSession(null);
+      const ambiguousTimeout = Err.timeout(
+        TimeoutErrorCode.REQUEST_TIMEOUT,
+        'The request took too long. Please retry.',
+        {
+          service: ErrorService.Marketplace,
+          operation: 'marketplaceGrantSession',
+          context: { timeoutMs: 15_000, ioDeadline: true, ambiguousCommit: true },
+        },
+      );
+      mint.mockRejectedValueOnce(ambiguousTimeout);
+
+      signIn(OTHER_PUBKY);
+      await flushMicrotasks();
+
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await flushMicrotasks();
+      expect(mint).toHaveBeenCalledTimes(1);
+      expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mints after synchronous useAuthStore.init() on fresh sign-in and renewal before persist writes storage', async () => {
+    const coordinator = MarketplaceGrantSessionCoordinator.getInstance();
+    coordinator.start();
+
+    const session1 = asOpaque<Session>({ grant: {}, info: { publicKey: { z32: () => PUBKY } } });
+    useAuthStore.getState().init({
+      session: session1,
+      currentUserPubky: PUBKY,
+      hasProfile: true,
+      grantSessionRecordId: 'record-1',
+      grantSigner: 'ring',
+    });
+
+    await vi.waitFor(() => expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO));
+    expect(mint).toHaveBeenCalledTimes(1);
+
+    // Renewal writes record-2 after synchronous subscriber notification; coordinator still mints cleanly.
+    const renewedInfo = { ...INFO, issuedAt: '2026-10-15T00:00:05.000Z' };
+    install.mockReturnValueOnce(renewedInfo);
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const session2 = asOpaque<Session>({ grant: {}, info: { publicKey: { z32: () => PUBKY } } });
+    useAuthStore.getState().init({
+      session: session2,
+      currentUserPubky: PUBKY,
+      hasProfile: true,
+      grantSessionRecordId: 'record-2',
+      grantSigner: 'ring',
+    });
+
+    await vi.waitFor(() => expect(useCommerceStore.getState().marketplaceSession).toEqual(renewedInfo));
+    expect(mint).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CommerceController session-ref scoped helpers', () => {
+  it('clears only when the active session matches opaque sessionRef without touching inventorySession', async () => {
+    const { MarketplaceSessionService } = await import('@/services/marketplace/marketplace-session');
+    const clearIfRef = vi
+      .spyOn(MarketplaceSessionService, 'clearSessionIfRef')
+      .mockImplementation((ref) => ref === 'session-b');
+    const inventoryInfo = { ...INFO, issuedAt: '2026-10-15T00:00:02.000Z' };
+
+    useCommerceStore.getState().setMarketplaceSession(INFO);
+    useCommerceStore.getState().setInventorySession(inventoryInfo);
+
+    // Mismatched ref does not clear the newer session or its store mirror.
+    expect(CommerceController.clearMarketplaceSessionIfRef('session-a')).toBe(false);
+    expect(clearIfRef).toHaveBeenCalledExactlyOnceWith('session-a', 'cleared');
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    expect(useCommerceStore.getState().inventorySession).toEqual(inventoryInfo);
+
+    // Matching ref clears the purchase session and mirror while preserving independent inventorySession.
+    clearIfRef.mockClear();
+    expect(CommerceController.clearMarketplaceSessionIfRef('session-b')).toBe(true);
+    expect(clearIfRef).toHaveBeenCalledExactlyOnceWith('session-b', 'cleared');
+    expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+    expect(useCommerceStore.getState().inventorySession).toEqual(inventoryInfo);
+    useCommerceStore.getState().setInventorySession(null);
+  });
+
+  it('adopts a newer persisted cross-tab session by opaque sessionRef into memory and useCommerceStore without revoking it', async () => {
+    const commerceConfig = await import('@/config/commerce');
+    const { MARKETPLACE_SESSION_STORAGE_KEY, MarketplaceSessionService } =
+      await import('@/services/marketplace/marketplace-session');
+    vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    const tokenA = 'a'.repeat(43);
+    const tokenB = 'b'.repeat(43);
+    const sessionAInfo = MarketplaceSessionService.establishClaimedGrantSession(
+      {
+        token: tokenA,
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        pubky: PUBKY,
+        capabilities: CAPS,
+        expiresAt: MINTED.expiresAt,
+      },
+      PUBKY,
+    );
+    const refA = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    CommerceController.writeMarketplaceSessionStore(sessionAInfo);
+
+    // Tab 2 persists a newer unexpired bearer T2 into localStorage while Tab 1 still holds T1 in memory.
+    const persistedBlob = JSON.stringify({
+      token: tokenB,
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      pubky: PUBKY,
+      capabilities: CAPS,
+      expiresAt: MINTED.expiresAt,
+    });
+    window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, persistedBlob);
+    fetchSpy.mockClear();
+
+    expect(CommerceController.adoptNewerMarketplaceSession(PUBKY, refA)).toBe(true);
+
+    await flushMicrotasks();
+
+    expect(MarketplaceSessionService.getActiveSession()).toMatchObject({ token: tokenB, pubky: PUBKY });
+    expect(useCommerceStore.getState().marketplaceSession).toMatchObject({ pubky: PUBKY, expiresAt: MINTED.expiresAt });
+    expect(Date.parse(useCommerceStore.getState().marketplaceSession!.issuedAt)).toBeGreaterThan(
+      Date.parse(sessionAInfo.issuedAt),
+    );
+    expect(window.localStorage.getItem(MARKETPLACE_SESSION_STORAGE_KEY)).toBe(persistedBlob);
+    expect(
+      fetchSpy.mock.calls.filter(
+        ([url, init]) => init?.method === 'DELETE' && String(url).includes('/v1/auth/sessions/'),
+      ),
+    ).toEqual([]);
+
+    MarketplaceSessionService.clearSession('cleared');
+    window.localStorage.removeItem(MARKETPLACE_SESSION_STORAGE_KEY);
   });
 });

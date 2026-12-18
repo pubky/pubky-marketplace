@@ -60,8 +60,8 @@ describe('MarketplaceListingShippingMode shipping_thresholds capability gating',
     expect(screen.getByRole('option', { name: 'One price per order' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'First item plus each additional item' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Free' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
   });
 
   it('exposes threshold pricing options on custom listing zones when shipping_thresholds is true', async () => {
@@ -72,8 +72,8 @@ describe('MarketplaceListingShippingMode shipping_thresholds capability gating',
     await waitFor(() => expect(mocks.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
 
-    expect(screen.getByRole('option', { name: 'Flat rate, free over threshold' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Per item, free over threshold' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Per item with a free shipping minimum' })).toBeInTheDocument();
   });
 
   it('preserves editing and downgrading an already-stored per_item_free_over rate when capability is false', async () => {
@@ -97,15 +97,15 @@ describe('MarketplaceListingShippingMode shipping_thresholds capability gating',
     render(<Harness zones={[zone]} />);
 
     await waitFor(() => expect(mocks.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(1));
-    expect(screen.getByLabelText('Free over (USD)')).toHaveValue('50.00');
+    expect(screen.getByLabelText('Free from (USD)')).toHaveValue('50.00');
 
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    expect(screen.getByRole('option', { name: 'Per item, free over threshold' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Per item with a free shipping minimum' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'First item plus each additional item' }));
 
-    expect(screen.queryByLabelText('Free over (USD)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Free from (USD)')).not.toBeInTheDocument();
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
   });
 });
