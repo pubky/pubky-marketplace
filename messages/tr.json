@@ -2627,7 +2627,10 @@
     "removeTitle": "Sepetten kaldır: {title}",
     "cartItemsFromSellerpubky": "{sellerPubky} adlı satıcıdan sepetinize eklediğiniz ürünler",
     "decreaseTitleQuantity": "Adedi azalt: {title}",
-    "increaseTitleQuantity": "Adedi artır: {title}"
+    "increaseTitleQuantity": "Adedi artır: {title}",
+    "optionChanged": "Seçenek değişti — yeniden seçin",
+    "chooseNewOption": "Yeni bir seçenek seçin",
+    "reselectChangedItemsToCheckOut": "Ödemeye geçmek için yeni bir seçenek seçin veya değişen ürünleri sepetten kaldırın."
   },
   "MarketplaceCheckout": {
     "checkout": "Ödeme",
@@ -2950,7 +2953,16 @@
     "pausedNotice": "Satıcı bu ilanı yayından kaldırdı. Ürün şu anda satın alınamaz.",
     "loadFailed": "Bu ilan yüklenemedi.",
     "unavailableForCheckout": "Şu anda bu ilandan alışveriş yapılamıyor.",
-    "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor."
+    "transactionUnavailable": "İşlem hizmeti şu anda kullanılamıyor.",
+    "noAvailableVariantToBuy": "Satın almadan önce mevcut bir seçenek belirleyin.",
+    "selectedVariantSoldOut": "Seçilen seçenek tükendi.",
+    "listingChanged": "Sayfayı açtığınızdan beri ilan değişti. Güncel bilgileri gözden geçirip tekrar deneyin.",
+    "listingChangedRefreshFailed": "Sayfayı açtığınızdan beri ilan değişti ve henüz güncellenemedi.",
+    "retryListingRefresh": "İlanı yenile",
+    "chooseOptionPlaceholder": "Bir seçenek seçin",
+    "selectedOptionNoLongerAvailableChooseAgain": "Seçtiğiniz seçenek artık kullanılamıyor. Satın almadan önce başka bir seçenek seçin.",
+    "checkingReservationHold": "Bu ürün şu anda ayrılmış durumda. Ürünün sizin için mi ayrıldığı kontrol ediliyor…",
+    "reservationHoldUnresolved": "Bu ürün şu anda ayrılmış durumda. Kimin için ayrıldığını şu anda doğrulayamadık."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mağaza vitrinim",
@@ -3472,6 +3484,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Profil yüklenemedi",
     "couldNotSubmitReportTryAgain": "Şikâyetiniz gönderilemedi. Tekrar deneyin."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Oturumunuz geri yükleniyor. Kısa süre sonra tekrar deneyin.",
+    "continueInPubkyAppToSignIn": "Devam etmek için Pubky App’e giriş yapın."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Çıkış yapılamadı. Tekrar deneyin."
@@ -4743,6 +4759,7 @@
     "deliveryAndMethod": "Teslimat bilgilerini girin ve bir ödeme yöntemi seçin.",
     "countryRequired": "Devam etmek için yaşadığınız ülkeyi belirtin.",
     "stockBlocked": "Ödeme yapmak için tükenen ürünleri sepetinizden çıkarın.",
+    "variantChangedBlocked": "Ödeme yapmak için sepetinizde yeni bir seçenek seçin veya değişen ürünleri çıkarın.",
     "digitalSetup": "Ürünlerden birinin satıcısı teslimat ayarlarını henüz tamamlamadı. Devam etmek için o ürünü sepetinizden çıkarın.",
     "deliveryLoading": "Teslimat seçenekleri yüklendikten sonra ödeme yapabilirsiniz.",
     "paykitOutage": "Şu anda Paykit’e ulaşılamıyor. Yeniden deneniyor…",
@@ -4753,6 +4770,7 @@
     "continuePaypal": "PayPal’a devam et",
     "soldOut": "Tükendi",
     "sizeSoldOut": "Bu beden tükendi",
+    "optionChanged": "Seçenek değişti — yeniden seçin",
     "expiredNoLateMoney": "Ödeme süresi doldu. Ürün yeniden satışta.",
     "unsupportedWallet": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor.",
     "unsupportedWithPaypal": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor. Şimdi ödemek için PayPal’ı seçin.",

@@ -7,6 +7,7 @@ import { CommerceController } from '@/controllers/commerce/commerce';
 import { getMarketplaceOrderViewRoute } from '@/libs/commerce/activity-links';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
 import { setHeavySuiteBudgets } from '@/test-utils/load-budget';
@@ -195,10 +196,7 @@ vi.mock('@/hooks/useMarketplaceCart/useMarketplaceCart', async (importOriginal) 
         itemCount: items.reduce((total, item) => total + item.quantity, 0),
         subtotals: sumMoneyByAsset(
           items.flatMap((item) => {
-            const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
-            const price =
-              variant?.priceOverride ??
-              (item.listing.record.sale.format === 'fixed_price' ? item.listing.record.sale.unitPrice : null);
+            const price = actual.priceForCartItem(item as never);
             return price ? [{ money: price, quantity: item.quantity }] : [];
           }),
         ),
@@ -1159,6 +1157,43 @@ describe('MarketplaceCheckout', () => {
         'You cannot purchase your own listing.',
       );
       expect(pay).toBeEnabled();
+    });
+
+    it('flags a cart line whose variant ID was reused for another option and keeps Pay disabled', async () => {
+      const user = userEvent.setup();
+      const smallRev1 = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+      const mediumRev2 = { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true };
+      const refreshedListing = {
+        ...listing,
+        record: {
+          ...listing.record,
+          variants: [mediumRev2, { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, enabled: true }],
+        },
+      };
+      view.items = [
+        {
+          id: `${listing.id}:variant_1`,
+          listingId: listing.id,
+          variantId: 'variant_1',
+          quantity: 1,
+          variantIdentity: variantIdentityKey(smallRev1),
+          variantLabel: ['S'],
+          listing: refreshedListing,
+        },
+      ];
+      view.adapterMode = 'transaction-service';
+      view.hasMarketplaceSession = true;
+
+      render(<MarketplaceCheckout />);
+      await fillValidDelivery(user);
+
+      expect(screen.getByTestId('marketplace-checkout-line-variant-changed')).toHaveTextContent(
+        'Option changed — choose again',
+      );
+      expect(screen.getByText('S')).toBeInTheDocument();
+      expect(screen.queryByText('M')).not.toBeInTheDocument();
+      expect(screen.getByTestId('marketplace-checkout-pay')).toBeDisabled();
+      expect(screen.getByText('Choose a new option or remove changed items in your cart to pay.')).toBeInTheDocument();
     });
   });
 

@@ -54,6 +54,8 @@ interface ProjectionScope {
   readonly adapterMode: string;
   readonly currentUserPubky: string | null;
   readonly isLoggingOut: boolean;
+  readonly isRestoringSession: boolean;
+  readonly isRestoringMarketplaceSession: boolean;
   readonly marketplaceSession: MarketplaceSessionValue;
   readonly sellerPubky: string;
   readonly listingId: string;
@@ -75,6 +77,8 @@ function sameProjectionScope(left: ProjectionScope, right: ProjectionScope): boo
     left.adapterMode === right.adapterMode &&
     left.currentUserPubky === right.currentUserPubky &&
     left.isLoggingOut === right.isLoggingOut &&
+    left.isRestoringSession === right.isRestoringSession &&
+    left.isRestoringMarketplaceSession === right.isRestoringMarketplaceSession &&
     left.marketplaceSession === right.marketplaceSession &&
     left.sellerPubky === right.sellerPubky &&
     left.listingId === right.listingId &&
@@ -108,17 +112,23 @@ const getServerAuthEpoch = () => 0;
 export function useMarketplaceProjection(sellerPubky: string, listingId: string) {
   const adapterMode = useSyncExternalStore(subscribeNoop, getCommerceAdapterMode, getCommerceAdapterMode);
   const isTransactional = isTransactionalCommerceMode(adapterMode);
+  const isDurable = isDurableCommerceMode(adapterMode);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isLoggingOut = useAuthStore((state) => state.isLoggingOut);
+  const isRestoringSession = useAuthStore((state) => state.isRestoringSession);
   // Refetch trigger: connecting a session replaces this store object, so the
   // effect below re-runs immediately instead of waiting for the next poll.
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
+  const isRestoringMarketplaceSession = useCommerceStore((state) => state.isRestoringMarketplaceSession);
+  const sessionRestoring = isRestoringSession || (isDurable && isRestoringMarketplaceSession);
   const [authScopeVersion, setAuthScopeVersion] = useState(0);
   const authEpoch = useSyncExternalStore(subscribeAuthEpoch, readAuthEpoch, getServerAuthEpoch);
   const currentScope: ProjectionScope = {
     adapterMode,
     currentUserPubky,
     isLoggingOut,
+    isRestoringSession,
+    isRestoringMarketplaceSession,
     marketplaceSession,
     sellerPubky,
     listingId,
@@ -135,7 +145,24 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
   const activeScopeRef = useRef<ProjectionScope>(currentScope);
 
   const refresh = () => {
+    if (
+      useCommerceStore.getState().marketplaceSession !== activeScopeRef.current.marketplaceSession ||
+      useAuthStore.getState().currentUserPubky !== activeScopeRef.current.currentUserPubky
+    ) {
+      // A session or account change is already queued in the store; the scope
+      // effect will mount a fresh poller and read once without discarding any
+      // in-flight response.
+      return;
+    }
     syncBudgetRef.current = { attempts: 0, cooldownUntilMs: 0, removed: false };
+    const willLoadNow = !pollerRef.current || typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    if (willLoadNow) {
+      setState((previous) =>
+        sameProjectionScope(previous.scope, activeScopeRef.current) && previous.needsSession
+          ? { ...previous, isLoading: true, needsSession: false, error: null, projection: null }
+          : previous,
+      );
+    }
     if (pollerRef.current) {
       pollerRef.current.restart();
       return;
@@ -151,6 +178,8 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
       adapterMode,
       currentUserPubky,
       isLoggingOut,
+      isRestoringSession,
+      isRestoringMarketplaceSession,
       marketplaceSession,
       sellerPubky,
       listingId,
@@ -162,6 +191,8 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
       !authScope.aborted &&
       readAuthEpoch() === authEpoch &&
       !useAuthStore.getState().isLoggingOut &&
+      !useAuthStore.getState().isRestoringSession &&
+      !(isDurable && useCommerceStore.getState().isRestoringMarketplaceSession) &&
       useAuthStore.getState().currentUserPubky === currentUserPubky &&
       useCommerceStore.getState().marketplaceSession === marketplaceSession &&
       getCommerceAdapterMode() === adapterMode;
@@ -185,7 +216,7 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
         ? previous
         : createEmptyProjectionState(effectScope, nextIsLoading),
     );
-    if (!nextIsLoading) {
+    if (!nextIsLoading || sessionRestoring) {
       return cleanupListeners;
     }
     const poller = startCommercePoller({
@@ -204,10 +235,14 @@ export function useMarketplaceProjection(sellerPubky: string, listingId: string)
     authEpoch,
     authScopeVersion,
     currentUserPubky,
+    isDurable,
     isLoggingOut,
+    isRestoringMarketplaceSession,
+    isRestoringSession,
     isTransactional,
     listingId,
     sellerPubky,
+    sessionRestoring,
     marketplaceSession,
   ]);
 

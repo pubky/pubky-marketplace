@@ -16,6 +16,102 @@ export interface ListingVariantStockInput {
   priceOverride?: ListingVariantMoney;
 }
 
+/**
+ * Sentinel `variant_identity` persisted on a legacy cart row when its prior
+ * variant cannot be identified (missing, disabled, or no prior cached listing).
+ * Valid `variantIdentityKey` strings are JSON arrays (`"[...]"`), so this
+ * sentinel can never match any incoming variant until explicit reselection.
+ */
+export const UNIDENTIFIED_VARIANT_IDENTITY = 'missing';
+
+/**
+ * Normalized buyer-facing identity fingerprint for a variant: combines its
+ * id, trimmed SKU, and sorted option entries. Used to detect when a seller
+ * edit removes a variant and shifts another option into the same positional
+ * id (for example, `variant_1` changing from S to M).
+ */
+export function variantIdentityKey(
+  variant: Pick<ListingVariantStockInput, 'id' | 'sku'> & { options: Readonly<Record<string, string>> },
+): string {
+  const normalizedOptions = Object.entries(variant.options)
+    .map(([key, value]) => [key.trim(), value.trim()] as const)
+    .sort(([keyA, valueA], [keyB, valueB]) =>
+      keyA < keyB ? -1 : keyA > keyB ? 1 : valueA < valueB ? -1 : valueA > valueB ? 1 : 0,
+    );
+  return JSON.stringify([variant.id, (variant.sku ?? '').trim(), normalizedOptions]);
+}
+
+/**
+ * Buyer-facing option values (or SKU fallback when options are empty) for a
+ * variant, captured on cart rows so a changed line still labels what the buyer
+ * originally added instead of a newly shifted replacement.
+ */
+export function variantDisplayDetails(
+  variant: Pick<ListingVariantStockInput, 'sku'> & { options: Readonly<Record<string, string>> },
+): string[] {
+  const optionValues = Object.values(variant.options)
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (optionValues.length > 0) return optionValues;
+  const trimmedSku = (variant.sku ?? '').trim();
+  return trimmedSku ? [trimmedSku] : [];
+}
+
+/** Minimal cart-item shape needed to check whether a cart line's variant still matches the cached listing. */
+export interface CartItemVariantCheckInput {
+  variantId: string;
+  variantIdentity?: string;
+  variantNeedsReselection?: boolean;
+  pricingSource?: 'listing' | 'offer';
+  listing: {
+    record: {
+      variants: readonly (Pick<ListingVariantStockInput, 'id' | 'sku' | 'quantity'> & {
+        enabled?: boolean;
+        options?: Readonly<Record<string, string>>;
+      })[];
+    };
+  };
+}
+
+/**
+ * True when a cart line carries a captured variant identity (or explicit flag)
+ * that no longer matches the listing's current variant row for `variantId`
+ * (removed, disabled, or reassigned to a different option/SKU).
+ */
+export function cartItemHasVariantIdentityMismatch(item: CartItemVariantCheckInput): boolean {
+  if (item.pricingSource === 'offer') return false;
+  if (item.variantNeedsReselection === true) return true;
+  if (item.variantIdentity === undefined) return false;
+  if (item.variantIdentity === UNIDENTIFIED_VARIANT_IDENTITY) return true;
+  const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
+  if (!variant || variant.enabled === false) return true;
+  return (
+    variantIdentityKey({
+      id: variant.id,
+      sku: variant.sku,
+      options: variant.options ?? {},
+    }) !== item.variantIdentity
+  );
+}
+
+/**
+ * True when a cart line cannot be checked out as-is and requires the buyer to
+ * reselect a variant (or remove the line): either its captured variant identity
+ * no longer matches the listing's current row for `variantId`, or the listing
+ * tracks multiple variants and `variantId` is gone/disabled.
+ */
+export function cartItemVariantNeedsReselection(item: CartItemVariantCheckInput): boolean {
+  if (item.pricingSource === 'offer') return false;
+  if (cartItemHasVariantIdentityMismatch(item)) return true;
+  const variants = item.listing.record.variants;
+  const variant = variants.find(({ id }) => id === item.variantId);
+  if (!variant || variant.enabled === false) {
+    const enabledCount = variants.filter((candidate) => candidate.enabled !== false).length;
+    return enabledCount >= VARIANT_TRACKING_MIN_ENABLED;
+  }
+  return false;
+}
+
 /** One enabled variant as `listing.register` carries it. */
 export interface RegisterListingVariant {
   id: string;
@@ -114,6 +210,36 @@ export function madeToOrderVariantIds(
   const rows = availability.variants ?? [];
   if (rows.length > 0) return new Set(rows.filter((row) => row.madeToOrder === true).map((row) => row.variantId));
   return availability.madeToOrder === true ? new Set(variants.map((variant) => variant.id)) : NONE;
+}
+
+/**
+ * True when the service reports explicit per-size rows and the requested
+ * variant id is absent from them. When the service omits per-size rows
+ * (an implicit single-variant listing) or availability is absent, returns false.
+ */
+export function isVariantMissingFromAvailability(
+  variantId: string,
+  availability: { variants?: readonly ProjectedVariantAvailability[] | null } | null | undefined,
+): boolean {
+  const rows = availability?.variants;
+  if (!rows || rows.length === 0) return false;
+  return !rows.some((row) => row.variantId === variantId);
+}
+
+/**
+ * The record variant ids absent from the service's explicit per-size rows.
+ * Empty when the service omits per-size rows (an implicit single-variant
+ * listing) or availability is absent.
+ */
+export function missingAvailabilityVariantIds(
+  variants: readonly Pick<ListingVariantStockInput, 'id'>[],
+  availability: { variants?: readonly ProjectedVariantAvailability[] | null } | null | undefined,
+): ReadonlySet<string> {
+  const rows = availability?.variants;
+  if (!rows || rows.length === 0) return NONE;
+  const present = new Set(rows.map((row) => row.variantId));
+  const missing = variants.filter((variant) => !present.has(variant.id)).map((variant) => variant.id);
+  return missing.length > 0 ? new Set(missing) : NONE;
 }
 
 /**

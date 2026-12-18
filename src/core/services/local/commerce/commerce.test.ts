@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/database/franky/franky';
 import { clearDatabase } from '@/database/franky/franky.helpers';
+import { UNIDENTIFIED_VARIANT_IDENTITY, variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
+import { isAppError } from '@/libs/error/error.utils';
+import { sanitizeForSentry } from '@/libs/observability/sentry.utils';
 import {
   CommerceActivityCheckpointModel,
   CommerceCartItemModel,
@@ -54,6 +60,10 @@ describe('LocalCommerceService', () => {
       CommerceShippingPresetModel.table.clear(),
       CommerceActivityCheckpointModel.table.clear(),
     ]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('seeds the deterministic sandbox catalog once', async () => {
@@ -643,6 +653,201 @@ describe('LocalCommerceService', () => {
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
   });
 
+  it('prevents an older synced listing write from replacing a newer synced revision while still rolling back a higher pending row', async () => {
+    const rev2 = createCommerceListingFixture({ revision: 2, title: 'Older synced' });
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Newer synced' });
+    const rev4Pending = createCommerceListingFixture({ revision: 4, title: 'Staged pending' });
+    const listingId = `${COMMERCE_FIXTURE_SELLER}:${rev3.listingId}`;
+
+    await LocalCommerceService.upsertListing(rev3, 'synced');
+    await LocalCommerceService.upsertListing(rev2, 'synced');
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      revision: 3,
+      record: rev3,
+      sync_status: 'synced',
+    });
+
+    await LocalCommerceService.upsertListing(rev4Pending, 'pending');
+    await LocalCommerceService.upsertListing(rev3, 'synced');
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      revision: 3,
+      record: rev3,
+      sync_status: 'synced',
+    });
+  });
+
+  it('preserves typed AppError details when reads, writes, or the transaction fail inside upsertListing', async () => {
+    const record = createCommerceListingFixture({ revision: 2 });
+
+    // 1. Failed write (e.g. QuotaExceededError) surfaces as WRITE_FAILED AppError with operation context.
+    const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError');
+    const putSpy = vi.spyOn(CommerceListingModel.table, 'put').mockRejectedValueOnce(quotaError);
+    const writeErr = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(writeErr)).toBe(true);
+    expect(writeErr).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'upsert',
+      cause: quotaError,
+    });
+    putSpy.mockRestore();
+
+    // 2. Failed read inside the transaction surfaces as QUERY_FAILED AppError with operation context.
+    const readError = new DOMException('Read failed', 'UnknownError');
+    const getSpy = vi.spyOn(CommerceListingModel.table, 'get').mockRejectedValueOnce(readError);
+    const caughtRead = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(caughtRead)).toBe(true);
+    expect(caughtRead).toMatchObject({
+      code: DatabaseErrorCode.QUERY_FAILED,
+      service: ErrorService.Local,
+      operation: 'findById',
+      cause: readError,
+    });
+    getSpy.mockRestore();
+
+    // 3. Transaction-level raw failure (e.g. QuotaExceededError on commit) is wrapped as WRITE_FAILED AppError.
+    const txQuotaError = new DOMException('Transaction quota exceeded', 'QuotaExceededError');
+    const txSpy = vi.spyOn(db, 'transaction').mockRejectedValueOnce(txQuotaError);
+    const caughtTx = await LocalCommerceService.upsertListing(record, 'synced').catch((error: unknown) => error);
+    expect(isAppError(caughtTx)).toBe(true);
+    expect(caughtTx).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'upsertListing',
+      cause: txQuotaError,
+    });
+    txSpy.mockRestore();
+
+    // 4. Existing AppError instances raised inside the transaction are preserved untouched.
+    const existingAppError = Err.database(DatabaseErrorCode.WRITE_FAILED, 'Already typed', {
+      service: ErrorService.Local,
+      operation: 'customOp',
+    });
+    const findSpy = vi.spyOn(CommerceListingModel, 'findById').mockRejectedValueOnce(existingAppError);
+    await expect(LocalCommerceService.upsertListing(record, 'synced')).rejects.toBe(existingAppError);
+    findSpy.mockRestore();
+  });
+
+  it('reports QUERY_FAILED when commitSellerCatalogRefresh fails to read existing listings and WRITE_FAILED on write errors', async () => {
+    const record = createCommerceListingFixture({ revision: 2 });
+    const entry = createCommerceCatalogEntryFixture({ listing_id: record.listingId, revision: 2 });
+
+    const readError = new DOMException('Bulk read failed', 'UnknownError');
+    const bulkGetSpy = vi.spyOn(CommerceListingModel.table, 'bulkGet').mockRejectedValueOnce(readError);
+    const caughtRead = await LocalCommerceService.commitSellerCatalogRefresh([entry], [record]).catch(
+      (error: unknown) => error,
+    );
+    expect(isAppError(caughtRead)).toBe(true);
+    expect(caughtRead).toMatchObject({
+      code: DatabaseErrorCode.QUERY_FAILED,
+      service: ErrorService.Local,
+      operation: 'findByIdsPreserveOrder',
+      cause: readError,
+    });
+    bulkGetSpy.mockRestore();
+
+    const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError');
+    const bulkPutSpy = vi.spyOn(CommerceListingModel.table, 'bulkPut').mockRejectedValueOnce(quotaError);
+    const caughtWrite = await LocalCommerceService.commitSellerCatalogRefresh([entry], [record]).catch(
+      (error: unknown) => error,
+    );
+    expect(isAppError(caughtWrite)).toBe(true);
+    expect(caughtWrite).toMatchObject({
+      code: DatabaseErrorCode.WRITE_FAILED,
+      service: ErrorService.Local,
+      operation: 'commitSellerCatalogRefresh',
+      cause: { name: 'QuotaExceededError' },
+    });
+    bulkPutSpy.mockRestore();
+  });
+
+  it('fences upsertListing against pending rows and mid-flight local writes when preservePending is set', async () => {
+    const rev1 = createCommerceListingFixture({
+      revision: 1,
+      variants: [{ id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      variants: [{ id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+
+    // 1. Preserve a pending row when preservePending is true, while default upsertListing still allows rollback.
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const pendingRow = await LocalCommerceService.getListing(listingId);
+    await LocalCommerceService.upsertListing(rev1, 'synced', { preservePending: true });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'pending',
+      write_id: pendingRow?.write_id,
+    });
+
+    // 2. Preserve a row whose write_id changed after expectedGeneration was observed (mid-flight publish or edit).
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const observedGen = await LocalCommerceService.getListingRowGeneration(listingId);
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const midFlightGen = await LocalCommerceService.getListingRowGeneration(listingId);
+    const syncedGen = await LocalCommerceService.markPublishedListingSynced(rev2, midFlightGen, true);
+    expect(syncedGen).not.toBeNull();
+
+    // Even a same-revision rev2 synced write with stale observedGen must not clobber write_id or read_back_pending_since.
+    await LocalCommerceService.upsertListing(rev2, 'synced', {
+      preservePending: true,
+      expectedGeneration: observedGen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'synced',
+      write_id: syncedGen?.writeId,
+      read_back_pending_since: expect.any(Number),
+    });
+
+    // 3. Matching expectedGeneration on a synced row permits updating to a newer revision.
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Rev 3' });
+    await LocalCommerceService.upsertListing(rev3, 'synced', {
+      preservePending: true,
+      expectedGeneration: syncedGen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev3,
+      revision: 3,
+      sync_status: 'synced',
+    });
+
+    // 4. Mid-flight deletion is not resurrected when expectedGeneration expected a present row.
+    const rev3Gen = await LocalCommerceService.getListingRowGeneration(listingId);
+    await CommerceListingModel.table.delete(listingId);
+    await LocalCommerceService.upsertListing(rev3, 'synced', {
+      preservePending: true,
+      expectedGeneration: rev3Gen,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toBeNull();
+
+    // 5. Observing an absent row (expectedGeneration: null) persists while still absent,
+    //    and skips if a row was created mid-flight.
+    await LocalCommerceService.upsertListing(rev1, 'synced', {
+      preservePending: true,
+      expectedGeneration: null,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev1,
+      revision: 1,
+      sync_status: 'synced',
+    });
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', {
+      preservePending: true,
+      expectedGeneration: null,
+    });
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev1,
+      revision: 1,
+      sync_status: 'synced',
+    });
+  });
+
   it('keeps award rows distinct and preserves them when ordinary checkout clears', async () => {
     const listing = createCommerceListingFixture();
     await LocalCommerceService.upsertListing(listing, 'synced');
@@ -673,6 +878,442 @@ describe('LocalCommerceService', () => {
 
     await LocalCommerceService.deleteCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_01', 'award-1');
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
+  });
+
+  it('captures variant identity on cart writes and stamps legacy cart lines before listing refreshes reuse a variant ID', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 2,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const unchangedListing = createCommerceListingFixture({
+      listingId: 'mug_01',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'MUG-BLK', options: { color: 'Black' }, quantity: 4, mediaIds: [], enabled: true },
+      ],
+    });
+    const teeId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const mugId = `${unchangedListing.ownerPubky}:${unchangedListing.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+    const mediumIdentity = variantIdentityKey(rev2.variants[0]);
+    const mugIdentity = variantIdentityKey(unchangedListing.variants[0]);
+
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertListing(unchangedListing, 'synced');
+
+    // 1. Fresh cart write persists variant_identity and variant_label.
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 100);
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, mugId, 'variant_1', 2, 110);
+
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: smallIdentity,
+          variant_label: ['S'],
+        }),
+        expect.objectContaining({
+          listing_id: mugId,
+          variant_id: 'variant_1',
+          variant_identity: mugIdentity,
+          variant_label: ['Black'],
+        }),
+      ]),
+    );
+
+    // 2. Legacy cart row (written without variant_identity) is stamped atomically before rev 2 replaces rev 1.
+    const legacyBuyer = 'd'.repeat(52);
+    const legacyRowId = `${legacyBuyer}|${teeId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: legacyRowId,
+      owner_id: legacyBuyer,
+      listing_id: teeId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 50,
+      updated_at: 50,
+    });
+
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    // New buyer's line keeps S identity; unchanged mug line stays untouched.
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: smallIdentity,
+          variant_label: ['S'],
+        }),
+        expect.objectContaining({
+          listing_id: mugId,
+          variant_id: 'variant_1',
+          variant_identity: mugIdentity,
+          variant_label: ['Black'],
+          quantity: 2,
+          added_at: 110,
+          updated_at: 110,
+        }),
+      ]),
+    );
+
+    // Legacy buyer's line was stamped with S identity & label while preserving original timestamps.
+    expect(await LocalCommerceService.getCartItems(legacyBuyer)).toEqual([
+      expect.objectContaining({
+        id: legacyRowId,
+        variant_id: 'variant_1',
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 50,
+        updated_at: 50,
+      }),
+    ]);
+
+    // 3. Updating a flagged line without proving the new identity (or with the stale S identity) rejects atomically.
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 2, 250),
+    ).rejects.toThrow();
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 2, 250, smallIdentity),
+    ).rejects.toThrow();
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.listing_id === teeId),
+    ).toEqual(
+      expect.objectContaining({
+        quantity: 1,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+      }),
+    );
+
+    // 4. Stale cart.add race (new buyer sends S identity after rev 2 committed M in variant_1) rejects without writing.
+    const racingBuyer = 'f'.repeat(52);
+    await expect(
+      LocalCommerceService.upsertCartItem(racingBuyer, teeId, 'variant_1', 1, 260, smallIdentity),
+    ).rejects.toThrow();
+    expect(await LocalCommerceService.getCartItems(racingBuyer)).toEqual([]);
+
+    // 5. Explicit re-add on rev 2 with M's identity replaces the stale identity with M's new identity.
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, teeId, 'variant_1', 1, 300, mediumIdentity);
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          listing_id: teeId,
+          variant_id: 'variant_1',
+          variant_identity: mediumIdentity,
+          variant_label: ['M'],
+          added_at: 100,
+          updated_at: 300,
+        }),
+      ]),
+    );
+
+    // 6. Seller catalog bulk refresh also stamps legacy cart lines before replacing cached listings.
+    const rev3 = createCommerceListingFixture({
+      listingId: 'tee_01',
+      revision: 3,
+      variants: [{ id: 'variant_1', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const catalogBuyer = 'e'.repeat(52);
+    const catalogLegacyId = `${catalogBuyer}|${teeId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: catalogLegacyId,
+      owner_id: catalogBuyer,
+      listing_id: teeId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 75,
+      updated_at: 75,
+    });
+    await LocalCommerceService.commitSellerCatalogRefresh(
+      [createCommerceCatalogEntryFixture({ listing_id: rev3.listingId, revision: 3 })],
+      [rev3],
+    );
+    expect(await LocalCommerceService.getCartItems(catalogBuyer)).toEqual([
+      expect.objectContaining({
+        id: catalogLegacyId,
+        variant_id: 'variant_1',
+        variant_identity: mediumIdentity,
+        variant_label: ['M'],
+        added_at: 75,
+        updated_at: 75,
+      }),
+    ]);
+  });
+
+  it('stamps unstamped legacy cart rows before deleting a cached listing via deleteListing or settleListingRegistration', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'deleted_tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    // 1. deleteListing stamps legacy rows before removing the listing row.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const deleteBuyer = 'g'.repeat(52);
+    const deleteRowId = `${deleteBuyer}|${listingId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: deleteRowId,
+      owner_id: deleteBuyer,
+      listing_id: listingId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 40,
+      updated_at: 40,
+    });
+    await LocalCommerceService.deleteListing(listingId);
+    expect(await LocalCommerceService.getListing(listingId)).toBeNull();
+    expect(await LocalCommerceService.getCartItems(deleteBuyer)).toEqual([
+      expect.objectContaining({
+        id: deleteRowId,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 40,
+        updated_at: 40,
+      }),
+    ]);
+
+    // 2. settleListingRegistration({ recordDeleted: true }) also stamps legacy rows before deletion.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    const generation = await LocalCommerceService.getListingRowGeneration(listingId);
+    const settleBuyer = 'h'.repeat(52);
+    const settleRowId = `${settleBuyer}|${listingId}|variant_1`;
+    await CommerceCartItemModel.upsert({
+      id: settleRowId,
+      owner_id: settleBuyer,
+      listing_id: listingId,
+      variant_id: 'variant_1',
+      quantity: 1,
+      added_at: 45,
+      updated_at: 45,
+    });
+    expect(await LocalCommerceService.settleListingRegistration(listingId, generation, { recordDeleted: true })).toBe(
+      true,
+    );
+    expect(await LocalCommerceService.getListing(listingId)).toBeNull();
+    expect(await LocalCommerceService.getCartItems(settleBuyer)).toEqual([
+      expect.objectContaining({
+        id: settleRowId,
+        variant_identity: smallIdentity,
+        variant_label: ['S'],
+        added_at: 45,
+        updated_at: 45,
+      }),
+    ]);
+  });
+
+  it('stamps missing, disabled, and orphaned legacy cart rows with UNIDENTIFIED_VARIANT_IDENTITY so reused IDs stay blocked across refreshes', async () => {
+    const rev1OnlySM = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 1,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_4', sku: 'TEE-XS', options: { size: 'XS' }, quantity: 2, mediaIds: [], enabled: false },
+      ],
+    });
+    const rev2BringsXL = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 2,
+      variants: [
+        { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_2', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, mediaIds: [], enabled: true },
+        { id: 'variant_4', sku: 'TEE-XXL', options: { size: 'XXL' }, quantity: 2, mediaIds: [], enabled: true },
+      ],
+    });
+    const rev3Restock = createCommerceListingFixture({
+      listingId: 'legacy_missing_tee',
+      revision: 3,
+      variants: rev2BringsXL.variants.map((variant) => ({ ...variant, quantity: 5 })),
+    });
+    const listingId = `${rev1OnlySM.ownerPubky}:${rev1OnlySM.listingId}`;
+    const xlIdentity = variantIdentityKey(rev2BringsXL.variants[2]);
+
+    // 1. Seed cached rev 1 (S, M, disabled XS) and unstamped legacy cart rows for missing variant_3 and disabled variant_4.
+    await LocalCommerceService.upsertListing(rev1OnlySM, 'synced');
+    const missingRowId = `${COMMERCE_FIXTURE_BUYER}|${listingId}|variant_3`;
+    const disabledRowId = `${COMMERCE_FIXTURE_BUYER}|${listingId}|variant_4`;
+    await CommerceCartItemModel.upsert({
+      id: missingRowId,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: listingId,
+      variant_id: 'variant_3',
+      quantity: 1,
+      added_at: 50,
+      updated_at: 50,
+    });
+    await CommerceCartItemModel.upsert({
+      id: disabledRowId,
+      owner_id: COMMERCE_FIXTURE_BUYER,
+      listing_id: listingId,
+      variant_id: 'variant_4',
+      quantity: 1,
+      added_at: 60,
+      updated_at: 60,
+    });
+
+    // Automatic refresh brings back variant_3 as XL and re-enables variant_4 as XXL.
+    await LocalCommerceService.upsertListing(rev2BringsXL, 'synced', { preservePending: true });
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: missingRowId,
+          variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+          added_at: 50,
+          updated_at: 50,
+        }),
+        expect.objectContaining({
+          id: disabledRowId,
+          variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+          variant_label: ['XS'],
+          added_at: 60,
+          updated_at: 60,
+        }),
+      ]),
+    );
+
+    // Subsequent refresh keeps UNIDENTIFIED_VARIANT_IDENTITY intact.
+    await LocalCommerceService.upsertListing(rev3Restock, 'synced', { preservePending: true });
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.id === missingRowId)
+        ?.variant_identity,
+    ).toBe(UNIDENTIFIED_VARIANT_IDENTITY);
+
+    // Unverified upsertCartItem cannot clear the sentinel; only explicit XL reselection clears it.
+    await expect(
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_3', 2, 200),
+    ).rejects.toThrow();
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_3', 1, 300, xlIdentity);
+    expect(
+      (await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).find((row) => row.id === missingRowId),
+    ).toEqual(
+      expect.objectContaining({
+        id: missingRowId,
+        variant_identity: xlIdentity,
+        variant_label: ['XL'],
+        added_at: 50,
+        updated_at: 300,
+      }),
+    );
+
+    // 2. Orphaned legacy row with no prior cached listing in Dexie is also stamped UNIDENTIFIED_VARIANT_IDENTITY on arrival.
+    const orphanListing = createCommerceListingFixture({
+      listingId: 'orphan_tee',
+      revision: 2,
+      variants: [{ id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const orphanListingId = `${orphanListing.ownerPubky}:${orphanListing.listingId}`;
+    const orphanBuyer = 'i'.repeat(52);
+    const orphanRowId = `${orphanBuyer}|${orphanListingId}|variant_3`;
+    await CommerceCartItemModel.upsert({
+      id: orphanRowId,
+      owner_id: orphanBuyer,
+      listing_id: orphanListingId,
+      variant_id: 'variant_3',
+      quantity: 1,
+      added_at: 80,
+      updated_at: 80,
+    });
+    await LocalCommerceService.upsertListing(orphanListing, 'synced');
+    expect(await LocalCommerceService.getCartItems(orphanBuyer)).toEqual([
+      expect.objectContaining({
+        id: orphanRowId,
+        variant_identity: UNIDENTIFIED_VARIANT_IDENTITY,
+        added_at: 80,
+        updated_at: 80,
+      }),
+    ]);
+  });
+
+  it('omits serialized SKU and option values from both upsertCartItem mismatch validation error contexts', async () => {
+    const rev1 = createCommerceListingFixture({
+      listingId: 'privacy_tee',
+      revision: 1,
+      variants: [
+        {
+          id: 'variant_1',
+          sku: 'SECRET-SKU-S',
+          options: { fit: 'TailoredSmall' },
+          quantity: 2,
+          mediaIds: [],
+          enabled: true,
+        },
+      ],
+    });
+    const rev2 = createCommerceListingFixture({
+      listingId: 'privacy_tee',
+      revision: 2,
+      variants: [
+        {
+          id: 'variant_1',
+          sku: 'SECRET-SKU-M',
+          options: { fit: 'TailoredMedium' },
+          quantity: 2,
+          mediaIds: [],
+          enabled: true,
+        },
+      ],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    const smallIdentity = variantIdentityKey(rev1.variants[0]);
+
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 1, 100, smallIdentity);
+    await LocalCommerceService.upsertListing(rev2, 'synced', { preservePending: true });
+
+    const captureError = async (call: () => Promise<void>) => {
+      try {
+        await call();
+      } catch (error) {
+        return error;
+      }
+      throw new Error('Expected upsertCartItem to reject');
+    };
+
+    const mismatchError = await captureError(() =>
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 2, 200, smallIdentity),
+    );
+    const reselectError = await captureError(() =>
+      LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, listingId, 'variant_1', 2, 200),
+    );
+
+    for (const [error, expectedReason] of [
+      [mismatchError, 'variant_identity_mismatch'],
+      [reselectError, 'variant_reselection_required'],
+    ] as const) {
+      expect(isAppError(error)).toBe(true);
+      if (!isAppError(error)) continue;
+      expect(error.context).toEqual({ reason: expectedReason, identityChanged: true });
+      const rawJson = JSON.stringify(error.context);
+      const sanitizedJson = JSON.stringify(sanitizeForSentry(error.context));
+      for (const serialized of [rawJson, sanitizedJson]) {
+        expect(serialized).not.toContain('SECRET-SKU-S');
+        expect(serialized).not.toContain('SECRET-SKU-M');
+        expect(serialized).not.toContain('TailoredSmall');
+        expect(serialized).not.toContain('TailoredMedium');
+        expect(serialized).not.toContain('privacy_tee');
+      }
+    }
   });
 
   const watchListingId = `${COMMERCE_FIXTURE_SELLER}:boots_01`;

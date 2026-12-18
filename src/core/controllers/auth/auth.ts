@@ -92,7 +92,16 @@ export class AuthController {
     endAuthScope();
     this.cancelAllAuthFlows();
     BootstrapApplication.cancelModerationFollow();
-    useAuthStore.getState().setSession(null);
+    const store = useAuthStore.getState();
+    store.setSession(null);
+    if (enabled) {
+      // Embedded Shop never runs standalone persisted restore; clear any
+      // rehydrated restoring flag and mark standalone restore deferred while
+      // keeping the persisted standalone grant pointer for later host adoption
+      // or retirement.
+      store.setIsRestoringSession(false);
+      store.setSessionRestoreDeferred(true);
+    }
   }
 
   /** Pubky App owns sign-in for the embedded Shop, so this is control flow, not telemetry. */
@@ -212,6 +221,7 @@ export class AuthController {
               !snapshot.clientId
             ) {
               store.setIsRestoringSession(false);
+              store.setSessionRestoreDeferred(true);
               return 'reauth-required';
             }
             try {

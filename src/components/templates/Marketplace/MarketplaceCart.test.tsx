@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { parseContractFaithfulOffer } from '@/test/fixtures/commerce/offer-award';
 import { MarketplaceCart } from './MarketplaceCart';
 
@@ -93,10 +94,7 @@ vi.mock('@/hooks/useMarketplaceCart/useMarketplaceCart', async (importOriginal) 
           items
             .filter((item) => item.pricingSource !== 'offer')
             .flatMap((item) => {
-              const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
-              const price =
-                variant?.priceOverride ??
-                (item.listing.record.sale.format === 'fixed_price' ? item.listing.record.sale.unitPrice : null);
+              const price = actual.priceForCartItem(item as never);
               return price ? [{ money: price, quantity: item.quantity }] : [];
             }),
         ),
@@ -428,6 +426,90 @@ describe('MarketplaceCart', () => {
       );
       expect(screen.getByRole('link', { name: 'Checkout' })).toBeInTheDocument();
       expect(screen.queryByTestId('marketplace-cart-line-sold-out')).not.toBeInTheDocument();
+    });
+
+    it('flags a cart line whose variant ID shifted to another option, preserves unchanged lines, blocks Checkout, and recovers after reselection', () => {
+      const smallRev1 = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+      const mediumRev2 = {
+        id: 'variant_1',
+        sku: 'TEE-M',
+        options: { size: 'M' },
+        priceOverride: { amountMinor: 2_500, currency: 'USD', exponent: 2 },
+        quantity: 2,
+        enabled: true,
+      };
+      const refreshedListing = {
+        ...listing,
+        id: `${listing.record.ownerPubky}:tee`,
+        listing_id: 'tee',
+        record: {
+          ...listing.record,
+          listingId: 'tee',
+          title: 'Pubky Tee',
+          variants: [mediumRev2, { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, enabled: true }],
+        },
+      };
+      view.items = [
+        {
+          id: `${refreshedListing.id}:variant_1`,
+          listingId: refreshedListing.id,
+          variantId: 'variant_1',
+          quantity: 1,
+          variantIdentity: variantIdentityKey(smallRev1),
+          variantLabel: ['S'],
+          listing: refreshedListing,
+        },
+        {
+          id: 'other:camera:variant_01',
+          listingId: secondSellerListing.id,
+          variantId: 'variant_01',
+          quantity: 1,
+          variantIdentity: variantIdentityKey({ id: 'variant_01', options: {} }),
+          listing: secondSellerListing,
+        },
+      ];
+
+      const { rerender } = render(<MarketplaceCart />);
+
+      // Changed line shows the buyer's original S (never M), hides quantity stepper, and flags for reselection.
+      expect(screen.getByTestId('marketplace-cart-line-variant-changed')).toHaveTextContent(
+        'Option changed — choose again',
+      );
+      expect(screen.getByRole('link', { name: 'Choose a new option' })).toHaveAttribute(
+        'href',
+        `/marketplace/listing/${listing.record.ownerPubky}/tee`,
+      );
+      expect(screen.getByText('S')).toBeInTheDocument();
+      expect(screen.queryByText('M')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Increase Pubky Tee quantity/ })).not.toBeInTheDocument();
+
+      // Unchanged camera line and its controls remain intact.
+      expect(screen.getByText('Rangefinder camera')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Increase Rangefinder camera quantity/ })).toBeEnabled();
+
+      // Checkout is blocked with a clear reason, not linked to /marketplace/checkout.
+      expect(screen.getByRole('button', { name: 'Checkout' })).toBeDisabled();
+      expect(screen.queryByRole('link', { name: 'Checkout' })).not.toBeInTheDocument();
+      expect(screen.getByText('Choose a new option or remove changed items to check out.')).toBeInTheDocument();
+
+      // After buyer explicitly reselects M (variant_1), the flag clears and Checkout opens again.
+      view.items = [
+        {
+          id: `${refreshedListing.id}:variant_1`,
+          listingId: refreshedListing.id,
+          variantId: 'variant_1',
+          quantity: 1,
+          variantIdentity: variantIdentityKey(mediumRev2),
+          variantLabel: ['M'],
+          listing: refreshedListing,
+        },
+        view.items[1],
+      ];
+      rerender(<MarketplaceCart />);
+
+      expect(screen.queryByTestId('marketplace-cart-line-variant-changed')).not.toBeInTheDocument();
+      expect(screen.getByText('M')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', MARKETPLACE_ROUTES.CHECKOUT);
     });
   });
 });

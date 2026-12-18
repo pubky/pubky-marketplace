@@ -47,7 +47,7 @@ function DropClaimSizePicker({
   onSelect: (variantId: string | undefined) => void;
 }) {
   const ui = useTranslations('DropClaimPanel');
-  const stock = useMarketplacePublicAvailability(sellerPubky, listing.listingId, true);
+  const { stock } = useMarketplacePublicAvailability(sellerPubky, listing.listingId, true);
   const soldOut = soldOutVariantIds(stock?.variants);
   const chosenSoldOut = selectedVariantId !== undefined && soldOut.has(selectedVariantId);
   useEffect(() => {

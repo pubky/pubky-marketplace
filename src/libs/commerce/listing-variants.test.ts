@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRegisterVariants,
+  cartItemHasVariantIdentityMismatch,
+  cartItemVariantNeedsReselection,
   everyOfferedVariantSoldOut,
   firstAvailableVariantId,
+  isVariantMissingFromAvailability,
   isVariantSoldOut,
   listingSoldOutVariantIds,
   madeToOrderVariantIds,
+  missingAvailabilityVariantIds,
   projectionReadsSoldOut,
   soldOutVariantIds,
   tracksVariantStock,
+  UNIDENTIFIED_VARIANT_IDENTITY,
+  variantDisplayDetails,
+  variantIdentityKey,
 } from './listing-variants';
 
 const USD = (amountMinor: number) => ({ amountMinor, currency: 'USD', exponent: 2 });
@@ -179,5 +186,135 @@ describe('made-to-order stock', () => {
     expect(firstAvailableVariantId([variant('size_s', 0), variant('size_m', 0)], new Set(), made)).toBe('size_m');
     expect(projectionReadsSoldOut({ state: 'available', availableQuantity: 0, madeToOrder: true })).toBe(false);
     expect(projectionReadsSoldOut({ state: 'available', availableQuantity: 0 })).toBe(true);
+  });
+
+  it('flags a missing variant only when explicit per-size rows are present', () => {
+    expect(isVariantMissingFromAvailability('variant_01', null)).toBe(false);
+    expect(isVariantMissingFromAvailability('variant_01', undefined)).toBe(false);
+    // Implicit single-variant listing omits rows (or uses an empty array).
+    expect(isVariantMissingFromAvailability('variant_01', {})).toBe(false);
+    expect(isVariantMissingFromAvailability('variant_01', { variants: [] })).toBe(false);
+    expect(
+      isVariantMissingFromAvailability('variant_01', {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      isVariantMissingFromAvailability('variant_02', {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toBe(false);
+
+    const three = [{ id: 'variant_01' }, { id: 'variant_02' }, { id: 'variant_03' }];
+    expect(missingAvailabilityVariantIds(three, null)).toEqual(new Set());
+    expect(missingAvailabilityVariantIds(three, {})).toEqual(new Set());
+    expect(missingAvailabilityVariantIds(three, { variants: [] })).toEqual(new Set());
+    expect(
+      missingAvailabilityVariantIds(three, {
+        variants: [
+          { variantId: 'variant_02', soldOut: false },
+          { variantId: 'variant_03', soldOut: false },
+        ],
+      }),
+    ).toEqual(new Set(['variant_01']));
+  });
+
+  it('fingerprints variant identity by id, trimmed SKU, and normalized options to detect reused positional IDs', () => {
+    // Reordered option keys and whitespace produce the same fingerprint.
+    expect(variantIdentityKey({ id: 'variant_1', sku: ' SKU-S ', options: { size: 'S', color: 'Blue' } })).toBe(
+      variantIdentityKey({ id: 'variant_1', sku: 'SKU-S', options: { color: 'Blue', size: 'S' } }),
+    );
+
+    // Reusing variant_1 for a different option value or SKU changes the fingerprint.
+    expect(variantIdentityKey({ id: 'variant_1', options: { size: 'S' } })).not.toBe(
+      variantIdentityKey({ id: 'variant_1', options: { size: 'M' } }),
+    );
+    expect(variantIdentityKey({ id: 'variant_1', sku: 'SKU-S', options: {} })).not.toBe(
+      variantIdentityKey({ id: 'variant_1', sku: 'SKU-M', options: {} }),
+    );
+
+    // Implicit single-variant listings with empty options and no SKU remain stable across restocks.
+    expect(variantIdentityKey({ id: 'variant_1', options: {} })).toBe(
+      variantIdentityKey({ id: 'variant_1', sku: undefined, options: {} }),
+    );
+  });
+
+  it('derives display details and flags cart lines whose captured variant identity no longer matches', () => {
+    const small = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+    const mediumReusingId = { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true };
+    const large = { id: 'variant_2', sku: 'TEE-L', options: { size: 'L' }, quantity: 2, enabled: true };
+
+    expect(variantDisplayDetails(small)).toEqual(['S']);
+    expect(variantDisplayDetails({ sku: ' SKU-ONLY ', options: {} })).toEqual(['SKU-ONLY']);
+    expect(variantDisplayDetails({ options: {} })).toEqual([]);
+
+    const smallIdentity = variantIdentityKey(small);
+
+    // Matching identity across a restock stays valid.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [{ ...small, quantity: 5 }, large] } },
+      }),
+    ).toBe(false);
+
+    // Positional ID reuse (M shifted into variant_1) is flagged as an identity mismatch.
+    expect(
+      cartItemHasVariantIdentityMismatch({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(true);
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(true);
+
+    // Disabled or removed variant with a captured identity is flagged.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        listing: { record: { variants: [{ ...small, enabled: false }, large] } },
+      }),
+    ).toBe(true);
+
+    // Accepted offer lines remain fixed at their server award.
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_1',
+        variantIdentity: smallIdentity,
+        pricingSource: 'offer',
+        listing: { record: { variants: [mediumReusingId, large] } },
+      }),
+    ).toBe(false);
+
+    // Unidentified legacy sentinel stays flagged even if the same variant ID comes back as a new enabled option.
+    const xlReusingId = { id: 'variant_3', sku: 'TEE-XL', options: { size: 'XL' }, quantity: 2, enabled: true };
+    expect(
+      cartItemHasVariantIdentityMismatch({
+        variantId: 'variant_3',
+        variantIdentity: UNIDENTIFIED_VARIANT_IDENTITY,
+        listing: { record: { variants: [xlReusingId] } },
+      }),
+    ).toBe(true);
+    expect(
+      cartItemVariantNeedsReselection({
+        variantId: 'variant_3',
+        variantIdentity: UNIDENTIFIED_VARIANT_IDENTITY,
+        listing: { record: { variants: [xlReusingId] } },
+      }),
+    ).toBe(true);
   });
 });

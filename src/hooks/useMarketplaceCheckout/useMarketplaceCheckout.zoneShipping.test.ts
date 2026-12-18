@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import type { MarketplaceCartItem } from '@/hooks/useMarketplaceCart/useMarketplaceCart';
 import { SHIPPING_CHANGED_MESSAGE } from '@/libs/commerce/failure-messages';
+import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { commerceListingShippingMinor } from '@/libs/commerce/marketplace-records';
 import { createCommerceSandboxCatalog } from '@/libs/commerce/sandbox-catalog';
 import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
@@ -200,9 +201,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(item: MarketplaceCartItem, countryCode: string) {
+function mount(item: MarketplaceCartItem | MarketplaceCartItem[], countryCode: string) {
   const onComplete = vi.fn(async () => {});
-  const hook = renderHook(() => useMarketplaceCheckout([item], onComplete));
+  const items = Array.isArray(item) ? item : [item];
+  const hook = renderHook(() => useMarketplaceCheckout(items, onComplete));
   act(() => {
     hook.result.current.form.setValue('name', 'Alice Buyer');
     hook.result.current.form.setValue('line1', '1 Market Street');
@@ -581,5 +583,50 @@ describe('useMarketplaceCheckout with zone-priced shipping', () => {
     expect(CommerceController.fetchShippingProfile).not.toHaveBeenCalled();
     expect(sent()).not.toHaveProperty('destinationCountry');
     expect(sent()).not.toHaveProperty('shippingChoices');
+  });
+
+  it('excludes flagged inline-zone items so shipping totals never degrade to empty currency with exponent 0', () => {
+    const smallRev1 = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+    const mediumRev2 = { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true };
+    const flaggedInline: MarketplaceCartItem = {
+      ...cartItem({ shippingZones: INLINE_ZONES, variants: [mediumRev2] }, 1),
+      variantId: 'variant_1',
+      variantIdentity: variantIdentityKey(smallRev1),
+      variantLabel: ['S'],
+    };
+
+    const { result } = mount(flaggedInline, 'DE');
+
+    expect(result.current.zoneShipping.hasZonedGroups).toBe(false);
+    expect(result.current.zoneShipping.groups).toEqual([]);
+    expect(result.current.zoneShipping.amounts).toEqual([]);
+  });
+
+  it('excludes flagged shipping-profile lines while keeping valid rates for unchanged siblings sharing that profile', async () => {
+    served.profile = snapshot(SHA_A, [standard(899, 450), express]);
+    const smallRev1 = { id: 'variant_1', sku: 'TEE-S', options: { size: 'S' }, quantity: 2, enabled: true };
+    const mediumRev2 = { id: 'variant_1', sku: 'TEE-M', options: { size: 'M' }, quantity: 2, enabled: true };
+    const flaggedProfileLine: MarketplaceCartItem = {
+      ...cartItem({ listingId: 'flagged_tee', shippingProfileId: 'worldwide', variants: [mediumRev2] }, 1),
+      id: 'flagged-profile-item',
+      listingId: `${listing.ownerPubky}:flagged_tee`,
+      variantId: 'variant_1',
+      variantIdentity: variantIdentityKey(smallRev1),
+      variantLabel: ['S'],
+    };
+    const unchangedSibling: MarketplaceCartItem = {
+      ...cartItem({ listingId: 'unchanged_mug', shippingProfileId: 'worldwide' }, 2),
+      id: 'unchanged-profile-item',
+      listingId: `${listing.ownerPubky}:unchanged_mug`,
+    };
+
+    const { result } = mount([flaggedProfileLine, unchangedSibling], 'DE');
+
+    await waitFor(() => expect(group(result)?.state.status).toBe('ready'));
+    expect(group(result)?.units).toBe(2);
+    expect(group(result)?.asset).toEqual({ currency: price.currency, exponent: price.exponent });
+    expect(result.current.zoneShipping.amounts).toEqual([
+      { amountMinor: 899 + 450, currency: price.currency, exponent: price.exponent },
+    ]);
   });
 });

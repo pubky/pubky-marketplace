@@ -124,10 +124,23 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     const pending = deferred<MintedGrantSession>();
     mint.mockReturnValue(pending.promise);
     const first = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
     const second = CommerceController.ensureMarketplaceSessionFromGrant();
     pending.resolve(MINTED);
     await expect(Promise.all([first, second])).resolves.toEqual([INFO, INFO]);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
     expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears isRestoringMarketplaceSession when minting fails', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValue(pending.promise);
+    const attempt = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+    pending.reject(new Error('homeserver_proof_invalid'));
+    await expect(attempt).resolves.toBeNull();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
   });
 
   it('revokes and drops a session minted after the account changed', async () => {
@@ -141,6 +154,46 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(revoke).toHaveBeenCalledWith(MINTED);
     expect(install).not.toHaveBeenCalled();
     expect(useCommerceStore.getState().marketplaceSession).toBeNull();
+  });
+
+  it('tracks isRestoringMarketplaceSession for the newer account when B finishes before stale A', async () => {
+    signIn(PUBKY);
+    const pendingA = deferred<MintedGrantSession>();
+    const pendingB = deferred<MintedGrantSession>();
+    const mintedB: MintedGrantSession = {
+      token: 'b'.repeat(43),
+      sessionId: '33333333-3333-4333-8333-333333333333',
+      pubky: OTHER_PUBKY,
+      capabilities: CAPS,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    const infoB = {
+      pubky: OTHER_PUBKY,
+      capabilities: CAPS,
+      expiresAt: mintedB.expiresAt,
+      issuedAt: '2026-10-15T00:05:00.000Z',
+    };
+    mint.mockReturnValueOnce(pendingA.promise).mockReturnValueOnce(pendingB.promise);
+    install.mockImplementation((minted: MintedGrantSession) => (minted.pubky === OTHER_PUBKY ? infoB : INFO));
+
+    const attemptA = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+
+    signIn(OTHER_PUBKY);
+    const attemptB = CommerceController.ensureMarketplaceSessionFromGrant();
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+
+    pendingB.resolve(mintedB);
+    await expect(attemptB).resolves.toEqual(infoB);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(infoB);
+
+    // Late resolution of stale A revokes A without clobbering B's session or restoring state.
+    pendingA.resolve(MINTED);
+    await expect(attemptA).resolves.toBeNull();
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+    expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(false);
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(infoB);
   });
 
   it('revokes a minted session the replacement guard refuses', async () => {

@@ -2627,7 +2627,10 @@
     "removeTitle": "Eliminar {title}",
     "cartItemsFromSellerpubky": "Artículos del carrito de {sellerPubky}",
     "decreaseTitleQuantity": "Disminuir cantidad de {title}",
-    "increaseTitleQuantity": "Aumentar cantidad de {title}"
+    "increaseTitleQuantity": "Aumentar cantidad de {title}",
+    "optionChanged": "La opción cambió — vuelve a elegir",
+    "chooseNewOption": "Elige una nueva opción",
+    "reselectChangedItemsToCheckOut": "Elige una nueva opción o quita los artículos modificados para finalizar la compra."
   },
   "MarketplaceCheckout": {
     "checkout": "Finalizar la compra",
@@ -2950,7 +2953,16 @@
     "pausedNotice": "El vendedor ha retirado este artículo de la venta. Por ahora no se puede comprar.",
     "loadFailed": "No se pudo cargar este anuncio.",
     "unavailableForCheckout": "Por ahora no se puede comprar este artículo.",
-    "transactionUnavailable": "El servicio de transacciones no está disponible."
+    "transactionUnavailable": "El servicio de transacciones no está disponible.",
+    "noAvailableVariantToBuy": "Selecciona una opción disponible antes de comprar.",
+    "selectedVariantSoldOut": "La opción seleccionada está agotada.",
+    "listingChanged": "Este anuncio cambió desde que lo cargaste. Revisa los detalles más recientes e inténtalo de nuevo.",
+    "listingChangedRefreshFailed": "Este anuncio cambió desde que lo cargaste y todavía no pudo actualizarse.",
+    "retryListingRefresh": "Recargar anuncio",
+    "chooseOptionPlaceholder": "Elige una opción",
+    "selectedOptionNoLongerAvailableChooseAgain": "La opción que seleccionaste ya no está disponible. Elige otra opción antes de comprar.",
+    "checkingReservationHold": "Este artículo está reservado en este momento. Comprobando si la reserva es tuya…",
+    "reservationHoldUnresolved": "Este artículo está reservado en este momento. No pudimos confirmar a quién pertenece la reserva ahora mismo."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mi tienda",
@@ -3472,6 +3484,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "No se pudo cargar el perfil",
     "couldNotSubmitReportTryAgain": "No se ha podido enviar la denuncia. Vuelve a intentarlo."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Restaurando tu sesión. Inténtalo de nuevo en un momento.",
+    "continueInPubkyAppToSignIn": "Inicia sesión en Pubky App para continuar."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "No se pudo cerrar sesión. Inténtalo de nuevo."
@@ -4743,6 +4759,7 @@
     "deliveryAndMethod": "Completa los datos de entrega y elige un método de pago.",
     "countryRequired": "Indica tu país de residencia para continuar.",
     "stockBlocked": "Quita los artículos agotados del carrito para pagar.",
+    "variantChangedBlocked": "Elige una nueva opción o quita los artículos modificados en tu carrito para pagar.",
     "digitalSetup": "El vendedor de uno de los artículos aún no ha configurado la entrega. Quítalo del carrito para continuar.",
     "deliveryLoading": "Podrás pagar cuando se carguen las opciones de entrega.",
     "paykitOutage": "No se puede conectar con Paykit por el momento. Reintentando…",
@@ -4753,6 +4770,7 @@
     "continuePaypal": "Continuar a PayPal",
     "soldOut": "Agotado",
     "sizeSoldOut": "Esta talla está agotada",
+    "optionChanged": "La opción cambió — vuelve a elegir",
     "expiredNoLateMoney": "El plazo de pago ha vencido. El artículo vuelve a estar disponible.",
     "unsupportedWallet": "Los pagos con bitcoin aún no son compatibles con Bitkit 2.6.",
     "unsupportedWithPaypal": "Los pagos con bitcoin aún no son compatibles con Bitkit 2.6. Elige PayPal para pagar ahora.",

@@ -1,0 +1,1 @@
+The listing Buy button now stays disabled and busy while account or marketplace session restoration and listing availability are still settling, exposes `aria-busy` and `data-buy-ready`, and shows feedback instead of silently dropping clicks when authentication or a selectable variant is missing.
