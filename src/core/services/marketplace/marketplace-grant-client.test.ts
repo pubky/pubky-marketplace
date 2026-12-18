@@ -400,6 +400,82 @@ describe('marketplace reconnect grant client', () => {
     await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-capped-local' });
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });
+
+  it('threads validated session_id from reconnect poll results and rejects malformed session_id', async () => {
+    const sessionId = 'c91ac604-4109-a63d-ab8b-327fc9decd05';
+    const url = urlFor(captured.parity_request);
+    fetchMock.mockResolvedValueOnce(created(url)).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'connected',
+          state_id: STATE_ID,
+          token: 'bearer',
+          session_id: sessionId,
+          pubky: 'y'.repeat(52),
+          capabilities: captured.parity_request.homeserver_verified,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const flow = await beginMarketplaceGrantFlow();
+    await expect(flow.awaitResult()).resolves.toMatchObject({
+      status: 'connected',
+      session_id: sessionId,
+      token: 'bearer',
+    });
+
+    fetchMock.mockResolvedValueOnce(created(url)).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'connected',
+          state_id: STATE_ID,
+          token: 'bearer',
+          session_id: 'NOT-A-UUID',
+          pubky: 'y'.repeat(52),
+          capabilities: captured.parity_request.homeserver_verified,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    const badFlow = await beginMarketplaceGrantFlow();
+    await expect(badFlow.awaitResult()).rejects.toThrow();
+  });
+
+  it('stop terminates local polling without sending a remote cancel that clears the shared flow cookie', async () => {
+    const url = urlFor(captured.parity_request);
+    fetchMock.mockResolvedValueOnce(created(url));
+
+    const flow = await beginMarketplaceGrantFlow();
+    flow.stop?.();
+    await expect(flow.awaitResult()).rejects.toThrow('flow_cancelled');
+
+    expect(fetchMock.mock.calls.map(([reqUrl]) => reqUrl)).toEqual(['/api/marketplace/grant-flows']);
+  });
+
+  it('stop wakes backoff sleep immediately without posting a remote cancel', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '15' } }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await Promise.resolve();
+    await Promise.resolve();
+    flow.stop?.();
+
+    await expect(pending).rejects.toThrow('flow_cancelled');
+    expect(fetchMock.mock.calls.map(([reqUrl]) => reqUrl)).toEqual([
+      '/api/marketplace/grant-flows',
+      `/api/marketplace/grant-flows/${STATE_ID}/status`,
+    ]);
+  });
 });
 
 it('treats a missing BFF cookie as expected bootstrap control flow without Sentry', async () => {

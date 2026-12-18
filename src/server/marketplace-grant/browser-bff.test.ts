@@ -41,6 +41,7 @@ const getGrantStatus = vi.fn();
 const claimGrantResult = vi.fn();
 const ticketGrantResult = vi.fn();
 const cancelGrant = vi.fn();
+const revokeMarketplaceSession = vi.fn();
 
 vi.mock('./db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./db')>();
@@ -79,6 +80,7 @@ vi.mock('./service', async (importOriginal) => {
     claimGrantResult: (...args: unknown[]) => claimGrantResult(...args),
     ticketGrantResult: (...args: unknown[]) => ticketGrantResult(...args),
     cancelGrant: (...args: unknown[]) => cancelGrant(...args),
+    revokeMarketplaceSession: (...args: unknown[]) => revokeMarketplaceSession(...args),
   };
 });
 
@@ -276,6 +278,7 @@ describe('browser purchase bootstrap BFF', () => {
     renewCliClaim.mockResolvedValue(true);
     abandonCliClaim.mockResolvedValue(undefined);
     terminalizeCliFlow.mockResolvedValue(undefined);
+    revokeMarketplaceSession.mockResolvedValue(undefined);
     createBootstrapFlow.mockResolvedValue({
       authorization_url: 'pubkyauth://signin_grant?caps=x',
       expires_at: new Date(Date.now() + 120_000).toISOString(),
@@ -755,20 +758,47 @@ describe('browser purchase bootstrap BFF', () => {
   });
 
   // R3.7
-  it('claim pubky mismatch rejected', async () => {
+  it('claim pubky mismatch rejected and revokes claimed session when session_id is present', async () => {
     const config = await browserConfig();
     const { bound, row, stateId } = browserFlowRow(config);
+    const claimedSessionId = '88888888-8888-4888-8888-888888888888';
     getCliFlow.mockResolvedValue(row);
     acquireCliClaim.mockResolvedValue(row);
     completeServiceFlow(row.flow_id);
-    claimGrantResult.mockResolvedValue(claimedSession(otherPubky));
+    claimGrantResult.mockResolvedValue({ ...claimedSession(otherPubky), session_id: claimedSessionId });
     const { pollBrowserFlow } = await import('./browser-bff');
 
     await expect(pollBrowserFlow(flowRequest(stateId), bound.value, stateId)).rejects.toEqual(
       new BffError(409, 'identity_mismatch'),
     );
     expect(terminalizeCliFlow).toHaveBeenCalledWith(expect.anything(), stateId, 'mismatch');
+    expect(revokeMarketplaceSession).toHaveBeenCalledWith(expect.anything(), 'marketplace-bearer', claimedSessionId);
     expect(completeCliClaim).not.toHaveBeenCalled();
+  });
+
+  it('forwards session_id on bootstrap claim and revokes undelivered session when completeCliClaim fails', async () => {
+    const config = await browserConfig();
+    const claimedSessionId = '99999999-9999-4999-8999-999999999999';
+    const { bound, row, stateId } = browserFlowRow(config);
+    getCliFlow.mockResolvedValue(row);
+    acquireCliClaim.mockResolvedValue(row);
+    completeServiceFlow(row.flow_id);
+    claimGrantResult.mockResolvedValueOnce({ ...claimedSession(pubky), session_id: claimedSessionId });
+    const { pollBrowserFlow } = await import('./browser-bff');
+
+    await expect(pollBrowserFlow(flowRequest(stateId), bound.value, stateId)).resolves.toMatchObject({
+      status: 'connected',
+      pubky,
+      session_id: claimedSessionId,
+    });
+    expect(revokeMarketplaceSession).not.toHaveBeenCalled();
+
+    completeCliClaim.mockResolvedValueOnce(false);
+    claimGrantResult.mockResolvedValueOnce({ ...claimedSession(pubky), session_id: claimedSessionId });
+    await expect(pollBrowserFlow(flowRequest(stateId), bound.value, stateId)).rejects.toEqual(
+      new BffError(422, 'fresh_approval_required'),
+    );
+    expect(revokeMarketplaceSession).toHaveBeenCalledWith(expect.anything(), 'marketplace-bearer', claimedSessionId);
   });
 
   it('a claim whose lease lapsed ends the flow and asks for a fresh approval', async () => {

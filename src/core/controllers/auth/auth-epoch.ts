@@ -20,9 +20,13 @@ function storage(): Storage | null {
 }
 
 export function readAuthEpoch(): number {
-  const raw = storage()?.getItem(AUTH_EPOCH_KEY);
-  const value = raw ? Number.parseInt(raw, 10) : 0;
-  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  try {
+    const raw = storage()?.getItem(AUTH_EPOCH_KEY);
+    const value = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export function subscribeAuthEpoch(onChange: () => void): () => void {
@@ -37,7 +41,11 @@ export function subscribeAuthEpoch(onChange: () => void): () => void {
 /** Call only inside the auth finalization lock. */
 export function bumpAuthEpoch(): number {
   const next = readAuthEpoch() + 1;
-  storage()?.setItem(AUTH_EPOCH_KEY, String(next));
+  try {
+    storage()?.setItem(AUTH_EPOCH_KEY, String(next));
+  } catch {
+    // Storage unavailable (private mode or blocked storage).
+  }
   return next;
 }
 

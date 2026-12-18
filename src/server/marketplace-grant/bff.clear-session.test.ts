@@ -103,6 +103,12 @@ describe('BFF session unpair is scoped to the marketplace session a tab owns', (
       status: 400,
       code: 'invalid_request',
     });
+    await expect(
+      clearSession(request(`?session_id=${THIS_TAB_SESSION}&session_id=${OTHER_TAB_SESSION}`), cookie),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_request',
+    });
     expect(bridges.deleteBridge).not.toHaveBeenCalled();
     expect(bridges.deleteBridgeForSession).not.toHaveBeenCalled();
   });

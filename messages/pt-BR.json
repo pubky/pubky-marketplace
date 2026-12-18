@@ -2192,6 +2192,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "A autorização usou outra identidade. Autorize o acesso com a mesma identidade que está usando na loja.",
     "thisApprovalExpired": "Esta aprovação expirou.",
     "approvalCancelled": "Aprovação cancelada.",
+    "approvalMovedToAnotherTab": "Uma autorização foi iniciada em outra aba. Conclua lá ou tente novamente aqui.",
     "tryAgain": "Tentar novamente",
     "anApprovalIsAlreadyInProgressOnAnother": "Já existe um pedido de autorização aberto em outro local. Conclua o pedido onde o iniciou para conectar também esta sessão do mercado.",
     "copyAuthorizationLink": "Copiar link de autorização",

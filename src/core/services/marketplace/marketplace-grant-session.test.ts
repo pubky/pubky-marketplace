@@ -311,4 +311,31 @@ describe('MarketplaceGrantSessionService.revoke', () => {
       MarketplaceGrantSessionService.revoke({ token: MINTED.token, sessionId: SESSION_ID }),
     ).resolves.toBeUndefined();
   });
+
+  it('revokeWithStatus confirms 2xx/401/404 and returns false on 5xx or network error', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(
+      MarketplaceGrantSessionService.revokeWithStatus({ token: MINTED.token, sessionId: SESSION_ID }),
+    ).resolves.toBe(true);
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(
+      MarketplaceGrantSessionService.revokeWithStatus({ token: MINTED.token, sessionId: SESSION_ID }),
+    ).resolves.toBe(true);
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      MarketplaceGrantSessionService.revokeWithStatus({ token: MINTED.token, sessionId: SESSION_ID }),
+    ).resolves.toBe(true);
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(
+      MarketplaceGrantSessionService.revokeWithStatus({ token: MINTED.token, sessionId: SESSION_ID }),
+    ).resolves.toBe(false);
+
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await expect(
+      MarketplaceGrantSessionService.revokeWithStatus({ token: MINTED.token, sessionId: SESSION_ID }),
+    ).resolves.toBe(false);
+  });
 });
