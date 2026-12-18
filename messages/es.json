@@ -1446,6 +1446,8 @@
     "scanTheCodeWithBitkit": "Escanea el código con Bitkit",
     "tapContinueWithBitkit": "Toca «Continuar con Bitkit»",
     "thisCodeExpired": "Este código ha caducado.",
+    "thisCodeCanNoLongerBeUsed": "Este código ya no se puede usar.",
+    "paykitNoLongerHasABitkitSetupForThis": "Esta identidad de Pubky ya no tiene Bitkit configurado en Paykit, así que no hay nada que reconectar. Conecta Bitkit para configurarlo de nuevo.",
     "cancel": "Cancelar"
   },
   "MarketplaceImportShippingProfilePicker": {

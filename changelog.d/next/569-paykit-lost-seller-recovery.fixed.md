@@ -1,0 +1,1 @@
+Get paid settings recover when Paykit loses a seller it held: a Bitkit or USDT reconnect that only times out checks with Paykit first, and when the seller is gone both the Bitcoin and USDT cards offer Connect Bitkit instead of repeating the refused reconnect. A seller Paykit still holds stays on reconnect, also when a later check cannot answer.

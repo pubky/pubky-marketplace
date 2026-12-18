@@ -1446,6 +1446,8 @@
     "scanTheCodeWithBitkit": "Bitkit ile kodu tarayın",
     "tapContinueWithBitkit": "“Bitkit ile devam et”e dokunun",
     "thisCodeExpired": "Bu kodun süresi doldu.",
+    "thisCodeCanNoLongerBeUsed": "Bu kod artık kullanılamaz.",
+    "paykitNoLongerHasABitkitSetupForThis": "Paykit’te bu Pubky anahtarı için artık bir Bitkit kurulumu yok, bu yüzden yeniden bağlanacak bir şey yok. Yeniden kurmak için Bitkit’i bağlayın.",
     "cancel": "İptal"
   },
   "MarketplaceImportShippingProfilePicker": {

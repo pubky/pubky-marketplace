@@ -15,6 +15,9 @@ import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
+/** Whether Paykit holds a creator, and what said so: Paykit's own lookup, or a read reporting the wallet connected. */
+export type PaykitCreatorPresence = { creator: string; held: boolean; source: 'lookup' | 'connected' };
+
 /**
  * A definite `bitcoin_setup` from a later read or save replaces the claim and
  * supersedes an older full load; `unavailable` keeps what is shown.
@@ -42,7 +45,25 @@ export function useMarketplaceSellerPaymentConfig() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [config, setConfig] = useState<SellerPaymentConfigOwnView | null>(null);
-  const [accountClaimed, setAccountClaimed] = useState<boolean | null>(null);
+  const [accountClaimed, setAccountClaimedState] = useState<boolean | null>(null);
+  const sessionPubky = marketplaceSession?.pubky ?? null;
+  /**
+   * The latest confirmed answer on whether Paykit holds a creator, kept until the page reloads and apart from the
+   * Bitcoin claim, which a later read can reset to unknown. `lookup` is Paykit's own answer (`true` after it refused a
+   * first setup as held, `false` after a recheck found it gone); `connected` is a read, save or confirmation that
+   * reported the wallet connected, which is newer news that Paykit holds the creator and replaces an older lookup. A
+   * lookup after it replaces it in turn. Both live in this hook so that order is the order the answers arrived in.
+   */
+  const [paykitCreatorHeld, setPaykitCreatorHeld] = useState<PaykitCreatorPresence | null>(null);
+  const setAccountClaimed = useCallback(
+    (claimed: boolean | null) => {
+      setAccountClaimedState(claimed);
+      if (claimed === true) {
+        setPaykitCreatorHeld(sessionPubky ? { creator: sessionPubky, held: true, source: 'connected' } : null);
+      }
+    },
+    [sessionPubky],
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   // Reads overlap: a session refresh can still be in flight when the Bitkit
   // step's read returns. The older read must not put the claim back.
@@ -72,7 +93,7 @@ export function useMarketplaceSellerPaymentConfig() {
     setAccountClaimed(claimed);
     setIsLoading(false);
     return claimed;
-  }, []);
+  }, [setAccountClaimed]);
 
   /**
    * Re-reads only the stored configuration (no loading state), so a USDT
@@ -96,12 +117,15 @@ export function useMarketplaceSellerPaymentConfig() {
       Logger.error('Failed to refresh the payment configuration', { error });
       return null;
     }
-  }, []);
+  }, [setAccountClaimed]);
 
-  const commitAccountClaimed = useCallback((claimed: boolean) => {
-    loadGeneration.current += 1;
-    setAccountClaimed(claimed);
-  }, []);
+  const commitAccountClaimed = useCallback(
+    (claimed: boolean) => {
+      loadGeneration.current += 1;
+      setAccountClaimed(claimed);
+    },
+    [setAccountClaimed],
+  );
 
   useEffect(() => {
     let active = true;
@@ -154,7 +178,7 @@ export function useMarketplaceSellerPaymentConfig() {
         setIsSaving(false);
       }
     },
-    [ui],
+    [setAccountClaimed, ui],
   );
 
   return {
@@ -167,5 +191,7 @@ export function useMarketplaceSellerPaymentConfig() {
     refresh: load,
     refreshOwnConfig,
     commitAccountClaimed,
+    paykitCreatorHeld,
+    setPaykitCreatorHeld,
   };
 }
