@@ -256,7 +256,8 @@ echo '{}' > "$missing/@testing-library/jest-dom/package.json"
 
 app_gate() {
   local st=0
-  PREPUSH_SHARED_SEED="$WORK/seed" bash scripts/prepush.sh </dev/null >"$WORK/app.out" 2>&1 || st=$?
+  PREPUSH_SHARED_SEED="$WORK/seed" HEAVY_LOCK_DIR="$WORK/locks" \
+    bash scripts/prepush.sh </dev/null >"$WORK/app.out" 2>&1 || st=$?
   printf '%s\n' "$st"
 }
 
@@ -274,7 +275,7 @@ for case in none shared-seed pnpm missing-plugin; do
   esac
   st="$(app_gate)"
   [ "$st" = 1 ] || fail "preflight ($case): status $st: $(cat "$WORK/app.out")"
-  grep -q "rebuild this lane's node_modules" "$WORK/app.out" \
+  grep -q "rebuild node_modules" "$WORK/app.out" \
     || fail "preflight ($case): no preflight message: $(cat "$WORK/app.out")"
   if grep -q 'PREPUSH OK' "$WORK/app.out"; then
     fail "preflight ($case): reused a stamp: $(cat "$WORK/app.out")"
