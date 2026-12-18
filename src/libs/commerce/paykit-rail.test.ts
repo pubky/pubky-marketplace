@@ -17,9 +17,11 @@ import {
   paykitAwaitingTitle,
   paykitPickerLabel,
   paykitRailStatusFromHealth,
+  paykitRequirementCopy,
   paykitRetryDelayMs,
   sharedPaykitAssets,
   unboundOrderMayPayInUsdt,
+  unionPaykitAssets,
 } from './paykit-rail';
 
 describe('observedPaymentRail', () => {
@@ -124,7 +126,18 @@ describe('Paykit copy', () => {
       wallet: 'via Bitkit',
     });
     expect(paykitPickerLabel(['USDT'], englishCommerceFlow.text)).toEqual({ assets: 'USDT', wallet: 'via Bitkit' });
-    expect(paykitPickerLabel([], englishCommerceFlow.text)).toEqual({ assets: 'Bitcoin', wallet: 'via Bitkit' });
+    expect(paykitPickerLabel([], englishCommerceFlow.text)).toEqual({ assets: 'Paykit', wallet: 'via Bitkit' });
+    expect(paykitPickerLabel([], englishCommerceFlow.text, ['BTC', 'USDT'])).toEqual({
+      assets: 'Bitcoin & USDT',
+      wallet: 'via Bitkit',
+    });
+  });
+
+  it('describes disjoint multi-seller Paykit carts honestly instead of claiming Bitcoin-only', () => {
+    expect(paykitRequirementCopy([], englishCommerceFlow.text, ['BTC', 'USDT'])).toBe(
+      'Paykit payments require Bitkit. Sellers in this cart accept Bitcoin and USDT across separate orders.',
+    );
+    expect(paykitRequirementCopy([], englishCommerceFlow.text)).toBe('Paykit payments require Bitkit.');
   });
 
   it('names the next step on the checkout submit button for each rail', () => {
@@ -155,6 +168,12 @@ describe('Paykit copy', () => {
     expect(sharedPaykitAssets([['BTC', 'USDT'], ['BTC']])).toEqual(['BTC']);
     expect(sharedPaykitAssets([['BTC'], ['USDT']])).toEqual([]);
     expect(sharedPaykitAssets([])).toEqual([]);
+  });
+
+  it('unions Paykit assets across sellers in canonical order', () => {
+    expect(unionPaykitAssets([['USDT'], ['BTC']])).toEqual(['BTC', 'USDT']);
+    expect(unionPaykitAssets([['BTC'], ['BTC']])).toEqual(['BTC']);
+    expect(unionPaykitAssets([])).toEqual([]);
   });
 });
 

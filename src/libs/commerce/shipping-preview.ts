@@ -1,6 +1,6 @@
 import { canonicalCountryCode } from './postal-address';
 import type { ShippingQuote, ShippingZone } from './shipping-zones';
-import { quoteAllShippingRates, shippedCountries } from './shipping-zones';
+import { quoteAllShippingRatesV2, shippedCountries } from './shipping-zones';
 
 export type ListingShippingPreview = {
   /** Countries the listing ships to; `null` when it ships to the rest of the world. */
@@ -18,6 +18,7 @@ export function previewListingShipping(
   excludedCountries: readonly string[],
   viewerCountry: string | null,
   shopCountries: readonly string[] | null | 'unusable' = null,
+  unitPriceMinor: number = 0,
 ): ListingShippingPreview {
   const country = viewerCountry === null ? '' : canonicalCountryCode(viewerCountry);
   const viewer = /^[A-Z]{2}$/.test(country) ? country : null;
@@ -36,6 +37,6 @@ export function previewListingShipping(
         : zoned.filter((country) => shop.includes(country));
   if (viewer === null) return { countries, destination: null };
   if (shop !== null && !shop.includes(viewer)) return { countries, destination: { country: viewer, quotes: null } };
-  const quotes = quoteAllShippingRates(zones, excludedCountries, viewer, 1);
+  const quotes = quoteAllShippingRatesV2(zones, excludedCountries, viewer, 1, unitPriceMinor);
   return { countries, destination: { country: viewer, quotes: quotes.ok ? quotes.value : null } };
 }

@@ -194,7 +194,7 @@ export function MarketplaceSessionConnectDialog({
     !session.requiresSignIn &&
     !requestsPassport &&
     !(needsSignerChoice && !signerChoice) &&
-    !['error', 'mismatch', 'expired', 'cancelled', 'joined'].includes(session.status);
+    !['error', 'mismatch', 'expired', 'cancelled', 'superseded', 'joined'].includes(session.status);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -285,6 +285,16 @@ export function MarketplaceSessionConnectDialog({
                 {productText('approveWithTheAppThatHoldsThisPubkyPubky')}
               </Typography>
             ) : null}
+            <Button className="w-fit rounded-full" onClick={retry}>
+              <RefreshCw className="size-4" />
+              {ui('tryAgain')}
+            </Button>
+          </div>
+        ) : session.status === 'superseded' ? (
+          <div className="grid gap-3">
+            <div role="status" className="rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
+              {ui('approvalMovedToAnotherTab')}
+            </div>
             <Button className="w-fit rounded-full" onClick={retry}>
               <RefreshCw className="size-4" />
               {ui('tryAgain')}

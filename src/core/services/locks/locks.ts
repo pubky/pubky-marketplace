@@ -173,6 +173,21 @@ export class LocksGatewayService {
    * fails when the answer does not echo the reference, and the buyer must not
    * pay a request the service will refuse to confirm.
    */
+  private static requireLocksUrl(operation: string): string {
+    const locksUrl = getLocksUrl();
+    if (!locksUrl) {
+      throw Err.server(
+        ServerErrorCode.SERVICE_UNAVAILABLE,
+        'Locks payment server is not configured in this deployment.',
+        {
+          service: ErrorService.Locks,
+          operation,
+        },
+      );
+    }
+    return locksUrl;
+  }
+
   static async submitPaykitProof({
     creatorPubky,
     readerPubky,
@@ -206,7 +221,7 @@ export class LocksGatewayService {
         context: { ownerMatches: false },
       });
     }
-    const url = `${getLocksUrl()}/proof-bundles`;
+    const url = `${this.requireLocksUrl('submitPaykitProof')}/proof-bundles`;
     const lifecycle = await this.postLifecycle(url, {
       submitted_proof_bundle: {
         version: 1,
@@ -234,7 +249,7 @@ export class LocksGatewayService {
   }
 
   static async lookupVerification(creatorPubky: string, bundleId: string): Promise<LocksVerificationLifecycle> {
-    const url = `${getLocksUrl()}/verification-task-lookups`;
+    const url = `${this.requireLocksUrl('lookupVerification')}/verification-task-lookups`;
     return await this.postLifecycle(url, {
       creator: withPubkyPrefix(creatorPubky),
       bundle_id: bundleId,
@@ -247,7 +262,7 @@ export class LocksGatewayService {
    * reached it, so the same bundle id can be submitted without a second task.
    */
   static async findVerification(creatorPubky: string, bundleId: string): Promise<LocksVerificationLifecycle | null> {
-    const url = `${getLocksUrl()}/verification-task-lookups`;
+    const url = `${this.requireLocksUrl('findVerification')}/verification-task-lookups`;
     return await this.postLifecycle(
       url,
       { creator: withPubkyPrefix(creatorPubky), bundle_id: bundleId },
@@ -256,7 +271,7 @@ export class LocksGatewayService {
   }
 
   static async issueAccessCredential(creatorPubky: string, bundleId: string): Promise<LocksAccessCredential> {
-    const url = `${getLocksUrl()}/access-credentials`;
+    const url = `${this.requireLocksUrl('issueAccessCredential')}/access-credentials`;
     const response = await safeFetch(
       url,
       {
@@ -287,7 +302,7 @@ export class LocksGatewayService {
       .filter(Boolean)
       .map((segment) => encodeURIComponent(segment))
       .join('/');
-    const url = `${getLocksUrl()}/priv-resources/content/${safePath}`;
+    const url = `${this.requireLocksUrl('fetchGuardedContent')}/priv-resources/content/${safePath}`;
     const response = await safeFetch(
       url,
       { method: 'GET', headers: { authorization: `Bearer ${credential}` } },
@@ -307,7 +322,7 @@ export class LocksGatewayService {
    * its seller.
    */
   static async createFrontendSession(code: string, state: string): Promise<LocksFrontendSession> {
-    const url = `${getLocksUrl()}/frontend-sessions`;
+    const url = `${this.requireLocksUrl('createFrontendSession')}/frontend-sessions`;
     const response = await safeFetch(
       url,
       {

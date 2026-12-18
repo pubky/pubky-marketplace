@@ -427,6 +427,54 @@ describe('MarketplaceSessionConnectDialog', () => {
     expect(screen.queryByRole('button', { name: /copy link/i })).not.toBeInTheDocument();
   });
 
+  it('superseded state: tells the user another tab took over, hides dead QR/authorize controls, and offers explicit retry', () => {
+    view.status = 'superseded';
+    view.authorizationUrl = '';
+    view.grantEnabled = true;
+    view.requestsGrantBootstrap = true;
+    view.requestsFullGrant = false;
+    view.approvalSigner = 'Bitkit';
+
+    render(<MarketplaceSessionConnectDialog autoOpen />);
+    view.start.mockClear();
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Approval started in another tab. Finish it there, or try again here.',
+    );
+    expect(screen.queryByLabelText('Copy authorization link')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /authorize with bitkit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copy link/i })).not.toBeInTheDocument();
+
+    const retryButton = screen.getByRole('button', { name: 'Try again' });
+    expect(retryButton).toBeEnabled();
+    fireEvent.click(retryButton);
+    expect(view.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('superseded Passport state: Try again re-arms and reopens Passport from the same click', () => {
+    view.status = 'superseded';
+    view.authorizationUrl = '';
+    view.grantEnabled = true;
+    view.requestsPassport = true;
+    view.approvalSigner = 'Pubky Passport';
+    view.requestsGrantBootstrap = true;
+    view.requestsFullGrant = false;
+
+    render(<MarketplaceSessionConnectDialog autoOpen />);
+    view.start.mockClear();
+    view.startPassport.mockClear();
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Approval started in another tab. Finish it there, or try again here.',
+    );
+    expect(screen.queryByRole('button', { name: 'Continue in Pubky Passport' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(view.start).toHaveBeenCalledTimes(1);
+    expect(view.startPassport).toHaveBeenCalledTimes(1);
+    expect(view.start.mock.invocationCallOrder[0]).toBeLessThan(view.startPassport.mock.invocationCallOrder[0]);
+  });
+
   it('awaiting state with a URL still renders the QR slot (contrast)', () => {
     view.status = 'awaiting';
     view.authorizationUrl = 'pubkyauth:///?relay=https%3A%2F%2Frelay.example.com%2Finbox&secret=x';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { OrderPushRow, StorePushOverview } from '@/application/connectors/connectors';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
@@ -38,6 +38,62 @@ const RETRY_REFUSALS: Readonly<Record<string, string>> = {
   connection_not_connected: 'This connection is not active. Reconnect it in Store connections, then retry.',
 };
 
+type ConnectorPushOverviewState = { scopeKey: string; data: StorePushOverview | null };
+
+type ConnectorPushLoadRefs = {
+  mounted: boolean;
+  generation: number;
+  activeScopeKey: string;
+  loadInFlight: boolean;
+  inFlightGeneration: number | null;
+  queuedReload: boolean;
+};
+
+async function runConnectorPushLoad(
+  refs: { current: ConnectorPushLoadRefs },
+  setOverviewState: Dispatch<SetStateAction<ConnectorPushOverviewState>>,
+  generation: number,
+  targetScopeKey: string,
+): Promise<void> {
+  if (!targetScopeKey) return;
+  const state = refs.current;
+  if (Date.now() < connectorsUnavailableUntil) {
+    if (state.mounted && generation === state.generation && state.activeScopeKey === targetScopeKey) {
+      setOverviewState({ scopeKey: targetScopeKey, data: null });
+    }
+    return;
+  }
+  if (state.loadInFlight) {
+    // A newer account/session generation must run once the superseded fetch settles;
+    // duplicate ticks for the same generation stay deduplicated.
+    if (generation !== state.inFlightGeneration) {
+      state.queuedReload = true;
+    }
+    return;
+  }
+  state.loadInFlight = true;
+  state.inFlightGeneration = generation;
+  state.queuedReload = false;
+  try {
+    const next = await ConnectorsController.fetchPushOverview();
+    if (state.mounted && generation === state.generation && state.activeScopeKey === targetScopeKey) {
+      setOverviewState({ scopeKey: targetScopeKey, data: next });
+    }
+  } catch (error) {
+    if (isConnectorsUnavailableError(error)) connectorsUnavailableUntil = Date.now() + UNAVAILABLE_MEMO_MS;
+    if (state.mounted && generation === state.generation && state.activeScopeKey === targetScopeKey) {
+      setOverviewState({ scopeKey: targetScopeKey, data: null });
+    }
+  } finally {
+    state.loadInFlight = false;
+    state.inFlightGeneration = null;
+    if (state.mounted && state.queuedReload && state.activeScopeKey !== '') {
+      state.queuedReload = false;
+      void runConnectorPushLoad(refs, setOverviewState, state.generation, state.activeScopeKey);
+    }
+  }
+}
+
 /**
  * Which orders reached the seller's connected stores, which did not, and the
  * unresolved alerts. Pushes keep running while a store needs attention, so every
@@ -57,43 +113,90 @@ export function useConnectorPushStatus() {
     isDurableCommerceMode(getCommerceAdapterMode()) &&
     Boolean(currentUserPubky) &&
     StoreSellerGate.canSellHere(currentUserPubky);
-  const [overview, setOverview] = useState<StorePushOverview | null>(null);
+  const scopeKey = enabled ? `${currentUserPubky ?? ''}:${marketplaceSession?.issuedAt ?? ''}` : '';
+  const [overviewState, setOverviewState] = useState<ConnectorPushOverviewState>({
+    scopeKey: '',
+    data: null,
+  });
+  const overview = overviewState.scopeKey === scopeKey ? overviewState.data : null;
   const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
-
-  const load = async (isCurrent: () => boolean = () => true) => {
-    if (Date.now() < connectorsUnavailableUntil) {
-      if (isCurrent()) setOverview(null);
-      return;
-    }
-    try {
-      const next = await ConnectorsController.fetchPushOverview();
-      if (isCurrent()) setOverview(next);
-    } catch (error) {
-      if (isConnectorsUnavailableError(error)) connectorsUnavailableUntil = Date.now() + UNAVAILABLE_MEMO_MS;
-      if (isCurrent()) setOverview(null);
-    }
-  };
+  const loadStateRef = useRef<ConnectorPushLoadRefs>({
+    mounted: true,
+    generation: 0,
+    activeScopeKey: scopeKey,
+    loadInFlight: false,
+    inFlightGeneration: null,
+    queuedReload: false,
+  });
 
   useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    void load(() => current);
+    const state = loadStateRef.current;
+    state.mounted = true;
     return () => {
-      current = false;
+      state.mounted = false;
     };
-  }, [enabled, currentUserPubky, marketplaceSession]);
+  }, []);
+
+  useEffect(() => {
+    const state = loadStateRef.current;
+    state.generation += 1;
+    state.activeScopeKey = scopeKey;
+    if (!enabled || !scopeKey) {
+      state.queuedReload = false;
+      return;
+    }
+    const generation = state.generation;
+    void runConnectorPushLoad(loadStateRef, setOverviewState, generation, scopeKey);
+  }, [enabled, scopeKey]);
 
   const inFlight = overview?.pushes.some(({ push }) => push.state === 'pending' || push.state === 'sending') ?? false;
 
   useEffect(() => {
-    if (!enabled || !inFlight) return;
+    if (!enabled || !inFlight || !scopeKey) return;
     let current = true;
-    const timer = setInterval(() => void load(() => current), POLL_MS);
+    const generation = loadStateRef.current.generation;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const scheduleNext = () => {
+      if (!current || isHidden()) return;
+      clearTimer();
+      timer = setTimeout(() => {
+        timer = null;
+        if (!current || isHidden()) return;
+        void runConnectorPushLoad(loadStateRef, setOverviewState, generation, scopeKey).finally(() => {
+          if (current && !isHidden()) scheduleNext();
+        });
+      }, POLL_MS);
+    };
+    const onVisibilityChange = () => {
+      if (!current) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      clearTimer();
+      void runConnectorPushLoad(loadStateRef, setOverviewState, generation, scopeKey).finally(() => {
+        if (current && !isHidden()) scheduleNext();
+      });
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    scheduleNext();
     return () => {
       current = false;
-      clearInterval(timer);
+      clearTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
-  }, [enabled, inFlight]);
+  }, [enabled, inFlight, scopeKey]);
 
   const needsAttention = overview?.pushes.filter(({ push }) => pushNeedsAction(push)) ?? [];
   const alertsWithoutPush: ConnectorAlert[] = (overview?.alerts ?? []).filter(
@@ -109,13 +212,16 @@ export function useConnectorPushStatus() {
     setRetryingOrderId(row.push.pubkyOrderId);
     try {
       const push = await ConnectorsController.commitRetryPush(row.connection.id, row.push.pubkyOrderId);
-      setOverview((current) =>
-        current
+      setOverviewState((current) =>
+        current.scopeKey === scopeKey && current.data
           ? {
-              ...current,
-              pushes: current.pushes.map((entry) =>
-                entry.push.id === push.id ? { connection: entry.connection, push } : entry,
-              ),
+              scopeKey,
+              data: {
+                ...current.data,
+                pushes: current.data.pushes.map((entry) =>
+                  entry.push.id === push.id ? { connection: entry.connection, push } : entry,
+                ),
+              },
             }
           : current,
       );
@@ -138,8 +244,16 @@ export function useConnectorPushStatus() {
   const dismissAlert = async (alertId: string): Promise<boolean> => {
     try {
       await ConnectorsController.commitResolveAlert(alertId);
-      setOverview((current) =>
-        current ? { ...current, alerts: current.alerts.filter((alert) => alert.id !== alertId) } : current,
+      setOverviewState((current) =>
+        current.scopeKey === scopeKey && current.data
+          ? {
+              scopeKey,
+              data: {
+                ...current.data,
+                alerts: current.data.alerts.filter((alert) => alert.id !== alertId),
+              },
+            }
+          : current,
       );
       return true;
     } catch (error) {

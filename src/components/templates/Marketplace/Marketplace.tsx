@@ -355,6 +355,20 @@ export function Marketplace({
               )}
             </div>
           )}
+
+          {catalog.hasMore && saleFormat !== 'drops' && !isLoading && (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="secondary"
+                className="rounded-full"
+                data-testid="catalog-load-more"
+                disabled={catalog.isLoadingMore}
+                onClick={() => void catalog.loadMore()}
+              >
+                {catalog.isLoadingMore ? ui('loadingMore') : ui('loadMoreListings')}
+              </Button>
+            </div>
+          )}
         </section>
       </Container>
       {showSellingApproval && (

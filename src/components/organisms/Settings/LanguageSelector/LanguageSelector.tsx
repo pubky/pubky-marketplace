@@ -12,7 +12,6 @@ import { useLanguagePreference } from '@/i18n/useLanguagePreference';
 
 const FLAGS: Record<Language, string> = {
   'en-US': '🇺🇸',
-  'pt-BR': '🇧🇷',
   'pt-PT': '🇵🇹',
   es: '🇪🇸',
   tr: '🇹🇷',

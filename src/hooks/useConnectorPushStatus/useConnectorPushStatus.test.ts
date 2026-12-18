@@ -10,6 +10,10 @@ import { setStoreSeller } from '@/test-utils/store-mode';
 import { resetConnectorsUnavailableMemoForTests, useConnectorPushStatus } from './useConnectorPushStatus';
 
 const mode = vi.hoisted(() => ({ value: 'transaction-service' as string }));
+const authState = vi.hoisted(() => ({ currentUserPubky: 'y'.repeat(52) as string | null }));
+const commerceState = vi.hoisted(() => ({
+  marketplaceSession: { issuedAt: '2026-10-15T12:00:00.000Z' } as { issuedAt: string } | null,
+}));
 
 vi.mock('@/config/commerce', async () => {
   const actual = await vi.importActual<typeof import('@/config/commerce')>('@/config/commerce');
@@ -17,8 +21,13 @@ vi.mock('@/config/commerce', async () => {
 });
 
 vi.mock('@/stores/auth/auth.store', () => ({
-  useAuthStore: (selector: (state: { currentUserPubky: string }) => unknown) =>
-    selector({ currentUserPubky: 'y'.repeat(52) }),
+  useAuthStore: (selector: (state: { currentUserPubky: string | null }) => unknown) =>
+    selector({ currentUserPubky: authState.currentUserPubky }),
+}));
+
+vi.mock('@/stores/commerce/commerce.store', () => ({
+  useCommerceStore: (selector: (state: { marketplaceSession: { issuedAt: string } | null }) => unknown) =>
+    selector({ marketplaceSession: commerceState.marketplaceSession }),
 }));
 
 vi.mock('@/controllers/connectors/connectors', () => ({
@@ -72,6 +81,8 @@ describe('useConnectorPushStatus', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mode.value = 'transaction-service';
+    authState.currentUserPubky = 'y'.repeat(52);
+    commerceState.marketplaceSession = { issuedAt: '2026-10-15T12:00:00.000Z' };
     resetConnectorsUnavailableMemoForTests();
   });
 
@@ -270,5 +281,117 @@ describe('useConnectorPushStatus', () => {
 
     expect(ConnectorsController.commitResolveAlert).toHaveBeenCalledWith('a2');
     expect(result.current.alerts).toEqual([]);
+  });
+
+  it('pauses in-flight push polling when hidden, resumes on visibility, and deduplicates overlapping polls', async () => {
+    vi.useFakeTimers();
+    const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      const sendingRow: OrderPushRow = { connection, push: push('1', { state: 'sending' }) };
+      let resolveSlow!: (value: StorePushOverview) => void;
+      vi.mocked(ConnectorsController.fetchPushOverview)
+        .mockResolvedValueOnce(overview({ pushes: [sendingRow] }))
+        .mockImplementationOnce(
+          () =>
+            new Promise<StorePushOverview>((resolve) => {
+              resolveSlow = resolve;
+            }),
+        )
+        .mockResolvedValue(overview({ pushes: [sendingRow] }));
+
+      renderHook(() => useConnectorPushStatus());
+      await act(async () => {});
+      expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(1);
+
+      // Hide tab before the 30s timer elapses: no poll runs while hidden.
+      visibilitySpy.mockReturnValue('hidden');
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(1);
+
+      // Return to visible: starts one slow poll; a duplicate visibility event while in flight is deduplicated.
+      visibilitySpy.mockReturnValue('visible');
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        resolveSlow(overview({ pushes: [sendingRow] }));
+      });
+    } finally {
+      visibilitySpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('queues a trailing reload when marketplaceSession arrives while the initial load is still in flight', async () => {
+    commerceState.marketplaceSession = null;
+    let rejectUnauth!: (err: unknown) => void;
+    const authenticatedOverview = overview({ alerts: [alert('a9', 'merchant_cancelled', 'order-9')] });
+    vi.mocked(ConnectorsController.fetchPushOverview)
+      .mockImplementationOnce(
+        () =>
+          new Promise<StorePushOverview>((_resolve, reject) => {
+            rejectUnauth = reject;
+          }),
+      )
+      .mockResolvedValueOnce(authenticatedOverview);
+
+    const { result, rerender } = renderHook(() => useConnectorPushStatus());
+    expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(1);
+
+    // Session arrives while the first unauthenticated load is still in flight.
+    commerceState.marketplaceSession = { issuedAt: '2026-10-15T12:05:00.000Z' };
+    rerender();
+
+    // First load settles; the queued authenticated reload must execute immediately.
+    await act(async () => {
+      rejectUnauth(bareHttpFailure(401));
+    });
+
+    await waitFor(() => expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.alerts.map((entry) => entry.id)).toEqual(['a9']));
+  });
+
+  it('immediately clears stale cross-account overview on account switch and loads the new account once settled', async () => {
+    const accountAOverview = overview({ alerts: [alert('a-old', 'merchant_cancelled', 'order-a')] });
+    const accountBOverview = overview({ alerts: [alert('b-new', 'merchant_cancelled', 'order-b')] });
+    let resolveInFlightA!: (value: StorePushOverview) => void;
+    vi.mocked(ConnectorsController.fetchPushOverview)
+      .mockResolvedValueOnce(accountAOverview)
+      .mockImplementationOnce(
+        () =>
+          new Promise<StorePushOverview>((resolve) => {
+            resolveInFlightA = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(accountBOverview);
+
+    const { result, rerender } = renderHook(() => useConnectorPushStatus());
+    await waitFor(() => expect(result.current.alerts.map((entry) => entry.id)).toEqual(['a-old']));
+
+    // Trigger a second in-flight request for Account A (e.g. session refresh), then switch to Account B.
+    commerceState.marketplaceSession = { issuedAt: '2026-10-15T12:01:00.000Z' };
+    rerender();
+    expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(2);
+
+    authState.currentUserPubky = 'b'.repeat(52);
+    commerceState.marketplaceSession = { issuedAt: '2026-10-15T12:02:00.000Z' };
+    rerender();
+    // Stale Account A alerts are cleared immediately on render.
+    expect(result.current.alerts).toEqual([]);
+    expect(result.current.visible).toBe(false);
+
+    // Account A's late response is discarded and Account B's queued reload fires.
+    await act(async () => {
+      resolveInFlightA(accountAOverview);
+    });
+
+    await waitFor(() => expect(ConnectorsController.fetchPushOverview).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.alerts.map((entry) => entry.id)).toEqual(['b-new']));
   });
 });

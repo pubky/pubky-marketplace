@@ -11,9 +11,11 @@ personal development hosting is out of scope. Local setup is in [`onboarding.md`
 
 ## Branches and targets
 
-The GCP deployment takes the Shop as a Docker image built from a `v*` tag by
-[`release-docker.yml`](../../.github/workflows/release-docker.yml), which shop-migration then pins; agree the tag with
-the shop-migration maintainers there, because this runbook tags `shop-vX.Y.Z`. The
+The GCP deployment builds the Shop image directly from the pinned `pubky-marketplace` submodule commit inside
+[pubky/shop-migration](https://github.com/pubky/shop-migration) into Artifact Registry; this runbook tags those
+deployed commits as `shop-vX.Y.Z`. Separately, [`release-docker.yml`](../../.github/workflows/release-docker.yml)
+publishes public multi-arch (`linux/amd64`, `linux/arm64`) images to `ghcr.io/pubky/pubky-market-shop` on `v*` and
+`shop-v*` tags (and SHA-only `workflow_dispatch` builds) for self-hosted deployments. The
 [embedding guide](../launch/shop-embedding.md) specifies the embedded frontend requirements.
 
 | Item                        | Value                                                                                                                                                                                                                       |
@@ -39,7 +41,7 @@ missing dependency: fix `package-lock.json` in a pull request, then `HUSKY=0 npm
 
 ## Grant SDK and embedded release requirements
 
-App and Shop share the SDK's `pubky-auth` database on the embedded origin. For an SDK upgrade, bump `@synonymdev/pubky` in **both repositories**, update both lockfiles, and verify both builds resolve the same reviewed SDK version. This branch pins 0.16.2. Do not independently upgrade one consumer or assume the pending-key persistence adapter survives a schema change.
+App and Shop share the SDK's `pubky-auth` database on the embedded origin. For an SDK upgrade, bump `@synonymdev/pubky` in **both repositories**, update both lockfiles, and verify both builds resolve the same reviewed SDK version. This branch pins 0.20.0. Do not independently upgrade one consumer or assume the pending-key persistence adapter survives a schema change.
 
 Before shipping an SDK bump, rerun the real SDK storage/error and ownership contracts plus auth lifecycle tests in both checkouts:
 

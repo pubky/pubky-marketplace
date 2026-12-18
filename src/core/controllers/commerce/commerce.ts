@@ -1,6 +1,7 @@
 import { CommerceAttestorApplication, type CommerceAttestorOrderRef } from '@/application/commerce/attestor';
 import {
   CommerceApplication,
+  type CommerceCatalogPageResult,
   type CommerceCatalogStreamFilters,
   type CommerceCheckoutFulfillmentInput,
   type CommerceListingRefreshOptions,
@@ -59,7 +60,7 @@ import { commercePositiveMoneySchema } from '@/libs/commerce/transaction-contrac
 import { isAppError } from '@/libs/error/error';
 import { ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
-import { ErrorService } from '@/libs/error/error.types';
+import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { Logger } from '@/libs/logger/logger';
 import { getMarketplaceGrantSessionEnabled, getRegionPolicy } from '@/libs/runtime-config/runtime-config';
 import type { CommerceIndexedReview, CommerceListingProjectionModelSchema } from '@/models/commerce/commerce.schema';
@@ -98,6 +99,27 @@ export interface CommerceCatalogUiFilters {
   countryCode?: string | null;
 }
 
+const GRANT_SESSION_TRANSIENT_COOLDOWN_MS = 15_000;
+const GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS = 60_000;
+const MAX_GRANT_SESSION_AUTO_RETRIES = 3;
+
+type GrantSessionFailure = { permanent: boolean; retryAfterMs: number; attempts: number };
+
+function isTransientGrantSessionFailure(error: unknown): boolean {
+  if (isAppError(error)) {
+    if (error.context?.ambiguousCommit === true) return false;
+    const statusCode = error.context?.statusCode;
+    if (typeof statusCode === 'number') {
+      return statusCode >= 500 || statusCode === 408 || statusCode === 429;
+    }
+    return error.category === ErrorCategory.Network || error.category === ErrorCategory.Server;
+  }
+  return (
+    error instanceof TypeError ||
+    ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError')
+  );
+}
+
 export class CommerceController {
   private constructor() {}
 
@@ -106,9 +128,10 @@ export class CommerceController {
 
   private static sessionEndedUnbind: (() => void) | null = null;
   private static grantSessionMint: { session: object; promise: Promise<MarketplaceSessionInfo | null> } | null = null;
-  private static grantSessionFailures = new WeakSet<object>();
+  private static grantSessionFailures = new WeakMap<object, GrantSessionFailure>();
   /** The grant-minted session this tab installed, to recognise its rejection. */
   private static grantSessionInstalled: { authSession: object; issuedAt: string } | null = null;
+  private static sessionAdoptedUnbind: (() => void) | null = null;
   private static inventorySessionEndedUnbind: (() => void) | null = null;
   /** What the detail page's projection poll last cached per listing, to spot a sale it did not cause. */
   private static cachedListingAvailability = new Map<string, string>();
@@ -129,6 +152,13 @@ export class CommerceController {
         this.onMarketplaceSessionEnded(event);
       });
     }
+    if (!this.sessionAdoptedUnbind) {
+      this.sessionAdoptedUnbind = CommerceApplication.onMarketplaceSessionAdopted((session) => {
+        const auth = useAuthStore.getState();
+        if (auth.currentUserPubky !== session.pubky || auth.isLoggingOut) return;
+        this.writeMarketplaceSessionStore(session);
+      });
+    }
     if (!this.inventorySessionEndedUnbind) {
       this.inventorySessionEndedUnbind = CommerceApplication.onInventorySessionEnded((event) => {
         this.onInventorySessionEnded(event);
@@ -139,6 +169,8 @@ export class CommerceController {
   static unbindMarketplaceSessionStore(): void {
     this.sessionEndedUnbind?.();
     this.sessionEndedUnbind = null;
+    this.sessionAdoptedUnbind?.();
+    this.sessionAdoptedUnbind = null;
     this.inventorySessionEndedUnbind?.();
     this.inventorySessionEndedUnbind = null;
   }
@@ -367,6 +399,19 @@ export class CommerceController {
     await CommerceApplication.fetchCatalogListings(this.catalogStreamFilters(filters));
   }
 
+  /** Fetches one paginated slice of the Nexus catalog stream for incremental "Load more" browsing. */
+  static async fetchCatalogListingsPage(
+    filters: CommerceCatalogUiFilters,
+    options: { skip?: number } = {},
+  ): Promise<CommerceCatalogPageResult> {
+    void CommerceAttestorApplication.loadKeyWindows();
+    const skip = options.skip && options.skip > 0 ? options.skip : undefined;
+    return await CommerceApplication.fetchCatalogListingsPage({
+      ...this.catalogStreamFilters(filters),
+      ...(skip !== undefined ? { skip } : {}),
+    });
+  }
+
   /** The catalog UI filters Nexus can apply server-side. */
   private static catalogStreamFilters(filters: CommerceCatalogUiFilters): CommerceCatalogStreamFilters {
     return {
@@ -381,6 +426,17 @@ export class CommerceController {
 
   static async fetchSellerCatalogListings(sellerPubky: unknown): Promise<void> {
     await CommerceApplication.fetchSellerCatalogListings(CommerceRecordNormalizer.pubky(sellerPubky));
+  }
+
+  /** Fetches one paginated slice of a seller's active Nexus catalog for storefront "Load more" browsing. */
+  static async fetchSellerCatalogListingsPage(
+    sellerPubky: unknown,
+    options: { skip?: number } = {},
+  ): Promise<CommerceCatalogPageResult> {
+    return await CommerceApplication.fetchSellerCatalogListingsPage(
+      CommerceRecordNormalizer.pubky(sellerPubky),
+      options,
+    );
   }
 
   static async initializeSandboxCatalog(): Promise<boolean> {
@@ -408,7 +464,16 @@ export class CommerceController {
     const current = useCommerceStore.getState().marketplaceSession;
     if (CommerceApplication.hasActiveMarketplaceSession() && current?.pubky === pubky) return current;
     if (this.grantSessionMint?.session === session) return await this.grantSessionMint.promise;
-    if (this.grantSessionFailures.has(session) && !options.retryAfterFailure) return null;
+    const priorFailure = this.grantSessionFailures.get(session);
+    if (priorFailure && !options.retryAfterFailure) {
+      if (priorFailure.permanent || Date.now() < priorFailure.retryAfterMs) return null;
+      this.grantSessionFailures.delete(session);
+    }
+    const priorAttempts = options.retryAfterFailure
+      ? 0
+      : priorFailure && !priorFailure.permanent
+        ? priorFailure.attempts
+        : 0;
 
     const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
     useCommerceStore.getState().setIsRestoringMarketplaceSession(true);
@@ -433,7 +498,27 @@ export class CommerceController {
         this.grantSessionFailures.delete(session);
         return installed;
       } catch (error) {
-        if (isCurrent()) this.grantSessionFailures.add(session);
+        if (isCurrent()) {
+          const transient = isTransientGrantSessionFailure(error);
+          if (transient) {
+            const attempts = priorAttempts + 1;
+            const delayMs = Math.min(
+              GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS,
+              GRANT_SESSION_TRANSIENT_COOLDOWN_MS * 2 ** (attempts - 1),
+            );
+            this.grantSessionFailures.set(session, {
+              permanent: false,
+              attempts,
+              retryAfterMs: Date.now() + delayMs,
+            });
+          } else {
+            this.grantSessionFailures.set(session, {
+              permanent: true,
+              attempts: priorAttempts + 1,
+              retryAfterMs: Number.POSITIVE_INFINITY,
+            });
+          }
+        }
         // SDK errors may carry proof material in their message; log the kind only.
         if (!isAppError(error)) {
           Logger.error('Marketplace session from the sign-in grant failed', {
@@ -452,6 +537,22 @@ export class CommerceController {
         useCommerceStore.getState().setIsRestoringMarketplaceSession(false);
       }
     }
+  }
+
+  /**
+   * Milliseconds until the current sign-in's transient grant-session cooldown
+   * expires so {@link MarketplaceGrantSessionCoordinator} can schedule one
+   * bounded recovery attempt, or `null` when no automatic retry should run.
+   */
+  public static getGrantSessionRetryDelayMs(): number | null {
+    if (!getMarketplaceGrantSessionEnabled()) return null;
+    const auth = useAuthStore.getState();
+    const session = auth.session;
+    if (!session?.grant || auth.isLoggingOut) return null;
+    if (useCommerceStore.getState().marketplaceSession) return null;
+    const failure = this.grantSessionFailures.get(session);
+    if (!failure || failure.permanent || failure.attempts > MAX_GRANT_SESSION_AUTO_RETRIES) return null;
+    return Math.max(0, failure.retryAfterMs - Date.now());
   }
 
   /**
@@ -595,12 +696,9 @@ export class CommerceController {
     media: Parameters<CommerceInventoryImportApplication['journalPhoto']>[3],
   ) {
     this.assertSellsHere();
-    return await CommerceInventoryImportApplication.forSeller(sellerPubky).journalPhoto(
-      manifestId,
-      rowIdentity,
-      url,
-      media,
-    );
+    const seller = CommerceRecordNormalizer.pubky(sellerPubky);
+    this.assertCurrentUserOwns(seller);
+    return await CommerceInventoryImportApplication.forSeller(seller).journalPhoto(manifestId, rowIdentity, url, media);
   }
 
   static async attachInventoryImportImages(
@@ -609,7 +707,9 @@ export class CommerceController {
     outcomes: Parameters<CommerceInventoryImportApplication['attachImages']>[1],
   ) {
     this.assertSellsHere();
-    await CommerceInventoryImportApplication.forSeller(sellerPubky).attachImages(manifestId, outcomes);
+    const seller = CommerceRecordNormalizer.pubky(sellerPubky);
+    this.assertCurrentUserOwns(seller);
+    await CommerceInventoryImportApplication.forSeller(seller).attachImages(manifestId, outcomes);
   }
 
   static async inventoryImportDefaults(sellerPubky: string) {
@@ -1700,6 +1800,11 @@ export class CommerceController {
     return await CommerceApplication.fetchUsdtPaymentsAvailable();
   }
 
+  /** Whether `/health` advertises `capabilities.shipping_thresholds`. Fails closed unless true. */
+  static async fetchShippingThresholdsAvailable(): Promise<boolean> {
+    return await CommerceApplication.fetchShippingThresholdsAvailable();
+  }
+
   /** Turns this browser's automatic confirmation of the signed-in seller's matching payments on or off. */
   static setSellerPaymentAutoConfirm(enabled: boolean): void {
     useSellerPaymentConfirmStore.getState().setAutoConfirm(this.sellerPubky(), enabled);
@@ -2633,7 +2738,13 @@ export class CommerceController {
     const installed = this.grantSessionInstalled;
     if (installed && installed.issuedAt === event.issuedAt) {
       this.grantSessionInstalled = null;
-      if (event.reason === 'rejected') this.grantSessionFailures.add(installed.authSession);
+      if (event.reason === 'rejected') {
+        this.grantSessionFailures.set(installed.authSession, {
+          permanent: true,
+          attempts: MAX_GRANT_SESSION_AUTO_RETRIES + 1,
+          retryAfterMs: Number.POSITIVE_INFINITY,
+        });
+      }
     }
     const current = useCommerceStore.getState().marketplaceSession;
     if (!current) return;

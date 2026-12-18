@@ -47,7 +47,7 @@ import type {
   THomeserverSignUpParams,
 } from '@/services/homeserver/homeserver.types';
 import { useAuthStore } from '@/stores/auth/auth.store';
-import { extractStatusCode, grantKeyRemovalFailed, handleError } from './error.utils';
+import { extractStatusCode, grantKeyRemovalFailed, handleError, isPubkyErrorLike } from './error.utils';
 import type {
   TGetBlobParams,
   THomeserverFetchParams,
@@ -80,16 +80,19 @@ import {
 import {
   assertOwnedGrantStorageAvailable,
   forgetOwnedGrant,
+  hasOwnedGrantMarker,
   holdOwnedGrant,
+  type MalformedOwnedGrantCache,
   type OwnedGrantFlow,
   type OwnedGrantKey,
-  pendingOwnedGrants,
+  type PendingOwnedGrantScan,
   releaseOwnedGrantLease,
   rememberOwnedGrant,
   removeOwnedDelegatedKey,
   removeOwnedGrantKey,
   retireOwnedGrant,
   saveOwnedGrantFlow,
+  scanPendingOwnedGrants,
   withAbandonedOwnedGrant,
 } from './owned-grant-storage';
 import { watchRelayAcks } from './relay-ack-watch';
@@ -122,6 +125,17 @@ type HomeserverSdkUserEvent = THomeserverUserEvent & {
 type GrantSessionWithCustomPop = {
   createCustomPop?: (data: unknown) => Promise<{ grant: string; pop: string }>;
 };
+
+/**
+ * SDK 0.20 custom proofs require a root-signed grant and reject child grants
+ * with `AuthenticationError` (`data.reason === 'InvalidGrant'`).
+ */
+function isUnsupportedChildGrantCustomPop(error: unknown): boolean {
+  if (!isPubkyErrorLike(error) || error.name !== 'AuthenticationError') return false;
+  const reason =
+    typeof error.data === 'object' && error.data !== null ? (error.data as { reason?: unknown }).reason : undefined;
+  return reason === 'InvalidGrant' && error.message.includes('child grants');
+}
 
 export class HomeserverService {
   private constructor() {}
@@ -855,11 +869,13 @@ export class HomeserverService {
     // Each obligation is independent: a temporary failure must not starve
     // unrelated cleanup, nor erase the failed obligation or its proof key.
     let failure: unknown;
-    const attempt = async (clean: () => Promise<void>) => {
+    const attempt = async (clean: () => Promise<void>): Promise<boolean> => {
       try {
         await clean();
+        return true;
       } catch (error) {
         failure ??= error;
+        return false;
       }
     };
     for (const id of new Set(recordIds)) {
@@ -871,24 +887,85 @@ export class HomeserverService {
         forgetOwnedGrant('retirement', id);
       });
     }
-    const pending = pendingOwnedGrants();
-    const retiring = new Set(pending.filter((entry) => entry.kind === 'retirement').map((entry) => entry.id));
-    for (const entry of pending) {
-      if (entry.kind === 'record' && retiring.has(entry.id)) continue;
-      if (entry.kind !== 'key' && protectedRecordIds.includes(entry.id)) continue;
+    const malformedCache: MalformedOwnedGrantCache = new Map();
+    const scan = scanPendingOwnedGrants(malformedCache);
+    const unresolvedRetirements = new Set(scan.retiringIds);
+    let rescanMalformedError: AppError | undefined;
+    const hasProtectedUncommittedRecord = (): boolean => {
+      for (const id of protectedRecordIds) {
+        try {
+          if (hasOwnedGrantMarker('record', id)) return true;
+        } catch (error) {
+          failure ??= error;
+          return true;
+        }
+      }
+      return false;
+    };
+    const rescanUnderLock = (): PendingOwnedGrantScan | null => {
+      try {
+        const rescan = scanPendingOwnedGrants(malformedCache);
+        if (rescan.malformed.length > 0) rescanMalformedError ??= rescan.malformed[0].error;
+        return rescan;
+      } catch (error) {
+        failure ??= error;
+        return null;
+      }
+    };
+    // Run valid retirements first while every delegated proof key is still intact.
+    for (const entry of scan.entries) {
+      if (entry.kind !== 'retirement' || protectedRecordIds.includes(entry.id)) continue;
+      const succeeded = await attempt(() =>
+        withAbandonedOwnedGrant(entry, async () => {
+          await this.retireGrantSession(entry.id);
+        }),
+      );
+      if (succeeded) {
+        try {
+          if (!hasOwnedGrantMarker('retirement', entry.id)) unresolvedRetirements.delete(entry.id);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
+    }
+    // Remove abandoned record markers only when no retirement or unclassifiable marker blocks them.
+    for (const entry of scan.entries) {
+      if (entry.kind !== 'record') continue;
+      if (scan.blockRecordDeletions || scan.retiringIds.has(entry.id) || protectedRecordIds.includes(entry.id)) {
+        continue;
+      }
       await attempt(() =>
         withAbandonedOwnedGrant(entry, async () => {
-          if (entry.kind === 'retirement') await this.retireGrantSession(entry.id);
-          else if (entry.kind === 'record') {
-            await this.removeGrantSession(entry.id);
-            forgetOwnedGrant('record', entry.id);
-          } else {
-            await removeOwnedDelegatedKey(entry.id);
-            forgetOwnedGrant('key', entry.id);
-          }
+          const rescan = rescanUnderLock();
+          if (!rescan || rescan.blockRecordDeletions || rescan.retiringIds.has(entry.id)) return;
+          await this.removeGrantSession(entry.id);
+          forgetOwnedGrant('record', entry.id);
         }),
       );
     }
+    // Remove abandoned delegated keys only once every retirement has resolved and no protected record is uncommitted.
+    if (!scan.blockRecordDeletions && unresolvedRetirements.size === 0 && !hasProtectedUncommittedRecord()) {
+      for (const entry of scan.entries) {
+        if (entry.kind !== 'key') continue;
+        await attempt(() =>
+          withAbandonedOwnedGrant(entry, async () => {
+            const rescan = rescanUnderLock();
+            if (
+              !rescan ||
+              rescan.blockRecordDeletions ||
+              rescan.retiringIds.size > 0 ||
+              hasProtectedUncommittedRecord()
+            ) {
+              return;
+            }
+            await removeOwnedDelegatedKey(entry.id);
+            forgetOwnedGrant('key', entry.id);
+          }),
+        );
+      }
+    }
+    if (scan.malformed.length > 0) failure ??= scan.malformed[0].error;
+    if (rescanMalformedError) failure ??= rescanMalformedError;
     if (failure) throw failure;
   }
 
@@ -1317,8 +1394,8 @@ export class HomeserverService {
   /**
    * Credentials for an external service that verifies grant proofs offline
    * (the inbox): the session's grant plus a custom proof over `data`.
-   * `null` for cookie sessions and SDKs without custom proofs, which the
-   * caller reports as "needs a grant sign-in".
+   * `null` for cookie sessions, child grants (unsupported by SDK 0.20 custom
+   * proofs), and SDKs without custom proofs.
    */
   static async createInboxCredentials(data: unknown): Promise<THomeserverInboxCredentials | null> {
     const session = useAuthStore.getState().selectSession();
@@ -1327,6 +1404,7 @@ export class HomeserverService {
     try {
       return await grant.createCustomPop(data);
     } catch (error) {
+      if (isUnsupportedChildGrantCustomPop(error)) return null;
       return handleError({ error, additionalContext: { operation: 'createInboxCredentials' } });
     }
   }

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { getMarketplaceListingRoute } from '@/app/routes';
 import type { InventoryBoardLoad, InventoryBoardRow } from '@/application/commerce/inventory';
-import { MarketplaceInventory } from './MarketplaceInventory';
+import { INVENTORY_PAGE_SIZE, MarketplaceInventory } from './MarketplaceInventory';
 
 const seller = 'y'.repeat(52);
 
@@ -220,6 +220,44 @@ describe('MarketplaceInventory', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(view.setAvailable).toHaveBeenCalledWith(listing, 4, undefined);
+    });
+  });
+
+  describe('large catalog pagination', () => {
+    it('renders one page of INVENTORY_PAGE_SIZE rows at a time and navigates between pages', () => {
+      const total = INVENTORY_PAGE_SIZE + 15;
+      view.load = {
+        status: 'ready',
+        rows: Array.from({ length: total }, (_, index) =>
+          row({ listingId: `item_${index}`, title: `Catalog Item ${index}` }),
+        ),
+      };
+      render(<MarketplaceInventory />);
+
+      const pagination = screen.getByTestId('inventory-pagination');
+      const table = screen.getByRole('table');
+      const listingLink = (name: string) => within(table).queryByText(name, { exact: true, selector: 'a' });
+
+      expect(pagination).toHaveTextContent(`Showing 1 to ${INVENTORY_PAGE_SIZE} of ${total} listings`);
+      expect(pagination).toHaveTextContent('Page 1 of 2');
+      expect(listingLink('Catalog Item 0')).toBeInTheDocument();
+      expect(listingLink(`Catalog Item ${INVENTORY_PAGE_SIZE}`)).not.toBeInTheDocument();
+
+      fireEvent.click(within(pagination).getByRole('button', { name: 'Next' }));
+      expect(pagination).toHaveTextContent(`Showing ${INVENTORY_PAGE_SIZE + 1} to ${total} of ${total} listings`);
+      expect(pagination).toHaveTextContent('Page 2 of 2');
+      expect(listingLink('Catalog Item 0')).not.toBeInTheDocument();
+      expect(listingLink(`Catalog Item ${INVENTORY_PAGE_SIZE}`)).toBeInTheDocument();
+
+      fireEvent.click(within(pagination).getByRole('button', { name: 'Previous' }));
+      expect(listingLink('Catalog Item 0')).toBeInTheDocument();
+    }, 15_000);
+
+    it('omits pagination controls when all rows fit on a single page', () => {
+      view.load = { status: 'ready', rows: [row({ listingId: 'solo', title: 'Solo item' })] };
+      render(<MarketplaceInventory />);
+
+      expect(screen.queryByTestId('inventory-pagination')).not.toBeInTheDocument();
     });
   });
 });

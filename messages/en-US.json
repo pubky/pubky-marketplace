@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Reading your chosen products from the store.",
+    "readingYourChosenProductsPage": "Reading your chosen products from the store (page {page}, {count} {count, plural, one {product} other {products}} found so far).",
+    "cancel": "Cancel",
     "noneOfTheChosenProductsCouldBeListed": "None of the chosen products could be listed on Pubky. The report below says why for each one.",
     "theListingsArePublishedButTheyAreNot": "The listings are published, but they are not linked to your store yet, so orders for them will not reach it.",
     "linkAgain": "Link again",
@@ -1757,7 +1759,8 @@
     "butThisListingIsPricedIn": ", but this listing is priced in",
     "chooseAProfileIn": ". Choose a profile in",
     "youHaveNoShippingProfileIn": "You have no shipping profile in",
-    "createOneInYourShippingSettings": "Create one in your shipping settings"
+    "createOneInYourShippingSettings": "Create one in your shipping settings",
+    "profileThresholdsNotSupportedError": "This shipping profile uses free-shipping thresholds, which are not available on this deployment. Choose another shipping profile or switch shipping mode before saving."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Item specifics",
@@ -2000,7 +2003,11 @@
     "paypalReportedAmount": "PayPal reported a payment of {amount}{reference}. Check your PayPal account; confirming receipt marks this order paid.",
     "buyerReportedPaypal": "The buyer reported a PayPal payment{reference}. Check your PayPal account; confirming receipt marks this order paid.",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "checkingListingPaymentDetails": "Checking listing payment details…",
+    "couldnTLoadListingPaymentDetails": "Couldn’t load listing payment details",
+    "paymentOptionsArePausedUntilTheListingMetadata": "Payment options are paused until the listing metadata can be read from the seller’s homeserver.",
+    "tryAgain": "Try again"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Checking whether this deployment supports local pickup…",
@@ -2186,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "That approval used a different identity. Approve with the same identity currently signed in to Shop.",
     "thisApprovalExpired": "This approval expired.",
     "approvalCancelled": "Approval cancelled.",
+    "approvalMovedToAnotherTab": "Approval started in another tab. Finish it there, or try again here.",
     "tryAgain": "Try again",
     "anApprovalIsAlreadyInProgressOnAnother": "An approval is already in progress on another surface. Approve it there — it also connects this marketplace session.",
     "copyAuthorizationLink": "Copy authorization link",
@@ -2269,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "A country named in a zone uses that zone, even when another zone covers the rest of the world. Prices are in",
     "firstItemUnit": "First item ({unit})",
     "priceUnit": "Price ({unit})",
+    "freeOverUnit": "Free over ({unit})",
+    "pricingFlat": "One price per order",
+    "pricingPerItem": "First item plus each additional item",
+    "pricingFlatFreeOver": "Flat rate, free over threshold",
+    "pricingPerItemFreeOver": "Per item, free over threshold",
+    "pricingFree": "Free",
+    "positiveFreeOverThresholdError": "Zone {zone}, rate {rate}: enter a positive free-shipping threshold in {currency}.",
+    "thresholdNotSupportedError": "Zone {zone}, rate {rate}: free-shipping thresholds are not available on this deployment. Switch to a standard rate before saving.",
     "removeRateValue1OfZoneValue2": "Remove rate {value1} of zone {value2}",
     "removeZoneValue1": "Remove zone {value1}"
   },
@@ -2394,7 +2410,7 @@
     "dismiss": "Dismiss"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "USDT isn't available for this cart:",
+    "usdtIsnTAvailableForThisCart": "USDT isn't available for every seller in this cart:",
     "doesnT": "doesn't",
     "donT": "don't",
     "acceptUsdt": "accept USDT."
@@ -2567,7 +2583,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Try another search or clear the active filters.",
     "verifiedBidSummary": "Verified bids. Clear outcomes.",
     "signedListingSummary": "Listings remain tied to a pubky.",
-    "localCatalogSummary": "Browser cached catalog records."
+    "localCatalogSummary": "Browser cached catalog records.",
+    "loadMoreListings": "Load more listings",
+    "loadingMore": "Loading more…"
   },
   "MarketplaceAddressSettings": {
     "market": "Market",
@@ -2706,6 +2724,7 @@
     "publishChosenProducts": "Publish chosen products",
     "publishingOpensWhenAllYourProductsAreShown": "Publishing opens when all your products are shown.",
     "saveYourChoiceToPublishIt": "Save your choice to publish it.",
+    "chooseAndSaveProductsToPublish": "Choose at least one product and save your choice to publish.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Choose which products of {domain} ({value2}) to also publish on Pubky."
   },
   "MarketplaceDashboard": {
@@ -2868,7 +2887,11 @@
     "save": "Save",
     "selectTitle": "Select {title}",
     "totalTotal": " · {total} total",
-    "setStockForTitleLabel": "Set stock for {title}, {label}"
+    "setStockForTitleLabel": "Set stock for {title}, {label}",
+    "showingListingsRange": "Showing {start, number} to {end, number} of {total, number} {total, plural, one {listing} other {listings}}",
+    "previous": "Previous",
+    "pageOfTotal": "Page {current, number} of {total, number}",
+    "next": "Next"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventory",
@@ -3135,7 +3158,11 @@
     "sellAnItem": "Sell an item",
     "browseTheMarket": "Browse the market",
     "editStorefront": "Edit storefront",
-    "manageShop": "Manage shop"
+    "manageShop": "Manage shop",
+    "noOpenListingsOnThisPage": "No open listings on this page",
+    "moreListingsFromThisSellerMayBeAvailable": "More listings from this seller may be available on the next page.",
+    "loadMoreListings": "Load more listings",
+    "loadingMore": "Loading more…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Store connections",
@@ -3218,7 +3245,12 @@
     "couldNotSaveYourChoice": "Could not save your choice"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Could not link to your store"
+    "couldNotLinkToYourStore": "Could not link to your store",
+    "noSelection": "Choose at least one product and save your choice first.",
+    "profileUnusable": "The chosen shipping profile could not be read, or no longer prices in this currency. Check Settings > Shipping and try again.",
+    "unsupportedCurrency": "Your store prices in {currency}, which Pubky listings do not support yet, so nothing was imported.",
+    "missingCurrency": "Your chosen products have no readable price or currency, so nothing was imported.",
+    "signInRequired": "Sign in before publishing your chosen products."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Some photos were not added because a listing holds as many as it can.",
@@ -3567,6 +3599,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Your marketplace session expired. Reconnect and try again.",
     "checkoutCouldNotBeCompleted": "Checkout could not be completed.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Check out digital items unlocked through Locks on their own, apart from other items.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Digital items unlocked through Locks are not available in this deployment.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "The durable marketplace service does not store read state yet.",
     "couldNotMarkCommerceNotificationsRead": "Could not mark commerce notifications read.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "The durable marketplace service does not store notification preferences yet.",
@@ -4211,6 +4244,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "This seller does not ship to your country.",
     "INVALID_DESTINATION": "The delivery country is not a valid two-letter country code.",
     "INVALID_QUANTITY": "This quantity cannot be shipped in one parcel. Lower the quantity or split the order.",
+    "INVALID_SUBTOTAL": "The order subtotal for this shipping group is outside the supported range.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "This shipping rate requires the order subtotal before it can be priced.",
+    "INVALID_SHIPPING_RATE": "This seller’s shipping rate configuration is invalid and cannot be priced.",
     "SHIPPING_OVERFLOW": "The shipping price for this quantity is too large to charge. Lower the quantity.",
     "UNKNOWN_SHIPPING_RATE": "The shipping rate you chose is no longer offered. Choose another.",
     "orderCountry": "A seller in your cart does not ship to that country. Choose another address or remove their items.",
@@ -4728,6 +4764,7 @@
     "deliveryLoading": "Pay unlocks once delivery options load.",
     "paykitOutage": "Paykit is temporarily unreachable, retrying…",
     "locksSeparate": "Check out digital items unlocked through Locks on their own, apart from other items.",
+    "locksUnavailable": "Digital items unlocked through Locks are not available in this deployment.",
     "viaBitkit": "via Bitkit",
     "sendToBitkit": "Send request to Bitkit",
     "continuePaypal": "Continue to PayPal",
@@ -4739,6 +4776,10 @@
     "unsupportedWithPaypal": "Bitcoin checkout does not support Bitkit 2.6 yet. Choose PayPal to pay now.",
     "unverifiedWallet": "Check your Bitcoin wallet again to pay with Bitcoin.",
     "unverifiedWithPaypal": "Check your Bitcoin wallet again to pay with Bitcoin, or choose PayPal.",
+    "unverifiedWalletBody": "The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit.",
+    "unverifiedWalletBodyWithPaypal": "The Shop couldn't check which Bitkit version this pubky uses, so Bitcoin Pay is paused. Check again in a moment. If it keeps failing, sign out and sign in again with Bitkit. You can also pay with PayPal.",
+    "unverifiedWalletUpstreamBody": "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "The Shop couldn't verify your Bitkit wallet connection right now. Check again in a moment. You can also pay with PayPal.",
     "refundAddressMissing": "Ask the buyer to confirm a refund address first. It's on their order page.",
     "refundHint": "Send the refund from Bitkit to this address first, then record its Arbitrum transaction hash here.",
     "referenceLabel": "Arbitrum transaction hash (required)",
@@ -4777,9 +4818,12 @@
     "approve": "Approve",
     "approvePrivate": "Approve private storage",
     "assetChoices": "Bitcoin or USDT",
+    "assetBothSellers": "Bitcoin & USDT",
     "paykitBoth": "Paykit payments require Bitkit. You choose Bitcoin or USDT there.",
     "paykitUsdt": "Paykit payments require Bitkit. You pay in USDT there.",
     "paykitBitcoin": "Bitcoin payments require Bitkit. Market currently supports on-chain bitcoin payments only.",
+    "paykitSeparateOrders": "Paykit payments require Bitkit. Sellers in this cart accept Bitcoin and USDT across separate orders.",
+    "paykitGeneric": "Paykit payments require Bitkit.",
     "bitcoinCodeNote": "Bitcoin payments include an extra ₿1–₿999 to help the seller match your payment.",
     "regionUnavailable": "Not available to buyers in the EU or UK",
     "limitReached": "This seller isn’t taking new orders right now.",
@@ -5136,6 +5180,7 @@
     "start": "Could not start the connection. Check the address and try again.",
     "keys": "The keys were not saved. Check them and try again.",
     "chosenProducts": "The chosen products could not be read from your store. Check the connection and try again.",
+    "chosenProductsTimeout": "Reading your chosen products from the store took too long. Check that the store is responding and try again.",
     "connections": "Your store connections could not be loaded. Try again in a moment.",
     "stillActive": "The connection is still active. Try again in a moment.",
     "unchanged": "The setting is unchanged. Try again in a moment.",

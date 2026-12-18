@@ -4,6 +4,8 @@ import { MarketplaceMediaService } from '@/core/services/commerce/marketplace-me
 import {
   clearMarketplaceMediaCache,
   resolveMarketplaceMediaUrlAsync,
+  useMarketplaceFirstMediaUrl,
+  useMarketplaceFirstMediaUrls,
   useMarketplaceMediaUrl,
   useMarketplaceMediaUrls,
 } from './useMarketplaceMediaUrl';
@@ -178,5 +180,101 @@ describe('marketplace media resolution', () => {
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:marketplace-media-2');
     vi.useRealTimers();
+  });
+
+  it('useMarketplaceFirstMediaUrl resolves only photo #1 without downloading secondary photos', async () => {
+    let blobSeq = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:first-${++blobSeq}`);
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchMedia).mockResolvedValue(new Blob(['media']));
+
+    const uris = [`${otherMediaUri}-1`, `${otherMediaUri}-2`, `${otherMediaUri}-3`];
+    const { result } = renderHook(() => useMarketplaceFirstMediaUrl(uris));
+
+    await waitFor(() => expect(result.current).toBe('blob:first-1'));
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledTimes(1);
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledWith(`${otherMediaUri}-1`);
+  });
+
+  it('useMarketplaceFirstMediaUrl falls back to photo #2 when photo #1 fails', async () => {
+    let blobSeq = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:fallback-${++blobSeq}`);
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchMedia)
+      .mockRejectedValueOnce(new Error('broken photo #1'))
+      .mockResolvedValueOnce(new Blob(['media']));
+
+    const uris = [`${otherMediaUri}-1`, `${otherMediaUri}-2`, `${otherMediaUri}-3`];
+    const { result } = renderHook(() => useMarketplaceFirstMediaUrl(uris));
+
+    await waitFor(() => expect(result.current).toBe('blob:fallback-1'));
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledTimes(2);
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenNthCalledWith(1, `${otherMediaUri}-1`);
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenNthCalledWith(2, `${otherMediaUri}-2`);
+  });
+
+  it('useMarketplaceMediaUrls isolates a single broken photo instead of blanking the whole gallery', async () => {
+    let blobSeq = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:gallery-${++blobSeq}`);
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchMedia).mockImplementation(async (uri: string) => {
+      if (uri.endsWith('-2')) throw new Error('corrupt secondary photo');
+      return new Blob(['media']);
+    });
+
+    const uris = [`${otherMediaUri}-1`, `${otherMediaUri}-2`, `${otherMediaUri}-3`];
+    const { result } = renderHook(() => useMarketplaceMediaUrls(uris));
+
+    await waitFor(() => expect(result.current).toEqual(['blob:gallery-1', null, 'blob:gallery-2']));
+  });
+
+  it('useMarketplaceFirstMediaUrls resolves lazily per item and isolates broken photos across cart groups', async () => {
+    let blobSeq = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:cart-${++blobSeq}`);
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchMedia).mockImplementation(async (uri: string) => {
+      if (uri.endsWith('-b1')) throw new Error('broken primary');
+      return new Blob(['media']);
+    });
+
+    const groups = [
+      [`${otherMediaUri}-a1`, `${otherMediaUri}-a2`, `${otherMediaUri}-a3`],
+      [`${otherMediaUri}-b1`, `${otherMediaUri}-b2`, `${otherMediaUri}-b3`],
+    ];
+    const { result } = renderHook(() => useMarketplaceFirstMediaUrls(groups));
+
+    await waitFor(() => expect(result.current).toEqual(['blob:cart-1', 'blob:cart-2']));
+    // Group A fetched only a1; Group B failed b1 and fell back to b2 (never fetched a2, a3, or b3).
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(MarketplaceMediaService.fetchMedia).mock.calls.map(([uri]) => uri)).toEqual([
+      `${otherMediaUri}-a1`,
+      `${otherMediaUri}-b1`,
+      `${otherMediaUri}-b2`,
+    ]);
+  });
+
+  it('stops sequential fallback downloads immediately when unmounted mid-flight', async () => {
+    let rejectFirst!: (err: unknown) => void;
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchMedia)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Blob>((_resolve, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockResolvedValue(new Blob(['media']));
+
+    const uris = [`${otherMediaUri}-u1`, `${otherMediaUri}-u2`, `${otherMediaUri}-u3`];
+    const { unmount } = renderHook(() => useMarketplaceFirstMediaUrl(uris));
+    await waitFor(() => expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledTimes(1));
+
+    unmount();
+    rejectFirst(new Error('first failed after unmount'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Must not start downloading photo #2 or #3 after unmount.
+    expect(MarketplaceMediaService.fetchMedia).toHaveBeenCalledTimes(1);
   });
 });

@@ -280,11 +280,21 @@ export async function pollFlow(
         }
       },
     );
-    if (claimed.pubky !== initial.bridge.pubky) throw new BffError(409, 'identity_mismatch');
-    if (!(await completeClaim(initial.config, stateId, owner))) {
-      throw new BffError(409, 'fresh_approval_required');
+    let delivered = false;
+    try {
+      if (claimed.pubky !== initial.bridge.pubky) {
+        throw new BffError(409, 'identity_mismatch');
+      }
+      if (!(await completeClaim(initial.config, stateId, owner))) {
+        throw new BffError(409, 'fresh_approval_required');
+      }
+      delivered = true;
+      return { ...claimed, status: 'connected' };
+    } finally {
+      if (!delivered && claimed.session_id) {
+        await revokeMarketplaceSession(initial.config, claimed.token, claimed.session_id).catch(() => undefined);
+      }
     }
-    return { ...claimed, status: 'connected' };
   } catch (error) {
     await abandonClaim(initial.config, stateId, owner);
     if (error instanceof BffError) throw error;
@@ -350,7 +360,11 @@ async function revokeBridgedSession(
 export async function clearSession(request: Request, sessionCookie: string | undefined): Promise<boolean> {
   const config = requiredConfig();
   assertSameOrigin(request, config);
-  const ownedSessionId = new URL(request.url).searchParams.get('session_id');
+  const sessionIds = new URL(request.url).searchParams.getAll('session_id');
+  if (sessionIds.length > 1) {
+    throw new BffError(400, 'invalid_request');
+  }
+  const ownedSessionId = sessionIds[0] ?? null;
   if (ownedSessionId !== null && !marketplaceSessionIdSchema.safeParse(ownedSessionId).success) {
     throw new BffError(400, 'invalid_request');
   }

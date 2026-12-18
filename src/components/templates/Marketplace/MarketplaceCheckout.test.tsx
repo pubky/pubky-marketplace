@@ -36,6 +36,7 @@ const view = vi.hoisted(() => ({
   isLoading: false,
   adapterMode: 'sandbox' as string,
   paykitServerApi: 'fork' as 'fork' | 'upstream',
+  locksUrl: 'https://locks.example.com' as string | null,
   deliveryKeyBlock: null as null | { kind: string; sellerPubky: string | null; message: string },
   deployEnv: 'production' as 'production' | 'staging' | undefined,
   hasMarketplaceSession: false,
@@ -154,7 +155,12 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/config/commerce', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/config/commerce')>();
-  return { ...actual, getCommerceAdapterMode: () => view.adapterMode, getPaykitServerApi: () => view.paykitServerApi };
+  return {
+    ...actual,
+    getCommerceAdapterMode: () => view.adapterMode,
+    getLocksUrl: () => view.locksUrl,
+    getPaykitServerApi: () => view.paykitServerApi,
+  };
 });
 
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
@@ -393,6 +399,7 @@ function resetCheckoutView() {
   view.isLoading = false;
   view.adapterMode = 'sandbox';
   view.paykitServerApi = 'fork';
+  view.locksUrl = 'https://locks.example.com';
   view.deliveryKeyBlock = null;
   view.deployEnv = 'production';
   view.hasMarketplaceSession = false;
@@ -637,6 +644,7 @@ describe('MarketplaceCheckout', () => {
   );
 
   it.each([
+    ['transaction-service', 'Payment goes directly to the seller. This marketplace never holds funds.'],
     ['locks-paykit', 'Payment goes directly to the seller. This marketplace never holds funds.'],
     [
       'unavailable',
@@ -2597,7 +2605,8 @@ describe('MarketplaceCheckout Paykit option (Bitcoin or USDT)', () => {
     expect(screen.queryByTestId('marketplace-checkout-usdt-amount')).not.toBeInTheDocument();
   });
 
-  it('names USDT on a multi-seller cart only when every seller takes it, and says who does not', async () => {
+  it('names USDT on a multi-seller cart only when every seller takes it, and says who does not without contradicting staging copy', async () => {
+    view.deployEnv = 'staging';
     view.items = twoSellerItems();
     vi.mocked(CommerceController.getSellerPaymentConfig).mockImplementation(onlyFirstSellerTakesUsdt);
 
@@ -2607,8 +2616,85 @@ describe('MarketplaceCheckout Paykit option (Bitcoin or USDT)', () => {
       'Bitcoin payments require Bitkit. Market currently supports on-chain bitcoin payments only.',
     );
     expect(await screen.findByTestId('marketplace-checkout-usdt-missing-note')).toHaveTextContent(
-      "USDT isn't available for this cart: Film Camera Supply doesn't accept USDT.",
+      "USDT isn't available for every seller in this cart: Film Camera Supply doesn't accept USDT.",
     );
+    expect(
+      screen.getByText('Staging environment. Bitcoin payments use test funds; USDT is real USDT0 on Arbitrum One.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each(['upstream', 'fork'] as const)(
+    'fails closed on Locks checkout when PUBKY_RUNTIME_LOCKS_URL is omitted in standalone locks-paykit (%s) mode',
+    async (paykitServerApi) => {
+      view.adapterMode = 'locks-paykit';
+      view.paykitServerApi = paykitServerApi;
+      view.locksUrl = null;
+      view.items = [
+        {
+          id: 'seller:locked:v1',
+          listingId: listing.id,
+          variantId: 'variant_42',
+          quantity: 1,
+          listing: {
+            ...listing,
+            record: {
+              ...listing.record,
+              digitalLock: {
+                policyUri: `pubky://${listing.record.ownerPubky}/pub/app.locks/01J00000000000000000000000.json`,
+                criterionId: 'c1',
+                contentPath: 'ebook.pdf',
+                resourceHash: 'a'.repeat(64),
+                minimumConfirmations: 1,
+              },
+            },
+          },
+        },
+      ];
+
+      render(<MarketplaceCheckout />);
+
+      expect(await screen.findByTestId('marketplace-checkout-pay')).toBeDisabled();
+      expect(document.getElementById('checkout-pay-reason')).toHaveTextContent(
+        'Digital items unlocked through Locks are not available in this deployment.',
+      );
+    },
+  );
+
+  it('labels a mixed BTC-only + USDT-only multi-seller cart honestly and warns that USDT moves real funds on staging', async () => {
+    view.deployEnv = 'staging';
+    view.adapterMode = 'locks-paykit';
+    view.items = twoSellerItems();
+    vi.mocked(CommerceController.getSellerPaymentConfig).mockImplementation(async (sellerPubky) =>
+      sellerPubky === listing.record.ownerPubky
+        ? { bitcoinAvailable: true, bitcoinOfferAvailable: true, usdtAvailable: false, paypalAvailable: false }
+        : { bitcoinAvailable: false, bitcoinOfferAvailable: false, usdtAvailable: true, paypalAvailable: false },
+    );
+
+    render(<MarketplaceCheckout />);
+
+    const paykit = await screen.findByTestId('marketplace-checkout-method-paykit');
+    expect(paykit).toHaveTextContent('Bitcoin & USDT via Bitkit');
+    expect(paykit).not.toHaveTextContent('Bitcoin via Bitkit');
+    expect(screen.getByTestId('marketplace-checkout-paykit-requirement')).toHaveTextContent(
+      'Paykit payments require Bitkit. Sellers in this cart accept Bitcoin and USDT across separate orders.',
+    );
+    expect(
+      screen.getByText('Staging environment. Bitcoin payments use test funds; USDT is real USDT0 on Arbitrum One.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Staging environment. No real funds move.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('marketplace-checkout-usdt-missing-note')).not.toBeInTheDocument();
+  });
+
+  it('keeps Pay enabled when buyer Paykit wallet verification returns unknown after a transient read error', async () => {
+    seededCart();
+    view.adapterMode = 'locks-paykit';
+    buyerWallet.state = 'unknown';
+
+    render(<MarketplaceCheckout />);
+
+    await screen.findByTestId('marketplace-checkout-method-paykit');
+    expect(screen.getByTestId('marketplace-checkout-pay')).toBeEnabled();
+    expect(screen.queryByTestId('marketplace-checkout-bitkit-unverified')).not.toBeInTheDocument();
   });
 
   it('explains nothing when no seller takes USDT, when USDT is named, or when the gate is off', async () => {

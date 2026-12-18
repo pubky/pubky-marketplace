@@ -141,6 +141,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
     refreshShopOrGetCached: () =>
       view.shop ? Promise.resolve((view.shop as { record: unknown }).record) : Promise.reject(new Error('no shop')),
     fetchSellerCatalogListings: () => Promise.resolve(),
+    fetchSellerCatalogListingsPage: () => Promise.resolve({ fetchedCount: 0, hasMore: false, nextSkip: 0 }),
     getListingsBySeller: () => view.listings,
     getCatalogEntriesBySeller: () => view.catalogEntries,
     getShopTags: () => view.shopTags,

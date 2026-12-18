@@ -1,4 +1,4 @@
-import { type AuthFlow, type Session } from '@synonymdev/pubky';
+import { type GrantAuthFlow, type Session } from '@synonymdev/pubky';
 import { AppError } from '@/libs/error/error';
 import { AuthErrorCode, ClientErrorCode, ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -198,7 +198,7 @@ const waitUntilVisible = (signal?: AbortSignal): Promise<void> =>
 const isPageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 /**
- * Creates a cancelable auth approval wrapper around an AuthFlow.
+ * Creates a cancelable auth approval wrapper around a GrantAuthFlow.
  * Pubky rc7: awaitApproval consumes the WASM handle, so we use tryPollOnce to keep flow.free() usable.
  * @param flow - The auth flow to wrap
  * @param options - Optional configuration: poll interval in milliseconds and `resume`, which reconnects to
@@ -209,11 +209,11 @@ const isPageHidden = (): boolean => typeof document !== 'undefined' && document.
  * @returns CancelableAuthApproval with awaitApproval promise and cancel function
  */
 export const createCancelableAuthApproval = (
-  initialFlow: Pick<AuthFlow, 'tryPollOnce' | 'free'>,
+  initialFlow: Pick<GrantAuthFlow, 'tryPollOnce' | 'free'>,
   options?: {
     pollIntervalMs?: number;
     maxPollAttempts?: number;
-    resume?: () => Pick<AuthFlow, 'tryPollOnce' | 'free'> | Promise<Pick<AuthFlow, 'tryPollOnce' | 'free'>>;
+    resume?: () => Pick<GrantAuthFlow, 'tryPollOnce' | 'free'> | Promise<Pick<GrantAuthFlow, 'tryPollOnce' | 'free'>>;
     releaseWhileHidden?: boolean;
     /** True once the SDK listener has sent its relay ACK (see `watchRelayAcks`); the flow is then never released. */
     ackSent?: () => boolean;
@@ -297,7 +297,7 @@ export const createCancelableAuthApproval = (
       if (options?.resume && releasable && freed) {
         if (isPageHidden()) await waitUntilVisible(waiting.signal);
         if (canceled) throw createCanceledError();
-        let resumed: Pick<AuthFlow, 'tryPollOnce' | 'free'>;
+        let resumed: Pick<GrantAuthFlow, 'tryPollOnce' | 'free'>;
         try {
           resumed = await options.resume();
         } catch (resumeFailure) {

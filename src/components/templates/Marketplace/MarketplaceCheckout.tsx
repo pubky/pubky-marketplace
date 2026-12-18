@@ -20,12 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { withBasePath } from '@/config/base-path';
-import {
-  getCommerceAdapterMode,
-  getPaykitServerApi,
-  isDurableCommerceMode,
-  isLocksPaykitCommerceMode,
-} from '@/config/commerce';
+import { getCommerceAdapterMode, getLocksUrl, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { isMarketplaceAwardCheckoutEligible } from '@/core/services/marketplace/marketplace-projections';
 import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
@@ -73,6 +68,7 @@ import {
   paykitRequirementCopy,
   sharedPaykitAssets,
   unboundOrderMayPayInUsdt,
+  unionPaykitAssets,
 } from '@/libs/commerce/paykit-rail';
 import { bitcoinWalletUnsupportedBody, bitcoinWalletUnverifiedBody } from '@/libs/commerce/paykit-wallet';
 import { availablePaymentMethods, type PaymentMethodKind, sellerPaykitAssets } from '@/libs/commerce/payment-methods';
@@ -134,10 +130,18 @@ const CHECKOUT_FIELD_ORDER = (
   Object.keys(marketplaceCheckoutDefaults) as (keyof typeof marketplaceCheckoutDefaults)[]
 ).filter((name) => !['requiresDeliveryAddress', 'shipsTo', 'requiresDeliveryEmail', 'saveAddress'].includes(name));
 
-function MethodLabel({ method, paykitAssets }: { method: CheckoutRail; paykitAssets: readonly PaymentAsset[] }) {
+function MethodLabel({
+  method,
+  paykitAssets,
+  paykitFallbackAssets,
+}: {
+  method: CheckoutRail;
+  paykitAssets: readonly PaymentAsset[];
+  paykitFallbackAssets?: readonly PaymentAsset[];
+}) {
   const flow = useTranslations('CommerceFlow');
   if (method === 'paypal') return 'PayPal';
-  const label = paykitPickerLabel(paykitAssets, flow);
+  const label = paykitPickerLabel(paykitAssets, flow, paykitFallbackAssets);
   return (
     <span className="grid min-w-0 text-left leading-tight">
       <span>{label.assets}</span> <span className="text-sm font-normal opacity-80">{label.wallet}</span>
@@ -325,6 +329,7 @@ function MarketplaceCartCheckout() {
     attempt: number;
     methods: PaymentMethodKind[] | null;
     sharedAssets: PaymentAsset[];
+    allAssets: PaymentAsset[];
     sellerAcceptsUsdt: Map<string, boolean> | null;
     paykitUnreachable: boolean;
   } | null>(null);
@@ -355,7 +360,9 @@ function MarketplaceCartCheckout() {
       : null;
   // A Locks checkout on upstream Paykit pays in Bitcoin from the order page,
   // whatever rails the seller configured, and binds no method here.
-  const locksRoute = isOfferCheckout ? 'method' : locksCheckoutRoute(adapterMode, getPaykitServerApi(), checkoutItems);
+  const locksRoute = isOfferCheckout
+    ? 'method'
+    : locksCheckoutRoute(adapterMode, getPaykitServerApi(), checkoutItems, getLocksUrl() !== null);
   const isLocksCheckout = locksRoute === 'locks';
   // A failed config read says nothing about the seller's rails; sandbox offers every rail regardless.
   const railsFailed = loadedForCart !== null && loadedForCart.methods === null && !isSandbox && !isLocksCheckout;
@@ -368,21 +375,32 @@ function MarketplaceCartCheckout() {
   // Paykit being down must never read as "this seller has no payment method".
   const paykitOutageForCart =
     (loadedForCart?.paykitUnreachable === true || paykitRefused) && !isSandbox && !isLocksCheckout;
-  // The one Paykit entry names the assets every seller in the cart accepts; the buyer picks one in Bitkit.
+  // The one Paykit entry names the assets every seller in the cart accepts; when sellers have
+  // disjoint Paykit assets (e.g. BTC-only + USDT-only), `paykitCartAssets` carries the union
+  // so copy and staging real-funds notices stay honest across every seller order.
   const paykitAssets =
     isSandbox || isLocksCheckout ? BITCOIN_ONLY_ASSETS : (loadedForCart?.sharedAssets ?? BITCOIN_ONLY_ASSETS);
+  const paykitCartAssets =
+    isSandbox || isLocksCheckout ? BITCOIN_ONLY_ASSETS : (loadedForCart?.allAssets ?? BITCOIN_ONLY_ASSETS);
+  const hasDisjointPaykitAssets =
+    loadedForCart !== null &&
+    !isSandbox &&
+    !isLocksCheckout &&
+    paykitAssets.length === 0 &&
+    paykitCartAssets.length > 0;
   const paykitOffersUsdt = paykitAssets.includes('USDT');
+  const anySellerAcceptsUsdt = paykitCartAssets.includes('USDT');
   // Until the rails load, USDT may still be offered: only a known Bitcoin-only checkout says no real funds move.
   const stagingUsdtPossible =
     !isSandbox &&
     !isLocksCheckout &&
     (usdtCapabilityChecking || usdtPaymentsAvailable) &&
-    (loadedForCart === null || paykitOffersUsdt);
+    (loadedForCart === null || anySellerAcceptsUsdt);
   // A resumed order without a method shows its own picker; only a closed USDT gate rules USDT out there.
   const resumeOfferedAssets = usdtCapabilityChecking || usdtPaymentsAvailable ? null : BITCOIN_ONLY_ASSETS;
   const usdtMissingExplanation = usdtMissingOptionExplanation({
     gateOpen: usdtPaymentsAvailable && !isSandbox && !isLocksCheckout,
-    offered: paykitOffersUsdt,
+    offered: paykitOffersUsdt || hasDisjointPaykitAssets,
     sellerAcceptsUsdt: loadedForCart?.sellerAcceptsUsdt ?? null,
   });
   const selectedMethod =
@@ -427,6 +445,7 @@ function MarketplaceCartCheckout() {
           attempt: railAttempt,
           methods: null,
           sharedAssets: BITCOIN_ONLY_ASSETS,
+          allAssets: BITCOIN_ONLY_ASSETS,
           sellerAcceptsUsdt: null,
           paykitUnreachable: previous?.sellerKey === sellerKey && previous.paykitUnreachable,
         }));
@@ -440,6 +459,7 @@ function MarketplaceCartCheckout() {
         attempt: railAttempt,
         methods: intersectPaymentMethods(configs.map((config) => availablePaymentMethods(config, options))),
         sharedAssets: sharedPaykitAssets(assetSets),
+        allAssets: unionPaykitAssets(assetSets),
         sellerAcceptsUsdt: new Map(
           sellers.map((sellerPubky, index) => [sellerPubky, assetSets[index].includes('USDT')]),
         ),
@@ -513,7 +533,7 @@ function MarketplaceCartCheckout() {
   // without one, Pay cannot succeed, so it is gated before the attempt.
   const paykitChosen = !isSandbox && selectedMethod === 'paykit';
   const paykitSelected = paykitChosen && isDurableCommerceMode(adapterMode);
-  // When USDT is the only asset on offer there is no Bitcoin amount to estimate.
+  // Hide the whole-cart Bitcoin estimate unless every seller in the cart accepts BTC.
   const hideBitcoinEstimate = paykitChosen && !paykitAssets.includes('BTC');
   const usdtMillionths = paykitChosen && paykitOffersUsdt ? usdtParityMillionths(totalSubtotals) : null;
   const buyerConnectionRequested = paykitSelected && buyerConnection?.owner === currentUserPubky;
@@ -559,6 +579,7 @@ function MarketplaceCartCheckout() {
     !region.blocked &&
     !checkout.hasFulfillmentConflict &&
     locksRoute !== 'mixed' &&
+    locksRoute !== 'unavailable' &&
     checkout.isDigitalReady &&
     !isPaying &&
     !buyerWalletMissing &&
@@ -627,9 +648,11 @@ function MarketplaceCartCheckout() {
   const payDisabledReason =
     locksRoute === 'mixed'
       ? flow('locksSeparate')
-      : region.blocked
-        ? (region.refusal ?? flow('countryRequired'))
-        : checkoutPayDisabledReason;
+      : locksRoute === 'unavailable'
+        ? flow('locksUnavailable')
+        : region.blocked
+          ? (region.refusal ?? flow('countryRequired'))
+          : checkoutPayDisabledReason;
 
   const removeAwardLine = async () => {
     const line = cart.awardItems.find((item) => item.awardId === award?.id);
@@ -953,7 +976,7 @@ function MarketplaceCartCheckout() {
                   className="text-muted-foreground lg:hidden"
                   data-testid="marketplace-checkout-bitkit-notice"
                 >
-                  {paykitRequirementCopy(paykitAssets, flow)}
+                  {paykitRequirementCopy(paykitAssets, flow, paykitCartAssets)}
                 </Typography>
               )}
               {isOfferCheckout && award ? <MarketplaceAwardTerms award={award} /> : null}
@@ -1437,7 +1460,11 @@ function MarketplaceCartCheckout() {
                               >
                                 {method === 'paykit' && <WalletCards className="size-6 shrink-0" aria-hidden="true" />}
                                 {method === 'paypal' && <HandCoins className="size-6 shrink-0" aria-hidden="true" />}
-                                <MethodLabel method={method} paykitAssets={paykitAssets} />
+                                <MethodLabel
+                                  method={method}
+                                  paykitAssets={paykitAssets}
+                                  paykitFallbackAssets={paykitCartAssets}
+                                />
                               </Button>
                             ))}
                           </div>
@@ -1455,7 +1482,7 @@ function MarketplaceCartCheckout() {
                             className="text-muted-foreground"
                             data-testid="marketplace-checkout-paykit-requirement"
                           >
-                            {paykitRequirementCopy(paykitAssets, flow)}
+                            {paykitRequirementCopy(paykitAssets, flow, paykitCartAssets)}
                           </Typography>
                         )}
                         {usdtMissingExplanation && <MarketplaceUsdtMissingNote explanation={usdtMissingExplanation} />}
@@ -1561,7 +1588,7 @@ function MarketplaceCartCheckout() {
                               {productText('couldnTVerifyYourBitcoinWallet')}
                             </Typography>
                             <Typography as="p" className="text-xs text-muted-foreground">
-                              {bitcoinWalletUnverifiedBody(canPayWithPaypal)}
+                              {bitcoinWalletUnverifiedBody(canPayWithPaypal, getPaykitServerApi(), flow)}
                             </Typography>
                             <div>
                               <Button
@@ -1666,7 +1693,7 @@ function MarketplaceCartCheckout() {
                             className="text-muted-foreground"
                             data-testid="marketplace-checkout-payment-notice"
                           >
-                            {isLocksPaykitCommerceMode(adapterMode)
+                            {isDurableCommerceMode(adapterMode)
                               ? ui('paymentGoesDirectlyToTheSellerThisMarketplace')
                               : ui('noPaymentRailsAreLiveInThisDeployment')}
                           </Typography>

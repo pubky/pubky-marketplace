@@ -603,6 +603,144 @@ describe('MarketplaceListing', () => {
       expect(screen.queryByText(/to France/)).not.toBeInTheDocument();
     });
 
+    it('evaluates threshold shipping preview against the selected variant priceOverride', async () => {
+      const thresholdZones = [
+        {
+          zoneId: 'eu',
+          name: 'Europe',
+          countries: ['DE'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 899,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 6,
+              estimatedMaxDays: 12,
+            },
+          ],
+        },
+      ];
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({
+          sale: {
+            format: 'fixed_price',
+            unitPrice: { amountMinor: 2_500, currency: 'USD', exponent: 2 },
+            acceptsOffers: false,
+          },
+          shippingZones: thresholdZones,
+          variants: [
+            { id: 'basic', options: { edition: 'Basic' }, quantity: 3, mediaIds: [], enabled: true },
+            {
+              id: 'deluxe',
+              options: { edition: 'Deluxe' },
+              quantity: 2,
+              mediaIds: [],
+              enabled: true,
+              priceOverride: { amountMinor: 6_000, currency: 'USD', exponent: 2 },
+            },
+          ],
+        }),
+      );
+      view.projection = createListingProjectionFixture({
+        availableQuantity: 5,
+        variants: [
+          { variantId: 'basic', availableQuantity: 3, soldOut: false },
+          { variantId: 'deluxe', availableQuantity: 2, soldOut: false },
+        ],
+      });
+      view.addressCountry = 'DE';
+      const user = userEvent.setup();
+
+      renderListing();
+      expect(
+        screen.getByText('One item to Germany: Standard $8.99, 6-12 days. Final shipping is set at checkout.'),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('combobox', { name: 'Choose listing variant' }));
+      await user.click(await screen.findByRole('option', { name: 'Deluxe · 2 left' }));
+
+      expect(
+        await screen.findByText('One item to Germany: Standard free, 6-12 days. Final shipping is set at checkout.'),
+      ).toBeInTheDocument();
+    });
+
+    it('evaluates threshold shipping preview against live auction currentPrice', () => {
+      const thresholdZones = [
+        {
+          zoneId: 'eu',
+          name: 'Europe',
+          countries: ['DE'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 899,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 6,
+              estimatedMaxDays: 12,
+            },
+          ],
+        },
+      ];
+      const startsAt = new Date(Date.now() - 60_000).toISOString();
+      const endsAt = new Date(Date.now() + 60 * 60_000).toISOString();
+      const auction = {
+        format: 'auction' as const,
+        startingPrice: { amountMinor: 2_500, currency: 'USD', exponent: 2 },
+        minimumIncrement: { amountMinor: 500, currency: 'USD', exponent: 2 },
+        startsAt,
+        endsAt,
+        antiSnipingWindowSeconds: 300,
+        antiSnipingExtensionSeconds: 300,
+      };
+      view.listing = toCommerceListingModel(
+        createCommerceListingFixture({ sale: auction, shippingZones: thresholdZones }),
+      );
+      view.addressCountry = 'DE';
+      view.projection = createListingProjectionFixture({
+        saleFormat: 'auction',
+        auction: {
+          status: 'active',
+          startsAt,
+          endsAt,
+          minimumIncrement: { amountMinor: 500, currency: 'USD', exponent: 2 },
+          currentPrice: { amountMinor: 4_000, currency: 'USD', exponent: 2 },
+          bidCount: 2,
+          leaderPubky: null,
+          antiSnipingWindowSeconds: 300,
+          antiSnipingExtensionSeconds: 300,
+        },
+      });
+
+      renderListing();
+      expect(
+        screen.getByText('One item to Germany: Standard $8.99, 6-12 days. Final shipping is set at checkout.'),
+      ).toBeInTheDocument();
+      cleanup();
+
+      view.projection = createListingProjectionFixture({
+        saleFormat: 'auction',
+        auction: {
+          status: 'active',
+          startsAt,
+          endsAt,
+          minimumIncrement: { amountMinor: 500, currency: 'USD', exponent: 2 },
+          currentPrice: { amountMinor: 5_500, currency: 'USD', exponent: 2 },
+          bidCount: 4,
+          leaderPubky: null,
+          antiSnipingWindowSeconds: 300,
+          antiSnipingExtensionSeconds: 300,
+        },
+      });
+      renderListing();
+      expect(
+        screen.getByText('One item to Germany: Standard free, 6-12 days. Final shipping is set at checkout.'),
+      ).toBeInTheDocument();
+    });
+
     it('offers no bidding on an auction priced by zones', () => {
       const auction = {
         format: 'auction' as const,

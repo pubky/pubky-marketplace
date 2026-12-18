@@ -18,13 +18,17 @@ vi.mock('@synonymdev/locks-sdk', () => ({
   BundleId: { generate: sdkMocks.generateBundleId },
 }));
 
-const paykitSetupConfig = vi.hoisted(() => ({ creatorParam: true, setupUrl: 'https://paykit.example.com/setup' }));
+const paykitSetupConfig = vi.hoisted(() => ({
+  creatorParam: true,
+  setupUrl: 'https://paykit.example.com/setup',
+  locksUrl: 'https://locks.example.com' as string | null,
+}));
 
 vi.mock('@/config/commerce', async () => {
   const actual = await vi.importActual<typeof import('@/config/commerce')>('@/config/commerce');
   return {
     ...actual,
-    getLocksUrl: () => 'https://locks.example.com',
+    getLocksUrl: () => paykitSetupConfig.locksUrl,
     getPaykitSetupUrl: () => paykitSetupConfig.setupUrl,
     getPaykitSetupCreatorParam: () => paykitSetupConfig.creatorParam,
   };
@@ -532,6 +536,39 @@ describe('LocksGatewayService', () => {
         } finally {
           paykitSetupConfig.setupUrl = 'https://paykit.example.com/setup';
         }
+      }
+    });
+  });
+
+  describe('fail-closed when PUBKY_RUNTIME_LOCKS_URL is omitted', () => {
+    it('refuses Locks requests without contacting loopback when getLocksUrl() is null', async () => {
+      const fetchSpy = vi.fn<typeof fetch>();
+      vi.stubGlobal('fetch', fetchSpy);
+      paykitSetupConfig.locksUrl = null;
+      try {
+        await expect(
+          LocksGatewayService.submitPaykitProof({
+            bundleId: BUNDLE_ID,
+            creatorPubky: CREATOR,
+            lockResource: `pubky://${CREATOR}/pub/app.locks/01J00000000000000000000000.json`,
+            criterionId: 'criterion-1',
+            readerPubky: READER,
+            clientReference: CLIENT_REFERENCE,
+          }),
+        ).rejects.toThrow('Locks payment server is not configured in this deployment.');
+        await expect(LocksGatewayService.lookupVerification(CREATOR, BUNDLE_ID)).rejects.toThrow(
+          'Locks payment server is not configured in this deployment.',
+        );
+        await expect(LocksGatewayService.issueAccessCredential(CREATOR, BUNDLE_ID)).rejects.toThrow(
+          'Locks payment server is not configured in this deployment.',
+        );
+        await expect(LocksGatewayService.fetchGuardedContent('ebook.pdf', 'token')).rejects.toThrow(
+          'Locks payment server is not configured in this deployment.',
+        );
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        paykitSetupConfig.locksUrl = 'https://locks.example.com';
+        vi.unstubAllGlobals();
       }
     });
   });

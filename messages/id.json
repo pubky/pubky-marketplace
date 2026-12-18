@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Memuat produk pilihan Anda dari toko.",
+    "readingYourChosenProductsPage": "Memuat produk pilihan Anda dari toko (halaman {page}, {count, plural, other {# produk}} ditemukan sejauh ini).",
+    "cancel": "Batal",
     "noneOfTheChosenProductsCouldBeListed": "Tidak ada produk pilihan yang dapat diterbitkan di Pubky. Lihat alasan untuk setiap produk pada laporan di bawah.",
     "theListingsArePublishedButTheyAreNot": "Iklan sudah terbit, tetapi belum terhubung ke toko Anda. Pesanan dari iklan tersebut belum akan diteruskan ke toko.",
     "linkAgain": "Tautkan kembali",
@@ -1757,7 +1759,8 @@
     "butThisListingIsPricedIn": ", sedangkan harga iklan ini menggunakan",
     "chooseAProfileIn": ". Pilih profil dalam",
     "youHaveNoShippingProfileIn": "Anda belum memiliki profil pengiriman dalam",
-    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda"
+    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda",
+    "profileThresholdsNotSupportedError": "Profil pengiriman ini menggunakan ambang batas gratis ongkir yang tidak tersedia pada layanan ini. Pilih profil pengiriman lain atau ubah mode pengiriman sebelum menyimpan."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Rincian barang",
@@ -2000,7 +2003,11 @@
     "paypalReportedAmount": "PayPal melaporkan pembayaran sebesar {amount}{reference}. Periksa akun PayPal Anda. Setelah Anda mengonfirmasi penerimaan, pesanan ini akan ditandai lunas.",
     "buyerReportedPaypal": "Pembeli melaporkan pembayaran melalui PayPal{reference}. Periksa akun PayPal Anda. Setelah Anda mengonfirmasi penerimaan, pesanan ini akan ditandai lunas.",
     "yes": "Ya",
-    "no": "Tidak"
+    "no": "Tidak",
+    "checkingListingPaymentDetails": "Memeriksa rincian pembayaran iklan…",
+    "couldnTLoadListingPaymentDetails": "Tidak dapat memuat rincian pembayaran iklan",
+    "paymentOptionsArePausedUntilTheListingMetadata": "Opsi pembayaran dijeda sampai metadata iklan dapat dibaca dari homeserver penjual.",
+    "tryAgain": "Coba lagi"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Memeriksa dukungan untuk opsi ambil di tempat...",
@@ -2186,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "Izin ini diberikan dengan identitas yang berbeda. Gunakan identitas yang sedang Anda gunakan di Shop untuk memberi persetujuan.",
     "thisApprovalExpired": "Permintaan persetujuan ini telah kedaluwarsa.",
     "approvalCancelled": "Persetujuan dibatalkan.",
+    "approvalMovedToAnotherTab": "Persetujuan dimulai di tab lain. Selesaikan di sana, atau coba lagi di sini.",
     "tryAgain": "Coba lagi",
     "anApprovalIsAlreadyInProgressOnAnother": "Permintaan persetujuan sedang terbuka di tampilan lain. Beri persetujuan di sana untuk menghubungkan sesi marketplace ini juga.",
     "copyAuthorizationLink": "Salin tautan otorisasi",
@@ -2269,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Negara yang disebutkan dalam suatu zona mengikuti tarif zona tersebut, meskipun zona lain mencakup negara-negara selebihnya. Tarif menggunakan",
     "firstItemUnit": "Barang pertama ({unit})",
     "priceUnit": "Harga ({unit})",
+    "freeOverUnit": "Gratis di atas ({unit})",
+    "pricingFlat": "Satu harga per pesanan",
+    "pricingPerItem": "Barang pertama ditambah setiap barang tambahan",
+    "pricingFlatFreeOver": "Tarif tetap, gratis di atas ambang batas",
+    "pricingPerItemFreeOver": "Per barang, gratis di atas ambang batas",
+    "pricingFree": "Gratis",
+    "positiveFreeOverThresholdError": "Zona {zone}, tarif {rate}: masukkan ambang batas gratis ongkir positif dalam {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, tarif {rate}: ambang batas gratis ongkir tidak tersedia pada layanan ini. Beralihlah ke tarif standar sebelum menyimpan.",
     "removeRateValue1OfZoneValue2": "Hapus tarif {value1} dari zona {value2}",
     "removeZoneValue1": "Hapus zona {value1}"
   },
@@ -2394,7 +2410,7 @@
     "dismiss": "Tutup"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "USDT tidak tersedia untuk keranjang ini:",
+    "usdtIsnTAvailableForThisCart": "USDT tidak tersedia untuk semua penjual di keranjang ini:",
     "doesnT": "tidak",
     "donT": "tidak",
     "acceptUsdt": "menerima USDT."
@@ -2567,7 +2583,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Coba kata kunci lain atau hapus filter yang aktif.",
     "verifiedBidSummary": "Penawaran terverifikasi dengan hasil yang jelas.",
     "signedListingSummary": "Setiap iklan tetap terhubung dengan kunci Pubky.",
-    "localCatalogSummary": "Data katalog disimpan di cache browser."
+    "localCatalogSummary": "Data katalog disimpan di cache browser.",
+    "loadMoreListings": "Muat iklan lainnya",
+    "loadingMore": "Memuat lainnya…"
   },
   "MarketplaceAddressSettings": {
     "market": "Pasar",
@@ -2706,6 +2724,7 @@
     "publishChosenProducts": "Terbitkan produk yang dipilih",
     "publishingOpensWhenAllYourProductsAreShown": "Anda dapat menerbitkan produk setelah semua produk toko ditampilkan.",
     "saveYourChoiceToPublishIt": "Simpan pilihan Anda sebelum menerbitkan produk.",
+    "chooseAndSaveProductsToPublish": "Pilih setidaknya satu produk dan simpan pilihan Anda untuk menerbitkan.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Pilih produk dari {domain} ({value2}) yang juga ingin Anda terbitkan di Pubky."
   },
   "MarketplaceDashboard": {
@@ -2868,7 +2887,11 @@
     "save": "Simpan",
     "selectTitle": "Pilih {title}",
     "totalTotal": " · {total} total",
-    "setStockForTitleLabel": "Atur stok untuk {title}, {label}"
+    "setStockForTitleLabel": "Atur stok untuk {title}, {label}",
+    "showingListingsRange": "Menampilkan {start, number} sampai {end, number} dari {total, number} iklan",
+    "previous": "Sebelumnya",
+    "pageOfTotal": "Halaman {current, number} dari {total, number}",
+    "next": "Berikutnya"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventaris",
@@ -3135,7 +3158,11 @@
     "sellAnItem": "Jual barang",
     "browseTheMarket": "Jelajahi pasar",
     "editStorefront": "Edit etalase",
-    "manageShop": "Kelola toko"
+    "manageShop": "Kelola toko",
+    "noOpenListingsOnThisPage": "Tidak ada iklan aktif di halaman ini",
+    "moreListingsFromThisSellerMayBeAvailable": "Iklan lain dari penjual ini mungkin tersedia di halaman berikutnya.",
+    "loadMoreListings": "Muat iklan lainnya",
+    "loadingMore": "Memuat lainnya…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Koneksi toko",
@@ -3218,7 +3245,12 @@
     "couldNotSaveYourChoice": "Pilihan Anda tidak dapat disimpan"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Tidak dapat menghubungkan ke toko Anda"
+    "couldNotLinkToYourStore": "Tidak dapat menghubungkan ke toko Anda",
+    "noSelection": "Pilih setidaknya satu produk dan simpan pilihan Anda terlebih dahulu.",
+    "profileUnusable": "Profil pengiriman yang dipilih tidak dapat dibaca atau tidak lagi menggunakan mata uang ini. Periksa Pengaturan > Pengiriman, lalu coba lagi.",
+    "unsupportedCurrency": "Toko Anda menggunakan mata uang {currency} yang belum didukung iklan Pubky, sehingga tidak ada yang diimpor.",
+    "missingCurrency": "Produk pilihan Anda tidak memiliki harga atau mata uang yang dapat dibaca, sehingga tidak ada yang diimpor.",
+    "signInRequired": "Masuk terlebih dahulu sebelum menerbitkan produk pilihan Anda."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Beberapa foto tidak ditambahkan karena jumlah foto pada salah satu iklan sudah mencapai batas.",
@@ -3567,6 +3599,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Sesi marketplace Anda telah kedaluwarsa. Hubungkan kembali, lalu coba lagi.",
     "checkoutCouldNotBeCompleted": "Checkout tidak dapat diselesaikan.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Lakukan checkout terpisah untuk barang digital yang aksesnya dibuka melalui Locks.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Barang digital yang dibuka melalui Locks tidak tersedia di instalasi ini.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "Layanan marketplace dengan penyimpanan persisten belum menyimpan status sudah dibaca.",
     "couldNotMarkCommerceNotificationsRead": "Notifikasi transaksi tidak dapat ditandai sudah dibaca.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "Layanan marketplace dengan penyimpanan persisten belum menyimpan preferensi notifikasi.",
@@ -4211,6 +4244,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Penjual ini tidak melayani pengiriman ke negara Anda.",
     "INVALID_DESTINATION": "Masukkan kode negara tujuan yang valid, terdiri dari dua huruf.",
     "INVALID_QUANTITY": "Jumlah ini tidak dapat dikirim dalam satu paket. Kurangi jumlah barang atau bagi pesanan.",
+    "INVALID_SUBTOTAL": "Subtotal pesanan untuk kelompok pengiriman ini di luar rentang yang didukung.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Tarif pengiriman ini memerlukan subtotal pesanan sebelum dapat dihitung.",
+    "INVALID_SHIPPING_RATE": "Konfigurasi tarif pengiriman penjual ini tidak valid dan tidak dapat dihitung.",
     "SHIPPING_OVERFLOW": "Biaya pengiriman untuk jumlah ini melebihi batas penagihan. Kurangi jumlah barang.",
     "UNKNOWN_SHIPPING_RATE": "Tarif pengiriman yang Anda pilih sudah tidak tersedia. Pilih tarif lain.",
     "orderCountry": "Salah satu penjual di keranjang Anda tidak melayani pengiriman ke negara tersebut. Pilih alamat lain atau hapus barang dari penjual itu.",
@@ -4728,6 +4764,7 @@
     "deliveryLoading": "Anda dapat membayar setelah opsi pengiriman dimuat.",
     "paykitOutage": "Paykit sementara tidak dapat dihubungi. Mencoba lagi…",
     "locksSeparate": "Beli barang digital yang dibuka melalui Locks secara terpisah dari barang lainnya.",
+    "locksUnavailable": "Barang digital yang dibuka melalui Locks tidak tersedia di instalasi ini.",
     "viaBitkit": "melalui Bitkit",
     "sendToBitkit": "Kirim permintaan ke Bitkit",
     "continuePaypal": "Lanjutkan ke PayPal",
@@ -4739,6 +4776,10 @@
     "unsupportedWithPaypal": "Pembayaran bitcoin belum mendukung Bitkit 2.6. Pilih PayPal untuk membayar sekarang.",
     "unverifiedWallet": "Periksa kembali dompet Bitcoin Anda untuk membayar dengan bitcoin.",
     "unverifiedWithPaypal": "Periksa kembali dompet Bitcoin Anda untuk membayar dengan bitcoin, atau pilih PayPal.",
+    "unverifiedWalletBody": "Toko tidak dapat memeriksa versi Bitkit yang digunakan pubky ini, sehingga pembayaran bitcoin dijeda sementara. Periksa kembali sebentar lagi. Jika terus gagal, keluar lalu masuk kembali dengan Bitkit.",
+    "unverifiedWalletBodyWithPaypal": "Toko tidak dapat memeriksa versi Bitkit yang digunakan pubky ini, sehingga pembayaran bitcoin dijeda sementara. Periksa kembali sebentar lagi. Jika terus gagal, keluar lalu masuk kembali dengan Bitkit. Anda juga dapat membayar dengan PayPal.",
+    "unverifiedWalletUpstreamBody": "Toko tidak dapat memverifikasi koneksi dompet Bitkit Anda saat ini. Periksa kembali sebentar lagi.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "Toko tidak dapat memverifikasi koneksi dompet Bitkit Anda saat ini. Periksa kembali sebentar lagi. Anda juga dapat membayar dengan PayPal.",
     "refundAddressMissing": "Minta pembeli mengonfirmasi alamat pengembalian dana di halaman pesanannya terlebih dahulu.",
     "refundHint": "Kirim pengembalian dana dari Bitkit ke alamat ini terlebih dahulu, lalu catat hash transaksi Arbitrum di sini.",
     "referenceLabel": "Hash transaksi Arbitrum (wajib)",
@@ -4777,9 +4818,12 @@
     "approve": "Izinkan",
     "approvePrivate": "Izinkan penyimpanan pribadi",
     "assetChoices": "Bitcoin atau USDT",
+    "assetBothSellers": "Bitcoin & USDT",
     "paykitBoth": "Pembayaran Paykit memerlukan Bitkit. Pilih Bitcoin atau USDT di Bitkit.",
     "paykitUsdt": "Pembayaran Paykit memerlukan Bitkit. Bayar dengan USDT di Bitkit.",
     "paykitBitcoin": "Pembayaran bitcoin memerlukan Bitkit. Saat ini pasar hanya mendukung pembayaran bitcoin on-chain.",
+    "paykitSeparateOrders": "Pembayaran Paykit memerlukan Bitkit. Penjual di keranjang ini menerima Bitcoin dan USDT dalam pesanan terpisah.",
+    "paykitGeneric": "Pembayaran Paykit memerlukan Bitkit.",
     "bitcoinCodeNote": "Pembayaran bitcoin menyertakan tambahan ₿1–₿999 agar penjual dapat mencocokkan pembayaran Anda.",
     "regionUnavailable": "Tidak tersedia untuk pembeli di Uni Eropa atau Inggris Raya",
     "limitReached": "Penjual ini sedang tidak menerima pesanan baru.",
@@ -5136,6 +5180,7 @@
     "start": "Koneksi gagal dibuat. Periksa alamatnya, lalu coba lagi.",
     "keys": "Kunci tidak tersimpan. Periksa kuncinya, lalu coba lagi.",
     "chosenProducts": "Produk yang dipilih tidak dapat dibaca dari toko Anda. Periksa koneksinya, lalu coba lagi.",
+    "chosenProductsTimeout": "Memuat produk pilihan Anda dari toko terlalu lama. Pastikan toko merespons, lalu coba lagi.",
     "connections": "Koneksi toko Anda gagal dimuat. Coba beberapa saat lagi.",
     "stillActive": "Koneksi masih aktif. Coba beberapa saat lagi.",
     "unchanged": "Pengaturan belum berubah. Coba beberapa saat lagi.",

@@ -129,12 +129,19 @@ export class CommercePrivKeyringApplication {
       .then((result) => {
         if (result.kind !== 'keys') return result;
         // Signed out, or another account took over, while the read was in flight.
-        const stillOwner = MarketplaceSessionService.getActiveSession()?.pubky === ownerPubky;
-        if (generation !== this.generation || !stillOwner) {
-          revokePrivKeyring(result.keyring);
-          return stillOwner && this.lastClearWasReplacement ? STALE : ({ kind: 'needs_reauth' } as const);
+        let stored = false;
+        try {
+          const stillOwner = MarketplaceSessionService.getActiveSession()?.pubky === ownerPubky;
+          if (generation !== this.generation || !stillOwner) {
+            revokePrivKeyring(result.keyring);
+            return stillOwner && this.lastClearWasReplacement ? STALE : ({ kind: 'needs_reauth' } as const);
+          }
+          this.ready.set(ownerPubky, result.keyring);
+          stored = true;
+        } catch (error) {
+          if (!stored) revokePrivKeyring(result.keyring);
+          throw error;
         }
-        this.ready.set(ownerPubky, result.keyring);
         this.readyEpoch += 1;
         for (const listener of [...this.readyListeners]) listener(ownerPubky);
         return result;
@@ -158,14 +165,15 @@ export class CommercePrivKeyringApplication {
    */
   private static async load(ownerPubky: string): Promise<MarketplacePrivKeysResult> {
     const encryptionKeys = HomeserverService.getCurrentSessionEncryptionKeys(ownerPubky);
-    if (encryptionKeys && privKeyScopesCoverWrappedKeys(encryptionKeys.scopes)) {
+    if (encryptionKeys) {
       try {
-        return await this.resolveWithOwnerKeys(ownerPubky, encryptionKeys);
+        if (privKeyScopesCoverWrappedKeys(encryptionKeys.scopes)) {
+          return await this.resolveWithOwnerKeys(ownerPubky, encryptionKeys);
+        }
       } finally {
         encryptionKeys.free();
       }
     }
-    encryptionKeys?.free();
     const read = await MarketplaceGatewayService.getPrivKeys(ownerPubky);
     return read.kind === 'released' ? { kind: 'unavailable' } : read;
   }
@@ -200,40 +208,52 @@ export class CommercePrivKeyringApplication {
     deriver: PrivFileKeyDeriver,
   ): Promise<MarketplacePrivKeysResult | 'key_set_changed'> {
     const wrapped = await this.readWrappedKeys(ownerPubky, deriver);
-    const read = await MarketplaceGatewayService.getPrivKeys(ownerPubky);
+    let wrappedTransferred = false;
+    try {
+      const read = await MarketplaceGatewayService.getPrivKeys(ownerPubky);
 
-    if (read.kind === 'keys') {
-      const held = read.keyring;
-      try {
-        return await this.wrapAndRelease(ownerPubky, deriver, held, wrapped);
-      } finally {
-        revokePrivKeyring(held);
+      if (read.kind === 'keys') {
+        const held = read.keyring;
+        try {
+          return await this.wrapAndRelease(ownerPubky, deriver, held, wrapped);
+        } finally {
+          revokePrivKeyring(held);
+        }
       }
-    }
 
-    if (read.kind === 'released' || wrapped.length > 0) {
-      const keyring = wrapped.length > 0 ? privKeyringFromWrappedKeys(ownerPubky, wrapped) : null;
-      if (keyring) return { kind: 'keys', keyring };
-      zero(wrapped);
-      return { kind: 'unavailable' };
+      if (read.kind === 'released' || wrapped.length > 0) {
+        const keyring = wrapped.length > 0 ? privKeyringFromWrappedKeys(ownerPubky, wrapped) : null;
+        if (keyring) {
+          wrappedTransferred = true;
+          return { kind: 'keys', keyring };
+        }
+        return { kind: 'unavailable' };
+      }
+      return read;
+    } finally {
+      if (!wrappedTransferred) zero(wrapped);
     }
-    return read;
   }
 
   /** Every wrapped key that opens; a file that does not open is left out and logged by its failure kind only. */
   private static async readWrappedKeys(ownerPubky: string, deriver: PrivFileKeyDeriver): Promise<PrivWrappedKey[]> {
     const keyIds = await CommercePrivWrappedKeysStoreService.listKeyIds(ownerPubky);
     const opened: PrivWrappedKey[] = [];
-    for (const keyId of keyIds) {
-      const envelope = await CommercePrivWrappedKeysStoreService.read(ownerPubky, keyId);
-      if (envelope === null) continue;
-      try {
-        opened.push(unwrapPrivDataKey({ ownerPubky, deriver, keyId, envelope }));
-      } catch (error) {
-        Logger.warn('A wrapped private data key did not open', privErrorSummary(error));
+    try {
+      for (const keyId of keyIds) {
+        const envelope = await CommercePrivWrappedKeysStoreService.read(ownerPubky, keyId);
+        if (envelope === null) continue;
+        try {
+          opened.push(unwrapPrivDataKey({ ownerPubky, deriver, keyId, envelope }));
+        } catch (error) {
+          Logger.warn('A wrapped private data key did not open', privErrorSummary(error));
+        }
       }
+      return opened;
+    } catch (error) {
+      zero(opened);
+      throw error;
     }
-    return opened;
   }
 
   /**
@@ -249,6 +269,8 @@ export class CommercePrivKeyringApplication {
     wrapped: PrivWrappedKey[],
   ): Promise<MarketplacePrivKeysResult | 'key_set_changed'> {
     const verified: PrivWrappedKey[] = [];
+    let keyring: PrivKeyring | null = null;
+    let keyringReturned = false;
     try {
       for (const [index, key] of held.keys.entries()) {
         const existing = wrapped.find((entry) => entry.keyId === key.keyId);
@@ -265,9 +287,8 @@ export class CommercePrivKeyringApplication {
           await this.wrapAndStore(ownerPubky, deriver, { keyId: key.keyId, key: key.key, generation: index + 1 }),
         );
       }
-      const keyring = privKeyringFromWrappedKeys(ownerPubky, verified);
+      keyring = privKeyringFromWrappedKeys(ownerPubky, verified);
       if (!keyring || keyring.currentKeyId !== held.currentKeyId) {
-        zero(verified);
         return { kind: 'unavailable' };
       }
       try {
@@ -276,7 +297,6 @@ export class CommercePrivKeyringApplication {
           held.keys.map((key) => key.keyId),
         );
         if (released === 'key_set_changed') {
-          revokePrivKeyring(keyring);
           return 'key_set_changed';
         }
         if (released !== 'released') {
@@ -287,11 +307,13 @@ export class CommercePrivKeyringApplication {
       } catch (error) {
         Logger.warn('The marketplace could not be asked to drop its private data keys', privErrorSummary(error));
       }
+      keyringReturned = true;
       return { kind: 'keys', keyring };
-    } catch (error) {
-      zero(verified);
-      throw error;
     } finally {
+      if (!keyringReturned) {
+        if (keyring) revokePrivKeyring(keyring);
+        zero(verified);
+      }
       zero(wrapped);
     }
   }
@@ -305,18 +327,23 @@ export class CommercePrivKeyringApplication {
     const envelope = wrapPrivDataKey({ ownerPubky, deriver, key });
     await CommercePrivWrappedKeysStoreService.write(ownerPubky, envelope);
     const reopened = unwrapPrivDataKey({ ownerPubky, deriver, keyId: key.keyId, envelope });
-    if (reopened.generation !== key.generation || !sameBytes(reopened.key, key.key)) {
-      reopened.key.fill(0);
-      throw Err.client(
-        ClientErrorCode.CONFLICT,
-        'A wrapped private data key did not open to the key that was wrapped.',
-        {
-          service: ErrorService.Local,
-          operation: 'wrapPrivDataKey',
-        },
-      );
+    let transferred = false;
+    try {
+      if (reopened.generation !== key.generation || !sameBytes(reopened.key, key.key)) {
+        throw Err.client(
+          ClientErrorCode.CONFLICT,
+          'A wrapped private data key did not open to the key that was wrapped.',
+          {
+            service: ErrorService.Local,
+            operation: 'wrapPrivDataKey',
+          },
+        );
+      }
+      transferred = true;
+      return reopened;
+    } finally {
+      if (!transferred) reopened.key.fill(0);
     }
-    return reopened;
   }
 
   private static subscribeToSessionEnd(): void {

@@ -1,5 +1,6 @@
 import type { GrantAuthFlow } from '@synonymdev/pubky';
 import { BROWSER_STORAGE_BLOCKED_MESSAGE } from '@/libs/auth/sign-in-error-copy';
+import { AppError } from '@/libs/error/error';
 import { DatabaseErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
@@ -7,10 +8,11 @@ import { ErrorService } from '@/libs/error/error.types';
 // Public identifiers only. Each entry has its own key so concurrent tabs cannot
 // overwrite another tab's cleanup obligations with a read/modify/write race.
 const PREFIX = 'shop-owned-grant-v1:';
-type Obligation = { version: 1; kind: 'key' | 'record' | 'retirement'; id: string; expiresAt: number };
+export type OwnedGrantKind = 'key' | 'record' | 'retirement';
+type Obligation = { version: 1; kind: OwnedGrantKind; id: string; expiresAt: number };
 const active = new Set<string>();
 const releases = new Map<string, () => void>();
-const key = (kind: Obligation['kind'], id: string) => `${PREFIX}${kind}:${id}`;
+const key = (kind: OwnedGrantKind, id: string) => `${PREFIX}${kind}:${id}`;
 
 function storageFailure(cause?: unknown) {
   return Err.database(DatabaseErrorCode.INIT_FAILED, BROWSER_STORAGE_BLOCKED_MESSAGE, {
@@ -112,49 +114,216 @@ export function retireOwnedGrant(kind: Obligation['kind'], id: string): void {
   }
 }
 
-export function pendingOwnedGrants(): Obligation[] {
-  const entries: Obligation[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const name = localStorage.key(i);
-    if (!name?.startsWith(PREFIX) || active.has(name)) continue;
-    const entry = JSON.parse(localStorage.getItem(name) ?? 'null') as Obligation;
-    if (
-      !entry ||
-      entry.version !== 1 ||
-      (entry.kind !== 'key' && entry.kind !== 'record' && entry.kind !== 'retirement') ||
-      typeof entry.id !== 'string' ||
-      !entry.id ||
-      typeof entry.expiresAt !== 'number'
-    )
-      throw storageFailure();
-    if (entry.expiresAt <= Date.now()) entries.push(entry);
+export function hasOwnedGrantMarker(kind: OwnedGrantKind, id: string): boolean {
+  try {
+    return localStorage.getItem(key(kind, id)) !== null;
+  } catch (error) {
+    throw error instanceof AppError ? error : storageFailure(error);
   }
+}
+
+type MarkerKeyInfo = { kind: Obligation['kind']; id: string };
+
+function parseOwnedGrantKeyName(name: string): MarkerKeyInfo | null {
+  if (!name.startsWith(PREFIX)) return null;
+  const rest = name.slice(PREFIX.length);
+  const colon = rest.indexOf(':');
+  if (colon <= 0) return null;
+  const kind = rest.slice(0, colon);
+  const id = rest.slice(colon + 1);
+  if ((kind !== 'key' && kind !== 'record' && kind !== 'retirement') || !id) return null;
+  return { kind, id };
+}
+
+type MarkerParseResult = { ok: true; entry: Obligation } | { ok: false; cause?: unknown };
+
+function tryParseOwnedGrantMarker(name: string, raw: string): MarkerParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    return { ok: false, cause: error };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length !== 4) {
+    return { ok: false };
+  }
+  const entry = parsed as Partial<Obligation>;
+  if (
+    entry.version !== 1 ||
+    (entry.kind !== 'key' && entry.kind !== 'record' && entry.kind !== 'retirement') ||
+    typeof entry.id !== 'string' ||
+    !entry.id ||
+    typeof entry.expiresAt !== 'number' ||
+    !Number.isFinite(entry.expiresAt) ||
+    key(entry.kind, entry.id) !== name
+  ) {
+    return { ok: false };
+  }
+  const canonical: Obligation = { version: 1, kind: entry.kind, id: entry.id, expiresAt: entry.expiresAt };
+  if (raw !== JSON.stringify(canonical)) return { ok: false };
+  return { ok: true, entry: canonical };
+}
+
+export type MalformedOwnedGrantMarker = {
+  name: string | null;
+  kind: Obligation['kind'] | null;
+  id: string | null;
+  error: AppError;
+};
+
+export type MalformedOwnedGrantCache = Map<string | null, { raw: string | null; error: AppError }>;
+
+export type PendingOwnedGrantScan = {
+  entries: Obligation[];
+  malformed: MalformedOwnedGrantMarker[];
+  /** Grant record IDs with any present retirement marker (valid or malformed). */
+  retiringIds: Set<string>;
+  /** True when an unclassifiable marker or storage read error makes record deletion unsafe. */
+  blockRecordDeletions: boolean;
+};
+
+/**
+ * Scans all pending Shop cleanup markers independently so one malformed entry
+ * cannot starve unrelated obligations. Malformed entries are left in place and
+ * reported with their parsed key identity so retirement precedence fails closed.
+ * Pass a per-attempt `malformedCache` across rescans to reuse errors for
+ * unchanged malformed markers instead of logging duplicate failures.
+ */
+export function scanPendingOwnedGrants(malformedCache?: MalformedOwnedGrantCache): PendingOwnedGrantScan {
+  const entries: Obligation[] = [];
+  const malformed: MalformedOwnedGrantMarker[] = [];
+  const retiringIds = new Set<string>();
+  let blockRecordDeletions = false;
+  const names: string[] = [];
+  const resolveMalformedError = (name: string | null, raw: string | null, cause?: unknown): AppError => {
+    if (cause instanceof AppError) {
+      malformedCache?.delete(name);
+      return cause;
+    }
+    const cached = malformedCache?.get(name);
+    if (cached && cached.raw === raw) return cached.error;
+    const error = storageFailure(cause);
+    malformedCache?.set(name, { raw, error });
+    return error;
+  };
+  const recordMalformed = (name: string, raw: string | null, cause?: unknown) => {
+    const keyInfo = parseOwnedGrantKeyName(name);
+    if (keyInfo?.kind === 'retirement') retiringIds.add(keyInfo.id);
+    else if (!keyInfo) blockRecordDeletions = true;
+    malformed.push({
+      name,
+      kind: keyInfo?.kind ?? null,
+      id: keyInfo?.id ?? null,
+      error: resolveMalformedError(name, raw, cause),
+    });
+  };
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (!name?.startsWith(PREFIX)) continue;
+      if (active.has(name)) {
+        const keyInfo = parseOwnedGrantKeyName(name);
+        if (keyInfo?.kind === 'retirement') retiringIds.add(keyInfo.id);
+        continue;
+      }
+      names.push(name);
+    }
+  } catch (error) {
+    malformed.push({
+      name: null,
+      kind: null,
+      id: null,
+      error: resolveMalformedError(null, null, error),
+    });
+    return { entries, malformed, retiringIds, blockRecordDeletions: true };
+  }
+  malformedCache?.delete(null);
+  if (malformedCache) {
+    const presentNames = new Set(names);
+    for (const cachedName of malformedCache.keys()) {
+      if (cachedName !== null && !presentNames.has(cachedName)) malformedCache.delete(cachedName);
+    }
+  }
+  const now = Date.now();
+  for (const name of names) {
+    let raw: string | null;
+    try {
+      raw = localStorage.getItem(name);
+    } catch (error) {
+      recordMalformed(name, null, error);
+      continue;
+    }
+    // Another tab removed this marker between key enumeration and read.
+    if (raw === null) {
+      malformedCache?.delete(name);
+      continue;
+    }
+    const parsed = tryParseOwnedGrantMarker(name, raw);
+    if (!parsed.ok) {
+      recordMalformed(name, raw, parsed.cause);
+      continue;
+    }
+    malformedCache?.delete(name);
+    if (parsed.entry.kind === 'retirement') retiringIds.add(parsed.entry.id);
+    if (parsed.entry.expiresAt <= now) entries.push(parsed.entry);
+  }
+  return { entries, malformed, retiringIds, blockRecordDeletions };
+}
+
+export function pendingOwnedGrants(): Obligation[] {
+  const { entries, malformed } = scanPendingOwnedGrants();
+  if (malformed.length > 0) throw malformed[0].error;
   return entries;
 }
 
+function expectedAuthDbStores(version: number): readonly string[] | undefined {
+  if (version === 1) return ['delegatedGrantKeys', 'storedSessions'];
+  if (version === 2) return ['delegatedGrantKeys', 'redirectFlows', 'storedSessions'];
+  return undefined;
+}
+
+function hasPinnedAuthSchema(db: IDBDatabase): boolean {
+  const expected = expectedAuthDbStores(db.version);
+  if (!expected) return false;
+  const actual = Array.from(db.objectStoreNames).sort();
+  return actual.length === expected.length && actual.every((name, index) => name === expected[index]);
+}
+
 /**
- * SDK 0.16 has no public per-flow key removal API. This compatibility adapter
+ * SDK 0.20 has no public per-flow key removal API. This compatibility adapter
  * deletes ONLY a key ID obtained from this Shop flow's saveDelegated(). It
- * never enumerates key records, credentials, or App sessions. Unknown database
- * versions/schemas fail closed and keep the public cleanup marker.
+ * never enumerates key records, credentials, or App sessions. Accepts the
+ * exact pinned SDK 0.20 v2 schema (storedSessions, delegatedGrantKeys,
+ * redirectFlows) and pre-upgrade v1 (storedSessions, delegatedGrantKeys);
+ * unknown database versions/schemas fail closed and keep the cleanup marker.
  */
 export async function removeOwnedDelegatedKey(id: string): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('pubky-auth', 1);
+    let settled = false;
+    const fail = (cause?: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(storageFailure(cause));
+    };
+    const request = indexedDB.open('pubky-auth');
     request.onupgradeneeded = () => {
       request.transaction?.abort();
     };
-    request.onblocked = () => reject(storageFailure());
-    request.onerror = () => reject(storageFailure(request.error));
-    request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => fail();
+    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      const opened = request.result;
+      if (settled) {
+        opened.close();
+        return;
+      }
+      settled = true;
+      opened.onversionchange = () => opened.close();
+      resolve(opened);
+    };
   });
   try {
-    if (
-      db.version !== 1 ||
-      !db.objectStoreNames.contains('delegatedGrantKeys') ||
-      !db.objectStoreNames.contains('storedSessions')
-    )
-      throw storageFailure();
+    if (!hasPinnedAuthSchema(db)) throw storageFailure();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction('delegatedGrantKeys', 'readwrite');
       const store = tx.objectStore('delegatedGrantKeys');
@@ -212,7 +381,7 @@ function assertLocalSecretFlowState(saved: string): void {
   const state: unknown = JSON.parse(saved);
   if (!state || typeof state !== 'object') throw storageFailure();
   const value = state as { key_id?: unknown; client_key_secret?: unknown; authorization_url?: unknown };
-  // Pinned SDK 0.16 local pending-flow schema.
+  // Pinned SDK 0.20 local pending-flow schema.
   if (
     value.key_id !== undefined ||
     typeof value.authorization_url !== 'string' ||
@@ -227,7 +396,7 @@ export function delegatedKeyId(saved: string): string {
   const state: unknown = JSON.parse(saved);
   if (!state || typeof state !== 'object') throw storageFailure();
   const value = state as { key_id?: unknown; client_pk?: unknown; authorization_url?: unknown };
-  // Pinned SDK 0.16 pending-flow schema (not the stored credential schema).
+  // Pinned SDK 0.20 pending-flow schema (not the stored credential schema).
   if (
     typeof value.key_id !== 'string' ||
     !value.key_id ||

@@ -26,6 +26,9 @@ if [[ "${LAUNCH_E2E_MODE:-live}" == "synthetic" ]]; then
   export LAUNCH_E2E_SERVICE_URL="${LAUNCH_E2E_SERVICE_URL:-https://launch-marketplace.test}"
   # Never let server-rendered marketplace reads reach live staging in fixture mode.
   export PUBKY_RUNTIME_MARKETPLACE_URL="$LAUNCH_E2E_SERVICE_URL"
+  export PUBKY_RUNTIME_PAYKIT_SETUP_URL="${PUBKY_RUNTIME_PAYKIT_SETUP_URL:-https://launch-paykit.test/setup}"
+  export PUBKY_RUNTIME_LOCKS_URL="${PUBKY_RUNTIME_LOCKS_URL:-https://launch-locks.test}"
+  export PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE="${PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE:-locks-paykit}"
 else
   : "${LAUNCH_E2E_SERVICE_URL:?set LAUNCH_E2E_SERVICE_URL: live mode has no default target}"
   export LAUNCH_E2E_SERVICE_URL

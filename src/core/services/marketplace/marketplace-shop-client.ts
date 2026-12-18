@@ -526,6 +526,73 @@ export class MarketplaceShopClientService {
   }
 
   /**
+   * Batched checkpoint hop for a multi-variant listing group using the store's
+   * atomic `patchRows`. Single-row calls delegate to `checkpointRow` so
+   * single-variant manifests keep exact per-row `patchRow` semantics.
+   */
+  static async checkpointRows(
+    store: InventoryManifestStore,
+    manifestId: string,
+    expectedManifestVersion: number,
+    rowIdentities: readonly string[],
+    checkpoint: ImportCheckpoint,
+    failureCode?: PlannedImportRow['failureCode'],
+  ): Promise<SdkResult<{ manifest: CheckpointImportResult['manifest']; rows: readonly PlannedImportRow[] }>> {
+    if (rowIdentities.length === 0) {
+      return { ok: false, error: new PubkyShopError('manifest_store_error', { manifestId }) };
+    }
+    if (rowIdentities.length === 1 || !store.patchRows) {
+      let nextVersion = expectedManifestVersion;
+      let latestManifest: CheckpointImportResult['manifest'] | null = null;
+      const rows: PlannedImportRow[] = [];
+      for (const rowIdentity of rowIdentities) {
+        const single = await this.checkpointRow(store, manifestId, nextVersion, rowIdentity, checkpoint, failureCode);
+        if (!single.ok) return single;
+        latestManifest = single.value.manifest;
+        nextVersion = single.value.manifest.manifestVersion;
+        rows.push(single.value.row);
+      }
+      if (!latestManifest) {
+        return { ok: false, error: new PubkyShopError('manifest_store_error', { manifestId }) };
+      }
+      return { ok: true, value: { manifest: latestManifest, rows } };
+    }
+    const step = (row: PlannedImportRow): PlannedImportRow => {
+      if (!ALLOWED_CHECKPOINT_TRANSITIONS[row.checkpoint].includes(checkpoint)) {
+        throw new PubkyShopError('manifest_store_error', { manifestId, rowIdentity: row.rowIdentity });
+      }
+      return failureCode === undefined ? { ...row, checkpoint } : { ...row, checkpoint, failureCode };
+    };
+    try {
+      const patched = await store.patchRows(
+        manifestId,
+        expectedManifestVersion,
+        rowIdentities,
+        step as unknown as Parameters<InventoryManifestStore['patchRow']>[3],
+      );
+      if (
+        patched.manifest.manifestId !== manifestId ||
+        patched.manifest.manifestVersion !== expectedManifestVersion + 1 ||
+        patched.rows.some((row) => row.checkpoint !== checkpoint)
+      ) {
+        throw new PubkyShopError('manifest_store_error', { manifestId });
+      }
+      return {
+        ok: true,
+        value: {
+          manifest: patched.manifest as unknown as CheckpointImportResult['manifest'],
+          rows: patched.rows as unknown as readonly PlannedImportRow[],
+        },
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof PubkyShopError ? error : new PubkyShopError('manifest_store_error', { manifestId }),
+      };
+    }
+  }
+
+  /**
    * Browser planner. JSON is size-checked then bounded `arrayBuffer` (16 MiB).
    * A Shopify or WooCommerce product CSV is mapped to canonical rows by its
    * preset and planned as that JSON, with a loss report.

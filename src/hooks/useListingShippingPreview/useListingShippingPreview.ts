@@ -23,7 +23,7 @@ type ProfileRead =
 export function useListingShippingPreview(
   record: Pick<CommerceListingRecord, 'ownerPubky' | 'shippingProfileId' | 'shippingZones'> | undefined,
   viewerCountry: string | null,
-  asset: { currency: string; exponent: number } | null,
+  asset: { currency: string; exponent: number; amountMinor?: number } | null,
   shopCountries: readonly string[] | null | 'unusable' = null,
 ): ListingShippingPreviewState {
   const pricing = record ? listingZonePricing(record) : null;
@@ -63,6 +63,7 @@ export function useListingShippingPreview(
   const zoned = pricing !== null;
   const assetCurrency = asset?.currency ?? null;
   const assetExponent = asset?.exponent ?? null;
+  const unitPriceMinor = asset?.amountMinor ?? 0;
   const shopCountriesKey = shopCountries === null ? null : shopCountries === 'unusable' ? '*' : shopCountries.join(',');
   return useMemo<ListingShippingPreviewState>(() => {
     if (!zoned) return { status: 'none' };
@@ -75,7 +76,10 @@ export function useListingShippingPreview(
             ? []
             : shopCountriesKey.split(',');
     if (inlineZones !== null) {
-      return { status: 'ready', preview: previewListingShipping(inlineZones, [], viewerCountry, shopList) };
+      return {
+        status: 'ready',
+        preview: previewListingShipping(inlineZones, [], viewerCountry, shopList, unitPriceMinor),
+      };
     }
     if (current === null) return { status: 'loading' };
     if ('failed' in current) return { status: 'unreadable' };
@@ -87,7 +91,13 @@ export function useListingShippingPreview(
       return { status: 'asset-mismatch' };
     return {
       status: 'ready',
-      preview: previewListingShipping(current.zones, current.excludedCountries, viewerCountry, shopList),
+      preview: previewListingShipping(
+        current.zones,
+        current.excludedCountries,
+        viewerCountry,
+        shopList,
+        unitPriceMinor,
+      ),
     };
-  }, [zoned, inlineZones, current, viewerCountry, assetCurrency, assetExponent, shopCountriesKey]);
+  }, [zoned, inlineZones, current, viewerCountry, assetCurrency, assetExponent, unitPriceMinor, shopCountriesKey]);
 }

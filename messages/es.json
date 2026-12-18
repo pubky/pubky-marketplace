@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Leyendo los productos que elegiste en la tienda.",
+    "readingYourChosenProductsPage": "Leyendo los productos que elegiste en la tienda (página {page}, {count, plural, one {# producto encontrado} other {# productos encontrados}} hasta ahora).",
+    "cancel": "Cancelar",
     "noneOfTheChosenProductsCouldBeListed": "No se pudo publicar en Pubky ninguno de los productos elegidos. El informe explica el motivo en cada caso.",
     "theListingsArePublishedButTheyAreNot": "Los anuncios están publicados, pero aún no están vinculados a tu tienda. Los pedidos de esos productos no llegarán a la tienda.",
     "linkAgain": "Volver a vincular",
@@ -1757,7 +1759,8 @@
     "butThisListingIsPricedIn": ", pero el precio de este anuncio está en",
     "chooseAProfileIn": ". Elige un perfil en",
     "youHaveNoShippingProfileIn": "No tienes ningún perfil de envío en",
-    "createOneInYourShippingSettings": "Crea uno en tu configuración de envío"
+    "createOneInYourShippingSettings": "Crea uno en tu configuración de envío",
+    "profileThresholdsNotSupportedError": "Este perfil de envío utiliza umbrales de envío gratis, que no están disponibles en esta implementación. Elige otro perfil de envío o cambia el modo de envío antes de guardar."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Características del artículo",
@@ -2000,7 +2003,11 @@
     "paypalReportedAmount": "PayPal ha notificado un pago de {amount}{reference}. Comprueba tu cuenta de PayPal. Cuando confirmes que lo has recibido, el pedido se marcará como pagado.",
     "buyerReportedPaypal": "El comprador ha indicado que ha pagado con PayPal{reference}. Comprueba tu cuenta de PayPal. Cuando confirmes que lo has recibido, el pedido se marcará como pagado.",
     "yes": "Sí",
-    "no": "No"
+    "no": "No",
+    "checkingListingPaymentDetails": "Comprobando los detalles de pago del anuncio…",
+    "couldnTLoadListingPaymentDetails": "No se pudieron cargar los detalles de pago del anuncio",
+    "paymentOptionsArePausedUntilTheListingMetadata": "Las opciones de pago están en pausa hasta que se puedan leer los metadatos del anuncio desde el servidor personal del vendedor.",
+    "tryAgain": "Volver a intentar"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Comprobando si la recogida local está disponible…",
@@ -2186,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "Has usado otra identidad para autorizar el acceso. Usa la misma con la que has iniciado sesión en Shop.",
     "thisApprovalExpired": "Esta aprobación ha expirado.",
     "approvalCancelled": "Aprobación cancelada.",
+    "approvalMovedToAnotherTab": "Se inició una aprobación en otra pestaña. Termínala allí o vuelve a intentarlo aquí.",
     "tryAgain": "Volver a intentar",
     "anApprovalIsAlreadyInProgressOnAnother": "Ya hay una solicitud de aprobación en curso en otra pantalla. Apruébala allí para conectar también esta sesión del mercado.",
     "copyAuthorizationLink": "Copiar enlace de autorización",
@@ -2269,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Si un país figura en una zona, se aplican sus tarifas, aunque haya otra zona para el resto del mundo. Precios en",
     "firstItemUnit": "Primer artículo ({unit})",
     "priceUnit": "Precio ({unit})",
+    "freeOverUnit": "Gratis a partir de ({unit})",
+    "pricingFlat": "Un precio por pedido",
+    "pricingPerItem": "Primer artículo más cada artículo adicional",
+    "pricingFlatFreeOver": "Tarifa fija, gratis a partir de un umbral",
+    "pricingPerItemFreeOver": "Por artículo, gratis a partir de un umbral",
+    "pricingFree": "Gratis",
+    "positiveFreeOverThresholdError": "Zona {zone}, tarifa {rate}: introduce un umbral positivo de envío gratis en {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, tarifa {rate}: los umbrales de envío gratis no están disponibles en esta implementación. Cambia a una tarifa estándar antes de guardar.",
     "removeRateValue1OfZoneValue2": "Eliminar tarifa {value1} de la zona {value2}",
     "removeZoneValue1": "Eliminar zona {value1}"
   },
@@ -2394,7 +2410,7 @@
     "dismiss": "Descartar"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "USDT no está disponible para este carrito:",
+    "usdtIsnTAvailableForThisCart": "USDT no está disponible para todos los vendedores de este carrito:",
     "doesnT": "no acepta",
     "donT": "no aceptan",
     "acceptUsdt": "USDT."
@@ -2567,7 +2583,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Prueba otra búsqueda o borra los filtros activos.",
     "verifiedBidSummary": "Pujas verificadas y resultados claros.",
     "signedListingSummary": "Cada anuncio sigue vinculado a una clave Pubky.",
-    "localCatalogSummary": "El navegador guarda una copia del catálogo."
+    "localCatalogSummary": "El navegador guarda una copia del catálogo.",
+    "loadMoreListings": "Cargar más anuncios",
+    "loadingMore": "Cargando más…"
   },
   "MarketplaceAddressSettings": {
     "market": "Mercado",
@@ -2706,6 +2724,7 @@
     "publishChosenProducts": "Publicar los productos elegidos",
     "publishingOpensWhenAllYourProductsAreShown": "Podrás publicar cuando se hayan cargado todos tus productos.",
     "saveYourChoiceToPublishIt": "Guarda tu selección para publicarla.",
+    "chooseAndSaveProductsToPublish": "Elige al menos un producto y guarda tu selección para publicar.",
     "chooseWhichProductsOfDomainValue2ToAlso": "Elige qué productos de {domain} ({value2}) quieres publicar también en Pubky."
   },
   "MarketplaceDashboard": {
@@ -2868,7 +2887,11 @@
     "save": "Guardar",
     "selectTitle": "Seleccionar {title}",
     "totalTotal": " · {total} en total",
-    "setStockForTitleLabel": "Establecer las existencias de {title}, {label}"
+    "setStockForTitleLabel": "Establecer las existencias de {title}, {label}",
+    "showingListingsRange": "Mostrando del {start, number} al {end, number} de {total, number} {total, plural, one {anuncio} other {anuncios}}",
+    "previous": "Anterior",
+    "pageOfTotal": "Página {current, number} de {total, number}",
+    "next": "Siguiente"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Inventario",
@@ -3135,7 +3158,11 @@
     "sellAnItem": "Vender un artículo",
     "browseTheMarket": "Explorar el mercado",
     "editStorefront": "Editar la tienda",
-    "manageShop": "Gestionar la tienda"
+    "manageShop": "Gestionar la tienda",
+    "noOpenListingsOnThisPage": "No hay anuncios abiertos en esta página",
+    "moreListingsFromThisSellerMayBeAvailable": "Puede haber más anuncios de este vendedor en la página siguiente.",
+    "loadMoreListings": "Cargar más anuncios",
+    "loadingMore": "Cargando más…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Conexiones de tienda",
@@ -3218,7 +3245,12 @@
     "couldNotSaveYourChoice": "No se ha podido guardar tu selección"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "No se pudo enlazar a tu tienda"
+    "couldNotLinkToYourStore": "No se pudo enlazar a tu tienda",
+    "noSelection": "Elige al menos un producto y guarda primero tu selección.",
+    "profileUnusable": "No se pudo leer el perfil de envío elegido o ya no usa esta divisa. Revisa Configuración > Envío y vuelve a intentarlo.",
+    "unsupportedCurrency": "Tu tienda muestra los precios en {currency}, una divisa que los anuncios de Pubky aún no admiten, por lo que no se importó nada.",
+    "missingCurrency": "Los productos seleccionados no tienen un precio ni una divisa legibles, por lo que no se importó nada.",
+    "signInRequired": "Inicia sesión antes de publicar los productos elegidos."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Algunas fotos no se han añadido porque uno de los anuncios ya tiene el máximo permitido.",
@@ -3567,6 +3599,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Tu sesión en el mercado ha caducado. Vuelve a conectarte e inténtalo de nuevo.",
     "checkoutCouldNotBeCompleted": "No se ha podido completar la compra.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Compra los artículos digitales que se desbloquean con Locks por separado de los demás artículos.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Los artículos digitales que se desbloquean con Locks no están disponibles en este entorno.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "El servicio del mercado aún no guarda qué notificaciones has leído.",
     "couldNotMarkCommerceNotificationsRead": "No se han podido marcar como leídas las notificaciones del mercado.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "El servicio del mercado aún no guarda las preferencias de notificaciones.",
@@ -4211,6 +4244,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Este vendedor no hace envíos a tu país.",
     "INVALID_DESTINATION": "Introduce un código de país de entrega válido de dos letras.",
     "INVALID_QUANTITY": "Esta cantidad no se puede enviar en un solo paquete. Reduce la cantidad o divide el pedido.",
+    "INVALID_SUBTOTAL": "El subtotal de este grupo de envío está fuera del rango admitido.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Esta tarifa de envío necesita el subtotal del pedido para calcularse.",
+    "INVALID_SHIPPING_RATE": "La configuración de esta tarifa de envío no es válida y no se puede calcular.",
     "SHIPPING_OVERFLOW": "Los gastos de envío para esta cantidad superan el límite de cobro. Reduce la cantidad.",
     "UNKNOWN_SHIPPING_RATE": "La tarifa de envío que elegiste ya no está disponible. Elige otra.",
     "orderCountry": "Uno de los vendedores del carrito no hace envíos a ese país. Elige otra dirección o quita sus artículos.",
@@ -4728,6 +4764,7 @@
     "deliveryLoading": "Podrás pagar cuando se carguen las opciones de entrega.",
     "paykitOutage": "No se puede conectar con Paykit por el momento. Reintentando…",
     "locksSeparate": "Compra por separado los artículos digitales que se desbloquean con Locks.",
+    "locksUnavailable": "Los artículos digitales que se desbloquean con Locks no están disponibles en este entorno.",
     "viaBitkit": "con Bitkit",
     "sendToBitkit": "Enviar solicitud a Bitkit",
     "continuePaypal": "Continuar a PayPal",
@@ -4739,6 +4776,10 @@
     "unsupportedWithPaypal": "Los pagos con bitcoin aún no son compatibles con Bitkit 2.6. Elige PayPal para pagar ahora.",
     "unverifiedWallet": "Vuelve a verificar tu cartera de Bitcoin para pagar con bitcoin.",
     "unverifiedWithPaypal": "Vuelve a verificar tu cartera de Bitcoin para pagar con bitcoin o elige PayPal.",
+    "unverifiedWalletBody": "La tienda no pudo comprobar qué versión de Bitkit usa este pubky, así que el pago con bitcoin está en pausa. Vuelve a comprobarlo en un momento. Si sigue fallando, cierra sesión y vuelve a iniciar sesión con Bitkit.",
+    "unverifiedWalletBodyWithPaypal": "La tienda no pudo comprobar qué versión de Bitkit usa este pubky, así que el pago con bitcoin está en pausa. Vuelve a comprobarlo en un momento. Si sigue fallando, cierra sesión y vuelve a iniciar sesión con Bitkit. También puedes pagar con PayPal.",
+    "unverifiedWalletUpstreamBody": "La tienda no pudo verificar la conexión de tu cartera de Bitkit en este momento. Vuelve a comprobarlo en un momento.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "La tienda no pudo verificar la conexión de tu cartera de Bitkit en este momento. Vuelve a comprobarlo en un momento. También puedes pagar con PayPal.",
     "refundAddressMissing": "Primero pide al comprador que confirme la dirección de reembolso en la página de su pedido.",
     "refundHint": "Primero envía el reembolso desde Bitkit a esta dirección. Después registra aquí el hash de la transacción de Arbitrum.",
     "referenceLabel": "Hash de la transacción de Arbitrum (obligatorio)",
@@ -4777,9 +4818,12 @@
     "approve": "Autorizar",
     "approvePrivate": "Autorizar el almacenamiento privado",
     "assetChoices": "Bitcoin o USDT",
+    "assetBothSellers": "Bitcoin y USDT",
     "paykitBoth": "Para pagar con Paykit necesitas Bitkit. Allí podrás elegir entre bitcoin y USDT.",
     "paykitUsdt": "Para pagar con Paykit necesitas Bitkit. Allí pagarás en USDT.",
     "paykitBitcoin": "Para pagar con bitcoin necesitas Bitkit. El mercado solo admite pagos en la cadena de Bitcoin por el momento.",
+    "paykitSeparateOrders": "Para pagar con Paykit necesitas Bitkit. Los vendedores de este carrito aceptan bitcoin y USDT en pedidos separados.",
+    "paykitGeneric": "Para pagar con Paykit necesitas Bitkit.",
     "bitcoinCodeNote": "Los pagos con bitcoin incluyen entre ₿1 y ₿999 adicionales para que el vendedor pueda identificar tu pago.",
     "regionUnavailable": "No disponible para compradores de la UE o del Reino Unido",
     "limitReached": "Este vendedor no acepta nuevos pedidos por el momento.",
@@ -5136,6 +5180,7 @@
     "start": "No se pudo iniciar la conexión. Comprueba la dirección y vuelve a intentarlo.",
     "keys": "No se guardaron las claves. Revísalas y vuelve a intentarlo.",
     "chosenProducts": "No se pudieron leer los productos seleccionados de tu tienda. Comprueba la conexión y vuelve a intentarlo.",
+    "chosenProductsTimeout": "La lectura de los productos seleccionados tardó demasiado. Comprueba que la tienda responde y vuelve a intentarlo.",
     "connections": "No se pudieron cargar las conexiones de tus tiendas. Vuelve a intentarlo en un momento.",
     "stillActive": "La conexión sigue activa. Vuelve a intentarlo en un momento.",
     "unchanged": "La configuración sigue igual. Vuelve a intentarlo en un momento.",

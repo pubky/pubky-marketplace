@@ -699,6 +699,17 @@ export class MarketplaceGatewayService {
   }
 
   /**
+   * Whether the durable service advertises `capabilities.shipping_thresholds`
+   * on `/health`. Fails closed outside durable mode and when omitted or false,
+   * so sellers cannot author threshold rates against an older deployment.
+   */
+  static async getShippingThresholdsCapability(): Promise<boolean> {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return false;
+    const health = await MarketplaceTransactionService.getHealth();
+    return health.capabilities?.shippingThresholds === true;
+  }
+
+  /**
    * Who marks orders paid on the durable service (`/health`
    * `payment_confirmation`): `seller` when only the seller's confirmation pays
    * an order, `automatic` when matching money does. Null outside the durable

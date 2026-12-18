@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
 const readiness = vi.hoisted(() => vi.fn());
-vi.mock('@/server/marketplace-grant/readiness', () => ({ isEmbeddedShopReady: readiness }));
+vi.mock('@/server/marketplace-grant/readiness', () => ({ isShopBffReady: readiness }));
 
 beforeEach(() => {
   readiness.mockReset();

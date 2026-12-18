@@ -2164,6 +2164,79 @@ describe('MarketplaceOrders durable review editing', () => {
     },
   );
 
+  it('preserves per-item multi-listing reviews, sub-ratings, and Review more items in locks-paykit mode', async () => {
+    const createdAt = new Date(Date.now() - 60_000).toISOString();
+    const firstListingId = `listing:${ORDER_FIXTURE_SELLER}_boots_01`;
+    const secondListingId = `listing:${ORDER_FIXTURE_SELLER}_hat_02`;
+    ordersState.adapterMode = 'locks-paykit';
+    ordersState.orders = [
+      orderView('delivered', 'Boots and hat', 'buyer', {
+        lines: [
+          {
+            listingAggregateId: firstListingId,
+            listingRevision: 1,
+            contentHash: 'a'.repeat(64),
+            title: 'Leather Boots',
+            variantId: 'size-42',
+            quantity: 1,
+            unitPrice: { amountMinor: 5000, currency: 'USD', exponent: 2 },
+            subtotal: { amountMinor: 5000, currency: 'USD', exponent: 2 },
+          },
+          {
+            listingAggregateId: secondListingId,
+            listingRevision: 1,
+            contentHash: 'b'.repeat(64),
+            title: 'Wool Hat',
+            variantId: 'one-size',
+            quantity: 1,
+            unitPrice: { amountMinor: 2500, currency: 'USD', exponent: 2 },
+            subtotal: { amountMinor: 2500, currency: 'USD', exponent: 2 },
+          },
+        ],
+        reviews: [
+          {
+            id: '00000000-0000-4000-8000-000000004202',
+            reviewerPubky: CURRENT_USER,
+            subjectPubky: ORDER_FIXTURE_SELLER,
+            listingAggregateId: firstListingId,
+            rating: 5,
+            shipping: 5,
+            communication: 4,
+            text: 'Great boots.',
+            createdAt,
+          },
+        ],
+      }),
+    ];
+
+    render(<MarketplaceOrders />);
+
+    const reviewMoreButton = await screen.findByRole('button', { name: 'Review more items' });
+    const editReviewButton = screen.getByRole('button', { name: 'Edit review' });
+    expect(reviewMoreButton).toBeInTheDocument();
+    expect(editReviewButton).toBeInTheDocument();
+
+    // Opening Edit review preserves the per-item review text and shipping/communication sub-ratings.
+    const user = userEvent.setup();
+    await user.click(editReviewButton);
+    const editDialog = await screen.findByRole('dialog');
+    expect(within(editDialog).getByDisplayValue('Great boots.')).toBeInTheDocument();
+    expect(
+      within(within(editDialog).getByRole('radiogroup', { name: 'Shipping' })).getByRole('radio', { name: '5 stars' }),
+    ).toBeChecked();
+    expect(
+      within(within(editDialog).getByRole('radiogroup', { name: 'Communication' })).getByRole('radio', {
+        name: '4 stars',
+      }),
+    ).toBeChecked();
+    await user.click(within(editDialog).getByRole('button', { name: 'Cancel' }));
+
+    // Opening Review more items offers the remaining unreviewed listing on the order.
+    await user.click(reviewMoreButton);
+    const moreDialog = await screen.findByRole('dialog');
+    expect(within(moreDialog).getByRole('radiogroup', { name: 'Rating for Wool Hat' })).toBeInTheDocument();
+  });
+
   it('withholds Edit review in sandbox mode', () => {
     ordersState.adapterMode = 'sandbox';
     ordersState.orders = [completedReviewedOrder()];

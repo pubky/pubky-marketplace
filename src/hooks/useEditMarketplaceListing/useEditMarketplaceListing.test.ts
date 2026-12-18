@@ -94,6 +94,8 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       paypalAvailable: false,
     })),
     getMyDeliveryKeyStatus: vi.fn(),
+    fetchShippingProfile: vi.fn(),
+    fetchShippingThresholdsAvailable: vi.fn(async () => false),
   },
 }));
 
@@ -896,5 +898,239 @@ describe('useEditMarketplaceListing', () => {
     const { result } = renderHook(() => useEditMarketplaceListing(OWNER, LISTING_ID));
 
     await waitFor(() => expect(result.current.status).toBe('not-found'));
+  });
+
+  it('allows editing or downgrading a grandfathered threshold rate on an existing listing when capability is false, while blocking a pricing-kind switch', async () => {
+    vi.mocked(CommerceController.fetchShippingThresholdsAvailable).mockResolvedValue(false);
+    vi.mocked(CommerceController.getOrFetchListing).mockResolvedValue({
+      ...structuredClone(publishedRecord),
+      fulfillmentMethods: ['physical' as const, 'shipping' as const],
+      package: { weightGrams: 500, lengthMillimeters: 300, widthMillimeters: 200, heightMillimeters: 100 },
+      shippingOptions: [
+        {
+          id: 'zone_pricing',
+          pricing: 'flat' as const,
+          label: 'Shipping',
+          price: { amountMinor: 500, currency: 'USD', exponent: 2 },
+          estimatedMinDays: 3,
+          estimatedMaxDays: 7,
+        },
+      ],
+      shippingZones: [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std_free',
+              label: 'Standard',
+              amountMinor: 500,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useEditMarketplaceListing(OWNER, LISTING_ID));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Switching the pricing kind (flat_free_over -> per_item_free_over) is NOT grandfathered and must be blocked.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'per_item_free_over', additionalAmount: '2.00' }],
+        },
+      ]);
+    });
+    let saved: string | null = 'sentinel';
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBeNull();
+    expect(CommerceController.commitUpsertListing).not.toHaveBeenCalled();
+
+    // Editing the grandfathered (zoneId, rateId, pricing) threshold rate succeeds.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'flat_free_over', freeOverAmount: '75.00' }],
+        },
+      ]);
+      result.current.form.clearErrors('shippingZoneValues');
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(1);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        shippingZones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat_free_over', freeOverMinor: 7_500 })],
+          }),
+        ],
+      }),
+      undefined,
+    );
+
+    // Downgrading the grandfathered threshold rate to flat also succeeds.
+    act(() => {
+      const zones = result.current.form.getValues('shippingZoneValues');
+      result.current.form.setValue('shippingZoneValues', [
+        {
+          ...zones[0]!,
+          rates: [{ ...zones[0]!.rates[0]!, pricing: 'flat' }],
+        },
+      ]);
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(2);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        shippingZones: [
+          expect.objectContaining({
+            rates: [expect.objectContaining({ pricing: 'flat', amountMinor: 500 })],
+          }),
+        ],
+      }),
+      undefined,
+    );
+  });
+
+  it('grandfathers an existing published threshold shippingProfileId when capability is false while blocking switches to a different threshold profile', async () => {
+    vi.mocked(CommerceController.fetchShippingThresholdsAvailable).mockResolvedValue(false);
+    const makeProfileSnapshot = (profileId: string, pricing: 'flat_free_over' | 'flat') => ({
+      sha256: 'a'.repeat(64),
+      record: {
+        schemaVersion: 1 as const,
+        recordType: 'shipping_profile' as const,
+        ownerPubky: OWNER,
+        revision: 1,
+        createdAt: '2026-11-05T10:00:00.000Z',
+        updatedAt: '2026-11-05T10:00:00.000Z',
+        profileId,
+        name: profileId,
+        currency: 'USD' as const,
+        exponent: 2,
+        origins: ['US'],
+        excludedCountries: [],
+        zones: [
+          {
+            zoneId: 'us',
+            name: 'United States',
+            countries: ['US'],
+            rates: [
+              pricing === 'flat_free_over'
+                ? {
+                    pricing: 'flat_free_over' as const,
+                    rateId: 'std_free',
+                    label: 'Standard',
+                    amountMinor: 500,
+                    freeOverMinor: 5_000,
+                    estimatedMinDays: 3,
+                    estimatedMaxDays: 7,
+                  }
+                : {
+                    pricing: 'flat' as const,
+                    rateId: 'std',
+                    label: 'Standard',
+                    amountMinor: 500,
+                    estimatedMinDays: 3,
+                    estimatedMaxDays: 7,
+                  },
+            ],
+          },
+        ],
+      },
+    });
+
+    vi.mocked(CommerceController.fetchShippingProfile).mockImplementation(async (_owner, profileId) => {
+      if (profileId === 'threshold_profile_a') return makeProfileSnapshot('threshold_profile_a', 'flat_free_over');
+      if (profileId === 'threshold_profile_b') return makeProfileSnapshot('threshold_profile_b', 'flat_free_over');
+      if (profileId === 'standard_profile') return makeProfileSnapshot('standard_profile', 'flat');
+      return null;
+    });
+
+    vi.mocked(CommerceController.getOrFetchListing).mockResolvedValue({
+      ...structuredClone(publishedRecord),
+      fulfillmentMethods: ['physical' as const, 'shipping' as const],
+      package: { weightGrams: 500, lengthMillimeters: 300, widthMillimeters: 200, heightMillimeters: 100 },
+      shippingOptions: [
+        {
+          id: 'zone_pricing',
+          pricing: 'flat' as const,
+          label: 'Shipping',
+          price: { amountMinor: 500, currency: 'USD', exponent: 2 },
+          estimatedMinDays: 3,
+          estimatedMaxDays: 7,
+        },
+      ],
+      shippingProfileId: 'threshold_profile_a',
+    });
+
+    const { result } = renderHook(() => useEditMarketplaceListing(OWNER, LISTING_ID));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Keeping the existing grandfathered threshold profile succeeds.
+    let saved: string | null = 'sentinel';
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(1);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ shippingProfileId: 'threshold_profile_a' }),
+      undefined,
+    );
+
+    // Switching to a different threshold-bearing profile is NOT grandfathered and must be blocked.
+    act(() => {
+      result.current.form.setValue('shippingProfileId', 'threshold_profile_b');
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBeNull();
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(1);
+    expect(result.current.form.getValues('shippingProfileId')).toBe('threshold_profile_b');
+    expect(result.current.form.getFieldState('shippingProfileId').error?.message).toContain(
+      'free-shipping thresholds, which are not available',
+    );
+    expect(toast).toHaveBeenCalledWith({
+      variant: 'error',
+      description: expect.stringContaining('free-shipping thresholds, which are not available'),
+    });
+
+    // Switching to a non-threshold profile succeeds cleanly.
+    act(() => {
+      result.current.form.setValue('shippingProfileId', 'standard_profile');
+      result.current.form.clearErrors('shippingProfileId');
+    });
+    await act(async () => {
+      saved = await result.current.submit();
+    });
+    expect(saved).toBe(`${OWNER}:${LISTING_ID}`);
+    expect(CommerceController.commitUpsertListing).toHaveBeenCalledTimes(2);
+    expect(CommerceController.commitUpsertListing).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ shippingProfileId: 'standard_profile' }),
+      undefined,
+    );
   });
 });

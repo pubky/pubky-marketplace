@@ -1,13 +1,20 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CommerceController } from '@/controllers/commerce/commerce';
 import { db } from '@/database/franky/franky';
+import { DatabaseErrorCode } from '@/libs/error/error.codes';
+import { ErrorCategory } from '@/libs/error/error.types';
+import { PHOTO_JOURNAL_FIELD } from '@/pipes/commerce/import-image-phase';
 import {
   DexieManifestStore,
   type HostImportManifest,
   type HostPlannedImportRow,
+  type InventoryManifestStore,
+  isManifestConflict,
   MANIFEST_CONFLICT,
 } from '@/services/marketplace/marketplace-import-store';
 import { MarketplaceShopClientService } from '@/services/marketplace/marketplace-shop-client';
+import { useAuthStore } from '@/stores/auth/auth.store';
 
 const SELLER = 'y'.repeat(52);
 
@@ -233,5 +240,173 @@ describe('DexieManifestStore incremental checkpoints', () => {
     expect(result.ok).toBe(false);
     expect((await store.load('illegal'))?.manifestVersion).toBe(1);
     await store.deleteManifest('illegal');
+  });
+
+  it('parses each row planned_json exactly once during load instead of inside sort comparators', async () => {
+    const store = new DexieManifestStore(SELLER);
+    const rowCount = 40;
+    await store.create(manifestOf('parse-once', rowCount));
+    const parseSpy = vi.spyOn(JSON, 'parse');
+
+    const loaded = await store.load('parse-once');
+
+    expect(loaded?.rows).toHaveLength(rowCount);
+    expect(loaded?.rows.map((entry) => entry.sourceRow)).toEqual(
+      Array.from({ length: rowCount }, (_, index) => index + 2),
+    );
+    // 1 parse for header summary_json + 1 parse per row planned_json.
+    expect(parseSpy).toHaveBeenCalledTimes(rowCount + 1);
+    await store.deleteManifest('parse-once');
+  });
+
+  it('reads payloads in bulk via getPayloadsJson and batches multi-row updates in one patchRows transaction', async () => {
+    const store = new DexieManifestStore(SELLER);
+    await store.create(manifestOf('batch-ops', 6));
+    await store.persistPayloads(
+      'batch-ops',
+      new Map([
+        ['row-0', '{"title":"A"}'],
+        ['row-1', '{"title":"B"}'],
+        ['row-2', '{"title":"C"}'],
+      ]),
+    );
+    const counts = countRowTable();
+
+    const payloads = await store.getPayloadsJson('batch-ops', ['row-0', 'row-1', 'row-2', 'row-3']);
+    expect(counts.bulkGet).toBe(4);
+    expect(counts.get).toBe(0);
+    expect(payloads.get('row-0')).toBe('{"title":"A"}');
+    expect(payloads.get('row-2')).toBe('{"title":"C"}');
+    expect(payloads.has('row-3')).toBe(false);
+
+    const patched = await store.patchRows('batch-ops', 1, ['row-0', 'row-1', 'row-2'], (row) => ({
+      ...row,
+      checkpoint: 'publishing',
+    }));
+    expect(patched.manifest.manifestVersion).toBe(2);
+    expect(patched.rows.every((row) => row.checkpoint === 'publishing')).toBe(true);
+    expect(counts.put).toBe(0);
+    expect(counts.bulkPut).toBe(3);
+
+    const conflictError = await store
+      .patchRows('batch-ops', 1, ['row-0', 'row-1'], (row) => ({ ...row, checkpoint: 'failed' }))
+      .catch((caught: unknown) => caught);
+    expect(conflictError).toMatchObject({
+      name: 'AppError',
+      category: ErrorCategory.Database,
+      code: DatabaseErrorCode.TRANSACTION_FAILED,
+    });
+    expect(isManifestConflict(conflictError)).toBe(true);
+    await store.deleteManifest('batch-ops');
+  });
+
+  it('serializes concurrent controller-level journalInventoryImportPhoto calls on the same row without dropping entries and fails closed on missing manifests', async () => {
+    const store = new DexieManifestStore(SELLER);
+    const otherStore = new DexieManifestStore('z'.repeat(52));
+    await store.create(manifestOf('concurrent-journal', 2));
+    await store.persistPayloads(
+      'concurrent-journal',
+      new Map([['row-0', JSON.stringify({ title: 'Boots', extraFields: {} })]]),
+    );
+
+    useAuthStore.setState({ currentUserPubky: SELLER });
+    try {
+      const urls = [
+        'https://shop.example.com/p/1.jpg',
+        'https://shop.example.com/p/2.jpg',
+        'https://shop.example.com/p/3.jpg',
+        'https://shop.example.com/p/4.jpg',
+      ];
+      await Promise.all(
+        urls.map((url, index) =>
+          CommerceController.journalInventoryImportPhoto(SELLER, 'concurrent-journal', 'row-0', url, {
+            id: `media_${index}`,
+            url: `pubky://${SELLER}/pub/pubky.app/marketplace/v1/media/media_${index}`,
+          }),
+        ),
+      );
+
+      const stored = await store.getPayloadJson('concurrent-journal', 'row-0');
+      expect(stored).not.toBeNull();
+      const parsed = JSON.parse(stored!) as { extraFields: Record<string, string> };
+      const journal = JSON.parse(parsed.extraFields[PHOTO_JOURNAL_FIELD]!) as Array<{
+        hash: string;
+        media: { id: string };
+      }>;
+      expect(journal.map((entry) => entry.media.id).sort()).toEqual(['media_0', 'media_1', 'media_2', 'media_3']);
+
+      // Cross-seller updatePayloads fails closed with a structured database error.
+      await expect(
+        otherStore.updatePayloads('concurrent-journal', ['row-0'], (_id, json) => json),
+      ).rejects.toMatchObject({
+        name: 'AppError',
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.RECORD_NOT_FOUND,
+      });
+
+      // Discarded / missing manifest fails closed before commitCreateMedia can write an orphan.
+      await expect(
+        CommerceController.journalInventoryImportPhoto(
+          SELLER,
+          'concurrent-journal',
+          'row-0',
+          'https://shop.example.com/p/5.jpg',
+          { id: 'media_5' },
+        ),
+      ).resolves.toBeUndefined();
+      await store.deleteManifest('concurrent-journal');
+      await expect(
+        CommerceController.journalInventoryImportPhoto(
+          SELLER,
+          'concurrent-journal',
+          'row-0',
+          'https://shop.example.com/p/6.jpg',
+          { id: 'media_6' },
+        ),
+      ).rejects.toMatchObject({
+        name: 'AppError',
+        category: ErrorCategory.Database,
+        code: DatabaseErrorCode.RECORD_NOT_FOUND,
+      });
+    } finally {
+      useAuthStore.setState({ currentUserPubky: null });
+    }
+  });
+
+  it('checkpoints every rowIdentity sequentially when a store omits patchRows', async () => {
+    const dexie = new DexieManifestStore(SELLER);
+    await dexie.create(manifestOf('fallback-rows', 3));
+    const singleRowOnlyStore: InventoryManifestStore = {
+      create: (m) => dexie.create(m),
+      load: (id) => dexie.load(id),
+      compareAndSwap: (id, v, fn) => dexie.compareAndSwap(id, v, fn),
+      loadRows: (id, ids) => dexie.loadRows(id, ids),
+      patchRow: (id, v, rowId, fn) => dexie.patchRow(id, v, rowId, fn),
+      persistPayloads: (id, p) => dexie.persistPayloads(id, p),
+      getPayloadJson: (id, rowId) => dexie.getPayloadJson(id, rowId),
+      pruneExpired: (now) => dexie.pruneExpired(now),
+      listManifests: () => dexie.listManifests(),
+      deleteManifest: (id) => dexie.deleteManifest(id),
+    };
+
+    const result = await MarketplaceShopClientService.checkpointRows(
+      singleRowOnlyStore,
+      'fallback-rows',
+      1,
+      ['row-0', 'row-1', 'row-2'],
+      'publishing',
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.manifest.manifestVersion).toBe(4);
+      expect(result.value.rows.map((row) => [row.rowIdentity, row.checkpoint])).toEqual([
+        ['row-0', 'publishing'],
+        ['row-1', 'publishing'],
+        ['row-2', 'publishing'],
+      ]);
+    }
+    const loaded = await dexie.load('fallback-rows');
+    expect(loaded?.rows.every((row) => row.checkpoint === 'publishing')).toBe(true);
+    await dexie.deleteManifest('fallback-rows');
   });
 });

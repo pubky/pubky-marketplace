@@ -5,6 +5,10 @@ import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { ConnectorsController } from '@/controllers/connectors/connectors';
 import { connectorCatalogProductSchema } from '@/libs/commerce/connectors';
+import { AuthErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
+import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { connectorRefusal } from '@/test-utils/connector-errors';
 import { connectionFixture } from '@/test-utils/connector-fixtures';
 import { MarketplaceConnectorCatalog } from './MarketplaceConnectorCatalog';
@@ -75,6 +79,7 @@ describe('MarketplaceConnectorCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mode.value = 'transaction-service';
+    useCommerceStore.setState({ marketplaceSession: null });
     vi.mocked(ConnectorsController.fetchConnections).mockResolvedValue([CONNECTION]);
     vi.mocked(ConnectorsController.fetchSelection).mockResolvedValue([]);
     vi.mocked(ConnectorsController.fetchMappings).mockResolvedValue([]);
@@ -142,16 +147,156 @@ describe('MarketplaceConnectorCatalog', () => {
   });
 
   describe('publishing the chosen products', () => {
-    it('keeps Publish off until the choice is saved, and says so', async () => {
+    it('keeps Publish off until the choice is saved, and says why at each step', async () => {
       const user = userEvent.setup();
+      vi.mocked(ConnectorsController.commitSelection).mockResolvedValue(['2']);
       render(<MarketplaceConnectorCatalog connectionId="c1" />);
       await screen.findByTestId('connector-catalog');
       expect(screen.getByRole('button', { name: 'Publish chosen products' })).toBeDisabled();
+      expect(screen.getByTestId('connector-import-choose-first')).toHaveTextContent(
+        'Choose at least one product and save your choice to publish.',
+      );
 
       await user.click(screen.getByRole('checkbox', { name: 'Also publish Notebook on Pubky' }));
 
+      expect(screen.queryByTestId('connector-import-choose-first')).not.toBeInTheDocument();
       expect(screen.getByTestId('connector-import-save-first')).toHaveTextContent('Save your choice to publish it.');
       expect(screen.getByRole('button', { name: 'Publish chosen products' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Save choice' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Publish chosen products' })).toBeEnabled());
+      expect(screen.queryByTestId('connector-import-choose-first')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('connector-import-save-first')).not.toBeInTheDocument();
+    });
+
+    it('immediately shows loading progress while reading chosen products and lets the seller cancel without reloading the catalog', async () => {
+      const user = userEvent.setup();
+      let capturedSignal: AbortSignal | undefined;
+      let reportProgress: ((progress: { page: number; found: number }) => void) | undefined;
+      vi.mocked(ConnectorsController.fetchSelection).mockResolvedValue(['2']);
+      vi.mocked(ConnectorsController.fetchSelectedProducts).mockImplementation((_id, options) => {
+        capturedSignal = options?.signal;
+        reportProgress = options?.onProgress;
+        return new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      });
+
+      render(<MarketplaceConnectorCatalog connectionId="c1" />);
+      await screen.findByTestId('connector-catalog');
+      expect(ConnectorsController.fetchCatalogPage).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'Publish chosen products' }));
+
+      expect(await screen.findByTestId('connector-import-loading')).toHaveTextContent(
+        'Reading your chosen products from the store.',
+      );
+      act(() => reportProgress?.({ page: 2, found: 1 }));
+      expect(screen.getByTestId('connector-import-loading')).toHaveTextContent(
+        'Reading your chosen products from the store (page 2, 1 product found so far).',
+      );
+
+      await user.click(screen.getByTestId('connector-import-cancel'));
+
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(await screen.findByTestId('connector-catalog')).toBeInTheDocument();
+      expect(screen.queryByTestId('connector-import-message')).not.toBeInTheDocument();
+      expect(ConnectorsController.fetchCatalogPage).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns to the picker with a clear alert when reading chosen products times out or fails', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ConnectorsController.fetchSelection).mockResolvedValue(['2']);
+      vi.mocked(ConnectorsController.fetchSelectedProducts)
+        .mockRejectedValueOnce(
+          Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, 'Request timed out', {
+            service: ErrorService.Marketplace,
+            operation: 'selectedProducts',
+          }),
+        )
+        .mockRejectedValueOnce(connectorRefusal('provider_unavailable', 502));
+      render(<MarketplaceConnectorCatalog connectionId="c1" />);
+      await screen.findByTestId('connector-catalog');
+
+      await user.click(screen.getByRole('button', { name: 'Publish chosen products' }));
+      expect(await screen.findByTestId('connector-import-message')).toHaveTextContent(
+        'Reading your chosen products from the store took too long.',
+      );
+      expect(screen.getByTestId('connector-catalog')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Publish chosen products' }));
+      expect(await screen.findByTestId('connector-import-message')).toHaveTextContent(
+        'The chosen products could not be read from your store.',
+      );
+    });
+
+    it('opens the session prompt when the marketplace session expires during Publish', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ConnectorsController.fetchSelection).mockResolvedValue(['2']);
+      vi.mocked(ConnectorsController.fetchSelectedProducts).mockRejectedValueOnce(
+        Err.auth(AuthErrorCode.SESSION_EXPIRED, 'Session expired', {
+          service: ErrorService.Marketplace,
+          operation: 'getConnectorCatalog',
+          context: { statusCode: 401 },
+        }),
+      );
+      render(<MarketplaceConnectorCatalog connectionId="c1" />);
+      await screen.findByTestId('connector-catalog');
+
+      await user.click(screen.getByRole('button', { name: 'Publish chosen products' }));
+
+      expect(await screen.findByTestId('session-required')).toBeInTheDocument();
+    });
+
+    it('keeps Publish available when a delayed 401 from session A arrives after session B is active', async () => {
+      const user = userEvent.setup();
+      const seller = 'y'.repeat(52);
+      const sessionA = {
+        pubky: seller,
+        capabilities: '/pub/pubky.app/:rw',
+        issuedAt: '2026-12-16T10:00:00.000Z',
+        expiresAt: '2026-12-16T11:00:00.000Z',
+      };
+      const sessionB = {
+        pubky: seller,
+        capabilities: '/pub/pubky.app/:rw',
+        issuedAt: '2026-12-16T10:05:00.000Z',
+        expiresAt: '2026-12-16T12:00:00.000Z',
+      };
+      useCommerceStore.setState({ marketplaceSession: sessionA });
+      vi.mocked(ConnectorsController.fetchSelection).mockResolvedValue(['2']);
+
+      let rejectSessionARead: (error: unknown) => void = () => {};
+      vi.mocked(ConnectorsController.fetchSelectedProducts).mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectSessionARead = reject;
+          }),
+      );
+
+      render(<MarketplaceConnectorCatalog connectionId="c1" />);
+      await screen.findByTestId('connector-catalog');
+
+      await user.click(screen.getByRole('button', { name: 'Publish chosen products' }));
+      expect(await screen.findByTestId('connector-import-loading')).toBeInTheDocument();
+
+      act(() => {
+        useCommerceStore.setState({ marketplaceSession: sessionB });
+      });
+
+      await act(async () => {
+        rejectSessionARead(
+          Err.auth(AuthErrorCode.SESSION_EXPIRED, 'Session expired', {
+            service: ErrorService.Marketplace,
+            operation: 'getConnectorCatalog',
+            context: { statusCode: 401 },
+          }),
+        );
+      });
+
+      expect(await screen.findByTestId('connector-catalog')).toBeInTheDocument();
+      expect(screen.queryByTestId('session-required')).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Publish chosen products' })).toBeEnabled());
     });
 
     it('reads the saved choice from the store and opens the settings, filled in from the shop', async () => {

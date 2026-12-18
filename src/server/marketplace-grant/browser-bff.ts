@@ -43,7 +43,13 @@ import {
   parseProofDocument,
   proofUri,
 } from './homeserver-proof';
-import { cancelGrant, claimGrantResult, createBootstrapFlow, getGrantStatus } from './service';
+import {
+  cancelGrant,
+  claimGrantResult,
+  createBootstrapFlow,
+  getGrantStatus,
+  revokeMarketplaceSession,
+} from './service';
 
 /**
  * Browser purchase bootstrap for a Shop sign-in of any kind (grant or Ring
@@ -311,7 +317,15 @@ function openContext(config: CliGrantConfig, flow: CliFlowRow) {
 export type BrowserFlowPoll =
   | { expires_at: string; state_id: string; status: 'awaiting' | 'verifying' }
   | { state_id: string; status: 'mismatch' | 'expired' | 'cancelled' | 'failed' }
-  | { capabilities: string; expires_at: string; pubky: string; state_id: string; status: 'connected'; token: string };
+  | {
+      capabilities: string;
+      expires_at: string;
+      pubky: string;
+      session_id?: string;
+      state_id: string;
+      status: 'connected';
+      token: string;
+    };
 
 export async function pollBrowserFlow(
   request: Request,
@@ -371,14 +385,22 @@ export async function pollBrowserFlow(
         }
       },
     );
-    if (claimed.pubky !== claimedFlow.pubky) {
-      await terminalizeCliFlow(config, flow.state_id, 'mismatch');
-      throw new BffError(409, 'identity_mismatch');
+    let delivered = false;
+    try {
+      if (claimed.pubky !== claimedFlow.pubky) {
+        await terminalizeCliFlow(config, flow.state_id, 'mismatch');
+        throw new BffError(409, 'identity_mismatch');
+      }
+      if (!(await completeCliClaim(config, flow.state_id, owner))) {
+        throw new BffError(422, 'fresh_approval_required');
+      }
+      delivered = true;
+      return { ...claimed, state_id: flow.state_id, status: 'connected' };
+    } finally {
+      if (!delivered && claimed.session_id) {
+        await revokeMarketplaceSession(config, claimed.token, claimed.session_id).catch(() => undefined);
+      }
     }
-    if (!(await completeCliClaim(config, flow.state_id, owner))) {
-      throw new BffError(422, 'fresh_approval_required');
-    }
-    return { ...claimed, state_id: flow.state_id, status: 'connected' };
   } catch (error) {
     if (!(error instanceof BffError && error.code === 'identity_mismatch')) {
       await abandonCliClaim(config, flow.state_id, owner);

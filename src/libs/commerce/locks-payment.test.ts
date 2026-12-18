@@ -70,6 +70,15 @@ describe('locksCheckoutRoute', () => {
     expect(locksCheckoutRoute('locks-paykit', 'upstream', [plain])).toBe('method');
     expect(locksCheckoutRoute('locks-paykit', 'upstream', [])).toBe('method');
   });
+
+  it('fails closed with unavailable when Locks listings are present without PUBKY_RUNTIME_LOCKS_URL in both upstream and fork modes', () => {
+    expect(locksCheckoutRoute('locks-paykit', 'upstream', [locked], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('locks-paykit', 'upstream', [locked, plain], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('locks-paykit', 'fork', [locked], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('locks-paykit', 'fork', [locked, plain], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('locks-paykit', 'upstream', [plain], false)).toBe('method');
+    expect(locksCheckoutRoute('locks-paykit', 'fork', [plain], false)).toBe('method');
+  });
 });
 
 describe('preparedLockResourceHash', () => {

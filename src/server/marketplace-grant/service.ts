@@ -43,6 +43,10 @@ export const claimedSessionSchema = z.object({
   capabilities: z.string(),
   expires_at: z.iso.datetime({ offset: true }),
   pubky: z.string().regex(PUBKY),
+  session_id: marketplaceSessionIdSchema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   token: z.string().regex(BEARER),
 });
 
@@ -285,7 +289,14 @@ export async function claimGrantResult(
       result_token: ticket.result_token,
     }),
   );
-  await heartbeat();
+  try {
+    await heartbeat();
+  } catch (error) {
+    if (claimed.session_id) {
+      await revokeMarketplaceSession(config, claimed.token, claimed.session_id).catch(() => undefined);
+    }
+    throw error;
+  }
   return claimed;
 }
 

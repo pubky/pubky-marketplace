@@ -50,8 +50,12 @@ export function createMarketplaceVrtCommerceController() {
     getConnectorStores: async () => new Map(),
     // USDT stays off unless a scene opts in.
     fetchUsdtPaymentsAvailable: async () => false,
+    // Shipping thresholds stay off unless a scene opts in.
+    fetchShippingThresholdsAvailable: async () => false,
     // No cached catalog entries for a seller unless a scene opts in.
     getCatalogEntriesBySeller: async () => [],
+    fetchCatalogListingsPage: async () => ({ fetchedCount: 0, hasMore: false, nextSkip: 0 }),
+    fetchSellerCatalogListingsPage: async () => ({ fetchedCount: 0, hasMore: false, nextSkip: 0 }),
     // No attestor annotations unless a scene opts in.
     fetchReviewOutcomes: async () => new Map(),
     getOrFetchShop: async () => null,

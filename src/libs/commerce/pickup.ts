@@ -251,6 +251,9 @@ export const marketplaceSellerPickupDetailsSchema = z
  * key is configured (digital delivery design §6 B5); absent reads as off,
  * and `digitalDeliveryMaxBytes` is the file cap the service enforces.
  * `usdtPayments.available` is present only when the service's USDT flag is on.
+ * `capabilities.shippingThresholds` is true iff the service advertises support
+ * for `flat_free_over` / `per_item_free_over` shipping thresholds; absent reads
+ * as off.
  * `paykitRail` is the last Paykit rail probe the Bitcoin offer follows.
  */
 export const marketplaceHealthSchema = z
@@ -263,6 +266,14 @@ export const marketplaceHealthSchema = z
     // Present only when the service's USDT flag is on; absent reads as off.
     usdtPayments: z
       .object({ available: z.boolean().catch(false) })
+      .passthrough()
+      .optional()
+      .catch(undefined),
+    // Capability flags advertised by the deployment; absent or malformed reads as off.
+    capabilities: z
+      .object({
+        shippingThresholds: z.boolean().catch(false).default(false),
+      })
       .passthrough()
       .optional()
       .catch(undefined),
@@ -282,6 +293,23 @@ export const marketplaceHealthSchema = z
 export type MarketplacePickupReveal = z.infer<typeof marketplacePickupRevealSchema>;
 export type MarketplaceSellerPickupDetails = z.infer<typeof marketplaceSellerPickupDetailsSchema>;
 export type MarketplaceHealth = z.infer<typeof marketplaceHealthSchema>;
+
+/**
+ * Reads `capabilities.shipping_thresholds` strictly from the raw `/health` wire
+ * payload before `toCamelCaseWire` runs, failing closed on camelCase-only keys
+ * or ambiguous key collisions (`shipping_thresholds` + `shippingThresholds`).
+ */
+export function parseRawShippingThresholdsCapability(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  if (!Object.prototype.hasOwnProperty.call(raw, 'capabilities')) return false;
+  const capabilities = (raw as Record<string, unknown>).capabilities;
+  if (capabilities === null || typeof capabilities !== 'object' || Array.isArray(capabilities)) return false;
+  const caps = capabilities as Record<string, unknown>;
+  const hasSnake = Object.prototype.hasOwnProperty.call(caps, 'shipping_thresholds');
+  const hasCamel = Object.prototype.hasOwnProperty.call(caps, 'shippingThresholds');
+  if (!hasSnake || hasCamel) return false;
+  return caps.shipping_thresholds === true;
+}
 
 // -----------------------------------------------------------------------------
 // Typed refusals (§A3/§A6/§A7). The service answers every pickup refusal with

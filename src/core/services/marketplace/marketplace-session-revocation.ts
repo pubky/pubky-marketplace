@@ -13,6 +13,21 @@ export type HeldMarketplaceBearer = {
 };
 
 /**
+ * Revokes one held bearer and reports whether the service confirmed it gone
+ * (`2xx`, `401`, or `404`) or whether it was not revocable (missing/invalid id
+ * or already expired). Returns `false` only when a live revocable bearer could
+ * not be revoked due to a network or server failure, so callers can retain it
+ * for retry on sign-out or account switch.
+ */
+export async function revokeHeldMarketplaceSession(bearer: HeldMarketplaceBearer | null): Promise<boolean> {
+  if (!bearer) return true;
+  const sessionId = marketplaceSessionIdSchema.safeParse(bearer.sessionId);
+  if (!sessionId.success) return true;
+  if (bearer.expiresAtMs !== undefined && bearer.expiresAtMs > 0 && bearer.expiresAtMs <= Date.now()) return true;
+  return await MarketplaceGrantSessionService.revokeWithStatus({ token: bearer.token, sessionId: sessionId.data });
+}
+
+/**
  * Ends every distinct held bearer at the service. Sign-out and account switch
  * use it: removing a bearer from the browser does not end it at the service,
  * where it stays valid until `AUTH_SESSION_TTL_SECONDS` (24 hours) and is

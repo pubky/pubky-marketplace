@@ -928,6 +928,11 @@ export class LocalCommerceService {
     }
   }
 
+  private static readonly stagedPreviousRows = new WeakMap<
+    CommerceSyncJobModelSchema,
+    CommerceListingModelSchema | undefined
+  >();
+
   static async stageListingSync(
     record: CommerceListingRecord,
     job: CommerceSyncJobModelSchema,
@@ -945,6 +950,7 @@ export class LocalCommerceService {
         async () => {
           const id = `${record.ownerPubky}:${record.listingId}`;
           const current = await CommerceListingModel.table.get(id);
+          this.stagedPreviousRows.set(job, current);
           await this.stampLegacyCartVariantIdentities(id, current?.record);
           const listing = this.toListingModel(record, 'pending', {
             registration_status: registrationStatus ?? current?.registration_status,
@@ -963,6 +969,42 @@ export class LocalCommerceService {
         context: {
           tables: [CommerceListingModel.table.name, CommerceSyncJobModel.table.name, CommerceCartItemModel.table.name],
         },
+        cause: error,
+      });
+    }
+  }
+
+  /**
+   * Reverts a staged listing write when a publish is refused before PUT.
+   * Restores the row captured atomically by `stageListingSync` (or deletes the
+   * row when none existed) only while the row still holds `expected` generation
+   * (`write_id`), so a newer concurrent write is never overwritten. Always
+   * removes this attempt's sync job.
+   */
+  static async discardStagedListingSync(
+    compositeListingId: string,
+    expected: CommerceListingRowGeneration,
+    job: CommerceSyncJobModelSchema,
+  ): Promise<void> {
+    const previous = this.stagedPreviousRows.get(job);
+    try {
+      await db.transaction('rw', CommerceListingModel.table, CommerceSyncJobModel.table, async () => {
+        const current = await CommerceListingModel.table.get(compositeListingId);
+        if (sameListingRowGeneration(expected, current)) {
+          if (previous) {
+            await CommerceListingModel.table.put(previous);
+          } else {
+            await CommerceListingModel.table.delete(compositeListingId);
+          }
+        }
+        await CommerceSyncJobModel.deleteById(job.id);
+      });
+    } catch (error) {
+      if (isAppError(error)) throw error;
+      throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to discard a staged listing synchronization', {
+        service: ErrorService.Local,
+        operation: 'discardStagedListingSync',
+        context: { tables: [CommerceListingModel.table.name, CommerceSyncJobModel.table.name] },
         cause: error,
       });
     }

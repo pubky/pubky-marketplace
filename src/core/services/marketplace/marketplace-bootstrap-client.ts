@@ -1,15 +1,24 @@
 import { z } from 'zod';
 import { withBasePath } from '@/config/base-path';
+import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { isAppError } from '@/libs/error/error';
 import { ErrorCategory } from '@/libs/error/error.types';
 import { HttpMethod } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { getMarketplaceGrantPollMilliseconds } from '@/libs/runtime-config/runtime-config';
-import { sleep } from '@/libs/utils/utils';
 import { HomeserverService } from '@/services/homeserver/homeserver';
-import { marketplaceApprovalFailure } from './marketplace-approval-failure';
+import {
+  createBoundedPollSignal,
+  isTransientApprovalPollFailure,
+  marketplaceApprovalFailure,
+  nextApprovalPollDelayMs,
+  parseRetryAfterMs,
+  sleepAbortable,
+} from './marketplace-approval-failure';
+import { buildCanonicalCliGrantProofUri, cliGrantChallengeIdSchema } from './marketplace-cli-grant-proof-uri';
 import type { MarketplaceGrantFlow } from './marketplace-grant-client';
 import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
+import { marketplaceSessionIdSchema } from './marketplace-session-id';
 
 /**
  * Browser purchase bootstrap for every grant-backed Shop sign-in. The Shop session proves write access to its
@@ -18,11 +27,11 @@ import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
  * signer approves it the BFF claims the bearer.
  */
 const challengeSchema = z.object({
-  challenge_id: z.uuid(),
+  challenge_id: cliGrantChallengeIdSchema,
   expires_at: z.iso.datetime({ offset: true }),
   nonce: z.string().min(1),
   proof_document: z.record(z.string(), z.unknown()),
-  proof_uri: z.string().startsWith('pubky://'),
+  proof_uri: z.string().min(1),
   result_cpk: z.string(),
   result_delivery_id: z.string(),
 });
@@ -36,13 +45,17 @@ const pollSchema = z.object({
   status: z.enum(['awaiting', 'verifying', 'connected', 'mismatch', 'expired', 'cancelled', 'failed']),
   state_id: z.uuid().optional(),
   token: z.string().optional(),
+  session_id: marketplaceSessionIdSchema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   pubky: z.string().optional(),
   capabilities: z.string().optional(),
   expires_at: z.string().optional(),
 });
 
-function bootstrapFailure(code: string, status?: number) {
-  return marketplaceApprovalFailure(code, 'marketplaceBootstrap', status);
+function bootstrapFailure(code: string, status?: number, retryAfterMs?: number) {
+  return marketplaceApprovalFailure(code, 'marketplaceBootstrap', status, retryAfterMs);
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -52,32 +65,43 @@ async function readJson(response: Response): Promise<unknown> {
       typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
         ? (body as { error: string }).error
         : 'grant_unavailable';
-    throw bootstrapFailure(/^[a-z_]{1,64}$/.test(code) ? code : 'grant_unavailable', response.status);
+    throw bootstrapFailure(
+      /^[a-z_]{1,64}$/.test(code) ? code : 'grant_unavailable',
+      response.status,
+      parseRetryAfterMs(response.headers.get('retry-after')),
+    );
   }
   return body;
 }
 
-async function post(path: string, body: unknown): Promise<unknown> {
+async function post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
   return await readJson(
     await fetch(withBasePath(path), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     }),
   );
 }
 
 export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }): Promise<MarketplaceGrantFlow> {
-  const challenge = challengeSchema.parse(await post('/api/marketplace/bootstrap-challenges', { pubky }));
-  if (!challenge.proof_uri.startsWith(`pubky://${pubky}/`)) throw bootstrapFailure('invalid_request');
+  if (!commercePubkySchema.safeParse(pubky).success) throw bootstrapFailure('invalid_request');
+  const parsedChallenge = challengeSchema.safeParse(await post('/api/marketplace/bootstrap-challenges', { pubky }));
+  if (!parsedChallenge.success) throw bootstrapFailure('invalid_request');
+  const challenge = parsedChallenge.data;
+  const canonicalProofUri = buildCanonicalCliGrantProofUri(pubky, challenge.challenge_id);
+  if (!canonicalProofUri || challenge.proof_uri !== canonicalProofUri) {
+    throw bootstrapFailure('invalid_request');
+  }
 
   let verified: z.infer<typeof verifySchema>;
   try {
     try {
       await HomeserverService.request({
         method: HttpMethod.PUT,
-        url: challenge.proof_uri,
+        url: canonicalProofUri,
         bodyJson: challenge.proof_document,
       });
     } catch (error) {
@@ -90,7 +114,7 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
     );
   } finally {
     // Single-use either way: the verify consumed the challenge or refused it.
-    await HomeserverService.delete(challenge.proof_uri).catch(() => {
+    await HomeserverService.delete(canonicalProofUri).catch(() => {
       Logger.warn('Could not delete the purchase bootstrap proof document');
     });
   }
@@ -105,27 +129,67 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
   }
 
   let cancelled = false;
+  const abortController = new AbortController();
+  const expiresAtMs = Date.parse(verified.expires_at);
   return {
     authorizationUrl: verified.authorization_url,
     awaitResult: async () => {
-      while (!cancelled && Date.now() < Date.parse(verified.expires_at)) {
+      let consecutiveErrors = 0;
+      while (!cancelled && Date.now() < expiresAtMs) {
         let result: z.infer<typeof pollSchema>;
+        const pollTimeout = createBoundedPollSignal(expiresAtMs, abortController.signal);
         try {
-          result = pollSchema.parse(await post(`/api/marketplace/bootstrap-flows/${verified.state_id}/status`, {}));
+          result = pollSchema.parse(
+            await post(`/api/marketplace/bootstrap-flows/${verified.state_id}/status`, {}, pollTimeout.signal),
+          );
+          consecutiveErrors = 0;
         } catch (error) {
+          if (cancelled) break;
+          if (Date.now() >= expiresAtMs) break;
           // Another poll holds the claim lease; it finishes the approval.
-          if (!(error instanceof Error && error.message === 'claim_in_progress')) throw error;
-          await sleep(getMarketplaceGrantPollMilliseconds());
+          if (error instanceof Error && error.message === 'claim_in_progress') {
+            const remainingMs = Math.max(0, expiresAtMs - Date.now());
+            const waitMs = getMarketplaceGrantPollMilliseconds();
+            if (waitMs >= remainingMs) {
+              await sleepAbortable(remainingMs, abortController.signal);
+              break;
+            }
+            await sleepAbortable(waitMs, abortController.signal);
+            continue;
+          }
+          if (!isTransientApprovalPollFailure(error)) throw error;
+          consecutiveErrors += 1;
+          const remainingMs = Math.max(0, expiresAtMs - Date.now());
+          const delayMs = nextApprovalPollDelayMs(getMarketplaceGrantPollMilliseconds(), consecutiveErrors, error);
+          if (delayMs >= remainingMs) {
+            await sleepAbortable(remainingMs, abortController.signal);
+            break;
+          }
+          await sleepAbortable(delayMs, abortController.signal);
           continue;
+        } finally {
+          pollTimeout.cleanup();
         }
+        if (cancelled) break;
         if (!['awaiting', 'verifying'].includes(result.status)) return result;
-        await sleep(getMarketplaceGrantPollMilliseconds());
+        const remainingMs = Math.max(0, expiresAtMs - Date.now());
+        const waitMs = getMarketplaceGrantPollMilliseconds();
+        if (waitMs >= remainingMs) {
+          await sleepAbortable(remainingMs, abortController.signal);
+          break;
+        }
+        await sleepAbortable(waitMs, abortController.signal);
       }
       throw bootstrapFailure(cancelled ? 'flow_cancelled' : 'flow_expired');
+    },
+    stop: () => {
+      cancelled = true;
+      abortController.abort();
     },
     cancel: async () => {
       if (cancelled) return;
       cancelled = true;
+      abortController.abort();
       await cancelFlow();
     },
   };

@@ -5,7 +5,9 @@ import { safeFetch } from '@/libs/error/error.http';
 import { httpResponseToError } from '@/libs/error/error.http';
 import { ErrorService } from '@/libs/error/error.types';
 import { HttpMethod } from '@/libs/http/http.types';
+import { withIoDeadline } from '@/libs/http/io-deadline';
 import { PARSE_JSON_WITH_BODY_EXCERPT, parseResponseOrThrow } from '@/libs/http/response.utils';
+import { FX_RATE_FETCH_TIMEOUT_MS, getOrFetchCachedFxRate } from './fx-rate-cache';
 
 /**
  * Same-origin proxy for the Blocktank bitcoin rate feed
@@ -27,20 +29,38 @@ const CACHE_HEADERS = {
   },
 };
 
+async function fetchUpstreamFxRate(upstream: string): Promise<unknown> {
+  return await withIoDeadline(
+    async (signal) => {
+      const response = await safeFetch(
+        upstream,
+        { method: HttpMethod.GET, signal },
+        ErrorService.Exchangerate,
+        'fxRateProxy',
+      );
+      if (!response.ok) {
+        throw httpResponseToError(response, ErrorService.Exchangerate, 'fxRateProxy', upstream);
+      }
+      return await parseResponseOrThrow<unknown>(
+        response,
+        ErrorService.Exchangerate,
+        'fxRateProxy',
+        upstream,
+        PARSE_JSON_WITH_BODY_EXCERPT,
+      );
+    },
+    {
+      service: ErrorService.Exchangerate,
+      operation: 'fxRateProxy',
+      timeoutMs: FX_RATE_FETCH_TIMEOUT_MS,
+    },
+  );
+}
+
 export async function GET() {
   try {
     const upstream = getExchangeRateApi();
-    const response = await safeFetch(upstream, { method: HttpMethod.GET }, ErrorService.Exchangerate, 'fxRateProxy');
-    if (!response.ok) {
-      throw httpResponseToError(response, ErrorService.Exchangerate, 'fxRateProxy', upstream);
-    }
-    const body = await parseResponseOrThrow<unknown>(
-      response,
-      ErrorService.Exchangerate,
-      'fxRateProxy',
-      upstream,
-      PARSE_JSON_WITH_BODY_EXCERPT,
-    );
+    const body = await getOrFetchCachedFxRate(upstream, () => fetchUpstreamFxRate(upstream));
     return NextResponse.json(body, CACHE_HEADERS);
   } catch (error) {
     return handleApiError(error, 'fxRateProxy');

@@ -1269,6 +1269,8 @@
   },
   "MarketplaceConnectorImport": {
     "readingYourChosenProductsFromTheStore": "Seçtiğiniz ürünler mağazanızdan alınıyor.",
+    "readingYourChosenProductsPage": "Seçtiğiniz ürünler mağazanızdan alınıyor (sayfa {page}, şimdiye kadar {count, plural, other {# ürün}} bulundu).",
+    "cancel": "İptal",
     "noneOfTheChosenProductsCouldBeListed": "Seçtiğiniz ürünlerin hiçbiri Pubky’de yayımlanamadı. Her ürünün neden yayımlanamadığını aşağıdaki raporda görebilirsiniz.",
     "theListingsArePublishedButTheyAreNot": "İlanlar yayımlandı ancak henüz mağazanıza bağlanmadı. Bu ilanlardan verilen siparişler mağazanıza ulaşmaz.",
     "linkAgain": "Yeniden bağla",
@@ -1757,7 +1759,8 @@
     "butThisListingIsPricedIn": ". İlanın para birimi ise",
     "chooseAProfileIn": ". Şu para biriminde bir profil seçin:",
     "youHaveNoShippingProfileIn": "Şu para biriminde kargo profiliniz yok:",
-    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun"
+    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun",
+    "profileThresholdsNotSupportedError": "Bu kargo profili, bu dağıtımda desteklenmeyen ücretsiz kargo eşikleri kullanıyor. Kaydetmeden önce başka bir kargo profili seçin veya kargo modunu değiştirin."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Ürün özellikleri",
@@ -2000,7 +2003,11 @@
     "paypalReportedAmount": "PayPal, {amount} tutarında bir ödeme bildirdi{reference}. PayPal hesabınızı kontrol edin. Ödemeyi aldığınızı onayladığınızda sipariş ödendi olarak işaretlenir.",
     "buyerReportedPaypal": "Alıcı PayPal ile ödeme yaptığını bildirdi{reference}. PayPal hesabınızı kontrol edin. Ödemeyi aldığınızı onayladığınızda sipariş ödendi olarak işaretlenir.",
     "yes": "Evet",
-    "no": "Hayır"
+    "no": "Hayır",
+    "checkingListingPaymentDetails": "İlanın ödeme ayrıntıları kontrol ediliyor…",
+    "couldnTLoadListingPaymentDetails": "İlanın ödeme ayrıntıları yüklenemedi",
+    "paymentOptionsArePausedUntilTheListingMetadata": "İlanın üst verileri satıcının ana sunucusundan okunana kadar ödeme seçenekleri duraklatıldı.",
+    "tryAgain": "Tekrar dene"
   },
   "MarketplacePickupDetailsEditor": {
     "checkingWhetherThisDeploymentSupportsLocalPickup": "Bu ortamda elden teslimin desteklenip desteklenmediği kontrol ediliyor…",
@@ -2186,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "Bu onayda farklı bir kimlik kullanıldı. Mağazaya giriş yaptığınız kimlikle onay verin.",
     "thisApprovalExpired": "Bu onayın süresi doldu.",
     "approvalCancelled": "Onay iptal edildi.",
+    "approvalMovedToAnotherTab": "Başka bir sekmede onay başlatıldı. Orada tamamlayın veya buradan tekrar deneyin.",
     "tryAgain": "Tekrar dene",
     "anApprovalIsAlreadyInProgressOnAnother": "Başka bir ekranda zaten bir onay işlemi sürüyor. İşlemi orada onayladığınızda bu pazar yeri oturumu da bağlanır.",
     "copyAuthorizationLink": "Yetkilendirme bağlantısını kopyala",
@@ -2269,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Bir ülke bir bölgeye dahilse başka bir bölge dünyanın geri kalanını kapsasa bile o ülke için kendi bölgesinin ücreti geçerlidir. Para birimi:",
     "firstItemUnit": "İlk ürün ({unit})",
     "priceUnit": "Fiyat ({unit})",
+    "freeOverUnit": "Ücretsiz eşik ({unit})",
+    "pricingFlat": "Sipariş başına tek fiyat",
+    "pricingPerItem": "İlk ürün artı her ek ürün",
+    "pricingFlatFreeOver": "Sabit ücret, eşik üzerinde ücretsiz",
+    "pricingPerItemFreeOver": "Ürün başına, eşik üzerinde ücretsiz",
+    "pricingFree": "Ücretsiz",
+    "positiveFreeOverThresholdError": "{zone}. bölge, {rate}. kargo ücreti: {currency} cinsinden pozitif bir ücretsiz kargo eşiği girin.",
+    "thresholdNotSupportedError": "{zone}. bölge, {rate}. kargo ücreti: bu dağıtımda ücretsiz kargo eşikleri desteklenmiyor. Kaydetmeden önce standart bir ücrete geçin.",
     "removeRateValue1OfZoneValue2": "{value2}. bölgenin {value1}. kargo ücretini kaldır",
     "removeZoneValue1": "{value1}. bölgeyi kaldır"
   },
@@ -2394,7 +2410,7 @@
     "dismiss": "Kapat"
   },
   "MarketplaceUsdtMissingNote": {
-    "usdtIsnTAvailableForThisCart": "Bu sepet için USDT kullanılamıyor:",
+    "usdtIsnTAvailableForThisCart": "Bu sepetteki tüm satıcılar için USDT kullanılamıyor:",
     "doesnT": "ödeme yöntemi olarak",
     "donT": "ödeme yöntemi olarak",
     "acceptUsdt": "USDT kabul etmiyor."
@@ -2567,7 +2583,9 @@
     "tryAnotherSearchOrClearTheActiveFilters": "Başka bir arama deneyin ya da aktif filtreleri temizleyin.",
     "verifiedBidSummary": "Teklifler doğrulanır, sonuçlar açıkça gösterilir.",
     "signedListingSummary": "Her ilan bir Pubky anahtarına bağlı kalır.",
-    "localCatalogSummary": "Katalog kayıtları tarayıcının önbelleğinde tutulur."
+    "localCatalogSummary": "Katalog kayıtları tarayıcının önbelleğinde tutulur.",
+    "loadMoreListings": "Daha fazla ilan yükle",
+    "loadingMore": "Daha fazla yükleniyor…"
   },
   "MarketplaceAddressSettings": {
     "market": "Pazar",
@@ -2706,6 +2724,7 @@
     "publishChosenProducts": "Seçilen ürünleri yayımla",
     "publishingOpensWhenAllYourProductsAreShown": "Tüm ürünleriniz görüntülendiğinde yayımlama seçeneği etkinleşir.",
     "saveYourChoiceToPublishIt": "Yayımlamak için önce seçiminizi kaydedin.",
+    "chooseAndSaveProductsToPublish": "Yayımlamak için en az bir ürün seçip seçiminizi kaydedin.",
     "chooseWhichProductsOfDomainValue2ToAlso": "{domain} mağazanızdaki ({value2}) hangi ürünlerin Pubky’de de yayımlanacağını seçin."
   },
   "MarketplaceDashboard": {
@@ -2868,7 +2887,11 @@
     "save": "Kaydet",
     "selectTitle": "Seç: {title}",
     "totalTotal": " · Toplam {total}",
-    "setStockForTitleLabel": "Stok miktarını ayarla: {title}, {label}"
+    "setStockForTitleLabel": "Stok miktarını ayarla: {title}, {label}",
+    "showingListingsRange": "Toplam {total, number} ilandan {start, number}–{end, number} arası gösteriliyor",
+    "previous": "Önceki",
+    "pageOfTotal": "Sayfa {current, number} / {total, number}",
+    "next": "İleri"
   },
   "MarketplaceInventoryAutomations": {
     "inventory": "Stok",
@@ -3135,7 +3158,11 @@
     "sellAnItem": "Ürün sat",
     "browseTheMarket": "Pazara göz at",
     "editStorefront": "Mağaza vitrinini düzenle",
-    "manageShop": "Mağazayı yönet"
+    "manageShop": "Mağazayı yönet",
+    "noOpenListingsOnThisPage": "Bu sayfada açık ilan yok",
+    "moreListingsFromThisSellerMayBeAvailable": "Bu satıcının diğer ilanları sonraki sayfada yer alabilir.",
+    "loadMoreListings": "Daha fazla ilan yükle",
+    "loadingMore": "Daha fazla yükleniyor…"
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Mağaza bağlantıları",
@@ -3218,7 +3245,12 @@
     "couldNotSaveYourChoice": "Seçiminiz kaydedilemedi"
   },
   "useConnectorCatalogImport": {
-    "couldNotLinkToYourStore": "Mağazanıza bağlanamadı"
+    "couldNotLinkToYourStore": "Mağazanıza bağlanamadı",
+    "noSelection": "Önce en az bir ürün seçip seçiminizi kaydedin.",
+    "profileUnusable": "Seçilen kargo profili okunamadı veya artık bu para birimini kullanmıyor. Ayarlar > Kargo bölümünü kontrol edip yeniden deneyin.",
+    "unsupportedCurrency": "Mağazanız fiyatlandırmayı Pubky ilanlarının henüz desteklemediği {currency} para biriminde yaptığı için hiçbir şey içe aktarılmadı.",
+    "missingCurrency": "Seçtiğiniz ürünlerde okunabilir bir fiyat veya para birimi bulunmadığı için hiçbir şey içe aktarılmadı.",
+    "signInRequired": "Seçtiğiniz ürünleri yayımlamadan önce oturum açın."
   },
   "useConnectorChanges": {
     "somePhotosWereNotAddedBecauseAListing": "Bir ilanda fotoğraf sınırına ulaşıldığı için bazı fotoğraflar eklenmedi.",
@@ -3567,6 +3599,7 @@
     "yourMarketplaceSessionExpiredReconnectAndTryAgain": "Pazar yeri oturumunuzun süresi doldu. Yeniden bağlanıp tekrar deneyin.",
     "checkoutCouldNotBeCompleted": "Ödeme işlemi tamamlanamadı.",
     "checkOutDigitalItemsUnlockedThroughLocksOnTheir": "Locks ile açılan dijital ürünleri diğer ürünlerden ayrı olarak satın alın.",
+    "digitalItemsUnlockedThroughLocksAreNotAvailableIn": "Locks ile açılan dijital ürünler bu ortamda kullanılamıyor.",
     "theDurableMarketplaceServiceDoesNotStoreReadState": "Pazar yerinin kalıcı işlem hizmeti, bildirimlerin okunma durumunu henüz saklamıyor.",
     "couldNotMarkCommerceNotificationsRead": "Ticaret bildirimleri okunmuş olarak işaretlenemedi.",
     "theDurableMarketplaceServiceDoesNotStoreNotificationPreferences": "Pazar yerinin kalıcı işlem hizmeti, bildirim tercihlerini henüz saklamıyor.",
@@ -4211,6 +4244,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Bu satıcı ülkenize gönderim yapmıyor.",
     "INVALID_DESTINATION": "Teslimat ülkesi için iki harfli geçerli bir ülke kodu girin.",
     "INVALID_QUANTITY": "Bu miktar tek bir paketle gönderilemiyor. Miktarı azaltın veya siparişi bölün.",
+    "INVALID_SUBTOTAL": "Bu gönderim grubunun sipariş ara toplamı desteklenen aralığın dışında.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Bu kargo tarifesinin hesaplanabilmesi için sipariş ara toplamı gerekir.",
+    "INVALID_SHIPPING_RATE": "Satıcının bu kargo tarifesi yapılandırması geçersiz olduğu için hesaplanamıyor.",
     "SHIPPING_OVERFLOW": "Bu miktarın kargo ücreti tahsilat sınırını aşıyor. Miktarı azaltın.",
     "UNKNOWN_SHIPPING_RATE": "Seçtiğiniz kargo tarifesi artık sunulmuyor. Başka bir tarife seçin.",
     "orderCountry": "Sepetinizdeki bir satıcı bu ülkeye gönderim yapmıyor. Başka bir adres seçin veya bu satıcının ürünlerini sepetinizden çıkarın.",
@@ -4728,6 +4764,7 @@
     "deliveryLoading": "Teslimat seçenekleri yüklendikten sonra ödeme yapabilirsiniz.",
     "paykitOutage": "Şu anda Paykit’e ulaşılamıyor. Yeniden deneniyor…",
     "locksSeparate": "Locks ile açılan dijital ürünleri diğer ürünlerden ayrı satın alın.",
+    "locksUnavailable": "Locks ile açılan dijital ürünler bu ortamda kullanılamıyor.",
     "viaBitkit": "Bitkit üzerinden",
     "sendToBitkit": "Bitkit’e istek gönder",
     "continuePaypal": "PayPal’a devam et",
@@ -4739,6 +4776,10 @@
     "unsupportedWithPaypal": "Bitcoin ile ödeme henüz Bitkit 2.6’yı desteklemiyor. Şimdi ödemek için PayPal’ı seçin.",
     "unverifiedWallet": "Bitcoin ile ödeme yapmak için Bitcoin cüzdanınızı yeniden kontrol edin.",
     "unverifiedWithPaypal": "Bitcoin ile ödeme yapmak için Bitcoin cüzdanınızı yeniden kontrol edin veya PayPal’ı seçin.",
+    "unverifiedWalletBody": "Mağaza bu pubky’nin hangi Bitkit sürümünü kullandığını kontrol edemediği için Bitcoin ile ödeme duraklatıldı. Birazdan tekrar kontrol edin. Sorun devam ederse çıkış yapıp Bitkit ile yeniden giriş yapın.",
+    "unverifiedWalletBodyWithPaypal": "Mağaza bu pubky’nin hangi Bitkit sürümünü kullandığını kontrol edemediği için Bitcoin ile ödeme duraklatıldı. Birazdan tekrar kontrol edin. Sorun devam ederse çıkış yapıp Bitkit ile yeniden giriş yapın. PayPal ile de ödeme yapabilirsiniz.",
+    "unverifiedWalletUpstreamBody": "Mağaza şu anda Bitkit cüzdan bağlantınızı doğrulayamadı. Birazdan tekrar kontrol edin.",
+    "unverifiedWalletUpstreamBodyWithPaypal": "Mağaza şu anda Bitkit cüzdan bağlantınızı doğrulayamadı. Birazdan tekrar kontrol edin. PayPal ile de ödeme yapabilirsiniz.",
     "refundAddressMissing": "Önce alıcıdan sipariş sayfasında para iadesi adresini onaylamasını isteyin.",
     "refundHint": "Önce Bitkit’ten bu adrese para iadesini gönderin, ardından Arbitrum işlem kimliğini (hash) buraya kaydedin.",
     "referenceLabel": "Arbitrum işlem kimliği (hash, zorunlu)",
@@ -4777,9 +4818,12 @@
     "approve": "Onayla",
     "approvePrivate": "Özel depolamaya izin ver",
     "assetChoices": "Bitcoin veya USDT",
+    "assetBothSellers": "Bitcoin ve USDT",
     "paykitBoth": "Paykit ile ödeme için Bitkit gerekir. Bitcoin veya USDT seçimini Bitkit’te yaparsınız.",
     "paykitUsdt": "Paykit ile ödeme için Bitkit gerekir. Ödemeyi Bitkit’te USDT ile yaparsınız.",
     "paykitBitcoin": "Bitcoin ile ödeme için Bitkit gerekir. Pazar şu anda yalnızca Bitcoin zinciri üzerindeki ödemeleri destekliyor.",
+    "paykitSeparateOrders": "Paykit ile ödeme için Bitkit gerekir. Bu sepetteki satıcılar ayrı siparişlerde Bitcoin ve USDT kabul ediyor.",
+    "paykitGeneric": "Paykit ile ödeme için Bitkit gerekir.",
     "bitcoinCodeNote": "Satıcının ödemenizi eşleştirebilmesi için bitcoin ödemelerine ₿1 ile ₿999 arasında eklenir.",
     "regionUnavailable": "AB veya Birleşik Krallık’taki alıcılar için kullanılamıyor",
     "limitReached": "Bu satıcı şu anda yeni sipariş almıyor.",
@@ -5136,6 +5180,7 @@
     "start": "Bağlantı kurulumu başlatılamadı. Adresi kontrol edip yeniden deneyin.",
     "keys": "Anahtarlar kaydedilmedi. Anahtarları kontrol edip yeniden deneyin.",
     "chosenProducts": "Seçtiğiniz ürünler mağazanızdan okunamadı. Bağlantıyı kontrol edip yeniden deneyin.",
+    "chosenProductsTimeout": "Seçtiğiniz ürünlerin mağazanızdan okunması çok uzun sürdü. Mağazanın yanıt verdiğini kontrol edip yeniden deneyin.",
     "connections": "Mağaza bağlantılarınız yüklenemedi. Biraz sonra yeniden deneyin.",
     "stillActive": "Bağlantı hâlâ etkin. Biraz sonra yeniden deneyin.",
     "unchanged": "Ayar değişmedi. Biraz sonra yeniden deneyin.",

@@ -1,9 +1,10 @@
-import { Pubky, PublicKey } from '@synonymdev/pubky';
+import { Client, Pubky, PublicKey } from '@synonymdev/pubky';
 import { z } from 'zod';
-import { getHomeserver, getHomeserverUrl } from '@/libs/runtime-config/runtime-config';
+import { buildCanonicalCliGrantProofUri } from '@/core/services/marketplace/marketplace-cli-grant-proof-uri';
+import { getHomeserver, getHomeserverUrl, getPkarrRelays, getTestnet } from '@/libs/runtime-config/runtime-config';
 import type { CliGrantConfig } from './config';
 import { canonicalJson, encodeBase64Url, sha256Bytes } from './crypto';
-import { assertSafeHomeserverTarget, HomeserverFetchDenied, proofPath } from './ssrf';
+import { assertSafeHomeserverTarget, buildCanonicalHomeserverProofUrl, HomeserverFetchDenied } from './ssrf';
 
 const PROOF_BODY_LIMIT = 16 * 1024;
 export const PROOF_DOMAIN = 'shop-bff/cli-grant-homeserver-pop/v1';
@@ -35,7 +36,9 @@ const proofSchema = z
   .strict();
 
 export function proofUri(pubky: string, challengeId: string): string {
-  return `pubky://${pubky}/pub/pubky.app/marketplace/v1/cli-grant-proofs/${challengeId}`;
+  const canonical = buildCanonicalCliGrantProofUri(pubky, challengeId);
+  if (!canonical) throw new HomeserverFetchDenied();
+  return canonical;
 }
 
 export function expectedProofDocument(input: {
@@ -81,12 +84,32 @@ export type HomeserverProofDeps = {
   checkTarget: (url: URL) => Promise<void>;
 };
 
+let cachedPubkyClient: { key: string; client: Pubky } | null = null;
+
+function getConfiguredPubky(): Pubky {
+  const testnet = getTestnet();
+  const relays = getPkarrRelays();
+  const key = JSON.stringify({ testnet, relays });
+  if (cachedPubkyClient?.key === key) return cachedPubkyClient.client;
+  const client = testnet ? Pubky.testnet() : Pubky.withClient(new Client({ pkarr: { relays } }));
+  cachedPubkyClient = { key, client };
+  return client;
+}
+
+// exported for unit tests
+export function resetHomeserverProofClientForTests(): void {
+  cachedPubkyClient = null;
+}
+
+// exported for unit tests
+export async function resolveHomeserverZ32Default(pubky: string): Promise<string | null> {
+  const user = PublicKey.from(pubky);
+  const resolved = await getConfiguredPubky().getHomeserverOf(user);
+  return resolved?.z32() ?? null;
+}
+
 const defaultDeps: HomeserverProofDeps = {
-  async resolveHomeserverZ32(pubky) {
-    const user = PublicKey.from(pubky);
-    const resolved = await new Pubky().getHomeserverOf(user);
-    return resolved?.z32() ?? null;
-  },
+  resolveHomeserverZ32: resolveHomeserverZ32Default,
   homeserverHttpsOrigin: () => getHomeserverUrl(),
   configuredHomeserverZ32: () => getHomeserver(),
   fetchProof: (url, init) => fetch(url, init),
@@ -100,15 +123,14 @@ export async function fetchHomeserverProofDocument(
   deps: HomeserverProofDeps = defaultDeps,
 ): Promise<unknown> {
   try {
+    if (!buildCanonicalCliGrantProofUri(pubky, challengeId)) {
+      throw new HomeserverFetchDenied();
+    }
     const resolved = await deps.resolveHomeserverZ32(pubky);
     if (!resolved || resolved !== deps.configuredHomeserverZ32()) {
       throw new HomeserverFetchDenied();
     }
-    const origin = new URL(deps.homeserverHttpsOrigin());
-    origin.pathname = '/';
-    origin.search = '';
-    origin.hash = '';
-    const url = new URL(proofPath(challengeId), origin);
+    const url = buildCanonicalHomeserverProofUrl(deps.homeserverHttpsOrigin(), challengeId);
     await deps.checkTarget(url);
     const response = await deps.fetchProof(url, {
       method: 'GET',

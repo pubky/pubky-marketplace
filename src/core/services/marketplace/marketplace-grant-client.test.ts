@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Err } from '@/libs/error/error.factories';
 import captured from '@/test/fixtures/auth/marketplace-grant-priv-parity.staging.json';
 import { setBasePath } from '@/test-utils/base-path';
+import { APPROVAL_POLL_REQUEST_TIMEOUT_MS } from './marketplace-approval-failure';
 import {
   beginMarketplaceGrantFlow,
   clearMarketplaceBffSession,
@@ -141,6 +142,338 @@ describe('marketplace reconnect grant client', () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/marketplace/grant-flows',
       `/api/marketplace/grant-flows/${STATE_ID}/cancel`,
+    ]);
+  });
+
+  it('retries transient 5xx, 429, and network status poll failures with backoff instead of aborting the QR flow', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '2' } }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'connected', token: 'tok' }), { status: 200 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'tok' });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('still aborts immediately on deterministic 4xx poll refusals', async () => {
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'flow_binding_denied' }), { status: 403 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    await expect(flow.awaitResult()).rejects.toThrow('flow_binding_denied');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('wakes immediately on cancel during a long backoff sleep and aborts an in-flight status fetch', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '15' } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await Promise.resolve();
+    await Promise.resolve();
+    await flow.cancel();
+
+    // Rejects immediately without advancing the 15-second backoff timer.
+    await expect(pending).rejects.toThrow('flow_cancelled');
+  });
+
+  it('expires a hung status fetch at expires_at via AbortSignal', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 5_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    const expectation = expect(pending).rejects.toThrow('flow_expired');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expectation;
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('does not prematurely abort a slow /status claim that exceeds 15 seconds', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let resolveSlowClaim!: (response: Response) => void;
+    let capturedSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise((resolve, reject) => {
+          resolveSlowClaim = resolve;
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Server-side claimGrantResult (4x5s service calls + verify + DB) can run 25s+:
+    // the browser must still be waiting, never abandoning a server-claimed session.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveSlowClaim(new Response(JSON.stringify({ status: 'connected', token: 'claimed-tok' }), { status: 200 }));
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'claimed-tok' });
+  });
+
+  it('still bounds a genuinely hung /status socket at APPROVAL_POLL_REQUEST_TIMEOUT_MS and retries', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    let firstSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementationOnce((_input, init) => {
+        firstSignal = init?.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      })
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'recovered' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await vi.advanceTimersByTimeAsync(APPROVAL_POLL_REQUEST_TIMEOUT_MS - 1);
+    expect(firstSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1 + 5_000);
+    expect(firstSignal?.aborted).toBe(true);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'recovered' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('honors the full server-supplied Retry-After interval (60s) on 429 instead of capping at 15s', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'after-60s' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Must not poll again at 15s or 20s; wait the full 60s server Retry-After interval.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-60s' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the approval expire without polling early when server Retry-After outlasts expires_at', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 30_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '60' } }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    const expectation = expect(pending).rejects.toThrow('flow_expired');
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expectation;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps locally generated exponential backoff capped at 15s when Retry-After is absent', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            authorization_url: url,
+            expires_at: new Date(Date.now() + 180_000).toISOString(),
+            state_id: STATE_ID,
+            status: 'awaiting',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'connected', token: 'after-capped-local' }), { status: 200 }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    // Base 1s local backoff: 2s + 4s + 8s + 15s (capped) + 15s (capped) = 44s.
+    await vi.advanceTimersByTimeAsync(43_999);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 'connected', token: 'after-capped-local' });
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('threads validated session_id from reconnect poll results and rejects malformed session_id', async () => {
+    const sessionId = 'c91ac604-4109-a63d-ab8b-327fc9decd05';
+    const url = urlFor(captured.parity_request);
+    fetchMock.mockResolvedValueOnce(created(url)).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'connected',
+          state_id: STATE_ID,
+          token: 'bearer',
+          session_id: sessionId,
+          pubky: 'y'.repeat(52),
+          capabilities: captured.parity_request.homeserver_verified,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const flow = await beginMarketplaceGrantFlow();
+    await expect(flow.awaitResult()).resolves.toMatchObject({
+      status: 'connected',
+      session_id: sessionId,
+      token: 'bearer',
+    });
+
+    fetchMock.mockResolvedValueOnce(created(url)).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'connected',
+          state_id: STATE_ID,
+          token: 'bearer',
+          session_id: 'NOT-A-UUID',
+          pubky: 'y'.repeat(52),
+          capabilities: captured.parity_request.homeserver_verified,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    const badFlow = await beginMarketplaceGrantFlow();
+    await expect(badFlow.awaitResult()).rejects.toThrow();
+  });
+
+  it('stop terminates local polling without sending a remote cancel that clears the shared flow cookie', async () => {
+    const url = urlFor(captured.parity_request);
+    fetchMock.mockResolvedValueOnce(created(url));
+
+    const flow = await beginMarketplaceGrantFlow();
+    flow.stop?.();
+    await expect(flow.awaitResult()).rejects.toThrow('flow_cancelled');
+
+    expect(fetchMock.mock.calls.map(([reqUrl]) => reqUrl)).toEqual(['/api/marketplace/grant-flows']);
+  });
+
+  it('stop wakes backoff sleep immediately without posting a remote cancel', async () => {
+    vi.useFakeTimers();
+    const url = urlFor(captured.parity_request);
+    fetchMock
+      .mockResolvedValueOnce(created(url))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '15' } }),
+      );
+
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+    await Promise.resolve();
+    await Promise.resolve();
+    flow.stop?.();
+
+    await expect(pending).rejects.toThrow('flow_cancelled');
+    expect(fetchMock.mock.calls.map(([reqUrl]) => reqUrl)).toEqual([
+      '/api/marketplace/grant-flows',
+      `/api/marketplace/grant-flows/${STATE_ID}/status`,
     ]);
   });
 });

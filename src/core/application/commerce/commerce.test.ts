@@ -10,6 +10,7 @@ import { bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { AUCTION_HAS_BIDS_MESSAGE, AUCTION_HAS_BIDS_REFUSAL } from '@/libs/commerce/auction-removal';
 import { sellerDeclaration } from '@/libs/commerce/eu-region';
+import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import {
   buildMarketplaceListingAggregateId,
   marketplaceCommandResponseSchema,
@@ -17,7 +18,7 @@ import {
 import { UNLIMITED_STOCK_REFUSAL, UNLIMITED_STOCK_RESERVED_MESSAGE } from '@/libs/commerce/unlimited-stock';
 import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { AuthErrorCode, ClientErrorCode, NetworkErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { httpStatusCodeToError } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
@@ -1455,6 +1456,349 @@ describe('CommerceApplication', () => {
         atCap({ fulfillmentMethods: ['digital'], package: undefined, shippingOptions: [] }),
       );
       expect(put).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('shipping_thresholds capability enforcement on putPublicListingForImport', () => {
+    const thresholdRate = {
+      pricing: 'flat_free_over' as const,
+      rateId: 'std_free',
+      label: 'Standard',
+      amountMinor: 500,
+      freeOverMinor: 5_000,
+      estimatedMinDays: 3,
+      estimatedMaxDays: 7,
+    };
+
+    const thresholdZones = [
+      {
+        zoneId: 'us',
+        name: 'United States',
+        countries: ['US'],
+        rates: [thresholdRate],
+      },
+    ];
+
+    const makeListing = (overrides: Partial<CommerceListingRecord> = {}) =>
+      createCommerceListingFixture({
+        listingId: 'thresh_listing_01',
+        revision: 1,
+        fulfillmentMethods: ['physical', 'shipping'],
+        shippingZones: thresholdZones,
+        ...overrides,
+      });
+
+    const profileBytes = (
+      ownerPubky: string,
+      profileId: string,
+      rate:
+        | typeof thresholdRate
+        | {
+            pricing: 'flat';
+            rateId: string;
+            label: string;
+            amountMinor: number;
+            estimatedMinDays: number;
+            estimatedMaxDays: number;
+          },
+    ) =>
+      new TextEncoder().encode(
+        JSON.stringify({
+          schemaVersion: 1,
+          recordType: 'shipping_profile',
+          ownerPubky,
+          revision: 1,
+          createdAt: '2026-11-05T10:00:00.000Z',
+          updatedAt: '2026-11-05T10:00:00.000Z',
+          profileId,
+          name: profileId,
+          currency: 'USD',
+          exponent: 2,
+          origins: ['US'],
+          excludedCountries: [],
+          zones: [{ zoneId: 'us', name: 'US', countries: ['US'], rates: [rate] }],
+        }),
+      );
+
+    it.each([
+      ['false', () => Promise.resolve(false)],
+      ['unreadable', () => Promise.reject(new Error('gateway offline'))],
+    ])(
+      'blocks putPublicListingForImport for a new inline threshold listing before any homeserver PUT when capability is %s',
+      async (_label, capability) => {
+        vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockImplementation(capability);
+        vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: false });
+        const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+
+        await expect(CommerceApplication.putPublicListingForImport(makeListing())).rejects.toThrow(
+          /free-shipping thresholds are not available/i,
+        );
+        expect(put).not.toHaveBeenCalled();
+      },
+    );
+
+    it('allows editing or downgrading a grandfathered inline threshold listing while blocking a pricing-kind switch when capability is false', async () => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const published = makeListing({ revision: 1 });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      let currentRecord: Record<string, unknown> = structuredClone(published);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () => ({
+        found: true,
+        json: structuredClone(currentRecord),
+      }));
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () => structuredClone(currentRecord));
+      put.mockImplementation(async (_url, body) => {
+        currentRecord = structuredClone(body as Record<string, unknown>);
+      });
+
+      // Switching pricing kind on the same (zoneId, rateId) is NOT grandfathered -> blocked before PUT.
+      const switched = makeListing({
+        revision: 2,
+        shippingZones: [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'per_item_free_over',
+                rateId: 'std_free',
+                label: 'Standard',
+                firstMinor: 500,
+                additionalMinor: 200,
+                freeOverMinor: 5_000,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      });
+      await expect(CommerceApplication.putPublicListingForImport(switched)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+
+      // Editing the grandfathered (zoneId, rateId, pricing) threshold succeeds.
+      const edited = makeListing({
+        revision: 2,
+        shippingZones: [{ ...thresholdZones[0]!, rates: [{ ...thresholdRate, freeOverMinor: 7_500 }] }],
+      });
+      await CommerceApplication.putPublicListingForImport(edited);
+      expect(put).toHaveBeenCalledTimes(1);
+
+      // Downgrading the grandfathered threshold rate to flat also succeeds.
+      const downgraded = makeListing({
+        revision: 3,
+        shippingZones: [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'flat',
+                rateId: 'std_free',
+                label: 'Standard',
+                amountMinor: 500,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      });
+      await CommerceApplication.putPublicListingForImport(downgraded);
+      expect(put).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks newly selected threshold or unreadable profiles while allowing standard profiles and grandfathered profileIds', async () => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const listing = makeListing({ shippingZones: undefined, shippingProfileId: 'threshold_prof' });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      let publishedOnServer: Record<string, unknown> | null = null;
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () =>
+        publishedOnServer ? { found: true, json: structuredClone(publishedOnServer) } : { found: false },
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () =>
+        structuredClone(publishedOnServer!),
+      );
+      put.mockImplementation(async (_url, body) => {
+        publishedOnServer = structuredClone(body as Record<string, unknown>);
+      });
+      vi.spyOn(CommerceHomeserverService, 'getBytes').mockImplementation(async (url) => {
+        if (url.endsWith('/threshold_prof')) {
+          return profileBytes(listing.ownerPubky, 'threshold_prof', thresholdRate);
+        }
+        if (url.endsWith('/standard_prof')) {
+          return profileBytes(listing.ownerPubky, 'standard_prof', {
+            pricing: 'flat',
+            rateId: 'std',
+            label: 'Standard',
+            amountMinor: 500,
+            estimatedMinDays: 3,
+            estimatedMaxDays: 7,
+          });
+        }
+        throw new Error('404');
+      });
+
+      // Newly selected threshold profile -> blocked before PUT.
+      await expect(CommerceApplication.putPublicListingForImport(listing)).rejects.toThrow(
+        /shipping profile uses free-shipping thresholds/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+
+      // Newly selected unreadable profile -> fails closed with unverified-profile reason (not threshold copy) before PUT.
+      await expect(
+        CommerceApplication.putPublicListingForImport(
+          makeListing({ shippingZones: undefined, shippingProfileId: 'missing_prof' }),
+        ),
+      ).rejects.toThrow(/could not verify this shipping profile/i);
+      expect(put).not.toHaveBeenCalled();
+
+      // Newly selected standard non-threshold profile -> allowed.
+      await CommerceApplication.putPublicListingForImport(
+        makeListing({ shippingZones: undefined, shippingProfileId: 'standard_prof' }),
+      );
+      expect(put).toHaveBeenCalledTimes(1);
+
+      // Existing published listing keeping its grandfathered threshold profile -> allowed.
+      publishedOnServer = structuredClone(
+        makeListing({ revision: 1, shippingZones: undefined, shippingProfileId: 'threshold_prof' }),
+      );
+      await CommerceApplication.putPublicListingForImport(
+        makeListing({
+          revision: 2,
+          title: 'Updated title',
+          shippingZones: undefined,
+          shippingProfileId: 'threshold_prof',
+        }),
+      );
+      expect(put).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps Dexie clean and allows reopening revision 1 and saving a revision 2 downgrade when commitUpsertListing refuses an unsupported threshold edit', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const flatZones = [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat' as const,
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 500,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ];
+      const publishedRev1 = makeListing({
+        listingId: 'edit_rollback_01',
+        revision: 1,
+        shippingZones: flatZones,
+      });
+      const compositeId = `${publishedRev1.ownerPubky}:${publishedRev1.listingId}`;
+      await LocalCommerceService.upsertListing(publishedRev1, 'synced');
+
+      let serverRecord: Record<string, unknown> = structuredClone(publishedRev1);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () => ({
+        found: true,
+        json: structuredClone(serverRecord),
+      }));
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () => structuredClone(serverRecord));
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementation(async (_url, body) => {
+        serverRecord = structuredClone(body as Record<string, unknown>);
+      });
+
+      // 1. Pre-stage refusal: capability is already false when commitUpsertListing starts -> never stages or PUTs.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const rejectedRev2 = makeListing({
+        ...publishedRev1,
+        revision: 2,
+        title: 'Threshold Edit',
+        shippingZones: thresholdZones,
+      });
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      const reopenedAfterPreStage = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterPreStage?.revision).toBe(1);
+
+      // 2. Mid-flight refusal: capability returns true pre-stage, then flips false at the final PUT guard ->
+      //    staged revision 2 and publish job are rolled back cleanly so revision 1 reopens and revision 2 downgrade succeeds.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(1);
+
+      const reopenedAfterRollback = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterRollback?.revision).toBe(1);
+
+      const downgradedRev2 = makeListing({
+        ...publishedRev1,
+        revision: (reopenedAfterRollback?.revision ?? 0) + 1,
+        title: 'Downgraded Flat Edit',
+        shippingZones: flatZones,
+      });
+      await CommerceApplication.commitUpsertListing(downgradedRev2);
+      expect(put).toHaveBeenCalledTimes(1);
+      expect((serverRecord as { revision?: number }).revision).toBe(2);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(2);
+    });
+
+    it('removes the staged row and sync job when a brand-new threshold create is refused at the final PUT guard, without clobbering a newer write', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const brandNew = makeListing({ listingId: 'create_rollback_01', revision: 1 });
+      const compositeId = `${brandNew.ownerPubky}:${brandNew.listingId}`;
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: false });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await expect(CommerceApplication.commitUpsertListing(brandNew)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListing(compositeId)).toBeNull();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+
+      // Concurrent write safety: discardStagedListingSync does not overwrite a newer row generation.
+      const newer = makeListing({ listingId: 'create_rollback_01', revision: 2, title: 'Newer write' });
+      const now = Date.now();
+      const stagedJob = {
+        id: 'job_stale',
+        owner_id: brandNew.ownerPubky,
+        entity_type: 'listing' as const,
+        entity_id: brandNew.listingId,
+        operation: 'publish' as const,
+        payload: {},
+        status: 'pending' as const,
+        attempts: 0,
+        next_attempt_at: now,
+        last_error_code: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const staleGen = await LocalCommerceService.stageListingSync(brandNew, stagedJob);
+      await LocalCommerceService.upsertListing(newer, 'synced');
+      await LocalCommerceService.discardStagedListingSync(compositeId, staleGen, stagedJob);
+      expect((await LocalCommerceService.getListing(compositeId))?.record.title).toBe('Newer write');
+      expect(await CommerceSyncJobModel.table.get(stagedJob.id)).toBeUndefined();
     });
   });
 
@@ -3804,20 +4148,251 @@ describe('CommerceApplication', () => {
       expect(await CommerceListingModel.table.toArray()).toEqual(beforeListings);
     });
 
-    it('fails instead of claiming completeness when the bounded page cap is exhausted', async () => {
+    it('stops cleanly when pagination stalls on duplicate pages and supports catalogs past 3,000 listings', async () => {
       vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
-      const fullPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`page_${index}`, 1));
-      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(fullPage);
-      const bulkUpsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      const repeatedPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`dup_${index}`, 1));
+      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(repeatedPage);
+      const bulkUpsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      await CommerceApplication.fetchSellerCatalogListings(capturedSeller, {
+        strictIdentity: true,
+        paginate: true,
+      });
+      // Page 0 + 2 consecutive zero-new duplicate pages stops cleanly instead of looping to the cap.
+      expect(stream).toHaveBeenCalledTimes(3);
+      expect(bulkUpsert).toHaveBeenCalledTimes(1);
+      expect(bulkUpsert.mock.calls[0]?.[0]).toHaveLength(NEXUS_LISTINGS_PER_PAGE);
+
+      // A legitimate large seller with >3,000 listings (105 pages = 3,150 distinct items) succeeds without throwing.
+      stream.mockReset();
+      bulkUpsert.mockClear();
+      let pageNum = 0;
+      stream.mockImplementation(async () => {
+        if (pageNum >= 105) return [];
+        const base = pageNum * NEXUS_LISTINGS_PER_PAGE;
+        pageNum += 1;
+        return Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`big_${base + index}`, 1));
+      });
 
       await expect(
         CommerceApplication.fetchSellerCatalogListings(capturedSeller, {
           strictIdentity: true,
           paginate: true,
         }),
-      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-      expect(stream).toHaveBeenCalledTimes(100);
-      expect(bulkUpsert).not.toHaveBeenCalled();
+      ).resolves.toBeUndefined();
+      expect(bulkUpsert).toHaveBeenCalledTimes(1);
+      expect(bulkUpsert.mock.calls[0]?.[0]).toHaveLength(105 * NEXUS_LISTINGS_PER_PAGE);
+      warn.mockRestore();
+    });
+
+    it('hydrates uncached seller listings with bounded concurrency and isolates per-listing errors', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const total = 10;
+      const nexusRows = Array.from({ length: total }, (_, index) => nexusRow(`item_${index}`, 2));
+      const canonicalById = new Map(
+        Array.from({ length: total }, (_, index) => {
+          const fixture = createCommerceListingFixture({
+            ownerPubky: capturedSeller,
+            listingId: `item_${index}`,
+            revision: 2,
+            title: `Item ${index}`,
+          });
+          fixture.media = fixture.media.map((media) => ({
+            ...media,
+            url: media.url.replace('y'.repeat(52), capturedSeller),
+          }));
+          return [`item_${index}`, fixture];
+        }),
+      );
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? nexusRows : [],
+      );
+
+      let active = 0;
+      let maxActive = 0;
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        const id = url.split('/').pop()!;
+        if (id === 'item_3') throw new Error('corrupted single listing');
+        return canonicalById.get(id)!;
+      });
+
+      await CommerceApplication.refreshListingsBySeller(capturedSeller);
+
+      expect(maxActive).toBeGreaterThan(1);
+      expect(maxActive).toBeLessThanOrEqual(6);
+      const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
+      expect(saved).toHaveLength(total - 1);
+      expect(saved.some((row) => row.listing_id === 'item_3')).toBe(false);
+      warn.mockRestore();
+    });
+
+    it('propagates a read error when the local cache is empty and every canonical read rejects', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(networkError);
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('propagates a read error on an empty cache when non-deleted canonical reads reject alongside 404 tombstones', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const deletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      const networkError = Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchJson',
+      });
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async (url) => {
+        if (url.endsWith(`/${deletedId}`)) {
+          throw Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+            service: ErrorService.Homeserver,
+            operation: 'fetchJson',
+            context: { statusCode: 404 },
+          });
+        }
+        throw networkError;
+      });
+      const commitRefresh = vi.spyOn(LocalCommerceService, 'commitSellerCatalogRefresh');
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).rejects.toBe(networkError);
+
+      expect(commitRefresh).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('resolves empty cleanly when the local cache is empty and every Nexus listing is genuinely missing (404)', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleDeletedId = SELLER_REFRESH_FIXTURE.nexus[0]!.id;
+      await CommerceCatalogEntryModel.table.put(
+        createCommerceCatalogEntryFixture({
+          id: `${capturedSeller}:${staleDeletedId}`,
+          seller_id: capturedSeller,
+          listing_id: staleDeletedId,
+        }),
+      );
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.client(ClientErrorCode.NOT_FOUND, 'Not found', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+          context: { statusCode: 404 },
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      expect(await LocalCommerceService.getListingsBySeller(capturedSeller)).toEqual([]);
+      expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([]);
+    });
+
+    it('preserves usable cached listings when all canonical hydration reads reject', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+      await CommerceCatalogEntryModel.table.clear();
+      await CommerceListingModel.table.clear();
+
+      const staleId = '45b2aedff744407ea2d67c8069ed112e';
+      const staleCached = { ...capturedById.get(staleId)!, revision: 1 };
+      await LocalCommerceService.upsertListing(staleCached, 'synced');
+
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockImplementation(async (params) =>
+        params?.state === 'active' ? SELLER_REFRESH_FIXTURE.nexus : [],
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockRejectedValue(
+        Err.network(NetworkErrorCode.CONNECTION_FAILED, 'Homeserver unreachable', {
+          service: ErrorService.Homeserver,
+          operation: 'fetchJson',
+        }),
+      );
+
+      await expect(CommerceApplication.refreshListingsBySeller(capturedSeller)).resolves.toBeUndefined();
+
+      const saved = await LocalCommerceService.getListingsBySeller(capturedSeller);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ listing_id: staleId, revision: 1 });
+      expect(warn).toHaveBeenCalledTimes(SELLER_REFRESH_FIXTURE.nexus.length);
+      warn.mockRestore();
+    });
+
+    it('returns page metadata with skip and hasMore for fetchCatalogListingsPage and fetchSellerCatalogListingsPage', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const fullPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) => nexusRow(`p0_${index}`, 1));
+      const tailPage = [nexusRow('p1_0', 1), nexusRow('p1_1', 1)];
+      const stream = vi
+        .spyOn(NexusMarketplaceService, 'fetchListingStream')
+        .mockResolvedValueOnce(fullPage)
+        .mockResolvedValueOnce(tailPage)
+        .mockResolvedValueOnce(fullPage)
+        .mockResolvedValueOnce(tailPage);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+      vi.spyOn(CommerceApplication, 'getOrFetchShop').mockResolvedValue(createCommerceShopFixture());
+
+      await expect(CommerceApplication.fetchCatalogListingsPage()).resolves.toEqual({
+        fetchedCount: NEXUS_LISTINGS_PER_PAGE,
+        hasMore: true,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE,
+      });
+      await expect(CommerceApplication.fetchCatalogListingsPage({ skip: NEXUS_LISTINGS_PER_PAGE })).resolves.toEqual({
+        fetchedCount: 2,
+        hasMore: false,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE + 2,
+      });
+      expect(stream.mock.calls[1]?.[0]).toMatchObject({
+        skip: NEXUS_LISTINGS_PER_PAGE,
+        limit: NEXUS_LISTINGS_PER_PAGE,
+      });
+
+      await expect(CommerceApplication.fetchSellerCatalogListingsPage(capturedSeller)).resolves.toEqual({
+        fetchedCount: NEXUS_LISTINGS_PER_PAGE,
+        hasMore: true,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE,
+      });
+      await expect(
+        CommerceApplication.fetchSellerCatalogListingsPage(capturedSeller, { skip: NEXUS_LISTINGS_PER_PAGE }),
+      ).resolves.toEqual({
+        fetchedCount: 2,
+        hasMore: false,
+        nextSkip: NEXUS_LISTINGS_PER_PAGE + 2,
+      });
     });
 
     it('retains cached listings when the seller Nexus refresh fails', async () => {
@@ -4628,6 +5203,55 @@ describe('CommerceApplication', () => {
 
       await expect(CommerceApplication.sweepOwnAuctionReserves(owner, owner)).resolves.toBe(0);
       expect(listAll).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('catalog pagination cursor validation and offset-shift tolerance (M9-P2-4)', () => {
+    it('normalizes unsafe skip values (NaN, Infinity, negative, fractional, unsafe integer) to 0', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const stream = vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue([]);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      for (const badSkip of [Number.NaN, Number.POSITIVE_INFINITY, -10, 1.5, Number.MAX_SAFE_INTEGER + 2]) {
+        await CommerceApplication.fetchCatalogListingsPage({ skip: badSkip });
+        await CommerceApplication.fetchSellerCatalogListingsPage(COMMERCE_FIXTURE_SELLER, { skip: badSkip });
+      }
+
+      for (const [params] of stream.mock.calls) {
+        expect(params).not.toHaveProperty('skip');
+      }
+    });
+
+    it('stops pagination cleanly when nextSkip would exceed MAX_SAFE_INTEGER', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const fullPage = Array.from({ length: 30 }, (_, index) => nexusRow(`overflow_${index}`, 1));
+      vi.spyOn(NexusMarketplaceService, 'fetchListingStream').mockResolvedValue(fullPage);
+      vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      const page = await CommerceApplication.fetchSellerCatalogListingsPage(COMMERCE_FIXTURE_SELLER, {
+        skip: Number.MAX_SAFE_INTEGER - 10,
+      });
+
+      expect(page.hasMore).toBe(false);
+      expect(page.nextSkip).toBe(Number.MAX_SAFE_INTEGER - 10);
+    });
+
+    it('recovers from a single-page offset shift during seller catalog pagination', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      const page0 = Array.from({ length: 30 }, (_, index) => nexusRow(`shift_${index}`, 1));
+      const page2 = Array.from({ length: 5 }, (_, index) => nexusRow(`shift_next_${index}`, 1));
+      const stream = vi
+        .spyOn(NexusMarketplaceService, 'fetchListingStream')
+        .mockResolvedValueOnce(page0)
+        // Page 1 shifted so all 30 items overlap page 0 (0 new IDs), then page 2 carries unseen items.
+        .mockResolvedValueOnce(page0)
+        .mockResolvedValueOnce(page2);
+      const upsert = vi.spyOn(LocalCommerceService, 'bulkUpsertCatalogEntries').mockResolvedValue(undefined);
+
+      await CommerceApplication.fetchSellerCatalogListings(COMMERCE_FIXTURE_SELLER, { paginate: true });
+
+      expect(stream).toHaveBeenCalledTimes(3);
+      expect(upsert.mock.calls[0]?.[0]).toHaveLength(35);
     });
   });
 });

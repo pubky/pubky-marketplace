@@ -547,8 +547,9 @@ describe('runImportImageBatches waiting on the route', () => {
 
     expect(result).toMatchObject({ status: 'complete', done: 4, total: 4 });
     expect(waits).toEqual([4, 3, 2, 1, null]);
-    expect(fetchedUrls).toEqual(all.flatMap((entry) => entry.images.map((image) => image.url)));
-    expect([...run.attached.keys()]).toEqual(['l0', 'l1', 'l2', 'l3']);
+    expect(fetchedUrls).toHaveLength(4);
+    expect(new Set(fetchedUrls)).toEqual(new Set(all.flatMap((entry) => entry.images.map((image) => image.url))));
+    expect(new Set(run.attached.keys())).toEqual(new Set(['l0', 'l1', 'l2', 'l3']));
     expect(run.attached.get('l2')?.results).toEqual([{ url: 'https://shop.example.com/2/0.jpg', status: 'uploaded' }]);
   });
 

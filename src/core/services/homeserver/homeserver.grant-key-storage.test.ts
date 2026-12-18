@@ -5,7 +5,7 @@ import { asOpaque } from '@/test-utils/type-assertions';
 import { installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 
 /**
- * Both ways SDK 0.16 holds a Shop grant flow's proof-of-possession key, through
+ * Both ways SDK 0.20 holds a Shop grant flow's proof-of-possession key, through
  * start, resume, cancel, approval, save, sign-out and abandoned-flow cleanup:
  * `delegated` (WebCrypto Ed25519, key entry in IndexedDB) and `localSecret`
  * (browsers without WebCrypto Ed25519; key only in the flow and, once saved,
@@ -57,7 +57,7 @@ vi.mock('@synonymdev/pubky', async (original) => {
 
 const sdkError = (name: string, message: string) => Object.assign(new Error(message), { name });
 
-/** A flow shaped like SDK 0.16's GrantAuthFlow for one storage mode. */
+/** A flow shaped like SDK 0.20's GrantAuthFlow for one storage mode. */
 function sdkFlow(storage: Storage, polls: Poll[]) {
   const authorizationUrl = URL_FOR[storage];
   return {
@@ -105,21 +105,23 @@ function grantSession(): Session {
   });
 }
 
-/** The SDK's own `pubky-auth` v1 database, holding this flow's key and another app's. */
+/** The SDK's own `pubky-auth` v2 database, holding this flow's key and another app's. */
 async function seedSdkDatabase(): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('pubky-auth', 1);
+    const request = indexedDB.open('pubky-auth', 2);
     request.onupgradeneeded = () => {
       request.result.createObjectStore('storedSessions', { keyPath: 'id' });
       request.result.createObjectStore('delegatedGrantKeys', { keyPath: 'keyId' });
+      request.result.createObjectStore('redirectFlows', { keyPath: 'callbackUrl' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction('delegatedGrantKeys', 'readwrite');
+    const tx = db.transaction(['delegatedGrantKeys', 'redirectFlows'], 'readwrite');
     tx.objectStore('delegatedGrantKeys').put({ keyId: KEY_ID, publicKeyRaw: new Uint8Array(32) });
     tx.objectStore('delegatedGrantKeys').put({ keyId: OTHER_APP_KEY_ID, publicKeyRaw: new Uint8Array(32) });
+    tx.objectStore('redirectFlows').put({ callbackUrl: 'https://pubky.app/auth/callback', status: 'awaitingCallback' });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -128,7 +130,7 @@ async function seedSdkDatabase(): Promise<void> {
 
 async function storedKeyIds(): Promise<string[]> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('pubky-auth', 1);
+    const request = indexedDB.open('pubky-auth');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });

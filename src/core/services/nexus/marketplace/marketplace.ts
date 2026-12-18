@@ -64,15 +64,16 @@ export class NexusMarketplaceService {
   }
 
   /**
-   * Fetches one indexed listing's projection — the watchlist's bounded
-   * per-item freshness read (revision, price, state, auction deadline).
-   * 404s propagate; the caller decides whether "not indexed" is meaningful.
+   * Single-attempt read of one indexed listing's projection — the watchlist's
+   * bounded per-item freshness read (revision, price, state, auction deadline).
+   * A 404 (deleted or unindexed listing) resolves to `null` without retries or
+   * error telemetry.
    *
    * @param params - Seller/listing path params
-   * @returns The listing projection as currently indexed by Nexus
+   * @returns The listing projection as currently indexed by Nexus, or `null` on 404
    */
-  static async fetchListingDetails(params: TListingDetailsParams): Promise<NexusListingDetails> {
-    return await queryNexus<NexusListingDetails>({ url: marketplaceApi.listingDetails(params) });
+  static async fetchListingDetails(params: TListingDetailsParams): Promise<NexusListingDetails | null> {
+    return await fetchNexusIfFound<NexusListingDetails>({ url: marketplaceApi.listingDetails(params) });
   }
 
   /**
@@ -126,13 +127,14 @@ export class NexusMarketplaceService {
       // During backfill a separate Market index still holds valid historical tags.
       // After cutover it may contain deleted tags and cannot substitute for the social index.
       if (getMarketplaceTagsBackfilled()) throw probeFailure;
-      const tags = await queryNexus<NexusTag[]>({ url: legacyUrl }).catch(() => {
-        throw probeFailure;
-      });
+      const tags =
+        (await fetchNexusIfFound<NexusTag[]>({ url: legacyUrl }).catch(() => {
+          throw probeFailure;
+        })) ?? [];
       return { tags, completeResource: false, probeFailure };
     }
     if (canonical) return this.fetchResourceTags(uri, params);
-    const tags = await queryNexus<NexusTag[]>({ url: legacyUrl });
+    const tags = (await fetchNexusIfFound<NexusTag[]>({ url: legacyUrl })) ?? [];
     return { tags, completeResource: false };
   }
 
@@ -177,18 +179,16 @@ export class NexusMarketplaceService {
   }
 
   /**
-   * Fetches a page of indexed reviews about a subject (with joined subject
-   * responses). Served once the reputation-indexing Nexus is deployed; a
-   * 404 from an older deployment propagates and callers degrade to
-   * rendering no review section at all.
+   * Single-attempt read of indexed reviews about a subject (with joined subject
+   * responses). A 404 from an older deployment or unindexed shop resolves to
+   * `null` without retries or error telemetry, so callers degrade to rendering
+   * no review section.
    *
    * @param params - Subject path param plus role filter, pagination and sort
-   * @returns Review page entries, newest-indexed first unless a sort was
-   *   requested (empty when none); an envelope when the request carried a sort
-   *   or a reviewer filter
+   * @returns Review page entries or envelope, or `null` on 404
    */
-  static async fetchShopReviews(params: TShopReviewsParams): Promise<NexusReviewStream> {
-    return await queryNexus<NexusReviewStream>({ url: marketplaceApi.shopReviews(params) });
+  static async fetchShopReviews(params: TShopReviewsParams): Promise<NexusReviewStream | null> {
+    return await fetchNexusIfFound<NexusReviewStream>({ url: marketplaceApi.shopReviews(params) });
   }
 
   /**
@@ -210,16 +210,14 @@ export class NexusMarketplaceService {
   }
 
   /**
-   * Fetches a page of indexed buyer reviews of one listing (with joined
-   * seller responses). Same deployment caveat as `fetchShopReviews`.
+   * Single-attempt read of indexed buyer reviews of one listing (with joined
+   * seller responses). Same absence semantics as `fetchShopReviews`.
    *
    * @param params - Seller/listing path params plus pagination and sort
-   * @returns Review page entries, newest-indexed first unless a sort was
-   *   requested (empty when none); an envelope when the request carried a sort
-   *   or a reviewer filter
+   * @returns Review page entries or envelope, or `null` on 404
    */
-  static async fetchListingReviews(params: TListingReviewsParams): Promise<NexusReviewStream> {
-    return await queryNexus<NexusReviewStream>({ url: marketplaceApi.listingReviews(params) });
+  static async fetchListingReviews(params: TListingReviewsParams): Promise<NexusReviewStream | null> {
+    return await fetchNexusIfFound<NexusReviewStream>({ url: marketplaceApi.listingReviews(params) });
   }
 
   /**

@@ -14,10 +14,15 @@ import {
   type CreateMarketplaceListingData,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCapability/useShippingThresholdsCapability';
 import { type ListingShippingMode } from '@/libs/commerce/listing-shipping';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import { shippingProfileFitsAsset } from '@/libs/commerce/shipping-profile';
-import { emptyShippingZone } from '@/libs/commerce/shipping-zones-form';
+import {
+  emptyShippingZone,
+  formatShippingZoneFormIssue,
+  shippingZonesFromForm,
+} from '@/libs/commerce/shipping-zones-form';
 import { MarketplaceShippingZonesEditor } from '@/organisms/Marketplace/MarketplaceShippingZonesEditor';
 
 const MODE_LABELS: Record<ListingShippingMode, string> = {
@@ -41,19 +46,44 @@ type Props = {
  */
 export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowed }: Props) {
   const ui = useTranslations('MarketplaceListingShippingMode');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const mode = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE });
   const profileId = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE });
   const zones = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES });
   const currency = useWatch({ control: form.control, name: CREATE_MARKETPLACE_LISTING_FIELDS.CURRENCY });
   const asset = assetForListingCurrency(currency);
   const { state } = useMarketplaceShippingProfiles();
+  const shippingThresholdsAvailable = useShippingThresholdsCapability();
   const profiles = state.status === 'ready' ? state.profiles : [];
   const usable = profiles.filter(({ record }) => shippingProfileFitsAsset(record, asset));
   const named = profiles.find(({ record }) => record.profileId === profileId);
   const error = form.formState.errors.shippingProfileId?.message ?? form.formState.errors.shippingMode?.message;
 
+  const rawZonesError = form.formState.errors.shippingZoneValues;
+  const shippingZonesError = (() => {
+    if (!rawZonesError?.message) return null;
+    if (rawZonesError.type === 'manual') return rawZonesError.message;
+    const check = shippingZonesFromForm(zones, asset);
+    if (check.ok) return null;
+    if (check.issues[0]) {
+      return formatShippingZoneFormIssue(check.issues[0], {
+        positiveFreeOverThreshold: ({ zone, rate, currency: currencyCode }) =>
+          zonesUi('positiveFreeOverThresholdError', {
+            zone: String(zone),
+            rate: String(rate),
+            currency: currencyCode,
+          }),
+      });
+    }
+    return rawZonesError.message;
+  })();
+
   const chooseMode = (next: ListingShippingMode) => {
     form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_MODE, next, { shouldDirty: true });
+    form.clearErrors([
+      CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE,
+      CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES,
+    ]);
     if (next === 'custom' && form.getValues(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES).length === 0) {
       form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, [
         emptyShippingZone({ restOfWorld: true, name: 'Worldwide' }),
@@ -148,13 +178,20 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
             zones={zones}
             asset={asset}
             disabled={isPublishing}
-            onChange={(next) =>
-              form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, { shouldDirty: true })
-            }
+            shippingThresholdsAvailable={shippingThresholdsAvailable}
+            onChange={(next) => {
+              form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, {
+                shouldDirty: true,
+                shouldValidate: rawZonesError !== undefined && rawZonesError.type !== 'manual',
+              });
+              if (rawZonesError?.type === 'manual') {
+                form.clearErrors(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES);
+              }
+            }}
           />
-          {form.formState.errors.shippingZoneValues?.message && (
+          {shippingZonesError && (
             <Typography as="p" className="text-sm text-destructive" role="alert">
-              {form.formState.errors.shippingZoneValues.message}
+              {shippingZonesError}
             </Typography>
           )}
         </>

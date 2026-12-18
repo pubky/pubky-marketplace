@@ -27,6 +27,7 @@ import { ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { getRetryAfter } from '@/libs/error/error.utils';
+import { linkAbortSignals, withIoDeadline } from '@/libs/http/io-deadline';
 import {
   type LinkableListing,
   type ListingLinkSuggestion,
@@ -68,6 +69,18 @@ export type StorePushOverview = {
   pushes: OrderPushRow[];
   alerts: ConnectorAlert[];
 };
+
+export type SelectedProductsProgress = {
+  /** 1-based catalog page currently being read. */
+  page: number;
+  /** Chosen products collected from completed pages so far. */
+  found: number;
+};
+
+/** Per-page client deadline above the service's 30 s provider timeout so hung proxies never spin forever. */
+const SELECTED_PRODUCTS_PAGE_TIMEOUT_MS = 45_000;
+/** Total client deadline across all pages and rate-limit waits of one selected-products read. */
+const SELECTED_PRODUCTS_TOTAL_TIMEOUT_MS = 120_000;
 
 const RECENT_PUSHES_PER_CONNECTION = 50;
 const MAX_CATALOG_PAGES = 100;
@@ -336,11 +349,37 @@ export class ConnectorsApplication {
   static async catalogPage(
     actor: string,
     connectionId: string,
-    options: { page?: string | null; selected?: boolean; signal?: AbortSignal } = {},
+    options: { page?: string | null; selected?: boolean; signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<ConnectorCatalogPage> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await MarketplaceConnectorsService.catalog(actor, connectionId, options);
+        if (options.timeoutMs === undefined) {
+          const requestOptions = {
+            ...(options.page !== undefined ? { page: options.page } : {}),
+            ...(options.selected !== undefined ? { selected: options.selected } : {}),
+            ...(options.signal ? { signal: options.signal } : {}),
+          };
+          return await MarketplaceConnectorsService.catalog(actor, connectionId, requestOptions);
+        }
+        return await withIoDeadline(
+          async (deadlineSignal) => {
+            const linked = linkAbortSignals(deadlineSignal, options.signal);
+            try {
+              return await MarketplaceConnectorsService.catalog(actor, connectionId, {
+                ...(options.page !== undefined ? { page: options.page } : {}),
+                ...(options.selected !== undefined ? { selected: options.selected } : {}),
+                signal: linked.signal,
+              });
+            } finally {
+              linked.cleanup();
+            }
+          },
+          {
+            service: ErrorService.Marketplace,
+            operation: 'getConnectorCatalog',
+            timeoutMs: options.timeoutMs,
+          },
+        );
       } catch (error) {
         if (connectorRefusalReason(error) !== 'provider_rate_limited' || attempt >= CATALOG_RATE_LIMIT_RETRIES) {
           throw error;
@@ -351,16 +390,51 @@ export class ConnectorsApplication {
   }
 
   /** Every product the seller chose to also publish, all pages, as the store describes it now. */
-  static async selectedProducts(actor: string, connectionId: string): Promise<ConnectorCatalogProduct[]> {
-    const products: ConnectorCatalogProduct[] = [];
-    let page: string | null = null;
-    for (let index = 0; index < MAX_CATALOG_PAGES; index += 1) {
-      const next = await this.catalogPage(actor, connectionId, { page, selected: true });
-      products.push(...next.products.filter((product) => product.selected));
-      if (!next.nextPage) return products;
-      page = next.nextPage;
-    }
-    return products;
+  static async selectedProducts(
+    actor: string,
+    connectionId: string,
+    options: {
+      signal?: AbortSignal;
+      onProgress?: (progress: SelectedProductsProgress) => void;
+      pageTimeoutMs?: number;
+      totalTimeoutMs?: number;
+    } = {},
+  ): Promise<ConnectorCatalogProduct[]> {
+    const pageTimeoutMs = options.pageTimeoutMs ?? SELECTED_PRODUCTS_PAGE_TIMEOUT_MS;
+    const totalTimeoutMs = options.totalTimeoutMs ?? SELECTED_PRODUCTS_TOTAL_TIMEOUT_MS;
+    const readAll = async (signal: AbortSignal): Promise<ConnectorCatalogProduct[]> => {
+      const products: ConnectorCatalogProduct[] = [];
+      let page: string | null = null;
+      for (let index = 0; index < MAX_CATALOG_PAGES; index += 1) {
+        if (signal.aborted) throw signal.reason;
+        options.onProgress?.({ page: index + 1, found: products.length });
+        const next = await this.catalogPage(actor, connectionId, {
+          page,
+          selected: true,
+          signal,
+          timeoutMs: pageTimeoutMs,
+        });
+        products.push(...next.products.filter((product) => product.selected));
+        if (!next.nextPage) return products;
+        page = next.nextPage;
+      }
+      return products;
+    };
+    return await withIoDeadline(
+      async (deadlineSignal) => {
+        const linked = linkAbortSignals(deadlineSignal, options.signal);
+        try {
+          return await readAll(linked.signal);
+        } finally {
+          linked.cleanup();
+        }
+      },
+      {
+        service: ErrorService.Marketplace,
+        operation: 'selectedProducts',
+        timeoutMs: totalTimeoutMs,
+      },
+    );
   }
 
   /** Every product in the store's catalog, all pages. */

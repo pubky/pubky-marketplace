@@ -116,6 +116,7 @@ type PassportAttemptOptions = {
   timeoutMs?: number;
   closedGraceMs?: number;
   checkIntervalMs?: number;
+  signal?: AbortSignal;
 };
 
 type ActiveAttempt = { popup: Window; done: Promise<unknown> };
@@ -145,6 +146,7 @@ export function startPassportAttempt<T>(
   begin: () => Promise<PassportApproval<T>>,
   options: PassportAttemptOptions,
 ): Promise<T> {
+  if (options.signal?.aborted) return Promise.reject(new PassportAttemptError('cancelled'));
   const appWindow = options.appWindow ?? window;
   if (activeAttempt) {
     try {
@@ -161,7 +163,13 @@ export function startPassportAttempt<T>(
   const done = runAttempt(popup, begin, { ...options, appWindow });
   const attempt: ActiveAttempt = { popup, done };
   activeAttempt = attempt;
+  const onAbort = () => {
+    if (activeAttempt === attempt) activeAttempt = null;
+    closePopup(popup);
+  };
+  options.signal?.addEventListener('abort', onAbort, { once: true });
   return done.finally(() => {
+    options.signal?.removeEventListener('abort', onAbort);
     if (activeAttempt === attempt) activeAttempt = null;
   });
 }
@@ -171,7 +179,7 @@ async function runAttempt<T>(
   begin: () => Promise<PassportApproval<T>>,
   options: PassportAttemptOptions & { appWindow: Window },
 ): Promise<T> {
-  const { appWindow } = options;
+  const { appWindow, signal } = options;
   const passportOrigin = new URL(options.passportOrigin).origin;
   const timeoutMs = options.timeoutMs ?? PASSPORT_ATTEMPT_TIMEOUT_MS;
   const closedGraceMs = options.closedGraceMs ?? PASSPORT_CLOSED_GRACE_MS;
@@ -188,12 +196,20 @@ async function runAttempt<T>(
     const approval = await begin();
     // Every ending observes the result, including one that never waits on it.
     approval.result.catch(() => undefined);
+    if (signal?.aborted) {
+      throw new PassportAttemptError('cancelled');
+    }
     if (popup.closed) {
       await approval.cancel();
       throw new PassportAttemptError('closed');
     }
     popup.location.replace(passportAuthorizeUrl(passportOrigin, approval.authorizationUrl));
-    return await waitForApproval(approval, () => outcome, popup, { timeoutMs, closedGraceMs, checkIntervalMs });
+    return await waitForApproval(approval, () => outcome, popup, {
+      timeoutMs,
+      closedGraceMs,
+      checkIntervalMs,
+      signal,
+    });
   } finally {
     appWindow.removeEventListener('message', onMessage);
     closePopup(popup);
@@ -205,17 +221,29 @@ function waitForApproval<T>(
   approval: PassportApproval<T>,
   currentOutcome: () => PassportOutcome | undefined,
   popup: Window,
-  { timeoutMs, closedGraceMs, checkIntervalMs }: { timeoutMs: number; closedGraceMs: number; checkIntervalMs: number },
+  {
+    timeoutMs,
+    closedGraceMs,
+    checkIntervalMs,
+    signal,
+  }: { timeoutMs: number; closedGraceMs: number; checkIntervalMs: number; signal?: AbortSignal },
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new PassportAttemptError('cancelled'));
+      return;
+    }
     const deadline = Date.now() + timeoutMs;
     let closedAt: number | null = null;
     let settled = false;
+
+    const onAbort = () => finish(() => reject(new PassportAttemptError('cancelled')));
 
     const finish = (settle: () => void) => {
       if (settled) return;
       settled = true;
       clearInterval(timer);
+      signal?.removeEventListener('abort', onAbort);
       settle();
     };
 
@@ -245,6 +273,7 @@ function waitForApproval<T>(
     };
 
     const timer = setInterval(check, checkIntervalMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
     approval.result.then(
       (value) => finish(() => resolve(value)),
       (error: unknown) => finish(() => reject(error)),

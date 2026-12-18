@@ -27,9 +27,11 @@ import {
   commerceReviewRecordSchema,
   commerceReviewResponseRecordSchema,
   commerceShopRecordSchema,
+  isSafeSameOriginAnnouncementHref,
   locksPublicUriSchema,
   marketplacePublicUriSchema,
 } from './marketplace-records';
+import { commerceTimestampSchema, compareRfc3339Instants } from './transaction-contracts';
 import { toCamelCaseWire } from './wire-casing';
 
 const SELLER_PUBKY = 'y'.repeat(52);
@@ -881,11 +883,46 @@ describe('other public marketplace records', () => {
 describe('marketplace URI contracts', () => {
   it('accepts only marketplace and Locks Pubky paths', () => {
     expect(marketplacePublicUriSchema.safeParse(IMAGE_URL).success).toBe(true);
+    expect(
+      marketplacePublicUriSchema.safeParse(`pubky://${SELLER_PUBKY}/pub/pubky.app/marketplace/v1/media/cover.v1.png`)
+        .success,
+    ).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL).success).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL.replace('/pub/locks.app/', '/pub/app.locks/')).success).toBe(true);
     expect(locksPublicUriSchema.safeParse(LOCK_URL.replace('/pub/locks.app/', '/pub/locks/')).success).toBe(false);
     expect(marketplacePublicUriSchema.safeParse('https://example.com/image.jpg').success).toBe(false);
     expect(locksPublicUriSchema.safeParse(`${IMAGE_URL}.json`).success).toBe(false);
+  });
+
+  it('rejects dot segments, path traversal, empty segments, and empty Locks stems', () => {
+    for (const badTail of [
+      '../../files/item',
+      'media/../../../files/item',
+      './media/cover_01',
+      'media/../cover_01',
+      'media//cover_01',
+      'media/',
+      '/media/cover_01',
+      '.',
+      '..',
+    ]) {
+      const uri = `pubky://${SELLER_PUBKY}/pub/pubky.app/marketplace/v1/${badTail}`;
+      expect(marketplacePublicUriSchema.safeParse(uri).success, uri).toBe(false);
+    }
+
+    for (const badTail of [
+      '.json',
+      'policies/.json',
+      '../../pubky.app/files/item.json',
+      'policies/../other.json',
+      './policies/standard.json',
+      'policies/./standard.json',
+      'policies//standard.json',
+      '/policies/standard.json',
+    ]) {
+      const uri = `pubky://${SELLER_PUBKY}/pub/locks.app/${badTail}`;
+      expect(locksPublicUriSchema.safeParse(uri).success, uri).toBe(false);
+    }
   });
 });
 
@@ -1293,6 +1330,162 @@ describe('portable order receipt attestation verification', () => {
     });
 
     expect(verifyOrderReceiptClaims(record)).toBeNull();
+  });
+});
+
+describe('isSafeSameOriginAnnouncementHref', () => {
+  it('allows relative store paths and exact same-origin https URLs, and rejects cross-origin or malformed URLs', () => {
+    expect(isSafeSameOriginAnnouncementHref('/collections/sale', 'https://shop.example.com')).toBe(true);
+    expect(isSafeSameOriginAnnouncementHref('https://shop.example.com/sale', 'https://shop.example.com')).toBe(true);
+    expect(isSafeSameOriginAnnouncementHref('https://evil.example.com/sale', 'https://shop.example.com')).toBe(false);
+    expect(isSafeSameOriginAnnouncementHref('//evil.example.com/sale', 'https://shop.example.com')).toBe(false);
+    expect(isSafeSameOriginAnnouncementHref('https://@shop.example.com/sale', 'https://shop.example.com')).toBe(false);
+  });
+});
+
+describe('strict RFC 3339 timestamp validation and sub-millisecond ordering', () => {
+  it.each([
+    ['second-less timestamp', '2026-01-01T00:00Z'],
+    ['more than 9 fractional digits', '2026-01-01T00:00:00.0000000001Z'],
+    ['empty fractional suffix', '2026-01-01T00:00:00.Z'],
+    ['missing timezone offset', '2026-01-01T00:00:00'],
+    ['non-leap Feb 29', '2023-02-29T00:00:00Z'],
+    ['century non-leap Feb 29', '1900-02-29T00:00:00Z'],
+    ['month 13', '2026-13-01T00:00:00Z'],
+    ['April 31', '2026-04-31T00:00:00Z'],
+    ['hour 24', '2026-01-01T24:00:00Z'],
+    ['leap second 60', '2026-01-01T00:00:60Z'],
+    ['offset hour 24', '2026-01-01T00:00:00+24:00'],
+    ['offset minute 60', '2026-01-01T00:00:00+00:60'],
+    ['lowercase t separator', '2026-01-01t00:00:00Z'],
+    ['lowercase z offset', '2026-01-01T00:00:00z'],
+  ])('rejects invalid RFC 3339 timestamp: %s (%s)', (_label, bad) => {
+    expect(commerceTimestampSchema.safeParse(bad).success).toBe(false);
+    expect(compareRfc3339Instants(bad, '2026-01-01T00:00:00Z')).toBeNull();
+    expect(compareRfc3339Instants('2026-01-01T00:00:00Z', bad)).toBeNull();
+  });
+
+  it('accepts valid Gregorian leap days, up to 9 fractional digits, and offsets with exact nanosecond ordering', () => {
+    expect(commerceTimestampSchema.safeParse('2024-02-29T23:59:59.999999999Z').success).toBe(true);
+    expect(commerceTimestampSchema.safeParse('2000-02-29T12:34:56.1-05:30').success).toBe(true);
+    expect(compareRfc3339Instants('2026-01-01T00:00:00.000000001Z', '2026-01-01T00:00:00.000000002Z')).toBe(-1);
+    expect(compareRfc3339Instants('2026-01-01T02:00:00.000000009+02:00', '2026-01-01T00:00:00.000000001Z')).toBe(1);
+    expect(compareRfc3339Instants('2026-01-01T02:00:00.1+02:00', '2026-01-01T00:00:00.100000000Z')).toBe(0);
+  });
+
+  it('enforces strict RFC 3339 format and sub-millisecond ordering in validateRecordDates, validateAuction, and commerceDropRecordSchema', () => {
+    const baseCollection = {
+      schemaVersion: COMMERCE_CONTRACT_VERSION,
+      recordType: 'collection',
+      ownerPubky: SELLER_PUBKY,
+      revision: 1,
+      createdAt: '2026-01-01T00:00:00.000000001Z',
+      updatedAt: '2026-01-01T00:00:00.000000002Z',
+      collectionId: 'col_dates',
+      name: 'Dates',
+      description: '',
+      listingIds: [],
+    };
+    expect(commerceCollectionRecordSchema.safeParse(baseCollection).success).toBe(true);
+    expect(
+      commerceCollectionRecordSchema.safeParse({
+        ...baseCollection,
+        createdAt: '2026-01-01T00:00:00.000000002Z',
+        updatedAt: '2026-01-01T00:00:00.000000001Z',
+      }).success,
+    ).toBe(false);
+    expect(
+      commerceCollectionRecordSchema.safeParse({ ...baseCollection, createdAt: '2026-01-01T00:00Z' }).success,
+    ).toBe(false);
+    expect(
+      commerceCollectionRecordSchema.safeParse({ ...baseCollection, updatedAt: '2026-01-01T00:00:00.0000000001Z' })
+        .success,
+    ).toBe(false);
+
+    const baseAuctionListing = {
+      ...makeAuctionListing(),
+      sale: {
+        format: 'auction' as const,
+        startingPrice: { amountMinor: 1_000, currency: 'USD', exponent: 2 },
+        minimumIncrement: { amountMinor: 100, currency: 'USD', exponent: 2 },
+        startsAt: '2026-08-20T00:00:00.000000001Z',
+        endsAt: '2026-08-20T00:00:00.000000002Z',
+        antiSnipingWindowSeconds: 120,
+        antiSnipingExtensionSeconds: 120,
+      },
+    };
+    expect(commerceListingRecordSchema.safeParse(baseAuctionListing).success).toBe(true);
+    expect(
+      commerceListingRecordSchema.safeParse({
+        ...baseAuctionListing,
+        sale: {
+          ...baseAuctionListing.sale,
+          startsAt: '2026-08-20T00:00:00.000000002Z',
+          endsAt: '2026-08-20T00:00:00.000000001Z',
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      commerceListingRecordSchema.safeParse({
+        ...baseAuctionListing,
+        sale: {
+          ...baseAuctionListing.sale,
+          startsAt: '2026-08-20T00:00:00.000000001Z',
+          endsAt: '2026-08-20T00:00:00.000000001Z',
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      commerceListingRecordSchema.safeParse({
+        ...baseAuctionListing,
+        sale: { ...baseAuctionListing.sale, startsAt: '2026-08-20T00:00Z' },
+      }).success,
+    ).toBe(false);
+    expect(
+      commerceListingRecordSchema.safeParse({
+        ...baseAuctionListing,
+        sale: { ...baseAuctionListing.sale, endsAt: '2026-08-20T00:00:00.0000000001Z' },
+      }).success,
+    ).toBe(false);
+
+    const baseDrop = {
+      schemaVersion: COMMERCE_CONTRACT_VERSION,
+      recordType: 'drop',
+      ownerPubky: SELLER_PUBKY,
+      revision: 1,
+      dropId: 'drop_strict_ts',
+      title: 'Strict Timestamp Drop',
+      description: 'Tests nanosecond ordering',
+      media: [],
+      format: 'fcfs',
+      startsAt: '2026-08-20T00:00:00.000000001Z',
+      endsAt: '2026-08-20T00:00:00.000000002Z',
+      listingIds: ['listing_a'],
+      totalQuantity: 10,
+      perBuyerLimit: 1,
+      stockDisplay: 'exact',
+      createdAt: CREATED_AT,
+      updatedAt: UPDATED_AT,
+    };
+    expect(commerceDropRecordSchema.safeParse(baseDrop).success).toBe(true);
+    expect(
+      commerceDropRecordSchema.safeParse({
+        ...baseDrop,
+        startsAt: '2026-08-20T00:00:00.000000002Z',
+        endsAt: '2026-08-20T00:00:00.000000001Z',
+      }).success,
+    ).toBe(false);
+    expect(
+      commerceDropRecordSchema.safeParse({
+        ...baseDrop,
+        startsAt: '2026-08-20T00:00:00.000000001Z',
+        endsAt: '2026-08-20T00:00:00.000000001Z',
+      }).success,
+    ).toBe(false);
+    expect(commerceDropRecordSchema.safeParse({ ...baseDrop, startsAt: '2026-08-20T00:00Z' }).success).toBe(false);
+    expect(commerceDropRecordSchema.safeParse({ ...baseDrop, endsAt: '2026-08-20T00:00:00.0000000001Z' }).success).toBe(
+      false,
+    );
   });
 });
 

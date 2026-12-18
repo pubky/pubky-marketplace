@@ -398,11 +398,19 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const defaultAddressCountry = useDefaultAddressCountry();
   const listedSale = listing?.record.sale;
   const listedPrice = listedSale?.format === 'fixed_price' ? listedSale.unitPrice : listedSale?.startingPrice;
+  const previewSelectedVariant = listing
+    ? (listing.record.variants.find(({ id }) => id === selectedVariantId) ?? listing.record.variants[0])
+    : undefined;
+  const effectivePreviewPrice =
+    negotiation.projection?.auction?.currentPrice ??
+    (listing ? commerceVariantUnitPrice(listing.record, previewSelectedVariant) : undefined) ??
+    listedPrice ??
+    null;
   const shopRestriction = shopShipsToRestriction(shop?.record);
   const zoneShipping = useListingShippingPreview(
     listing?.record,
     region.buyerCountry ?? (defaultAddressCountry === '' ? null : defaultAddressCountry),
-    listedPrice ? { currency: listedPrice.currency, exponent: listedPrice.exponent } : null,
+    effectivePreviewPrice,
     shopRestriction === undefined ? 'unusable' : shopRestriction,
   );
   const declaration = shop ? sellerDeclaration(shop.record) : 'unknown';
@@ -845,7 +853,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   // with neither takes no offers.
   const offersPhysical = shipsItem || methods.includes('pickup');
   const offersDigitalOnly = offersDigital && !offersPhysical;
-  const shipping = listingShippingInfo(record, methods, zoneShipping, price, displayLocale, shippingText);
+  const shipping = listingShippingInfo(record, methods, zoneShipping, displayPrice, displayLocale, shippingText);
   const sellerDisplayName = shop?.record.name ?? `${sellerPubky.slice(0, 10)}…`;
   const shipsToCountries = shopShipsToCountries(shop?.record);
   const recordQuantity = record.variants.reduce(

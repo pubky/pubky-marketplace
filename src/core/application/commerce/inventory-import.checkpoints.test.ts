@@ -120,7 +120,8 @@ function app(store: InventoryManifestStore, seller: Seller) {
       if (seller.hangPut?.(record.listingId, count)) await new Promise<never>(() => {});
       seller.stored = [...seller.stored.filter((entry) => entry.listingId !== record.listingId), record];
     },
-    listingExists: async () => false,
+    listingExists: async (url) =>
+      seller.stored.some((entry) => CommerceRecordNormalizer.listingUri(PUBKY, entry.listingId) === url),
     syncMany: async (listings) => syncAll(listings),
     loadPaymentConfig: async () => ({ bitcoinAvailable: true, bitcoinOfferAvailable: true, paypalAvailable: false }),
     loadDeliveryKeyPublication: async () => 'matches',
@@ -245,7 +246,34 @@ describe('import row checkpoints', () => {
     it('a reload mid-publish resumes where it stopped, without publishing a finished listing again', async () => {
       const listings = 10;
       const seller = sellerState();
-      const first = app(new DexieManifestStore(PUBKY), seller);
+      let firstTabAlive = true;
+      const firstStore = new DexieManifestStore(PUBKY);
+      const first = CommerceInventoryImportApplication.forSeller(PUBKY, {
+        store: firstStore,
+        currentItems: async () => ({}),
+        localRecords: async () => seller.stored,
+        putListing: async (record) => {
+          if (!firstTabAlive) await new Promise<never>(() => {});
+          const count = (seller.puts.get(record.listingId) ?? 0) + 1;
+          seller.puts.set(record.listingId, count);
+          if (record.listingId === stopAt && count === 1) {
+            firstTabAlive = false;
+            reachedStop();
+            await new Promise<never>(() => {});
+          }
+          seller.stored = [...seller.stored.filter((entry) => entry.listingId !== record.listingId), record];
+        },
+        listingExists: async (url) =>
+          seller.stored.some((entry) => CommerceRecordNormalizer.listingUri(PUBKY, entry.listingId) === url),
+        syncMany: async (items) => syncAll(items),
+        loadPaymentConfig: async () => ({
+          bitcoinAvailable: true,
+          bitcoinOfferAvailable: true,
+          paypalAvailable: false,
+        }),
+        loadDeliveryKeyPublication: async () => 'matches',
+        loadShop: async () => null,
+      });
       const manifestId = await plan(first, listings);
       const order = (await new DexieManifestStore(PUBKY).load(manifestId))!.rows.map((row) => row.listingId);
       const stopAt = order[6]!;
@@ -253,11 +281,6 @@ describe('import row checkpoints', () => {
       const stopped = new Promise<void>((resolve) => {
         reachedStop = resolve;
       });
-      seller.hangPut = (listingId, count) => {
-        if (listingId !== stopAt || count !== 1) return false;
-        reachedStop();
-        return true;
-      };
 
       // The page goes away while the seventh listing's PUT is in flight: that publish never returns.
       void first.publish(manifestId);
@@ -265,7 +288,6 @@ describe('import row checkpoints', () => {
       db.close();
       await db.open();
 
-      seller.hangPut = null;
       const reloaded = app(new DexieManifestStore(PUBKY), seller);
       const resumed = await reloaded.resume(manifestId);
       expect(resumed).toMatchObject({ status: 'complete', failed: 0 });
@@ -309,5 +331,40 @@ describe('import row checkpoints', () => {
     expect(result.value.row).toMatchObject({ rowIdentity: row.rowIdentity, checkpoint: 'publishing' });
     const stale = await MarketplaceShopClientService.checkpointRow(store, manifestId, 1, row.rowIdentity, 'publishing');
     expect(stale.ok).toBe(false);
+  });
+
+  it('batches multi-variant group checkpoints into one patchRows call per hop', async () => {
+    const store = new MemoryImportStore();
+    const importer = app(store, sellerState());
+    const variantCsvText = [
+      'ID,Type,SKU,Name,Published,Description,In stock?,Stock,Regular price,Categories,Images,Parent,Attribute 1 name,Attribute 1 value(s)',
+      '1,variable,shirt-parent,"Cotton Shirt",1,Soft tee,1,,25,Apparel,https://shop.example.com/shirt.jpg,,Size,"XS, S, M, L, XL"',
+      '2,variation,shirt-xs,"Cotton Shirt - XS",1,,1,2,25,,,shirt-parent,Size,XS',
+      '3,variation,shirt-s,"Cotton Shirt - S",1,,1,3,25,,,shirt-parent,Size,S',
+      '4,variation,shirt-m,"Cotton Shirt - M",1,,1,4,25,,,shirt-parent,Size,M',
+      '5,variation,shirt-l,"Cotton Shirt - L",1,,1,5,25,,,shirt-parent,Size,L',
+      '6,variation,shirt-xl,"Cotton Shirt - XL",1,,1,6,25,,,shirt-parent,Size,XL',
+    ].join('\n');
+    const planned = await importer.planFile(
+      new BytesFile(new TextEncoder().encode(variantCsvText), 'variants.csv', 'text/csv'),
+      CHF,
+    );
+    expect(planned.status).toBe('planned');
+    if (planned.status !== 'planned') return;
+    await runImportImageBatches({
+      ownerPubky: PUBKY,
+      loadTargets: () => importer.imageTargets(planned.manifestId),
+      knownMedia: (urls) => importer.knownMedia(planned.manifestId, urls),
+      attach: (outcomes) => importer.attachImages(planned.manifestId, outcomes),
+    });
+
+    const patchRowsSpy = vi.spyOn(store, 'patchRows');
+    const patchRowSpy = vi.spyOn(store, 'patchRow');
+    const result = await importer.publish(planned.manifestId);
+    expect(result).toMatchObject({ status: 'complete', published: 1, failed: 0 });
+    // 5 variant rows share 1 atomic patchRows transaction per hop (3 hops total) instead of 15 sequential patchRow calls.
+    expect(patchRowsSpy).toHaveBeenCalledTimes(HOPS_PER_ROW);
+    expect(patchRowSpy).not.toHaveBeenCalled();
+    expect((await store.load(planned.manifestId))?.manifestVersion).toBe(1 + HOPS_PER_ROW);
   });
 });
