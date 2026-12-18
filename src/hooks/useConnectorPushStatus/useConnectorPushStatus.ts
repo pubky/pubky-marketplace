@@ -14,6 +14,7 @@ import {
   pushNeedsAction,
 } from '@/libs/commerce/connectors';
 import { toast } from '@/molecules/Toaster/toast';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
@@ -109,10 +110,11 @@ export function useConnectorPushStatus() {
   const ui = useTranslations('useConnectorPushStatus');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
+  const storeState = useStoreState();
   const enabled =
     isDurableCommerceMode(getCommerceAdapterMode()) &&
     Boolean(currentUserPubky) &&
-    StoreSellerGate.canSellHere(currentUserPubky);
+    StoreSellerGate.canSellHere(currentUserPubky, storeState);
   const scopeKey = enabled ? `${currentUserPubky ?? ''}:${marketplaceSession?.issuedAt ?? ''}` : '';
   const [overviewState, setOverviewState] = useState<ConnectorPushOverviewState>({
     scopeKey: '',

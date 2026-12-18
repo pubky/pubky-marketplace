@@ -1916,6 +1916,28 @@ export class CommerceApplication {
   }
 
   /**
+   * Returns a newer in-memory session for `pubky`, or adopts a newer valid
+   * persisted session from `localStorage` without wiping it or logging out.
+   */
+  static adoptNewerMarketplaceSession(pubky: string, usedSessionRef: string | null): MarketplaceSessionInfo | null {
+    this.ensureSessionLifecycleSubscribed();
+    const adopted = MarketplaceSessionService.adoptNewerSession(pubky, usedSessionRef);
+    if (!adopted) return null;
+    if (adopted.adoptedFromStorage) this.clearCommerceCaches({ preserveDeletedOwnReviews: true });
+    return adopted.session;
+  }
+
+  /**
+   * Drops the in-memory marketplace session only when it still matches opaque `sessionRef`.
+   * Returns true when a matching session was cleared.
+   */
+  static clearMarketplaceSessionIfRef(sessionRef: string): boolean {
+    const cleared = MarketplaceSessionService.clearSessionIfRef(sessionRef, 'cleared');
+    if (cleared) this.clearSessionScopedState();
+    return cleared;
+  }
+
+  /**
    * Sign-out and account switch: also removes the purchase bearer and Lock
    * Server creator session another tab persisted, because none may outlive
    * the user who is leaving.
