@@ -92,7 +92,11 @@ export function MarketplaceShippingZonesEditor({
       {zones.map((zone, zoneIndex) => {
         const zoneId = `${idPrefix}-zone-${zoneIndex}`;
         return (
-          <fieldset key={zone.zoneId} className="grid gap-4 rounded-md border border-border p-4" disabled={disabled}>
+          <fieldset
+            key={zone.zoneId}
+            className="grid min-w-0 gap-4 rounded-md border border-border p-4"
+            disabled={disabled}
+          >
             <legend className="px-2 text-sm font-semibold">
               {ui('zone')} {zoneIndex + 1}
             </legend>
@@ -157,7 +161,11 @@ export function MarketplaceShippingZonesEditor({
                             updateRate(zoneIndex, rateIndex, { pricing: pricing as ShippingRateFormValue['pricing'] })
                           }
                         >
-                          <SelectTrigger theme="dashed" id={`${rateId}-pricing`}>
+                          <SelectTrigger
+                            theme="dashed"
+                            id={`${rateId}-pricing`}
+                            className="min-h-12 text-left whitespace-normal data-[size=default]:h-auto"
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
