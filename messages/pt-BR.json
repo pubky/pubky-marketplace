@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", mas a moeda deste anúncio é",
     "chooseAProfileIn": ". Escolha um perfil em",
     "youHaveNoShippingProfileIn": "Você não tem perfil de envio em",
-    "createOneInYourShippingSettings": "Crie um perfil nas configurações de envio"
+    "createOneInYourShippingSettings": "Crie um perfil nas configurações de envio",
+    "profileThresholdsNotSupportedError": "Este perfil de frete usa valores mínimos para frete grátis, que não estão disponíveis nesta implantação. Escolha outro perfil de frete ou altere o modo de envio antes de salvar."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Características do produto",
@@ -2276,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Se um país estiver indicado numa zona, aplicam-se as tarifas dessa zona, mesmo que outra zona abranja o resto do mundo. Os preços estão em",
     "firstItemUnit": "Primeiro item ({unit})",
     "priceUnit": "Preço ({unit})",
+    "freeOverUnit": "Grátis acima de ({unit})",
+    "pricingFlat": "Um preço por pedido",
+    "pricingPerItem": "Primeiro item mais cada item adicional",
+    "pricingFlatFreeOver": "Taxa fixa, grátis acima do valor mínimo",
+    "pricingPerItemFreeOver": "Por item, grátis acima do valor mínimo",
+    "pricingFree": "Grátis",
+    "positiveFreeOverThresholdError": "Zona {zone}, taxa {rate}: informe um valor mínimo positivo para frete grátis em {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, taxa {rate}: valores mínimos para frete grátis não estão disponíveis nesta implantação. Altere para uma taxa padrão antes de salvar.",
     "removeRateValue1OfZoneValue2": "Remover taxa {value1} da zona {value2}",
     "removeZoneValue1": "Remover zona {value1}"
   },
@@ -4219,6 +4228,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Este vendedor não envia para o seu país.",
     "INVALID_DESTINATION": "Use um código de país válido de duas letras para a entrega.",
     "INVALID_QUANTITY": "Essa quantidade não cabe em um único pacote. Reduza a quantidade ou divida o pedido.",
+    "INVALID_SUBTOTAL": "O subtotal do pedido para este grupo de entrega está fora do intervalo aceito.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Esta tarifa de frete exige o subtotal do pedido para ser calculada.",
+    "INVALID_SHIPPING_RATE": "A configuração desta tarifa de frete é inválida e não pode ser calculada.",
     "SHIPPING_OVERFLOW": "O frete para essa quantidade ultrapassa o limite de cobrança. Reduza a quantidade.",
     "UNKNOWN_SHIPPING_RATE": "A opção de frete escolhida não está mais disponível. Escolha outra.",
     "orderCountry": "Um dos vendedores do carrinho não envia para esse país. Escolha outro endereço ou remova os itens desse vendedor.",

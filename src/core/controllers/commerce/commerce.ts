@@ -1788,6 +1788,11 @@ export class CommerceController {
     return await CommerceApplication.fetchUsdtPaymentsAvailable();
   }
 
+  /** Whether `/health` advertises `capabilities.shipping_thresholds`. Fails closed unless true. */
+  static async fetchShippingThresholdsAvailable(): Promise<boolean> {
+    return await CommerceApplication.fetchShippingThresholdsAvailable();
+  }
+
   /** Turns this browser's automatic confirmation of the signed-in seller's matching payments on or off. */
   static setSellerPaymentAutoConfirm(enabled: boolean): void {
     useSellerPaymentConfirmStore.getState().setAutoConfirm(this.sellerPubky(), enabled);

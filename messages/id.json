@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ", sedangkan harga iklan ini menggunakan",
     "chooseAProfileIn": ". Pilih profil dalam",
     "youHaveNoShippingProfileIn": "Anda belum memiliki profil pengiriman dalam",
-    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda"
+    "createOneInYourShippingSettings": "Buat profil di pengaturan pengiriman Anda",
+    "profileThresholdsNotSupportedError": "Profil pengiriman ini menggunakan ambang batas gratis ongkir yang tidak tersedia pada layanan ini. Pilih profil pengiriman lain atau ubah mode pengiriman sebelum menyimpan."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Rincian barang",
@@ -2276,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Negara yang disebutkan dalam suatu zona mengikuti tarif zona tersebut, meskipun zona lain mencakup negara-negara selebihnya. Tarif menggunakan",
     "firstItemUnit": "Barang pertama ({unit})",
     "priceUnit": "Harga ({unit})",
+    "freeOverUnit": "Gratis di atas ({unit})",
+    "pricingFlat": "Satu harga per pesanan",
+    "pricingPerItem": "Barang pertama ditambah setiap barang tambahan",
+    "pricingFlatFreeOver": "Tarif tetap, gratis di atas ambang batas",
+    "pricingPerItemFreeOver": "Per barang, gratis di atas ambang batas",
+    "pricingFree": "Gratis",
+    "positiveFreeOverThresholdError": "Zona {zone}, tarif {rate}: masukkan ambang batas gratis ongkir positif dalam {currency}.",
+    "thresholdNotSupportedError": "Zona {zone}, tarif {rate}: ambang batas gratis ongkir tidak tersedia pada layanan ini. Beralihlah ke tarif standar sebelum menyimpan.",
     "removeRateValue1OfZoneValue2": "Hapus tarif {value1} dari zona {value2}",
     "removeZoneValue1": "Hapus zona {value1}"
   },
@@ -4219,6 +4228,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Penjual ini tidak melayani pengiriman ke negara Anda.",
     "INVALID_DESTINATION": "Masukkan kode negara tujuan yang valid, terdiri dari dua huruf.",
     "INVALID_QUANTITY": "Jumlah ini tidak dapat dikirim dalam satu paket. Kurangi jumlah barang atau bagi pesanan.",
+    "INVALID_SUBTOTAL": "Subtotal pesanan untuk kelompok pengiriman ini di luar rentang yang didukung.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Tarif pengiriman ini memerlukan subtotal pesanan sebelum dapat dihitung.",
+    "INVALID_SHIPPING_RATE": "Konfigurasi tarif pengiriman penjual ini tidak valid dan tidak dapat dihitung.",
     "SHIPPING_OVERFLOW": "Biaya pengiriman untuk jumlah ini melebihi batas penagihan. Kurangi jumlah barang.",
     "UNKNOWN_SHIPPING_RATE": "Tarif pengiriman yang Anda pilih sudah tidak tersedia. Pilih tarif lain.",
     "orderCountry": "Salah satu penjual di keranjang Anda tidak melayani pengiriman ke negara tersebut. Pilih alamat lain atau hapus barang dari penjual itu.",

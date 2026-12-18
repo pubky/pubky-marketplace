@@ -1,7 +1,7 @@
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import {
-  quoteAllShippingRates,
-  quoteShipping,
+  quoteAllShippingRatesV2,
+  quoteShippingV2,
   type ShippingQuote,
   type ShippingQuoteErrorCode,
   type ShippingZone,
@@ -28,6 +28,8 @@ export type ZonedLine = {
   sellerPubky: string;
   listingId: string;
   quantity: number;
+  /** Post-coupon merchandise subtotal for this line in minor units, before any Bitcoin-rail discount. */
+  subtotalMinor?: number;
   pricing: ZonePricing | null;
 };
 
@@ -35,7 +37,8 @@ export type ZonedLine = {
  * One shipping group of a seller's order: the lines that share a profile, or
  * the one listing whose inline zones price it. The group is quoted as a whole
  * under one rate the buyer picks, so `per_item` rates count its units across
- * lines and `flat` rates charge once.
+ * lines, `flat` rates charge once, and `*_free_over` thresholds evaluate on
+ * the group's cumulative post-coupon merchandise subtotal.
  */
 export type ShippingGroup = {
   key: string;
@@ -43,12 +46,17 @@ export type ShippingGroup = {
   profileId?: string;
   listingAggregateId?: string;
   units: number;
+  subtotalMinor: number;
   lineIds: string[];
   zones?: ShippingZone[];
 };
 
 export function shippingGroupKey(sellerPubky: string, pricing: ZonePricing, listingAggregateId: string): string {
   return pricing.kind === 'profile' ? `profile:${sellerPubky}:${pricing.profileId}` : `inline:${listingAggregateId}`;
+}
+
+function isValidLineSubtotal(subtotal: number): boolean {
+  return Number.isSafeInteger(subtotal) && subtotal >= 0;
 }
 
 /** The zone-priced groups among the shipped lines, in first-seen order; flat lines belong to none. */
@@ -58,9 +66,17 @@ export function shippingGroups(lines: readonly ZonedLine[]): ShippingGroup[] {
     if (line.pricing === null) continue;
     const listingAggregateId = buildMarketplaceListingAggregateId(line.sellerPubky, line.listingId);
     const key = shippingGroupKey(line.sellerPubky, line.pricing, listingAggregateId);
+    const lineSubtotal = line.subtotalMinor ?? 0;
+    const lineValid = isValidLineSubtotal(lineSubtotal);
     const existing = groups.get(key);
     if (existing) {
       existing.units += line.quantity;
+      if (!lineValid || !isValidLineSubtotal(existing.subtotalMinor)) {
+        existing.subtotalMinor = Number.NaN;
+      } else {
+        const summed = existing.subtotalMinor + lineSubtotal;
+        existing.subtotalMinor = isValidLineSubtotal(summed) ? summed : Number.NaN;
+      }
       existing.lineIds.push(line.id);
       continue;
     }
@@ -71,6 +87,7 @@ export function shippingGroups(lines: readonly ZonedLine[]): ShippingGroup[] {
         ? { profileId: line.pricing.profileId }
         : { listingAggregateId, zones: line.pricing.zones }),
       units: line.quantity,
+      subtotalMinor: lineValid ? lineSubtotal : Number.NaN,
       lineIds: [line.id],
     });
   }
@@ -89,7 +106,13 @@ export type GroupOptions =
   | { status: 'refused'; code: ShippingQuoteErrorCode };
 
 export function groupOptions(group: ShippingGroup, card: GroupRateCard, destination: string): GroupOptions {
-  const quotes = quoteAllShippingRates(card.zones, card.excludedCountries, destination, group.units);
+  const quotes = quoteAllShippingRatesV2(
+    card.zones,
+    card.excludedCountries,
+    destination,
+    group.units,
+    group.subtotalMinor,
+  );
   return quotes.ok ? { status: 'ready', quotes: quotes.value } : { status: 'refused', code: quotes.code };
 }
 
@@ -136,6 +159,13 @@ export function groupAmount(
   destination: string,
   rateId: string,
 ): ShippingQuote | ShippingQuoteErrorCode {
-  const quote = quoteShipping(card.zones, card.excludedCountries, destination, rateId, group.units);
+  const quote = quoteShippingV2(
+    card.zones,
+    card.excludedCountries,
+    destination,
+    rateId,
+    group.units,
+    group.subtotalMinor,
+  );
   return quote.ok ? quote.value : quote.code;
 }

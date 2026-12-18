@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Globe, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/atoms/Button/Button';
@@ -13,12 +13,16 @@ import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { isListingCurrencyCode, LISTING_CURRENCY_CODES, listingCurrencyPickerLabel } from '@/config/currencies';
 import { FORM_LABEL_CLASSES } from '@/config/forms';
+import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplaceShippingProfiles } from '@/hooks/useMarketplaceShippingProfiles/useMarketplaceShippingProfiles';
+import { useShippingThresholdsCapability } from '@/hooks/useShippingThresholdsCapability/useShippingThresholdsCapability';
 import { assetForListingCurrency } from '@/libs/commerce/pricing';
 import type { ShippingProfileSnapshot } from '@/libs/commerce/shipping-profile';
 import { shippedCountries } from '@/libs/commerce/shipping-zones';
 import {
   emptyShippingZone,
+  formatShippingZoneFormIssue,
+  hasThresholdShippingRate,
   type ShippingZoneFormValue,
   shippingZonesFromForm,
   shippingZonesToForm,
@@ -77,10 +81,41 @@ function reachSummary(snapshot: ShippingProfileSnapshot): string {
 export function MarketplaceShippingProfilesCard() {
   const locale = useLocale();
   const ui = useTranslations('MarketplaceShippingProfilesCard');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const { state, save, remove } = useMarketplaceShippingProfiles();
+  const shippingThresholdsAvailable = useShippingThresholdsCapability();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+  const draftSessionRef = useRef(0);
+  const submitTokenRef = useRef(0);
+  const activeSubmitRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      draftSessionRef.current += 1;
+      activeSubmitRef.current = null;
+    };
+  }, []);
+
+  const openDraft = (next: Draft) => {
+    draftSessionRef.current += 1;
+    activeSubmitRef.current = null;
+    setSaving(false);
+    setProblems([]);
+    setDraft(next);
+  };
+
+  const cancelDraft = () => {
+    draftSessionRef.current += 1;
+    activeSubmitRef.current = null;
+    setSaving(false);
+    setDraft(null);
+    setProblems([]);
+  };
 
   const editingStored = draft !== null && draft.profileId !== null;
   const knownCurrency = draft !== null && isListingCurrencyCode(draft.currency);
@@ -91,35 +126,75 @@ export function MarketplaceShippingProfilesCard() {
       : assetForListingCurrency(currency);
 
   const submit = async () => {
-    if (!draft) return;
-    const found: string[] = [];
-    const name = draft.name.trim();
-    if (name === '' || name.length > 100) found.push('Give the profile a name of 1-100 characters.');
-    for (const problem of [
-      countryListProblem('Ships from', draft.origins),
-      countryListProblem('Never ship to', draft.excluded),
-    ]) {
-      if (problem) found.push(problem);
-    }
-    const storedZones =
-      state.status === 'ready'
-        ? state.profiles.find(({ record }) => record.profileId === draft.profileId)?.record.zones
-        : undefined;
-    const zones = shippingZonesFromForm(draft.zones, asset, storedZones);
-    if (!zones.ok) found.push(...zones.errors);
-    setProblems(found);
-    if (found.length > 0 || !zones.ok) return;
+    if (!draft || activeSubmitRef.current !== null) return;
+    const snapshot = draft;
+    const session = draftSessionRef.current;
+    const token = ++submitTokenRef.current;
+    activeSubmitRef.current = token;
     setSaving(true);
-    const saved = await save(draft.profileId, {
-      name,
-      currency: asset.currency,
-      exponent: asset.exponent,
-      origins: parseShipsToField(draft.origins),
-      excludedCountries: parseShipsToField(draft.excluded),
-      zones: zones.zones,
-    });
-    setSaving(false);
-    if (saved) setDraft(null);
+    try {
+      const found: string[] = [];
+      const name = snapshot.name.trim();
+      if (name === '' || name.length > 100) found.push('Give the profile a name of 1-100 characters.');
+      for (const problem of [
+        countryListProblem('Ships from', snapshot.origins),
+        countryListProblem('Never ship to', snapshot.excluded),
+      ]) {
+        if (problem) found.push(problem);
+      }
+      const storedZones =
+        state.status === 'ready'
+          ? (state.profiles.find(({ record }) => record.profileId === snapshot.profileId)?.record.zones ?? [])
+          : [];
+      let thresholdsAvailableForSubmit = shippingThresholdsAvailable;
+      if (hasThresholdShippingRate(snapshot.zones)) {
+        try {
+          thresholdsAvailableForSubmit = (await CommerceController.fetchShippingThresholdsAvailable()) === true;
+        } catch {
+          thresholdsAvailableForSubmit = false;
+        }
+        if (draftSessionRef.current !== session || activeSubmitRef.current !== token) return;
+      }
+      const zones = shippingZonesFromForm(snapshot.zones, asset, storedZones, {
+        shippingThresholdsAvailable: thresholdsAvailableForSubmit,
+      });
+      if (!zones.ok) {
+        found.push(
+          ...zones.issues.map((issue) =>
+            formatShippingZoneFormIssue(issue, {
+              positiveFreeOverThreshold: ({ zone, rate, currency: currencyCode }) =>
+                zonesUi('positiveFreeOverThresholdError', {
+                  zone: String(zone),
+                  rate: String(rate),
+                  currency: currencyCode,
+                }),
+              thresholdNotSupported: ({ zone, rate }) =>
+                zonesUi('thresholdNotSupportedError', {
+                  zone: String(zone),
+                  rate: String(rate),
+                }),
+            }),
+          ),
+        );
+      }
+      setProblems(found);
+      if (found.length > 0 || !zones.ok) return;
+      const saved = await save(snapshot.profileId, {
+        name,
+        currency: asset.currency,
+        exponent: asset.exponent,
+        origins: parseShipsToField(snapshot.origins),
+        excludedCountries: parseShipsToField(snapshot.excluded),
+        zones: zones.zones,
+      });
+      if (draftSessionRef.current !== session || activeSubmitRef.current !== token) return;
+      if (saved) setDraft(null);
+    } finally {
+      if (activeSubmitRef.current === token) {
+        activeSubmitRef.current = null;
+        if (mountedRef.current) setSaving(false);
+      }
+    }
   };
 
   return (
@@ -135,7 +210,7 @@ export function MarketplaceShippingProfilesCard() {
             </Typography>
           </div>
           {draft === null && state.status === 'ready' && (
-            <Button className="rounded-full" onClick={() => setDraft(newDraft())}>
+            <Button className="rounded-full" onClick={() => openDraft(newDraft())}>
               <Plus className="size-4" />
               {ui('addProfile')}
             </Button>
@@ -157,6 +232,7 @@ export function MarketplaceShippingProfilesCard() {
                   theme="dashed"
                   id="shipping-profile-name"
                   value={draft.name}
+                  disabled={saving}
                   placeholder={ui('printfulWorldwide')}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                 />
@@ -167,7 +243,7 @@ export function MarketplaceShippingProfilesCard() {
                 </Label>
                 <Select
                   value={editingStored ? draft.currency : currency}
-                  disabled={draft.profileId !== null}
+                  disabled={saving || draft.profileId !== null}
                   onValueChange={(next) =>
                     setDraft({
                       ...draft,
@@ -204,6 +280,7 @@ export function MarketplaceShippingProfilesCard() {
                   theme="dashed"
                   id="shipping-profile-origins"
                   value={draft.origins}
+                  disabled={saving}
                   placeholder={ui('usDe')}
                   onChange={(event) => setDraft({ ...draft, origins: event.target.value })}
                 />
@@ -216,6 +293,7 @@ export function MarketplaceShippingProfilesCard() {
                   theme="dashed"
                   id="shipping-profile-excluded"
                   value={draft.excluded}
+                  disabled={saving}
                   placeholder="RU"
                   onChange={(event) => setDraft({ ...draft, excluded: event.target.value })}
                 />
@@ -226,6 +304,7 @@ export function MarketplaceShippingProfilesCard() {
               zones={draft.zones}
               asset={asset}
               disabled={saving}
+              shippingThresholdsAvailable={shippingThresholdsAvailable}
               onChange={(zones) => setDraft({ ...draft, zones })}
             />
             {problems.length > 0 && (
@@ -239,15 +318,7 @@ export function MarketplaceShippingProfilesCard() {
               <Button className="rounded-full" disabled={saving} onClick={() => void submit()}>
                 {ui('saveProfile')}
               </Button>
-              <Button
-                variant="secondary"
-                className="rounded-full"
-                disabled={saving}
-                onClick={() => {
-                  setDraft(null);
-                  setProblems([]);
-                }}
-              >
+              <Button variant="secondary" className="rounded-full" disabled={saving} onClick={cancelDraft}>
                 {ui('cancel')}
               </Button>
             </div>
@@ -281,11 +352,9 @@ export function MarketplaceShippingProfilesCard() {
                     size="icon"
                     variant="ghost"
                     className="rounded-full"
+                    disabled={saving}
                     aria-label={ui('editName', { name: String(snapshot.record.name) })}
-                    onClick={() => {
-                      setProblems([]);
-                      setDraft(draftFromProfile(snapshot));
-                    }}
+                    onClick={() => openDraft(draftFromProfile(snapshot))}
                   >
                     <Pencil className="size-4" />
                   </Button>
@@ -293,6 +362,7 @@ export function MarketplaceShippingProfilesCard() {
                     size="icon"
                     variant="ghost"
                     className="rounded-full"
+                    disabled={saving}
                     aria-label={ui('deleteName', { name: String(snapshot.record.name) })}
                     onClick={() => void remove(snapshot.record.profileId)}
                   >

@@ -22,11 +22,27 @@ import {
   type ShippingZoneFormValue,
 } from '@/libs/commerce/shipping-zones-form';
 
-const PRICING_LABELS: Record<ShippingRateFormValue['pricing'], string> = {
-  flat: 'One price per order',
-  per_item: 'First item plus each additional item',
-  free: 'Free',
+const PRICING_LABEL_KEYS: Record<
+  ShippingRateFormValue['pricing'],
+  'pricingFlat' | 'pricingPerItem' | 'pricingFlatFreeOver' | 'pricingPerItemFreeOver' | 'pricingFree'
+> = {
+  flat: 'pricingFlat',
+  per_item: 'pricingPerItem',
+  flat_free_over: 'pricingFlatFreeOver',
+  per_item_free_over: 'pricingPerItemFreeOver',
+  free: 'pricingFree',
 };
+
+const PRICING_OPTIONS = Object.keys(PRICING_LABEL_KEYS) as Array<ShippingRateFormValue['pricing']>;
+const THRESHOLD_PRICING_OPTIONS = new Set<ShippingRateFormValue['pricing']>(['flat_free_over', 'per_item_free_over']);
+
+function pricingOptionsForRate(
+  currentPricing: ShippingRateFormValue['pricing'],
+  shippingThresholdsAvailable: boolean,
+): Array<ShippingRateFormValue['pricing']> {
+  if (shippingThresholdsAvailable) return PRICING_OPTIONS;
+  return PRICING_OPTIONS.filter((pricing) => !THRESHOLD_PRICING_OPTIONS.has(pricing) || pricing === currentPricing);
+}
 
 type Props = {
   /** Distinguishes the field ids of two editors on one page. */
@@ -35,6 +51,13 @@ type Props = {
   onChange: (zones: ShippingZoneFormValue[]) => void;
   asset: CommerceAsset;
   disabled?: boolean;
+  /**
+   * Whether the deployment advertises `capabilities.shipping_thresholds`.
+   * Defaults to `false` (fail closed): new rates omit `flat_free_over` /
+   * `per_item_free_over`, while already-stored threshold rates keep their
+   * current option so sellers can still edit or downgrade them cleanly.
+   */
+  shippingThresholdsAvailable?: boolean;
 };
 
 /**
@@ -43,7 +66,14 @@ type Props = {
  * buyer picks from. Every field is typed text; `shippingZonesFromForm`
  * turns the result into the exact record, or says what to fix.
  */
-export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asset, disabled = false }: Props) {
+export function MarketplaceShippingZonesEditor({
+  idPrefix,
+  zones,
+  onChange,
+  asset,
+  disabled = false,
+  shippingThresholdsAvailable = false,
+}: Props) {
   const separator = decimalMark(useLocale());
   const ui = useTranslations('MarketplaceShippingZonesEditor');
   const unit = amountInputUnitLabel(asset);
@@ -130,20 +160,26 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {(Object.keys(PRICING_LABELS) as Array<ShippingRateFormValue['pricing']>).map((pricing) => (
+                            {pricingOptionsForRate(rate.pricing, shippingThresholdsAvailable).map((pricing) => (
                               <SelectItem key={pricing} value={pricing}>
-                                {PRICING_LABELS[pricing]}
+                                {ui(PRICING_LABEL_KEYS[pricing])}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </Container>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-4">
+                    <div
+                      className={
+                        rate.pricing === 'per_item_free_over'
+                          ? 'grid gap-3 sm:grid-cols-5'
+                          : 'grid gap-3 sm:grid-cols-4'
+                      }
+                    >
                       {rate.pricing !== 'free' && (
                         <Container className="gap-2">
                           <Label htmlFor={`${rateId}-amount`} className={FORM_LABEL_CLASSES}>
-                            {rate.pricing === 'per_item'
+                            {rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over'
                               ? ui('firstItemUnit', { unit: String(unit) })
                               : ui('priceUnit', { unit: String(unit) })}
                           </Label>
@@ -158,7 +194,7 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                           />
                         </Container>
                       )}
-                      {rate.pricing === 'per_item' && (
+                      {(rate.pricing === 'per_item' || rate.pricing === 'per_item_free_over') && (
                         <Container className="gap-2">
                           <Label htmlFor={`${rateId}-additional`} className={FORM_LABEL_CLASSES}>
                             {ui('eachAdditional')}
@@ -172,6 +208,24 @@ export function MarketplaceShippingZonesEditor({ idPrefix, zones, onChange, asse
                             onChange={(event) =>
                               updateRate(zoneIndex, rateIndex, {
                                 additionalAmount: readDecimal(event.target.value, separator),
+                              })
+                            }
+                          />
+                        </Container>
+                      )}
+                      {(rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over') && (
+                        <Container className="gap-2">
+                          <Label htmlFor={`${rateId}-free-over`} className={FORM_LABEL_CLASSES}>
+                            {ui('freeOverUnit', { unit: String(unit) })}
+                          </Label>
+                          <Input
+                            theme="dashed"
+                            id={`${rateId}-free-over`}
+                            value={displayDecimal(rate.freeOverAmount ?? '', separator)}
+                            placeholder={displayDecimal(example, separator)}
+                            onChange={(event) =>
+                              updateRate(zoneIndex, rateIndex, {
+                                freeOverAmount: readDecimal(event.target.value, separator),
                               })
                             }
                           />

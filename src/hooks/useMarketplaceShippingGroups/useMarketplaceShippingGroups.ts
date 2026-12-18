@@ -53,13 +53,17 @@ const DESTINATION = /^[A-Z]{2}$/;
 
 /** The shipped lines whose listings are priced by zones, grouped the way the service groups them. */
 export function zonedLinesOf(items: readonly MarketplaceCartItem[]): ZonedLine[] {
-  return items.map((item) => ({
-    id: item.id,
-    sellerPubky: item.listing.record.ownerPubky,
-    listingId: item.listing.record.listingId,
-    quantity: item.quantity,
-    pricing: listingZonePricing(item.listing.record),
-  }));
+  return items.map((item) => {
+    const price = priceForCartItem(item);
+    return {
+      id: item.id,
+      sellerPubky: item.listing.record.ownerPubky,
+      listingId: item.listing.record.listingId,
+      quantity: item.quantity,
+      subtotalMinor: price ? price.amountMinor * item.quantity : 0,
+      pricing: listingZonePricing(item.listing.record),
+    };
+  });
 }
 
 /**

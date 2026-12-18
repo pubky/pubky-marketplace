@@ -29,7 +29,7 @@ import {
   COMMERCE_ATTRIBUTE_VALUE_MAX_CHARS,
   COMMERCE_LISTING_MAX_ATTRIBUTES,
 } from '@/config/taxonomy/taxonomy';
-import { trimmedText } from './code-point-text';
+import { codePointLength, trimmedText } from './code-point-text';
 import type { MarketplaceFulfillmentMethod } from './pickup';
 import { canonicalCountryCode } from './postal-address';
 import {
@@ -46,6 +46,7 @@ import {
   commercePositiveMoneySchema,
   commercePubkySchema,
   commerceTimestampSchema,
+  compareRfc3339Instants,
 } from './transaction-contracts';
 
 export const MARKETPLACE_FORBIDDEN_PUBLIC_RESERVE_KEYS = [
@@ -128,20 +129,35 @@ export const commercePublicLocationSchema = z
   })
   .passthrough();
 
-export const marketplacePublicUriSchema = z
-  .string()
-  .regex(
-    /^pubky:\/\/[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\/pub\/pubky\.app\/marketplace\/v1\/[A-Za-z0-9_./-]+$/,
-    'Expected a Pubky marketplace v1 URI',
-  );
+const PUBKY_URI_SEGMENT_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const MARKETPLACE_PUBLIC_URI_PREFIX_PATTERN =
+  /^pubky:\/\/[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\/pub\/pubky\.app\/marketplace\/v1\/(.+)$/;
+const LOCKS_PUBLIC_URI_PREFIX_PATTERN =
+  /^pubky:\/\/[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\/pub\/(?:locks\.app|app\.locks)\/(.+)$/;
+
+function hasNormalizedPubkyUriSegments(tail: string): boolean {
+  if (tail.length === 0) return false;
+  return tail
+    .split('/')
+    .every(
+      (segment) => segment.length > 0 && segment !== '.' && segment !== '..' && PUBKY_URI_SEGMENT_PATTERN.test(segment),
+    );
+}
+
+export const marketplacePublicUriSchema = z.string().refine((value) => {
+  const match = MARKETPLACE_PUBLIC_URI_PREFIX_PATTERN.exec(value);
+  return match !== null && hasNormalizedPubkyUriSegments(match[1]);
+}, 'Expected a Pubky marketplace v1 URI');
 
 /** `/pub/locks.app/` (fork Lock Server) or `/pub/app.locks/` (pubky/locks rc10 and later). */
-export const locksPublicUriSchema = z
-  .string()
-  .regex(
-    /^pubky:\/\/[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\/pub\/(?:locks\.app|app\.locks)\/[A-Za-z0-9_./-]+\.json$/,
-    'Expected a public Locks policy URI',
-  );
+export const locksPublicUriSchema = z.string().refine((value) => {
+  const match = LOCKS_PUBLIC_URI_PREFIX_PATTERN.exec(value);
+  if (match === null) return false;
+  const tail = match[1];
+  if (!tail.endsWith('.json') || !hasNormalizedPubkyUriSegments(tail)) return false;
+  const lastSegment = tail.slice(tail.lastIndexOf('/') + 1);
+  return lastSegment.length > '.json'.length;
+}, 'Expected a public Locks policy URI');
 
 export const commerceMediaSchema = z
   .object({
@@ -521,6 +537,80 @@ const commerceTransactionServiceSchema = z
     );
   }, 'Expected a plain https URL without credentials, query, or fragment');
 
+const COMMERCE_SHOP_ANNOUNCEMENT_TEXT_MAX_CHARS = 160;
+const COMMERCE_SHOP_ANNOUNCEMENT_HREF_MAX_CHARS = 512;
+const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MIN = 1;
+const COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MAX = 100;
+const COMMERCE_COLLECTION_SLUG_MAX_CHARS = 80;
+const COMMERCE_COLLECTION_RULE_MAX_TAGS = 10;
+const COMMERCE_COLLECTION_RULE_TAG_MAX_CHARS = 40;
+
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F-\u009F]/;
+const FORBIDDEN_ANNOUNCEMENT_CHAR_PATTERN = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069]/;
+
+function isValidAnnouncementHref(value: string): boolean {
+  const length = codePointLength(value);
+  if (length < 1 || length > COMMERCE_SHOP_ANNOUNCEMENT_HREF_MAX_CHARS) return false;
+  if (FORBIDDEN_ANNOUNCEMENT_CHAR_PATTERN.test(value) || /\s/.test(value) || value.includes('\\')) return false;
+  if (value.startsWith('/')) {
+    if (value.startsWith('//')) return false;
+    try {
+      const parsed = new URL(`https://announcement.invalid${value}`);
+      return parsed.hostname === 'announcement.invalid' && parsed.username === '' && parsed.password === '';
+    } catch {
+      return false;
+    }
+  }
+  if (!value.startsWith('https://')) return false;
+  const rest = value.slice('https://'.length);
+  if (rest === '' || rest.startsWith('/')) return false;
+  const authority = rest.split(/[/?#]/, 1)[0] ?? '';
+  if (authority === '' || authority.includes('@')) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && parsed.hostname !== '' && parsed.username === '' && parsed.password === '';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Enforces the `pubky-market-specs` v0.3.0 client navigation contract for
+ * `shop.announcement.href`: relative store paths (`/path`) are always allowed,
+ * while `https://` URLs must match `currentOrigin` exactly.
+ */
+// exported for storefront announcement href validation tests
+export function isSafeSameOriginAnnouncementHref(href: string, currentOrigin: string): boolean {
+  if (!isValidAnnouncementHref(href)) return false;
+  if (href.startsWith('/')) return true;
+  try {
+    return new URL(href).origin === new URL(currentOrigin).origin;
+  } catch {
+    return false;
+  }
+}
+
+const commerceShopAnnouncementSchema = z
+  .object({
+    text: trimmedText({
+      min: 1,
+      max: COMMERCE_SHOP_ANNOUNCEMENT_TEXT_MAX_CHARS,
+      message: `Announcement text must be 1-${COMMERCE_SHOP_ANNOUNCEMENT_TEXT_MAX_CHARS} characters`,
+    }).refine(
+      (value) => !FORBIDDEN_ANNOUNCEMENT_CHAR_PATTERN.test(value),
+      'Announcement text must not contain control, line-separator, or BiDi characters',
+    ),
+    href: z
+      .string()
+      .refine(
+        isValidAnnouncementHref,
+        'Announcement href must be a relative store path or lowercase https:// URL without credentials',
+      )
+      .optional(),
+    updatedAt: commerceTimestampSchema,
+  })
+  .passthrough();
+
 /** Whole days, `COMMERCE_SHOP_TERM_DAYS_MIN` to `COMMERCE_SHOP_TERM_DAYS_MAX`. */
 const commerceShopTermDaysSchema = z.number().int().min(COMMERCE_SHOP_TERM_DAYS_MIN).max(COMMERCE_SHOP_TERM_DAYS_MAX);
 
@@ -574,6 +664,8 @@ const commerceShopRecordSchemaInner = commercePublicRecordBaseSchema
     // Who confirms the seller's Bitcoin payments (legal launch plan B4): `seller` means the seller
     // confirms their own; absent or anything else is the default. Read leniently.
     bitcoinConfirmation: z.enum(['seller']).optional().catch(undefined),
+    // Portable merchant announcement banner / ticker notice (pubky-market-specs v0.3.0).
+    announcement: commerceShopAnnouncementSchema.optional(),
     createdAt: commerceTimestampSchema,
     updatedAt: commerceTimestampSchema,
   })
@@ -670,6 +762,14 @@ const commerceListingRecordSchemaInner = commercePublicRecordBaseSchema
     // option that readers predating zones price from.
     shippingProfileId: commerceEntityIdSchema.optional(),
     shippingZones: shippingZonesSchema.optional(),
+    // Per-order unit cap and declared stock-visibility policy (pubky-market-specs v0.3.0).
+    maxQuantityPerOrder: z
+      .number()
+      .int()
+      .min(COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MIN)
+      .max(COMMERCE_LISTING_MAX_QUANTITY_PER_ORDER_MAX)
+      .optional(),
+    stockDisplay: z.enum(['exact', 'bands', 'hidden']).optional(),
     returnPolicy: commerceReturnPolicySchema,
     digitalLock: commerceDigitalLockSchema.optional(),
     adultOnly: z.boolean(),
@@ -856,6 +956,21 @@ const commerceListingRecordSchemaInner = commercePublicRecordBaseSchema
     });
   });
 
+const commerceShippingProfileSourceSchema = z
+  .object({
+    provider: z
+      .string()
+      .min(1)
+      .max(32)
+      .regex(/^[a-z0-9_-]+$/, 'Expected a lowercase provider identifier'),
+    externalId: z.string().refine((value) => {
+      const length = codePointLength(value);
+      return length >= 1 && length <= 256 && value.trim() === value && !CONTROL_CHAR_PATTERN.test(value);
+    }, 'Expected a 1-256 character externalId without control characters or surrounding whitespace'),
+    syncedAt: commerceTimestampSchema,
+  })
+  .passthrough();
+
 /**
  * A seller's reusable shipping rules at `shipping_profiles/{profileId}`: where
  * the goods ship from, the countries never served, and what each zone charges.
@@ -872,6 +987,7 @@ export const commerceShippingProfileRecordSchemaInner = commercePublicRecordBase
     origins: shippingCountryListSchema(SHIPPING_MAX_ORIGINS).default([]),
     excludedCountries: shippingCountryListSchema(SHIPPING_MAX_COUNTRIES).default([]),
     zones: shippingZonesSchema,
+    source: commerceShippingProfileSourceSchema.optional(),
   })
   .passthrough()
   .superRefine((profile, context) => validateRecordDates(profile, context));
@@ -932,14 +1048,47 @@ const commerceReviewResponseRecordSchemaInner = commercePublicRecordBaseSchema
   .passthrough()
   .superRefine(validateRecordDates);
 
+const commerceCollectionSlugSchema = z
+  .string()
+  .min(1)
+  .max(COMMERCE_COLLECTION_SLUG_MAX_CHARS)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Expected a lowercase kebab-case collection slug');
+
+/**
+ * Closed-world collection membership rule (`pubky-market-specs` v0.3.0):
+ * unknown fields are rejected in both Rust (`deny_unknown_fields`) and OpenAPI
+ * (`additionalProperties: false`), mirrored here with `.strict()`.
+ */
+const commerceCollectionRuleSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('listing_ids') }).strict(),
+    z
+      .object({
+        kind: z.literal('tags'),
+        tags: z
+          .array(trimmedText({ min: 1, max: COMMERCE_COLLECTION_RULE_TAG_MAX_CHARS }))
+          .min(1)
+          .max(COMMERCE_COLLECTION_RULE_MAX_TAGS),
+      })
+      .strict(),
+  ])
+  .superRefine((rule, context) => {
+    if (rule.kind === 'tags') {
+      validateUniqueValues(rule.tags, ['tags'], 'Collection rule tags must be unique', context);
+    }
+  });
+
 const commerceCollectionRecordSchemaInner = commercePublicRecordBaseSchema
   .extend({
     recordType: z.literal('collection'),
     collectionId: commerceEntityIdSchema,
-    name: z.string().trim().min(1).max(80),
-    description: z.string().trim().max(1_000),
+    name: trimmedText({ min: 1, max: 80 }),
+    description: trimmedText({ max: 1_000 }),
     listingIds: z.array(commerceEntityIdSchema).max(200),
     coverMediaUrl: marketplacePublicUriSchema.optional(),
+    slug: commerceCollectionSlugSchema.optional(),
+    sortOrder: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    rule: commerceCollectionRuleSchema.optional(),
   })
   .passthrough()
   .superRefine((collection, context) => {
@@ -965,7 +1114,8 @@ export const commercePublicRecordSchema = reserveFreePublicRecordInputSchema
   );
 
 function validateRecordDates(record: { createdAt: string; updatedAt: string }, context: z.RefinementCtx): void {
-  if (Date.parse(record.updatedAt) < Date.parse(record.createdAt)) {
+  const order = compareRfc3339Instants(record.updatedAt, record.createdAt);
+  if (order === null || order < 0) {
     context.addIssue({
       code: 'custom',
       message: 'updatedAt must not precede createdAt',
@@ -988,7 +1138,8 @@ function hasSameAsset(
 }
 
 function validateAuction(auction: z.infer<typeof auctionSaleSchema>, context: z.RefinementCtx): void {
-  if (Date.parse(auction.endsAt) <= Date.parse(auction.startsAt)) {
+  const order = compareRfc3339Instants(auction.endsAt, auction.startsAt);
+  if (order === null || order <= 0) {
     context.addIssue({
       code: 'custom',
       message: 'Auction end must follow its start',
@@ -1032,10 +1183,16 @@ export type CommerceDigitalLock = z.infer<typeof commerceDigitalLockSchema>;
 function stripSerializedNulls(input: unknown): unknown {
   if (Array.isArray(input)) return input.map(stripSerializedNulls);
   if (input !== null && typeof input === 'object') {
+    const record = input as Record<string, unknown>;
+    // `PubkyMarketCollection.rule` is a closed-world tagged enum with
+    // `deny_unknown_fields` in Rust/WASM; strip `rule: null` at the top level
+    // (absent) while preserving any nested keys inside `rule` verbatim so
+    // `.strict()` rejects `null`-valued unknown fields identically to WASM.
+    const isCollection = record.recordType === 'collection';
     return Object.fromEntries(
-      Object.entries(input as Record<string, unknown>)
+      Object.entries(record)
         .filter(([, value]) => value !== null)
-        .map(([key, value]) => [key, stripSerializedNulls(value)]),
+        .map(([key, value]) => [key, isCollection && key === 'rule' ? value : stripSerializedNulls(value)]),
     );
   }
   return input;
@@ -1109,8 +1266,11 @@ const commerceDropRecordSchemaInner = commercePublicRecordBaseSchema
   .passthrough()
   .superRefine((drop, context) => {
     validateRecordDates(drop, context);
-    if (drop.endsAt !== undefined && Date.parse(drop.endsAt) <= Date.parse(drop.startsAt)) {
-      context.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+    if (drop.endsAt !== undefined) {
+      const order = compareRfc3339Instants(drop.endsAt, drop.startsAt);
+      if (order === null || order <= 0) {
+        context.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+      }
     }
     if (drop.perBuyerLimit > drop.totalQuantity) {
       context.addIssue({

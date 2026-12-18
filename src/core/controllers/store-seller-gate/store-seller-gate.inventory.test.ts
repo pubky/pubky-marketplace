@@ -118,6 +118,7 @@ const COMMERCE_INVENTORY: Record<string, Entry> = {
   fetchPickupAvailable: none,
   fetchDigitalDeliveryCapability: none,
   fetchUsdtPaymentsAvailable: none,
+  fetchShippingThresholdsAvailable: none,
   fetchPaymentConfirmationMode: none,
   getIndicativeBtcRate: none,
   getMarketplaceMediaOwnerHomeserver: none,

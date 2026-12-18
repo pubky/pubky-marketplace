@@ -21,7 +21,91 @@ export const commerceAggregateIdSchema = z
   .max(289)
   .regex(/^[a-z][a-z0-9_-]{1,31}:[A-Za-z0-9_-]{1,256}$/, 'Expected type:identifier aggregate format');
 
-export const commerceTimestampSchema = z.iso.datetime({ offset: true });
+const RFC3339_INSTANT_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInMonth(year: number, month: number): number {
+  switch (month) {
+    case 1:
+    case 3:
+    case 5:
+    case 7:
+    case 8:
+    case 10:
+    case 12:
+      return 31;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    case 2:
+      return isLeapYear(year) ? 29 : 28;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Parses a strict RFC 3339 timestamp matching `pubky-market-specs` Rust
+ * `parse_rfc3339_instant`: requires `YYYY-MM-DDTHH:MM:SS`, valid Gregorian
+ * calendar date and `00..=59` clock fields, optional 1-9 fractional digits,
+ * and `Z` or `[+-]HH:MM` offset within `00..=23` / `00..=59`.
+ */
+function parseRfc3339Instant(value: string): { epochSeconds: number; subsecNanos: number } | null {
+  const match = RFC3339_INSTANT_PATTERN.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+
+  let offsetSeconds = 0;
+  if (match[8] !== 'Z') {
+    const offsetHour = Number(match[10]);
+    const offsetMinute = Number(match[11]);
+    if (offsetHour > 23 || offsetMinute > 59) return null;
+    const magnitude = offsetHour * 3_600 + offsetMinute * 60;
+    offsetSeconds = match[9] === '+' ? magnitude : -magnitude;
+  }
+
+  const subsecNanos = match[7] ? Number(match[7].padEnd(9, '0')) : 0;
+  const utc = new Date(0);
+  utc.setUTCFullYear(year, month - 1, day);
+  utc.setUTCHours(hour, minute, second, 0);
+  return {
+    epochSeconds: Math.trunc(utc.getTime() / 1_000) - offsetSeconds,
+    subsecNanos,
+  };
+}
+
+/**
+ * Exact nanosecond comparison of two strict RFC 3339 timestamps. Returns `null`
+ * if either side is not a valid strict RFC 3339 instant (never falls back to
+ * lossy `Date.parse`).
+ */
+export function compareRfc3339Instants(left: string, right: string): -1 | 0 | 1 | null {
+  const leftInstant = parseRfc3339Instant(left);
+  const rightInstant = parseRfc3339Instant(right);
+  if (!leftInstant || !rightInstant) return null;
+  if (leftInstant.epochSeconds !== rightInstant.epochSeconds) {
+    return leftInstant.epochSeconds < rightInstant.epochSeconds ? -1 : 1;
+  }
+  if (leftInstant.subsecNanos === rightInstant.subsecNanos) return 0;
+  return leftInstant.subsecNanos < rightInstant.subsecNanos ? -1 : 1;
+}
+
+export const commerceTimestampSchema = z
+  .string()
+  .refine((value) => parseRfc3339Instant(value) !== null, 'Expected a strict RFC 3339 timestamp with offset');
 
 export const commerceRevisionSchema = z.number().int().min(0).max(MAX_SAFE_INTEGER);
 

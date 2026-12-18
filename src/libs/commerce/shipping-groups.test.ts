@@ -115,6 +115,102 @@ describe('group pricing', () => {
     expect(groupAmount(group, card, 'US', 'nope')).toBe('UNKNOWN_SHIPPING_RATE');
     expect(groupAmount(group, card, 'US', 'exp')).toMatchObject({ amountMinor: 1499 });
   });
+
+  it('accumulates group subtotalMinor and waives threshold shipping across lines sharing one profile', () => {
+    const thresholdCard = {
+      zones: [
+        {
+          zoneId: 'us',
+          name: 'US',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std_free',
+              label: 'Standard',
+              amountMinor: 799,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+      excludedCountries: [],
+    };
+    const [below] = shippingGroups([line('a', { quantity: 1, subtotalMinor: 4_999 })]);
+    const [atThreshold] = shippingGroups([
+      line('a', { quantity: 1, subtotalMinor: 2_500 }),
+      line('b', { quantity: 1, subtotalMinor: 2_500 }),
+    ]);
+    expect(groupOptions(below!, thresholdCard, 'US')).toEqual({
+      status: 'ready',
+      quotes: [expect.objectContaining({ rateId: 'std_free', amountMinor: 799 })],
+    });
+    expect(groupOptions(atThreshold!, thresholdCard, 'US')).toEqual({
+      status: 'ready',
+      quotes: [expect.objectContaining({ rateId: 'std_free', amountMinor: 0 })],
+    });
+    expect(groupAmount(atThreshold!, thresholdCard, 'US', 'std_free')).toMatchObject({ amountMinor: 0 });
+  });
+
+  it('validates per-line subtotal bounds (0..=MAX_SAFE_INTEGER) before summing', () => {
+    const thresholdCard = {
+      zones: [
+        {
+          zoneId: 'us',
+          name: 'US',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat_free_over' as const,
+              rateId: 'std_free',
+              label: 'Standard',
+              amountMinor: 799,
+              freeOverMinor: 5_000,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ],
+      excludedCountries: [],
+    };
+    const [negativeMixed] = shippingGroups([
+      line('a', { quantity: 1, subtotalMinor: -1 }),
+      line('b', { quantity: 1, subtotalMinor: 5_001 }),
+    ]);
+    expect(Number.isNaN(negativeMixed!.subtotalMinor)).toBe(true);
+    expect(groupOptions(negativeMixed!, thresholdCard, 'US')).toEqual({
+      status: 'refused',
+      code: 'INVALID_SUBTOTAL',
+    });
+    expect(groupAmount(negativeMixed!, thresholdCard, 'US', 'std_free')).toBe('INVALID_SUBTOTAL');
+
+    const [secondLineNegative] = shippingGroups([
+      line('a', { quantity: 1, subtotalMinor: 5_001 }),
+      line('b', { quantity: 1, subtotalMinor: -1 }),
+    ]);
+    expect(groupOptions(secondLineNegative!, thresholdCard, 'US')).toEqual({
+      status: 'refused',
+      code: 'INVALID_SUBTOTAL',
+    });
+
+    const [overflowSum] = shippingGroups([
+      line('a', { quantity: 1, subtotalMinor: Number.MAX_SAFE_INTEGER }),
+      line('b', { quantity: 1, subtotalMinor: 1 }),
+    ]);
+    expect(groupOptions(overflowSum!, thresholdCard, 'US')).toEqual({
+      status: 'refused',
+      code: 'INVALID_SUBTOTAL',
+    });
+
+    const [fractional] = shippingGroups([line('a', { quantity: 1, subtotalMinor: 10.5 })]);
+    expect(groupOptions(fractional!, thresholdCard, 'US')).toEqual({
+      status: 'refused',
+      code: 'INVALID_SUBTOTAL',
+    });
+  });
 });
 
 describe('selectedRateId', () => {

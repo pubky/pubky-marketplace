@@ -1,9 +1,21 @@
+import {
+  bitcoinRailDiscountMinor as wasmBitcoinRailDiscountMinor,
+  quoteAllShippingRates as wasmQuoteAllShippingRates,
+  quoteAllShippingRatesV2 as wasmQuoteAllShippingRatesV2,
+  quoteShipping as wasmQuoteShipping,
+  quoteShippingV2 as wasmQuoteShippingV2,
+} from 'pubky-market-specs';
 import { describe, expect, it } from 'vitest';
 import vectors from './shipping-quotes-v1.vectors.json';
+import vectorsV2 from './shipping-quotes-v2.vectors.json';
 import {
+  type BitcoinRailDiscountErrorCode,
+  bitcoinRailDiscountMinor,
   legacyShippingOption,
   quoteAllShippingRates,
+  quoteAllShippingRatesV2,
   quoteShipping,
+  quoteShippingV2,
   shippedCountries,
   type ShippingQuote,
   type ShippingQuoteErrorCode,
@@ -137,4 +149,235 @@ describe('zone validation', () => {
     expect(shippedCountries(zones, ['PT'])).toEqual(['DE', 'US']);
     expect(shippedCountries(shippingZonesSchema.parse([zone('row', [], { restOfWorld: true })]), [])).toBeNull();
   });
+
+  it('validates v0.3.0 threshold rate bounds and exposes freeOverMinor', () => {
+    const valid = shippingZonesSchema.parse([
+      zone('us', ['US'], {
+        rates: [
+          { ...rate, pricing: 'flat_free_over', rateId: 'f1', freeOverMinor: 5_000 },
+          {
+            pricing: 'per_item_free_over',
+            rateId: 'p1',
+            label: 'Per Item',
+            firstMinor: 499,
+            additionalMinor: 250,
+            freeOverMinor: 7_500,
+            estimatedMinDays: 2,
+            estimatedMaxDays: 5,
+          },
+        ],
+      }),
+    ]);
+    expect(valid[0]!.rates[0]).toMatchObject({ pricing: 'flat_free_over', freeOverMinor: 5_000 });
+    expect(valid[0]!.rates[1]).toMatchObject({ pricing: 'per_item_free_over', freeOverMinor: 7_500 });
+    expect(
+      shippingZonesSchema.safeParse([
+        zone('us', ['US'], { rates: [{ ...rate, pricing: 'flat_free_over', freeOverMinor: 0 }] }),
+      ]).success,
+    ).toBe(false);
+    expect(
+      shippingZonesSchema.safeParse([
+        zone('us', ['US'], {
+          rates: [
+            {
+              pricing: 'per_item_free_over',
+              rateId: 'p1',
+              label: 'Bad',
+              firstMinor: 499,
+              additionalMinor: 250,
+              freeOverMinor: -1,
+              estimatedMinDays: 2,
+              estimatedMaxDays: 5,
+            },
+          ],
+        }),
+      ]).success,
+    ).toBe(false);
+  });
+});
+
+type ZoneSetNameV2 = keyof typeof vectorsV2.zoneSets;
+
+function zonesOfV2(name: ZoneSetNameV2): ShippingZone[] {
+  return shippingZonesSchema.parse(vectorsV2.zoneSets[name].zones);
+}
+
+describe('v0.3.0 shipping quote v2 conformance vectors (TS + WASM parity)', () => {
+  it.each(vectorsV2.quotes.map((vector, index) => [index, vector] as const))('v2 quote vector %i', (_index, vector) => {
+    const set = vectorsV2.zoneSets[vector.zones as ZoneSetNameV2];
+    const zones = zonesOfV2(vector.zones as ZoneSetNameV2);
+    const result = quoteShippingV2(
+      zones,
+      set.excludedCountries,
+      vector.destination,
+      vector.rateId,
+      vector.units,
+      vector.groupSubtotalMinor,
+    );
+    const expected = vector.expected as Expected;
+    if ('error' in expected) {
+      expect(result).toEqual({ ok: false, code: expected.error });
+      expect(() =>
+        wasmQuoteShippingV2(
+          zones,
+          set.excludedCountries,
+          vector.destination,
+          vector.rateId,
+          vector.units,
+          vector.groupSubtotalMinor,
+        ),
+      ).toThrow(expected.error);
+    } else {
+      expect(result).toEqual({ ok: true, value: expected });
+      expect(
+        wasmQuoteShippingV2(
+          zones,
+          set.excludedCountries,
+          vector.destination,
+          vector.rateId,
+          vector.units,
+          vector.groupSubtotalMinor,
+        ),
+      ).toEqual(expected);
+    }
+  });
+
+  it.each(vectorsV2.allRates.map((vector, index) => [index, vector] as const))(
+    'v2 all-rates vector %i',
+    (_index, vector) => {
+      const set = vectorsV2.zoneSets[vector.zones as ZoneSetNameV2];
+      const zones = zonesOfV2(vector.zones as ZoneSetNameV2);
+      const result = quoteAllShippingRatesV2(
+        zones,
+        set.excludedCountries,
+        vector.destination,
+        vector.units,
+        vector.groupSubtotalMinor,
+      );
+      const expected = vector.expected as { quotes: ShippingQuote[] } | { error: ShippingQuoteErrorCode };
+      if ('error' in expected) {
+        expect(result).toEqual({ ok: false, code: expected.error });
+        expect(() =>
+          wasmQuoteAllShippingRatesV2(
+            zones,
+            set.excludedCountries,
+            vector.destination,
+            vector.units,
+            vector.groupSubtotalMinor,
+          ),
+        ).toThrow(expected.error);
+      } else {
+        expect(result).toEqual({ ok: true, value: expected.quotes });
+        expect(
+          wasmQuoteAllShippingRatesV2(
+            zones,
+            set.excludedCountries,
+            vector.destination,
+            vector.units,
+            vector.groupSubtotalMinor,
+          ),
+        ).toEqual(expected.quotes);
+      }
+    },
+  );
+
+  it.each(vectorsV2.v1FailClosed.quotes.map((vector, index) => [index, vector] as const))(
+    'v1 fail-closed quote vector %i',
+    (_index, vector) => {
+      const set = vectorsV2.zoneSets[vector.zones as ZoneSetNameV2];
+      const zones = zonesOfV2(vector.zones as ZoneSetNameV2);
+      const result = quoteShipping(zones, set.excludedCountries, vector.destination, vector.rateId, vector.units);
+      const expected = vector.expected as Expected;
+      if ('error' in expected) {
+        expect(result).toEqual({ ok: false, code: expected.error });
+        expect(() =>
+          wasmQuoteShipping(zones, set.excludedCountries, vector.destination, vector.rateId, vector.units),
+        ).toThrow(expected.error);
+      } else {
+        expect(result).toEqual({ ok: true, value: expected });
+        expect(
+          wasmQuoteShipping(zones, set.excludedCountries, vector.destination, vector.rateId, vector.units),
+        ).toEqual(expected);
+      }
+    },
+  );
+
+  it.each(vectorsV2.v1FailClosed.allRates.map((vector, index) => [index, vector] as const))(
+    'v1 fail-closed all-rates vector %i',
+    (_index, vector) => {
+      const set = vectorsV2.zoneSets[vector.zones as ZoneSetNameV2];
+      const zones = zonesOfV2(vector.zones as ZoneSetNameV2);
+      const result = quoteAllShippingRates(zones, set.excludedCountries, vector.destination, vector.units);
+      const expected = vector.expected as { error: ShippingQuoteErrorCode };
+      expect(result).toEqual({ ok: false, code: expected.error });
+      expect(() => wasmQuoteAllShippingRates(zones, set.excludedCountries, vector.destination, vector.units)).toThrow(
+        expected.error,
+      );
+    },
+  );
+
+  it.each(vectorsV2.legacy.map((vector, index) => [index, vector] as const))(
+    'v2 legacy option vector %i',
+    (_index, vector) => {
+      const zones = zonesOfV2(vector.zones as ZoneSetNameV2);
+      expect(
+        legacyShippingOption(
+          zones,
+          { currency: vectorsV2.currency, exponent: vectorsV2.exponent },
+          'legacy',
+          'Shipping',
+        ),
+      ).toEqual(vector.expected);
+    },
+  );
+
+  it.each(vectorsV2.bitcoinRailDiscount.map((vector, index) => [index, vector] as const))(
+    'bitcoin-rail discount vector %i',
+    (_index, vector) => {
+      const result = bitcoinRailDiscountMinor(vector.postCouponMerchandiseMinor, vector.bitcoinDiscountBps);
+      const expected = vector.expected as { discountMinor: number } | { error: BitcoinRailDiscountErrorCode };
+      if ('error' in expected) {
+        expect(result).toEqual({ ok: false, code: expected.error });
+        expect(() =>
+          wasmBitcoinRailDiscountMinor(vector.postCouponMerchandiseMinor, vector.bitcoinDiscountBps),
+        ).toThrow(expected.error);
+      } else {
+        expect(result).toEqual({ ok: true, value: expected.discountMinor });
+        expect(wasmBitcoinRailDiscountMinor(vector.postCouponMerchandiseMinor, vector.bitcoinDiscountBps)).toBe(
+          expected.discountMinor,
+        );
+      }
+    },
+  );
+
+  it.each(vectorsV2.fg8Stacking.map((scenario) => [scenario.name, scenario] as const))(
+    'FG8=a stacking scenario %s',
+    (_name, scenario) => {
+      let postCouponTotal = 0;
+      const groupShippingMinor: number[] = [];
+      for (const group of scenario.groups) {
+        const postCouponGroup = group.preCouponSubtotalMinor - group.promoDiscountMinor;
+        postCouponTotal += postCouponGroup;
+        const set = vectorsV2.zoneSets[group.zones as ZoneSetNameV2];
+        const quote = quoteShippingV2(
+          zonesOfV2(group.zones as ZoneSetNameV2),
+          set.excludedCountries,
+          group.destination,
+          group.rateId,
+          group.units,
+          postCouponGroup,
+        );
+        expect(quote.ok).toBe(true);
+        if (quote.ok) groupShippingMinor.push(quote.value.amountMinor);
+      }
+      const totalShippingMinor = groupShippingMinor.reduce((sum, amount) => sum + amount, 0);
+      const railDiscount = bitcoinRailDiscountMinor(postCouponTotal, scenario.bitcoinDiscountBps);
+      expect(railDiscount).toEqual({ ok: true, value: scenario.expected.railDiscountMinor });
+      const railDiscountMinor = railDiscount.ok ? railDiscount.value : 0;
+      expect(postCouponTotal).toBe(scenario.expected.postCouponMerchandiseMinor);
+      expect(groupShippingMinor).toEqual(scenario.expected.groupShippingMinor);
+      expect(totalShippingMinor).toBe(scenario.expected.totalShippingMinor);
+      expect(postCouponTotal - railDiscountMinor + totalShippingMinor).toBe(scenario.expected.settledTotalMinor);
+    },
+  );
 });

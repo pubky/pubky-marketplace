@@ -9,6 +9,7 @@ import {
   marketplacePickupRevealSchema,
   marketplaceSellerPickupDetailsSchema,
   MaskedPickupDetails,
+  parseRawShippingThresholdsCapability,
   PICKUP_DETAILS_REDACTED,
   PICKUP_LISTING_GONE_TOAST,
   PICKUP_NOTHING_PUBLISHED_TOAST,
@@ -318,6 +319,79 @@ describe('reveal and owner-read schemas (captured shapes from crates/service/tes
     expect(marketplaceHealthSchema.parse({ status: 'ok', usdtPayments: { available: 'yes' } }).usdtPayments).toEqual({
       available: false,
     });
+  });
+
+  it('reads capabilities.shipping_thresholds with fail-closed defaults on absence or malformed input', () => {
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: true } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: true });
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: false } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: false });
+    expect(marketplaceHealthSchema.parse({ status: 'ok', capabilities: {} }).capabilities).toEqual({
+      shippingThresholds: false,
+    });
+    expect(marketplaceHealthSchema.parse({ status: 'ok' }).capabilities).toBeUndefined();
+    expect(marketplaceHealthSchema.parse({ status: 'ok', capabilities: 'on' }).capabilities).toBeUndefined();
+    expect(
+      marketplaceHealthSchema.parse(toCamelCaseWire({ status: 'ok', capabilities: { shipping_thresholds: 'yes' } }))
+        .capabilities,
+    ).toEqual({ shippingThresholds: false });
+  });
+
+  it('reads raw capabilities.shipping_thresholds strictly and fails closed on camelCase or conflicting keys', () => {
+    expect(parseRawShippingThresholdsCapability({ status: 'ok', capabilities: { shipping_thresholds: true } })).toBe(
+      true,
+    );
+    expect(parseRawShippingThresholdsCapability({ status: 'ok', capabilities: { shipping_thresholds: false } })).toBe(
+      false,
+    );
+    expect(parseRawShippingThresholdsCapability({ status: 'ok', capabilities: {} })).toBe(false);
+    expect(parseRawShippingThresholdsCapability({ status: 'ok' })).toBe(false);
+    expect(parseRawShippingThresholdsCapability({ status: 'ok', capabilities: { shippingThresholds: true } })).toBe(
+      false,
+    );
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: { shipping_thresholds: false, shippingThresholds: true },
+      }),
+    ).toBe(false);
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: { shippingThresholds: true, shipping_thresholds: false },
+      }),
+    ).toBe(false);
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: { shipping_thresholds: true, shippingThresholds: false },
+      }),
+    ).toBe(false);
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: { shippingThresholds: false, shipping_thresholds: true },
+      }),
+    ).toBe(false);
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: { shipping_thresholds: true, shippingThresholds: true },
+      }),
+    ).toBe(false);
+    expect(parseRawShippingThresholdsCapability(Object.create({ capabilities: { shipping_thresholds: true } }))).toBe(
+      false,
+    );
+    expect(
+      parseRawShippingThresholdsCapability({
+        status: 'ok',
+        capabilities: Object.create({ shipping_thresholds: true }),
+      }),
+    ).toBe(false);
   });
 });
 

@@ -1759,7 +1759,8 @@
     "butThisListingIsPricedIn": ". İlanın para birimi ise",
     "chooseAProfileIn": ". Şu para biriminde bir profil seçin:",
     "youHaveNoShippingProfileIn": "Şu para biriminde kargo profiliniz yok:",
-    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun"
+    "createOneInYourShippingSettings": "Kargo ayarlarında profil oluşturun",
+    "profileThresholdsNotSupportedError": "Bu kargo profili, bu dağıtımda desteklenmeyen ücretsiz kargo eşikleri kullanıyor. Kaydetmeden önce başka bir kargo profili seçin veya kargo modunu değiştirin."
   },
   "MarketplaceListingSpecifics": {
     "itemSpecifics": "Ürün özellikleri",
@@ -2276,6 +2277,14 @@
     "aCountryNamedInAZoneUsesThat": "Bir ülke bir bölgeye dahilse başka bir bölge dünyanın geri kalanını kapsasa bile o ülke için kendi bölgesinin ücreti geçerlidir. Para birimi:",
     "firstItemUnit": "İlk ürün ({unit})",
     "priceUnit": "Fiyat ({unit})",
+    "freeOverUnit": "Ücretsiz eşik ({unit})",
+    "pricingFlat": "Sipariş başına tek fiyat",
+    "pricingPerItem": "İlk ürün artı her ek ürün",
+    "pricingFlatFreeOver": "Sabit ücret, eşik üzerinde ücretsiz",
+    "pricingPerItemFreeOver": "Ürün başına, eşik üzerinde ücretsiz",
+    "pricingFree": "Ücretsiz",
+    "positiveFreeOverThresholdError": "{zone}. bölge, {rate}. kargo ücreti: {currency} cinsinden pozitif bir ücretsiz kargo eşiği girin.",
+    "thresholdNotSupportedError": "{zone}. bölge, {rate}. kargo ücreti: bu dağıtımda ücretsiz kargo eşikleri desteklenmiyor. Kaydetmeden önce standart bir ücrete geçin.",
     "removeRateValue1OfZoneValue2": "{value2}. bölgenin {value1}. kargo ücretini kaldır",
     "removeZoneValue1": "{value1}. bölgeyi kaldır"
   },
@@ -4219,6 +4228,9 @@
     "SHIPPING_UNAVAILABLE_TO_COUNTRY": "Bu satıcı ülkenize gönderim yapmıyor.",
     "INVALID_DESTINATION": "Teslimat ülkesi için iki harfli geçerli bir ülke kodu girin.",
     "INVALID_QUANTITY": "Bu miktar tek bir paketle gönderilemiyor. Miktarı azaltın veya siparişi bölün.",
+    "INVALID_SUBTOTAL": "Bu gönderim grubunun sipariş ara toplamı desteklenen aralığın dışında.",
+    "SHIPPING_SUBTOTAL_REQUIRED": "Bu kargo tarifesinin hesaplanabilmesi için sipariş ara toplamı gerekir.",
+    "INVALID_SHIPPING_RATE": "Satıcının bu kargo tarifesi yapılandırması geçersiz olduğu için hesaplanamıyor.",
     "SHIPPING_OVERFLOW": "Bu miktarın kargo ücreti tahsilat sınırını aşıyor. Miktarı azaltın.",
     "UNKNOWN_SHIPPING_RATE": "Seçtiğiniz kargo tarifesi artık sunulmuyor. Başka bir tarife seçin.",
     "orderCountry": "Sepetinizdeki bir satıcı bu ülkeye gönderim yapmıyor. Başka bir adres seçin veya bu satıcının ürünlerini sepetinizden çıkarın.",

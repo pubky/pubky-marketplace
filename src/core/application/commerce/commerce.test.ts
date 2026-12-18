@@ -10,6 +10,7 @@ import { bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { AUCTION_HAS_BIDS_MESSAGE, AUCTION_HAS_BIDS_REFUSAL } from '@/libs/commerce/auction-removal';
 import { sellerDeclaration } from '@/libs/commerce/eu-region';
+import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import {
   buildMarketplaceListingAggregateId,
   marketplaceCommandResponseSchema,
@@ -1314,6 +1315,349 @@ describe('CommerceApplication', () => {
         atCap({ fulfillmentMethods: ['digital'], package: undefined, shippingOptions: [] }),
       );
       expect(put).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('shipping_thresholds capability enforcement on putPublicListingForImport', () => {
+    const thresholdRate = {
+      pricing: 'flat_free_over' as const,
+      rateId: 'std_free',
+      label: 'Standard',
+      amountMinor: 500,
+      freeOverMinor: 5_000,
+      estimatedMinDays: 3,
+      estimatedMaxDays: 7,
+    };
+
+    const thresholdZones = [
+      {
+        zoneId: 'us',
+        name: 'United States',
+        countries: ['US'],
+        rates: [thresholdRate],
+      },
+    ];
+
+    const makeListing = (overrides: Partial<CommerceListingRecord> = {}) =>
+      createCommerceListingFixture({
+        listingId: 'thresh_listing_01',
+        revision: 1,
+        fulfillmentMethods: ['physical', 'shipping'],
+        shippingZones: thresholdZones,
+        ...overrides,
+      });
+
+    const profileBytes = (
+      ownerPubky: string,
+      profileId: string,
+      rate:
+        | typeof thresholdRate
+        | {
+            pricing: 'flat';
+            rateId: string;
+            label: string;
+            amountMinor: number;
+            estimatedMinDays: number;
+            estimatedMaxDays: number;
+          },
+    ) =>
+      new TextEncoder().encode(
+        JSON.stringify({
+          schemaVersion: 1,
+          recordType: 'shipping_profile',
+          ownerPubky,
+          revision: 1,
+          createdAt: '2026-11-05T10:00:00.000Z',
+          updatedAt: '2026-11-05T10:00:00.000Z',
+          profileId,
+          name: profileId,
+          currency: 'USD',
+          exponent: 2,
+          origins: ['US'],
+          excludedCountries: [],
+          zones: [{ zoneId: 'us', name: 'US', countries: ['US'], rates: [rate] }],
+        }),
+      );
+
+    it.each([
+      ['false', () => Promise.resolve(false)],
+      ['unreadable', () => Promise.reject(new Error('gateway offline'))],
+    ])(
+      'blocks putPublicListingForImport for a new inline threshold listing before any homeserver PUT when capability is %s',
+      async (_label, capability) => {
+        vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockImplementation(capability);
+        vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: false });
+        const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+
+        await expect(CommerceApplication.putPublicListingForImport(makeListing())).rejects.toThrow(
+          /free-shipping thresholds are not available/i,
+        );
+        expect(put).not.toHaveBeenCalled();
+      },
+    );
+
+    it('allows editing or downgrading a grandfathered inline threshold listing while blocking a pricing-kind switch when capability is false', async () => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const published = makeListing({ revision: 1 });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      let currentRecord: Record<string, unknown> = structuredClone(published);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () => ({
+        found: true,
+        json: structuredClone(currentRecord),
+      }));
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () => structuredClone(currentRecord));
+      put.mockImplementation(async (_url, body) => {
+        currentRecord = structuredClone(body as Record<string, unknown>);
+      });
+
+      // Switching pricing kind on the same (zoneId, rateId) is NOT grandfathered -> blocked before PUT.
+      const switched = makeListing({
+        revision: 2,
+        shippingZones: [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'per_item_free_over',
+                rateId: 'std_free',
+                label: 'Standard',
+                firstMinor: 500,
+                additionalMinor: 200,
+                freeOverMinor: 5_000,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      });
+      await expect(CommerceApplication.putPublicListingForImport(switched)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+
+      // Editing the grandfathered (zoneId, rateId, pricing) threshold succeeds.
+      const edited = makeListing({
+        revision: 2,
+        shippingZones: [{ ...thresholdZones[0]!, rates: [{ ...thresholdRate, freeOverMinor: 7_500 }] }],
+      });
+      await CommerceApplication.putPublicListingForImport(edited);
+      expect(put).toHaveBeenCalledTimes(1);
+
+      // Downgrading the grandfathered threshold rate to flat also succeeds.
+      const downgraded = makeListing({
+        revision: 3,
+        shippingZones: [
+          {
+            ...thresholdZones[0]!,
+            rates: [
+              {
+                pricing: 'flat',
+                rateId: 'std_free',
+                label: 'Standard',
+                amountMinor: 500,
+                estimatedMinDays: 3,
+                estimatedMaxDays: 7,
+              },
+            ],
+          },
+        ],
+      });
+      await CommerceApplication.putPublicListingForImport(downgraded);
+      expect(put).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks newly selected threshold or unreadable profiles while allowing standard profiles and grandfathered profileIds', async () => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const listing = makeListing({ shippingZones: undefined, shippingProfileId: 'threshold_prof' });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      let publishedOnServer: Record<string, unknown> | null = null;
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () =>
+        publishedOnServer ? { found: true, json: structuredClone(publishedOnServer) } : { found: false },
+      );
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () =>
+        structuredClone(publishedOnServer!),
+      );
+      put.mockImplementation(async (_url, body) => {
+        publishedOnServer = structuredClone(body as Record<string, unknown>);
+      });
+      vi.spyOn(CommerceHomeserverService, 'getBytes').mockImplementation(async (url) => {
+        if (url.endsWith('/threshold_prof')) {
+          return profileBytes(listing.ownerPubky, 'threshold_prof', thresholdRate);
+        }
+        if (url.endsWith('/standard_prof')) {
+          return profileBytes(listing.ownerPubky, 'standard_prof', {
+            pricing: 'flat',
+            rateId: 'std',
+            label: 'Standard',
+            amountMinor: 500,
+            estimatedMinDays: 3,
+            estimatedMaxDays: 7,
+          });
+        }
+        throw new Error('404');
+      });
+
+      // Newly selected threshold profile -> blocked before PUT.
+      await expect(CommerceApplication.putPublicListingForImport(listing)).rejects.toThrow(
+        /shipping profile uses free-shipping thresholds/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+
+      // Newly selected unreadable profile -> fails closed with unverified-profile reason (not threshold copy) before PUT.
+      await expect(
+        CommerceApplication.putPublicListingForImport(
+          makeListing({ shippingZones: undefined, shippingProfileId: 'missing_prof' }),
+        ),
+      ).rejects.toThrow(/could not verify this shipping profile/i);
+      expect(put).not.toHaveBeenCalled();
+
+      // Newly selected standard non-threshold profile -> allowed.
+      await CommerceApplication.putPublicListingForImport(
+        makeListing({ shippingZones: undefined, shippingProfileId: 'standard_prof' }),
+      );
+      expect(put).toHaveBeenCalledTimes(1);
+
+      // Existing published listing keeping its grandfathered threshold profile -> allowed.
+      publishedOnServer = structuredClone(
+        makeListing({ revision: 1, shippingZones: undefined, shippingProfileId: 'threshold_prof' }),
+      );
+      await CommerceApplication.putPublicListingForImport(
+        makeListing({
+          revision: 2,
+          title: 'Updated title',
+          shippingZones: undefined,
+          shippingProfileId: 'threshold_prof',
+        }),
+      );
+      expect(put).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps Dexie clean and allows reopening revision 1 and saving a revision 2 downgrade when commitUpsertListing refuses an unsupported threshold edit', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const flatZones = [
+        {
+          zoneId: 'us',
+          name: 'United States',
+          countries: ['US'],
+          rates: [
+            {
+              pricing: 'flat' as const,
+              rateId: 'std',
+              label: 'Standard',
+              amountMinor: 500,
+              estimatedMinDays: 3,
+              estimatedMaxDays: 7,
+            },
+          ],
+        },
+      ];
+      const publishedRev1 = makeListing({
+        listingId: 'edit_rollback_01',
+        revision: 1,
+        shippingZones: flatZones,
+      });
+      const compositeId = `${publishedRev1.ownerPubky}:${publishedRev1.listingId}`;
+      await LocalCommerceService.upsertListing(publishedRev1, 'synced');
+
+      let serverRecord: Record<string, unknown> = structuredClone(publishedRev1);
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async () => ({
+        found: true,
+        json: structuredClone(serverRecord),
+      }));
+      vi.spyOn(CommerceHomeserverService, 'fetchJson').mockImplementation(async () => structuredClone(serverRecord));
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementation(async (_url, body) => {
+        serverRecord = structuredClone(body as Record<string, unknown>);
+      });
+
+      // 1. Pre-stage refusal: capability is already false when commitUpsertListing starts -> never stages or PUTs.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      const rejectedRev2 = makeListing({
+        ...publishedRev1,
+        revision: 2,
+        title: 'Threshold Edit',
+        shippingZones: thresholdZones,
+      });
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      const reopenedAfterPreStage = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterPreStage?.revision).toBe(1);
+
+      // 2. Mid-flight refusal: capability returns true pre-stage, then flips false at the final PUT guard ->
+      //    staged revision 2 and publish job are rolled back cleanly so revision 1 reopens and revision 2 downgrade succeeds.
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      await expect(CommerceApplication.commitUpsertListing(rejectedRev2)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(1);
+
+      const reopenedAfterRollback = await CommerceController.getOrFetchListing(
+        publishedRev1.ownerPubky,
+        publishedRev1.listingId,
+      );
+      expect(reopenedAfterRollback?.revision).toBe(1);
+
+      const downgradedRev2 = makeListing({
+        ...publishedRev1,
+        revision: (reopenedAfterRollback?.revision ?? 0) + 1,
+        title: 'Downgraded Flat Edit',
+        shippingZones: flatZones,
+      });
+      await CommerceApplication.commitUpsertListing(downgradedRev2);
+      expect(put).toHaveBeenCalledTimes(1);
+      expect((serverRecord as { revision?: number }).revision).toBe(2);
+      expect((await LocalCommerceService.getListing(compositeId))?.revision).toBe(2);
+    });
+
+    it('removes the staged row and sync job when a brand-new threshold create is refused at the final PUT guard, without clobbering a newer write', async () => {
+      vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('unavailable');
+      const brandNew = makeListing({ listingId: 'create_rollback_01', revision: 1 });
+      const compositeId = `${brandNew.ownerPubky}:${brandNew.listingId}`;
+      vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({ found: false });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockResolvedValue(undefined);
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await expect(CommerceApplication.commitUpsertListing(brandNew)).rejects.toThrow(
+        /free-shipping thresholds are not available/i,
+      );
+      expect(put).not.toHaveBeenCalled();
+      expect(await LocalCommerceService.getListing(compositeId)).toBeNull();
+      expect(await CommerceSyncJobModel.table.toArray()).toEqual([]);
+
+      // Concurrent write safety: discardStagedListingSync does not overwrite a newer row generation.
+      const newer = makeListing({ listingId: 'create_rollback_01', revision: 2, title: 'Newer write' });
+      const now = Date.now();
+      const stagedJob = {
+        id: 'job_stale',
+        owner_id: brandNew.ownerPubky,
+        entity_type: 'listing' as const,
+        entity_id: brandNew.listingId,
+        operation: 'publish' as const,
+        payload: {},
+        status: 'pending' as const,
+        attempts: 0,
+        next_attempt_at: now,
+        last_error_code: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const staleGen = await LocalCommerceService.stageListingSync(brandNew, stagedJob);
+      await LocalCommerceService.upsertListing(newer, 'synced');
+      await LocalCommerceService.discardStagedListingSync(compositeId, staleGen, stagedJob);
+      expect((await LocalCommerceService.getListing(compositeId))?.record.title).toBe('Newer write');
+      expect(await CommerceSyncJobModel.table.get(stagedJob.id)).toBeUndefined();
     });
   });
 

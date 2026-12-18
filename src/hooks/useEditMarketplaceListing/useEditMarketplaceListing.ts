@@ -17,6 +17,7 @@ import {
   uploadListingMedia,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing';
 import {
+  CREATE_MARKETPLACE_LISTING_FIELDS,
   type CreateMarketplaceListingData,
   createMarketplaceListingDefaults,
   createMarketplaceListingSchema,
@@ -48,6 +49,7 @@ import {
   type ListingCurrencyChoice,
   listingCurrencyChoiceForAsset,
 } from '@/libs/commerce/pricing';
+import { formatShippingZoneFormIssue } from '@/libs/commerce/shipping-zones-form';
 import { publishedCountryCode } from '@/libs/commerce/ships-to';
 import type { CommerceMoney } from '@/libs/commerce/transaction-contracts';
 import { dimensionInputFromMillimeters, type MeasurementSystem, weightInputFromGrams } from '@/libs/commerce/units';
@@ -117,6 +119,8 @@ export function useEditMarketplaceListing(
 ): UseEditMarketplaceListingResult {
   const block = useTranslations('ListingPublishBlock');
   const ui = useTranslations('useEditMarketplaceListing');
+  const shippingModeUi = useTranslations('MarketplaceListingShippingMode');
+  const zonesUi = useTranslations('MarketplaceShippingZonesEditor');
   const follows = options.follows ?? NO_FOLLOWED_GROUPS;
   const storeSyncReady = options.storeSyncReady !== false;
   // A save that is already running reads these when it commits, not the values it started with: a group that
@@ -265,9 +269,37 @@ export function useEditMarketplaceListing(
         return;
       }
 
-      const shipping = await resolveListingShipping(currentUserPubky, data, record.shippingZones);
+      const shipping = await resolveListingShipping(
+        currentUserPubky,
+        data,
+        record.shippingZones,
+        record.shippingProfileId,
+      );
       if (!shipping.ok) {
-        toast({ variant: 'error', description: shipping.errors[0] });
+        const message =
+          shipping.reason === 'profile-thresholds-unsupported'
+            ? shippingModeUi('profileThresholdsNotSupportedError')
+            : shipping.issues?.[0]
+              ? formatShippingZoneFormIssue(shipping.issues[0], {
+                  positiveFreeOverThreshold: ({ zone, rate, currency }) =>
+                    zonesUi('positiveFreeOverThresholdError', {
+                      zone: String(zone),
+                      rate: String(rate),
+                      currency,
+                    }),
+                  thresholdNotSupported: ({ zone, rate }) =>
+                    zonesUi('thresholdNotSupportedError', {
+                      zone: String(zone),
+                      rate: String(rate),
+                    }),
+                })
+              : shipping.errors[0];
+        if (shipping.reason === 'zones-invalid') {
+          form.setError(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, { type: 'manual', message });
+        } else if (shipping.reason === 'profile-thresholds-unsupported') {
+          form.setError(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_PROFILE, { type: 'manual', message });
+        }
+        toast({ variant: 'error', description: message });
         return;
       }
 

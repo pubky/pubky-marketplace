@@ -426,6 +426,15 @@ function sanitizeShopForCache(record: CommerceShopRecord): CommerceShopRecord {
       ? { sellerStatusConfirmedAt: record.sellerStatusConfirmedAt }
       : {}),
     ...(record.bitcoinConfirmation !== undefined ? { bitcoinConfirmation: record.bitcoinConfirmation } : {}),
+    ...(record.announcement !== undefined
+      ? {
+          announcement: {
+            text: record.announcement.text,
+            ...(record.announcement.href !== undefined ? { href: record.announcement.href } : {}),
+            updatedAt: record.announcement.updatedAt,
+          },
+        }
+      : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -558,6 +567,29 @@ function sanitizeListingForCache(record: CommerceListingRecord): CommerceListing
                   amountMinor: rate.amountMinor,
                 };
               }
+              if (rate.pricing === 'flat_free_over') {
+                return {
+                  rateId: rate.rateId,
+                  label: rate.label,
+                  estimatedMinDays: rate.estimatedMinDays,
+                  estimatedMaxDays: rate.estimatedMaxDays,
+                  pricing: 'flat_free_over' as const,
+                  amountMinor: rate.amountMinor,
+                  freeOverMinor: rate.freeOverMinor,
+                };
+              }
+              if (rate.pricing === 'per_item_free_over') {
+                return {
+                  rateId: rate.rateId,
+                  label: rate.label,
+                  estimatedMinDays: rate.estimatedMinDays,
+                  estimatedMaxDays: rate.estimatedMaxDays,
+                  pricing: 'per_item_free_over' as const,
+                  firstMinor: rate.firstMinor,
+                  additionalMinor: rate.additionalMinor,
+                  freeOverMinor: rate.freeOverMinor,
+                };
+              }
               return {
                 rateId: rate.rateId,
                 label: rate.label,
@@ -571,6 +603,8 @@ function sanitizeListingForCache(record: CommerceListingRecord): CommerceListing
           })),
         }
       : {}),
+    ...(record.maxQuantityPerOrder !== undefined ? { maxQuantityPerOrder: record.maxQuantityPerOrder } : {}),
+    ...(record.stockDisplay !== undefined ? { stockDisplay: record.stockDisplay } : {}),
     returnPolicy: {
       acceptsReturns: record.returnPolicy.acceptsReturns,
       ...(record.returnPolicy.returnWindowDays !== undefined

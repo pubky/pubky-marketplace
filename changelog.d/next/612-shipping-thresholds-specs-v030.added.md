@@ -1,0 +1,1 @@
+Sellers on deployments that advertise free-shipping thresholds can now configure flat and per-item shipping rates that waive shipping above an order subtotal threshold, and checkout and listing previews calculate those threshold rates with `pubky-market-specs` v0.3.0.
