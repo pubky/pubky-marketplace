@@ -1188,21 +1188,22 @@ describe('MarketplaceListing', () => {
   });
 
   describe('Buy clicked before the marketplace session is known', () => {
-    const renderNeedingSession = () => {
-      view.projection = null;
+    const renderNeedingSession = (projection: typeof view.projection = null) => {
+      view.projection = projection;
       view.projectionError = 'A marketplace session is required.';
       view.needsSession = true;
       const listing = view.listing;
       if (!listing) throw new Error('Expected listing fixture');
       const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
       const utils = render(element());
+      const rerender = () => utils.rerender(element());
       const sessionRestores = () => {
         view.needsSession = false;
         view.projection = createListingProjectionFixture();
         view.projectionError = null;
-        utils.rerender(element());
+        rerender();
       };
-      return { listing, sessionRestores };
+      return { listing, sessionRestores, rerender };
     };
 
     it('adds to the cart when the session restores in the background after the click', async () => {
@@ -1225,28 +1226,26 @@ describe('MarketplaceListing', () => {
       );
     });
 
-    it('waits for a refreshed projection when an active session already exists before adding, blocking reserved, sold-out, and failed refreshes', async () => {
+    const clickBuyWithActiveSession = async (projection: typeof view.projection = null) => {
       const user = userEvent.setup();
-      sessionState.pubky = 'b'.repeat(52);
-      const listing = view.listing!;
-      const element = () => <MarketplaceListing sellerPubky={listing.seller_id} listingId={listing.listing_id} />;
-
-      // 1. Available after refresh: does not add before refresh settles, then adds once without opening dialog.
-      view.projection = null;
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      const first = render(element());
+      sessionState.pubky = authState.currentUserPubky;
+      const { listing, rerender } = renderNeedingSession(projection);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-
       await user.click(screen.getByRole('button', { name: 'Buy' }));
+
       expect(projectionRefresh).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
       expect(cartAdd).not.toHaveBeenCalled();
+      return { listing, rerender };
+    };
+
+    it('waits for the active session to refresh availability before adding once', async () => {
+      const { listing, rerender } = await clickBuyWithActiveSession();
 
       view.needsSession = false;
       view.projectionError = null;
       view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
-      first.rerender(element());
+      rerender();
 
       await waitFor(() => expect(cartAdd).toHaveBeenCalledTimes(1));
       expect(cartAdd).toHaveBeenCalledWith(
@@ -1255,18 +1254,10 @@ describe('MarketplaceListing', () => {
         1,
         variantIdentityKey({ id: 'variant_01', options: { size: '42' } }),
       );
-      first.unmount();
+    });
 
-      // 2. Reserved after refresh: zero adds + feedback toast.
-      cartAdd.mockClear();
-      toastSpy.mockClear();
-      view.projection = null;
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      const second = render(element());
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
-      expect(cartAdd).not.toHaveBeenCalled();
+    it('blocks a reserved listing after the active session refreshes', async () => {
+      const { rerender } = await clickBuyWithActiveSession();
 
       view.needsSession = false;
       view.projectionError = null;
@@ -1275,7 +1266,7 @@ describe('MarketplaceListing', () => {
         availableQuantity: 0,
         reservedQuantity: 1,
       });
-      second.rerender(element());
+      rerender();
 
       await waitFor(() =>
         expect(toastSpy).toHaveBeenCalledWith({
@@ -1284,23 +1275,15 @@ describe('MarketplaceListing', () => {
         }),
       );
       expect(cartAdd).not.toHaveBeenCalled();
-      second.unmount();
+    });
 
-      // 3. Sold out after refresh: zero adds + feedback toast.
-      cartAdd.mockClear();
-      toastSpy.mockClear();
-      view.projection = null;
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      const third = render(element());
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
-      expect(cartAdd).not.toHaveBeenCalled();
+    it('blocks a sold-out listing after the active session refreshes', async () => {
+      const { rerender } = await clickBuyWithActiveSession();
 
       view.needsSession = false;
       view.projectionError = null;
       view.projection = createListingProjectionFixture({ state: 'sold', availableQuantity: 0, reservedQuantity: 0 });
-      third.rerender(element());
+      rerender();
 
       await waitFor(() =>
         expect(toastSpy).toHaveBeenCalledWith({
@@ -1309,22 +1292,16 @@ describe('MarketplaceListing', () => {
         }),
       );
       expect(cartAdd).not.toHaveBeenCalled();
-      third.unmount();
+    });
 
-      // 4. Failed refresh with error state (even if a stale projection was retained): discards intent + toast.
-      cartAdd.mockClear();
-      toastSpy.mockClear();
-      view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      const fourth = render(element());
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
-      expect(cartAdd).not.toHaveBeenCalled();
+    it('ignores stale availability when the active session refresh fails', async () => {
+      const { rerender } = await clickBuyWithActiveSession(
+        createListingProjectionFixture({ state: 'available', availableQuantity: 1 }),
+      );
 
       view.needsSession = false;
       view.projectionError = 'Transaction service is unavailable.';
-      fourth.rerender(element());
+      rerender();
 
       await waitFor(() =>
         expect(toastSpy).toHaveBeenCalledWith({
@@ -1333,18 +1310,11 @@ describe('MarketplaceListing', () => {
         }),
       );
       expect(cartAdd).not.toHaveBeenCalled();
-      fourth.unmount();
+    });
 
-      // 5. Rejected refresh promise: discards intent + error toast and never completes on a later available projection.
-      cartAdd.mockClear();
-      toastSpy.mockClear();
+    it('discards the purchase after a rejected refresh even if availability returns', async () => {
       projectionRefresh.mockRejectedValueOnce(new Error('network_down'));
-      view.projection = null;
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      const fifth = render(element());
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
+      const { rerender } = await clickBuyWithActiveSession();
 
       await waitFor(() =>
         expect(toastSpy).toHaveBeenCalledWith({
@@ -1355,30 +1325,19 @@ describe('MarketplaceListing', () => {
       view.needsSession = false;
       view.projectionError = null;
       view.projection = createListingProjectionFixture({ state: 'available', availableQuantity: 1 });
-      fifth.rerender(element());
+      rerender();
       expect(cartAdd).not.toHaveBeenCalled();
-      fifth.unmount();
+    });
 
-      // 6. Existing local session rejected on refresh (401 -> needsSession again): opens the approval dialog instead of silently dropping the click.
-      cartAdd.mockClear();
-      toastSpy.mockClear();
-      projectionRefresh.mockReset();
-      view.projection = null;
-      view.projectionError = 'A marketplace session is required.';
-      view.needsSession = true;
-      view.projectionLoading = false;
-      const sixth = render(element());
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Buy' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Buy' }));
-      expect(screen.queryByRole('heading', { name: 'Enable purchases' })).not.toBeInTheDocument();
+    it('opens the approval dialog when the server rejects the active session', async () => {
+      const { rerender } = await clickBuyWithActiveSession();
 
-      // Refresh starts loading, then server rejects with 401 (needsSession: true again).
       view.projectionLoading = true;
       view.needsSession = false;
-      sixth.rerender(element());
+      rerender();
       view.projectionLoading = false;
       view.needsSession = true;
-      sixth.rerender(element());
+      rerender();
 
       await waitFor(() => expect(screen.getByRole('heading', { name: 'Enable purchases' })).toBeInTheDocument());
       expect(cartAdd).not.toHaveBeenCalled();
