@@ -19,6 +19,7 @@ export function marketplaceApprovalFailure(
   operation: string,
   status?: number,
   retryAfterMs?: number,
+  retryAfter?: number,
 ): AppError {
   const common = {
     message,
@@ -27,6 +28,7 @@ export function marketplaceApprovalFailure(
     context: {
       statusCode: status,
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      ...(retryAfter !== undefined ? { retryAfter } : {}),
     },
   };
   if (

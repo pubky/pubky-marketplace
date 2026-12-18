@@ -43,6 +43,9 @@ const MARKETPLACE_RESTORABLE_GRANTS = [
  */
 const SESSION_EXPIRY_MARGIN_MS = 30_000;
 
+/** Maximum opaque session markers kept in memory for comparing in-flight requests. */
+const MAX_REMEMBERED_SESSION_REFS = 32;
+
 /** `localStorage` key for the persisted session (see the class docs for the storage contract). */
 export const MARKETPLACE_SESSION_STORAGE_KEY = 'pubky.marketplace.session.v1';
 
@@ -144,6 +147,9 @@ export class MarketplaceSessionService {
   private static signOutGeneration = 0;
   private static pendingDisplacedRevocations = new Set<PendingDisplacedRevocation>();
   private static unrevokedDisplacedSessions = new Map<string, DisplacedMarketplaceSession>();
+  private static activeSessionRef: string | null = null;
+  private static nextSessionRef = 0;
+  private static tokenByRef = new Map<string, string>();
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
   private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
   private static sessionAdoptedListeners = new Set<(session: MarketplaceSessionInfo) => void>();
@@ -263,6 +269,22 @@ export class MarketplaceSessionService {
   }
 
   /**
+   * Returns the active session alongside its opaque in-process marker so callers
+   * can identify the bearer used by a request without letting the raw token leave
+   * this service. Transport-layer use only.
+   */
+  static getActiveSessionWithRef(): { session: StoredMarketplaceSession; sessionRef: string } | null {
+    const session = this.getActiveSession();
+    if (!session) return null;
+    if (!this.activeSessionRef || this.tokenByRef.get(this.activeSessionRef) !== session.token) {
+      const ref = `session-${++this.nextSessionRef}`;
+      this.activeSessionRef = ref;
+      this.rememberSessionRef(ref, session.token);
+    }
+    return { session, sessionRef: this.activeSessionRef };
+  }
+
+  /**
    * Drops the in-memory session (TTL margin, revocation, a refused bearer)
    * and only the persisted record and BFF pairing that belong to it.
    * `localStorage` and the BFF cookie are shared across tabs: another tab may
@@ -273,6 +295,7 @@ export class MarketplaceSessionService {
     const ended = this.session;
     this.session = null;
     if (reason === 'cleared') this.lastSessionPubky = null;
+    this.activeSessionRef = null;
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     if (!ended) return;
@@ -298,6 +321,85 @@ export class MarketplaceSessionService {
   }
 
   /**
+   * Drops the session only when the active in-memory bearer matches opaque `sessionRef`.
+   * Returns true when a matching bearer was cleared.
+   */
+  static clearSessionIfRef(sessionRef: string, reason: MarketplaceSessionEndedReason): boolean {
+    const active = this.getActiveSession();
+    if (!active) return false;
+    const expectedToken = this.tokenByRef.get(sessionRef);
+    const matches =
+      (this.activeSessionRef !== null && this.activeSessionRef === sessionRef) ||
+      (expectedToken !== undefined && active.token === expectedToken);
+    if (!matches) return false;
+    this.clearSession(reason);
+    return true;
+  }
+
+  private static parsePersistedNewerBearer(
+    pubky: string,
+    usedToken: string | null,
+  ): (z.infer<typeof sessionResponseSchema> & { expiresAtMs: number }) | null {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
+    const raw = this.readStorage();
+    if (raw === null) return null;
+    const parsed = sessionResponseSchema.safeParse(this.parseJson(raw));
+    if (!parsed.success) return null;
+    if (parsed.data.pubky !== pubky || parsed.data.token === usedToken) return null;
+    const expiresAtMs = Date.parse(parsed.data.expiresAt);
+    if (Number.isNaN(expiresAtMs) || Date.now() >= expiresAtMs - SESSION_EXPIRY_MARGIN_MS) return null;
+    if (
+      sessionReplacementRejection(
+        parsed.data.capabilities,
+        MARKETPLACE_RESTORABLE_GRANTS,
+        this.getActiveSession(),
+        pubky,
+      ) !== null
+    ) {
+      return null;
+    }
+    return { ...parsed.data, expiresAtMs };
+  }
+
+  /**
+   * Returns a newer active in-memory session for `pubky`, or adopts a newer valid
+   * persisted session from `localStorage` whose bearer differs from `usedSessionRef`
+   * (or any valid session when `usedSessionRef` is `null`), installing it directly
+   * into memory so `onSessionReplaced` fires without emitting `onSessionEnded`,
+   * touching `localStorage`, or issuing BFF/remote revocation requests.
+   */
+  static adoptNewerSession(
+    pubky: string,
+    usedSessionRef: string | null,
+  ): { session: MarketplaceSessionInfo; adoptedFromStorage: boolean } | null {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
+    const usedToken = usedSessionRef === null ? null : (this.tokenByRef.get(usedSessionRef) ?? null);
+    if (usedSessionRef !== null && usedToken === null) return null;
+    const active = this.getActiveSession();
+    if (active && active.pubky === pubky && active.token !== usedToken) {
+      return { session: this.toPublicInfo(active), adoptedFromStorage: false };
+    }
+    const candidate = this.parsePersistedNewerBearer(pubky, usedToken);
+    if (!candidate) return null;
+    const nowMs = Date.now();
+    const activeMs = active ? Date.parse(active.issuedAt) : Number.NaN;
+    const issuedAt = new Date(!Number.isNaN(activeMs) && nowMs <= activeMs ? activeMs + 1 : nowMs).toISOString();
+    const installed = this.installSession({
+      token: candidate.token,
+      sessionId: candidate.sessionId,
+      pubky: candidate.pubky,
+      capabilities: candidate.capabilities,
+      expiresAt: candidate.expiresAt,
+      expiresAtMs: candidate.expiresAtMs,
+      issuedAt,
+    });
+    resetMarketplaceNotificationDiagnostics();
+    resetMarketplaceOrderDiagnostics();
+    Logger.info('Adopted newer persisted marketplace transaction session', { pubky, expiresAt: candidate.expiresAt });
+    return { session: this.toPublicInfo(installed), adoptedFromStorage: true };
+  }
+
+  /**
    * Sign-out and account switch: the user leaves, so no purchase bearer may
    * stay at rest for this browser, whichever tab persisted it, and none may
    * stay valid at the service: the in-memory bearer and the persisted one (a
@@ -316,6 +418,8 @@ export class MarketplaceSessionService {
     this.unrevokedDisplacedSessions.clear();
     this.session = null;
     this.lastSessionPubky = null;
+    this.activeSessionRef = null;
+    this.tokenByRef.clear();
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     this.removePersistedSession();
@@ -341,6 +445,10 @@ export class MarketplaceSessionService {
       this.lastSessionPubky = null;
     }
     this.clearApprovalFenceOfOtherAccounts(keepPubky);
+    const keptRef = this.session && this.activeSessionRef ? this.activeSessionRef : null;
+    const keptToken = this.session?.token ?? null;
+    this.tokenByRef.clear();
+    if (keptRef && keptToken) this.tokenByRef.set(keptRef, keptToken);
     const stored = this.persistedBearer();
     const departedStored = stored && stored.pubky !== keepPubky ? stored : null;
     for (const pending of this.pendingDisplacedRevocations) {
@@ -500,6 +608,9 @@ export class MarketplaceSessionService {
       for (const listener of [...this.sessionReplacedListeners]) listener(event);
     }
     this.unrevokedDisplacedSessions.delete(next.token);
+    const ref = `session-${++this.nextSessionRef}`;
+    this.activeSessionRef = ref;
+    this.rememberSessionRef(ref, next.token);
     this.session = next;
     this.lastSessionPubky = next.pubky;
     return next;
@@ -636,6 +747,15 @@ export class MarketplaceSessionService {
       }
     } catch {
       // Storage unavailable.
+    }
+  }
+
+  private static rememberSessionRef(ref: string, token: string): void {
+    this.tokenByRef.set(ref, token);
+    while (this.tokenByRef.size > MAX_REMEMBERED_SESSION_REFS) {
+      const oldest = this.tokenByRef.keys().next().value;
+      if (oldest === undefined) break;
+      this.tokenByRef.delete(oldest);
     }
   }
 

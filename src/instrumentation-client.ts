@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { installTranslatorDomGuard } from '@/libs/dom/translator-dom-guard';
 import { getSentryInitBase, shouldEnableSentry } from '@/libs/observability/sentry';
+import { shouldEnableSentryReplay } from '@/libs/observability/sentry-replay';
 import {
   getSentryReplaysOnErrorSampleRate,
   getSentryReplaysSessionSampleRate,
@@ -35,18 +36,23 @@ if (window[RUNTIME_CONFIG_WINDOW_KEY] === undefined) {
 }
 
 if (shouldEnableSentry()) {
+  const replayEnabled = shouldEnableSentryReplay();
   Sentry.init({
     ...getSentryInitBase(),
-    replaysSessionSampleRate: getSentryReplaysSessionSampleRate(),
-    replaysOnErrorSampleRate: getSentryReplaysOnErrorSampleRate(),
-    integrations: [
-      Sentry.replayIntegration({
-        maskAllText: true,
-        blockAllMedia: true,
-        maskAllInputs: true,
-        networkCaptureBodies: false,
-      }),
-    ],
+    replaysSessionSampleRate: replayEnabled ? getSentryReplaysSessionSampleRate() : 0,
+    replaysOnErrorSampleRate: replayEnabled ? getSentryReplaysOnErrorSampleRate() : 0,
+    ...(replayEnabled
+      ? {
+          integrations: [
+            Sentry.replayIntegration({
+              maskAllText: true,
+              blockAllMedia: true,
+              maskAllInputs: true,
+              networkCaptureBodies: false,
+            }),
+          ],
+        }
+      : {}),
   });
 }
 

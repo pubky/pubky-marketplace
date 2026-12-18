@@ -5,6 +5,7 @@ import { CHAT_STORE_ROLES_RETRY_BASE_MS, CHAT_STORE_ROLES_RETRY_MAX_MS } from '@
 import { ChatController } from '@/controllers/chat/chat';
 import { StoreSellerGate } from '@/controllers/store-seller-gate/store-seller-gate';
 import type { StoreThreadRoles } from '@/pipes/commerce/store-seller-side';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useChatStore } from '@/stores/chat/chat.store';
 
@@ -16,9 +17,10 @@ import { useChatStore } from '@/stores/chat/chat.store';
 export function useStoreThreadRoles(): StoreThreadRoles | null {
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const roles = useChatStore((state) => state.storeThreadRoles);
+  const canSellHere = StoreSellerGate.canSellHere(currentUserPubky, useStoreState());
 
   useEffect(() => {
-    if (!currentUserPubky || StoreSellerGate.canSellHere(currentUserPubky)) return;
+    if (!currentUserPubky || canSellHere) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = (attempt: number) => {
@@ -33,7 +35,7 @@ export function useStoreThreadRoles(): StoreThreadRoles | null {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [currentUserPubky]);
+  }, [currentUserPubky, canSellHere]);
 
   return roles;
 }
