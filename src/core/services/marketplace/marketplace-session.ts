@@ -25,7 +25,7 @@ import {
   sessionReplacementRejection,
 } from './marketplace-session-grant';
 import { marketplaceSessionIdSchema } from './marketplace-session-id';
-import { revokeHeldMarketplaceSessions } from './marketplace-session-revocation';
+import { revokeHeldMarketplaceSession, revokeHeldMarketplaceSessions } from './marketplace-session-revocation';
 
 /** Every grant a purchase-session writer may have persisted. */
 const MARKETPLACE_RESTORABLE_GRANTS = [
@@ -92,6 +92,18 @@ type StoredMarketplaceSession = {
   issuedAt: string;
 };
 
+type DisplacedMarketplaceSession = {
+  token: string;
+  sessionId: string;
+  pubky: string;
+  expiresAtMs?: number;
+};
+
+type PendingDisplacedRevocation = {
+  pubky: string;
+  invalidated: boolean;
+};
+
 /**
  * Holds the Marketplace Transaction Service session for the signed-in browser
  * session: in memory for request use, mirrored to `localStorage` so reloads,
@@ -123,10 +135,18 @@ type StoredMarketplaceSession = {
 export class MarketplaceSessionService {
   private constructor() {}
 
+  static readonly APPROVAL_FENCE_STORAGE_KEY = 'pubky.marketplace.approval-fence.v1';
+  private static readonly MAX_RETAINED_DISPLACED_SESSIONS = 32;
+
   private static session: StoredMarketplaceSession | null = null;
   private static lastSessionPubky: string | null = null;
+  private static storageListenerInstalled = false;
+  private static signOutGeneration = 0;
+  private static pendingDisplacedRevocations = new Set<PendingDisplacedRevocation>();
+  private static unrevokedDisplacedSessions = new Map<string, DisplacedMarketplaceSession>();
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
   private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
+  private static sessionAdoptedListeners = new Set<(session: MarketplaceSessionInfo) => void>();
 
   /**
    * Fires after the in-memory session is dropped (TTL margin, 401/mismatch, or
@@ -152,6 +172,19 @@ export class MarketplaceSessionService {
   }
 
   /**
+   * Fires when this service adopts a sibling tab's replacement session from
+   * `localStorage` (via `storage` event or 401 recovery). Controllers subscribe
+   * so the store mirror (`expiresAt`, `capabilities`, `issuedAt`) stays in sync
+   * without this service touching stores directly.
+   */
+  static onSessionAdopted(listener: (session: MarketplaceSessionInfo) => void): () => void {
+    this.sessionAdoptedListeners.add(listener);
+    return () => {
+      this.sessionAdoptedListeners.delete(listener);
+    };
+  }
+
+  /**
    * Restores a persisted session from `localStorage` for the given account.
    * Called once the app's own session restore has identified who is signed in
    * (`AuthController.restorePersistedSession`), and again by Seller Studio and
@@ -170,7 +203,7 @@ export class MarketplaceSessionService {
     if (!isDurableCommerceMode(getCommerceAdapterMode())) return null;
     // Expire memory before reading the slot, so the expiry cleanup runs
     // against the old bearer and never against the candidate read below.
-    this.getActiveSession();
+    const previous = this.getActiveSession();
     const raw = this.readStorage();
     if (raw === null) return null;
 
@@ -204,6 +237,9 @@ export class MarketplaceSessionService {
 
     const issuedAt = new Date().toISOString();
     const installed = this.installSession({ token, sessionId, pubky, capabilities, expiresAt, expiresAtMs, issuedAt });
+    if (previous && previous.pubky === pubky && previous.token !== token && previous.sessionId !== sessionId) {
+      this.revokeDisplacedSession(previous);
+    }
     if (getMarketplaceGrantFlowEnabled() && sessionId) {
       void pairMarketplaceBffSession({ token, pubky, sessionId }).catch(() => {
         Logger.warn('Marketplace grant reconnect is unavailable for the restored session.');
@@ -248,10 +284,16 @@ export class MarketplaceSessionService {
   /**
    * Drops the session only when `token` is still the in-memory bearer. A
    * 401 answers the bearer a request carried; if the session was replaced
-   * while the request was in flight, the newer one stays.
+   * while the request was in flight, the newer one stays. When another tab
+   * already wrote a valid same-account replacement into `localStorage` (for
+   * example after revoking the predecessor on reconnect), adopt it cleanly
+   * without emitting a rejection that would lock out grant-session recovery.
    */
   static clearSessionIfBearer(token: string, reason: MarketplaceSessionEndedReason): void {
     if (this.session?.token !== token) return;
+    if (reason === 'rejected' && this.tryAdoptReplacementFromStorage({ requireNewerOrWider: false })) {
+      return;
+    }
     this.clearSession(reason);
   }
 
@@ -265,13 +307,21 @@ export class MarketplaceSessionService {
   static clearForSignOut(options?: { confirmBff?: boolean }): void | Promise<void> {
     const ended = this.session;
     const persisted = this.persistedBearer();
+    this.signOutGeneration += 1;
+    for (const pending of this.pendingDisplacedRevocations) {
+      pending.invalidated = true;
+    }
+    this.pendingDisplacedRevocations.clear();
+    const displaced = [...this.unrevokedDisplacedSessions.values()];
+    this.unrevokedDisplacedSessions.clear();
     this.session = null;
     this.lastSessionPubky = null;
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     this.removePersistedSession();
+    this.clearApprovalFenceForSignOut();
     if (ended) this.notifySessionEnded({ reason: 'cleared', issuedAt: ended.issuedAt });
-    revokeHeldMarketplaceSessions([ended, persisted]);
+    revokeHeldMarketplaceSessions([ended, persisted, ...displaced]);
     if (options?.confirmBff) return clearMarketplaceBffSessionConfirmed();
     if (getMarketplaceGrantFlowEnabled()) void clearMarketplaceBffSession();
   }
@@ -290,9 +340,23 @@ export class MarketplaceSessionService {
     if (this.lastSessionPubky !== null && this.lastSessionPubky !== keepPubky) {
       this.lastSessionPubky = null;
     }
+    this.clearApprovalFenceOfOtherAccounts(keepPubky);
     const stored = this.persistedBearer();
     const departedStored = stored && stored.pubky !== keepPubky ? stored : null;
-    revokeHeldMarketplaceSessions([departedMemory, departedStored]);
+    for (const pending of this.pendingDisplacedRevocations) {
+      if (pending.pubky !== keepPubky) {
+        pending.invalidated = true;
+        this.pendingDisplacedRevocations.delete(pending);
+      }
+    }
+    const departedDisplaced: DisplacedMarketplaceSession[] = [];
+    for (const [token, entry] of this.unrevokedDisplacedSessions) {
+      if (entry.pubky !== keepPubky) {
+        departedDisplaced.push(entry);
+        this.unrevokedDisplacedSessions.delete(token);
+      }
+    }
+    revokeHeldMarketplaceSessions([departedMemory, departedStored, ...departedDisplaced]);
     if (!stored || stored.pubky === keepPubky) return;
     this.removePersistedSession();
     if (getMarketplaceGrantFlowEnabled() && typeof stored.sessionId === 'string') {
@@ -311,6 +375,24 @@ export class MarketplaceSessionService {
       expiresAt: session.expiresAt,
       issuedAt: session.issuedAt,
     };
+  }
+
+  /**
+   * Best-effort service revocation for a claimed bearer that will never be
+   * installed (stale cross-tab approval, identity mismatch, or validation
+   * refusal). Never touches this tab's active session, `localStorage`, or BFF
+   * bridge cookie.
+   */
+  static revokeUninstalledSession(input: { token?: string; sessionId?: string; expiresAt?: string }): void {
+    if (!input.token || !input.sessionId) return;
+    const expiresAtMs = input.expiresAt ? Date.parse(input.expiresAt) : Number.NaN;
+    revokeHeldMarketplaceSessions([
+      {
+        token: input.token,
+        sessionId: input.sessionId,
+        expiresAtMs: Number.isNaN(expiresAtMs) ? undefined : expiresAtMs,
+      },
+    ]);
   }
 
   static establishClaimedGrantSession(
@@ -336,19 +418,79 @@ export class MarketplaceSessionService {
       MARKETPLACE_CLAIMABLE_GRANTS,
       'establishClaimedGrantSession',
     );
+    const previous = this.getActiveSession();
+    const parsedExpiresAtMs = Date.parse(parsed.expiresAt);
+    if (
+      previous &&
+      previous.pubky === parsed.pubky &&
+      previous.token !== parsed.token &&
+      previous.expiresAtMs > parsedExpiresAtMs &&
+      sessionReplacementRejection(previous.capabilities, null, parsed, parsed.pubky) === null
+    ) {
+      this.revokeUninstalledSession({
+        token: parsed.token,
+        sessionId: parsed.sessionId,
+        expiresAt: parsed.expiresAt,
+      });
+      return this.toPublicInfo(previous);
+    }
+    const persistedBefore = this.persistedBearer();
     const issuedAt = new Date().toISOString();
     const installed = this.installSession({
       ...parsed,
-      expiresAtMs: Date.parse(parsed.expiresAt),
+      expiresAtMs: parsedExpiresAtMs,
       issuedAt,
     });
-    this.writePersistedSession(parsed);
+    const persistence = this.writePersistedSession(parsed);
+    const willPairReplacement =
+      getMarketplaceGrantFlowEnabled() &&
+      Boolean(parsed.sessionId) &&
+      persistence !== 'ssr' &&
+      persistence !== 'kept_newer';
+    const persistedAfter = this.persistedBearer();
+    const previousMatchesPersisted =
+      Boolean(previous) &&
+      Boolean(persistedAfter) &&
+      (persistedAfter!.token === previous!.token ||
+        (Boolean(previous!.sessionId) && persistedAfter!.sessionId === previous!.sessionId));
+    if (
+      previous &&
+      previous.token !== parsed.token &&
+      previous.sessionId !== parsed.sessionId &&
+      !previousMatchesPersisted
+    ) {
+      this.revokeDisplacedSession(previous);
+      if (getMarketplaceGrantFlowEnabled() && previous.sessionId && !willPairReplacement) {
+        void clearMarketplaceBffSession(previous.sessionId);
+      }
+    }
+    if (
+      persistence === 'written' &&
+      persistedBefore &&
+      persistedBefore.pubky === parsed.pubky &&
+      persistedBefore.token !== parsed.token &&
+      persistedBefore.sessionId !== parsed.sessionId &&
+      persistedBefore.token !== previous?.token &&
+      !(previous?.sessionId && persistedBefore.sessionId === previous.sessionId)
+    ) {
+      this.revokeDisplacedSession(persistedBefore);
+    }
+    if (willPairReplacement && parsed.sessionId) {
+      void pairMarketplaceBffSession({
+        token: parsed.token,
+        pubky: parsed.pubky,
+        sessionId: parsed.sessionId,
+      }).catch(() => {
+        Logger.warn('Marketplace grant reconnect is unavailable for the claimed session.');
+      });
+    }
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     return this.toPublicInfo(installed);
   }
 
   private static installSession(next: StoredMarketplaceSession): StoredMarketplaceSession {
+    this.ensureStorageSyncListener();
     const previousPubky = this.session?.pubky ?? this.lastSessionPubky;
     if (this.session || (previousPubky !== null && previousPubky !== next.pubky)) {
       const event: MarketplaceSessionReplacedEvent = {
@@ -357,9 +499,144 @@ export class MarketplaceSessionService {
       };
       for (const listener of [...this.sessionReplacedListeners]) listener(event);
     }
+    this.unrevokedDisplacedSessions.delete(next.token);
     this.session = next;
     this.lastSessionPubky = next.pubky;
     return next;
+  }
+
+  private static pruneExpiredDisplacedSessions(nowMs = Date.now()): void {
+    for (const [token, entry] of this.unrevokedDisplacedSessions) {
+      if (entry.expiresAtMs !== undefined && entry.expiresAtMs > 0 && entry.expiresAtMs <= nowMs) {
+        this.unrevokedDisplacedSessions.delete(token);
+      }
+    }
+  }
+
+  private static retainDisplacedSession(entry: DisplacedMarketplaceSession): void {
+    const nowMs = Date.now();
+    this.pruneExpiredDisplacedSessions(nowMs);
+    if (entry.expiresAtMs !== undefined && entry.expiresAtMs > 0 && entry.expiresAtMs <= nowMs) return;
+    if (this.session?.token === entry.token) return;
+    if (this.session && this.session.pubky !== entry.pubky) return;
+    this.unrevokedDisplacedSessions.delete(entry.token);
+    this.unrevokedDisplacedSessions.set(entry.token, entry);
+    while (this.unrevokedDisplacedSessions.size > this.MAX_RETAINED_DISPLACED_SESSIONS) {
+      const oldestKey = this.unrevokedDisplacedSessions.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.unrevokedDisplacedSessions.delete(oldestKey);
+    }
+  }
+
+  private static revokeDisplacedSession(displaced: {
+    token: string;
+    sessionId?: unknown;
+    pubky: unknown;
+    expiresAtMs?: number;
+  }): void {
+    const parsedSessionId = marketplaceSessionIdSchema.safeParse(displaced.sessionId);
+    if (!parsedSessionId.success || typeof displaced.pubky !== 'string') return;
+    if (displaced.expiresAtMs !== undefined && displaced.expiresAtMs > 0 && displaced.expiresAtMs <= Date.now()) {
+      return;
+    }
+    const entry: DisplacedMarketplaceSession = {
+      token: displaced.token,
+      sessionId: parsedSessionId.data,
+      pubky: displaced.pubky,
+      expiresAtMs: displaced.expiresAtMs,
+    };
+    const pending: PendingDisplacedRevocation = { pubky: entry.pubky, invalidated: false };
+    this.pendingDisplacedRevocations.add(pending);
+    const generation = this.signOutGeneration;
+    void revokeHeldMarketplaceSession(entry).then(
+      (confirmed) => {
+        this.pendingDisplacedRevocations.delete(pending);
+        if (confirmed) {
+          this.unrevokedDisplacedSessions.delete(entry.token);
+          return;
+        }
+        if (pending.invalidated || this.signOutGeneration !== generation) return;
+        this.retainDisplacedSession(entry);
+      },
+      () => {
+        this.pendingDisplacedRevocations.delete(pending);
+      },
+    );
+  }
+
+  private static ensureStorageSyncListener(): void {
+    if (this.storageListenerInstalled || typeof window === 'undefined') return;
+    this.storageListenerInstalled = true;
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key !== MARKETPLACE_SESSION_STORAGE_KEY) return;
+      this.tryAdoptReplacementFromStorage({ requireNewerOrWider: true });
+    });
+  }
+
+  private static tryAdoptReplacementFromStorage({ requireNewerOrWider }: { requireNewerOrWider: boolean }): boolean {
+    if (!isDurableCommerceMode(getCommerceAdapterMode())) return false;
+    const current = this.session;
+    if (!current) return false;
+    const raw = this.readStorage();
+    if (raw === null) return false;
+    const parsed = sessionResponseSchema.safeParse(this.parseJson(raw));
+    if (!parsed.success) return false;
+    const candidate = parsed.data;
+    if (candidate.pubky !== current.pubky || candidate.token === current.token) return false;
+    const expiresAtMs = Date.parse(candidate.expiresAt);
+    if (Number.isNaN(expiresAtMs) || Date.now() >= expiresAtMs - SESSION_EXPIRY_MARGIN_MS) return false;
+    if (sessionReplacementRejection(candidate.capabilities, MARKETPLACE_RESTORABLE_GRANTS, current, current.pubky)) {
+      return false;
+    }
+    if (requireNewerOrWider) {
+      const strictlyWider = sessionReplacementRejection(current.capabilities, null, candidate, current.pubky) !== null;
+      if (expiresAtMs <= current.expiresAtMs && !strictlyWider) return false;
+    }
+    const nowMs = Date.now();
+    const currentIssuedMs = Date.parse(current.issuedAt);
+    const issuedAt = new Date(
+      !Number.isNaN(currentIssuedMs) && nowMs <= currentIssuedMs ? currentIssuedMs + 1 : nowMs,
+    ).toISOString();
+    const installed = this.installSession({
+      token: candidate.token,
+      sessionId: candidate.sessionId,
+      pubky: candidate.pubky,
+      capabilities: candidate.capabilities,
+      expiresAt: candidate.expiresAt,
+      expiresAtMs,
+      issuedAt,
+    });
+    if (current.sessionId !== candidate.sessionId) {
+      this.revokeDisplacedSession(current);
+    }
+    resetMarketplaceNotificationDiagnostics();
+    resetMarketplaceOrderDiagnostics();
+    const info = this.toPublicInfo(installed);
+    for (const listener of [...this.sessionAdoptedListeners]) listener(info);
+    return true;
+  }
+
+  private static clearApprovalFenceForSignOut(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(this.APPROVAL_FENCE_STORAGE_KEY);
+    } catch {
+      // Storage unavailable.
+    }
+  }
+
+  private static clearApprovalFenceOfOtherAccounts(keepPubky: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(this.APPROVAL_FENCE_STORAGE_KEY);
+      if (raw === null) return;
+      const parsed = this.parseJson(raw) as { pubky?: unknown } | null;
+      if (!parsed || typeof parsed !== 'object' || parsed.pubky !== keepPubky) {
+        window.localStorage.removeItem(this.APPROVAL_FENCE_STORAGE_KEY);
+      }
+    } catch {
+      // Storage unavailable.
+    }
   }
 
   /**
@@ -412,17 +689,21 @@ export class MarketplaceSessionService {
    * different bearer that outlives it: another tab minted after this tab's
    * request left, and its newer record must not be overwritten.
    */
-  private static writePersistedSession(session: z.infer<typeof sessionResponseSchema>): void {
-    if (typeof window === 'undefined') return;
+  private static writePersistedSession(
+    session: z.infer<typeof sessionResponseSchema>,
+  ): 'written' | 'kept_newer' | 'storage_unavailable' | 'ssr' {
+    if (typeof window === 'undefined') return 'ssr';
     const stored = this.persistedBearer();
     if (stored && stored.token !== session.token && stored.expiresAtMs > Date.parse(session.expiresAt)) {
       Logger.warn('Kept a newer marketplace session another tab persisted.');
-      return;
+      return 'kept_newer';
     }
     try {
       window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, JSON.stringify(session));
+      return 'written';
     } catch {
       Logger.warn('Could not persist the marketplace session; it will last until the next reload only.');
+      return 'storage_unavailable';
     }
   }
 

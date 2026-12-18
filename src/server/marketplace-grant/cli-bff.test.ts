@@ -28,6 +28,7 @@ const ticketGrantResult = vi.fn();
 const claimGrantResultWithProof = vi.fn();
 const issueNonce = vi.fn();
 const cancelGrant = vi.fn();
+const revokeMarketplaceSession = vi.fn();
 
 vi.mock('./db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./db')>();
@@ -67,6 +68,7 @@ vi.mock('./service', async (importOriginal) => {
     claimGrantResultWithProof: (...args: unknown[]) => claimGrantResultWithProof(...args),
     issueNonce: (...args: unknown[]) => issueNonce(...args),
     cancelGrant: (...args: unknown[]) => cancelGrant(...args),
+    revokeMarketplaceSession: (...args: unknown[]) => revokeMarketplaceSession(...args),
   };
 });
 
@@ -456,5 +458,79 @@ describe('CLI grant BFF', () => {
       ),
     ).rejects.toEqual(new BffError(403, 'result_denied'));
     expect(ticketGrantResult).not.toHaveBeenCalled();
+  });
+
+  it('forwards session_id on CLI claim and revokes undelivered claimed session on mismatch or failed commit', async () => {
+    const { getCliGrantConfig } = await import('./config');
+    const { hashCliToken, makeBoundCookie, sealCliFlowContext, sealCliResultToken } = await import('./crypto');
+    const { claimCliResult } = await import('./cli-bff');
+    const config = getCliGrantConfig()!;
+    const stateId = randomUUID();
+    const flowId = randomUUID();
+    const claimedSessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const bound = makeBoundCookie(stateId);
+    const liveFlow = {
+      state_id: stateId,
+      challenge_id: challengeId,
+      flow_id: flowId,
+      pubky,
+      result_cpk: pubky,
+      token_hash: hashCliToken(config, 1, bound.secret),
+      context_sealed: sealCliFlowContext(config, stateId, pubky, { resultDeliveryId: deliveryId, version: 1 }),
+      result_token_sealed: sealCliResultToken(config, stateId, 'ticket-token'),
+      key_epoch: 1,
+      status: 'awaiting',
+      lease_owner: null,
+      lease_until: null,
+      version: '1',
+      created_at: new Date(),
+      expires_at: new Date(Date.now() + 60_000),
+      terminal_at: null,
+    };
+    const auth = { authorization: `PubkyShopCli ${bound.value}` };
+    const claimReq = () =>
+      jsonRequest(
+        {
+          proof: {
+            issued_at: 1,
+            nonce: 'n',
+            nonce_id: randomUUID(),
+            signature: 's',
+          },
+        },
+        auth,
+      );
+    getCliFlow.mockResolvedValue(liveFlow);
+    acquireCliClaim.mockResolvedValue(liveFlow);
+    renewCliClaim.mockResolvedValue(true);
+    completeCliClaim.mockResolvedValue(true);
+    abandonCliClaim.mockResolvedValue(undefined);
+    terminalizeCliFlow.mockResolvedValue(undefined);
+    revokeMarketplaceSession.mockResolvedValue(undefined);
+
+    claimGrantResultWithProof.mockResolvedValueOnce({
+      capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+      expires_at: '2099-01-01T00:00:00.000Z',
+      pubky,
+      session_id: claimedSessionId,
+      token: 'T'.repeat(43),
+    });
+    await expect(claimCliResult(claimReq(), stateId)).resolves.toMatchObject({
+      pubky,
+      session_id: claimedSessionId,
+      token: 'T'.repeat(43),
+    });
+    expect(revokeMarketplaceSession).not.toHaveBeenCalled();
+
+    completeCliClaim.mockResolvedValueOnce(false);
+    claimGrantResultWithProof.mockResolvedValueOnce({
+      capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+      expires_at: '2099-01-01T00:00:00.000Z',
+      pubky,
+      session_id: claimedSessionId,
+      token: 'T'.repeat(43),
+    });
+    await expect(claimCliResult(claimReq(), stateId)).rejects.toEqual(new BffError(422, 'fresh_approval_required'));
+    expect(revokeMarketplaceSession).toHaveBeenCalledWith(expect.anything(), 'T'.repeat(43), claimedSessionId);
   });
 });

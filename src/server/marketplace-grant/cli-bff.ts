@@ -50,6 +50,7 @@ import {
   getGrantStatus,
   GrantServiceError,
   issueNonce,
+  revokeMarketplaceSession,
   ticketGrantResult,
 } from './service';
 import { HomeserverFetchDenied } from './ssrf';
@@ -485,6 +486,7 @@ export async function claimCliResult(
   capabilities: string;
   expires_at: string;
   pubky: string;
+  session_id?: string;
   token: string;
 }> {
   const { config, flow, tokenHash } = await requireLiveFlow(request, stateIdParam, 'result');
@@ -517,19 +519,28 @@ export async function claimCliResult(
       throw new BffError(422, 'fresh_approval_required');
     }
     const claimed = await claimGrantResultWithProof(config, claimedFlow.flow_id, deliveryId, resultToken, input.proof);
-    if (claimed.pubky !== claimedFlow.pubky) {
-      await terminalizeCliFlow(config, flow.state_id, 'mismatch');
-      throw new BffError(409, 'identity_mismatch');
+    let delivered = false;
+    try {
+      if (claimed.pubky !== claimedFlow.pubky) {
+        await terminalizeCliFlow(config, flow.state_id, 'mismatch');
+        throw new BffError(409, 'identity_mismatch');
+      }
+      if (!(await completeCliClaim(config, flow.state_id, owner))) {
+        throw new BffError(422, 'fresh_approval_required');
+      }
+      delivered = true;
+      return {
+        capabilities: claimed.capabilities,
+        expires_at: claimed.expires_at,
+        pubky: claimed.pubky,
+        ...(claimed.session_id ? { session_id: claimed.session_id } : {}),
+        token: claimed.token,
+      };
+    } finally {
+      if (!delivered && claimed.session_id) {
+        await revokeMarketplaceSession(config, claimed.token, claimed.session_id).catch(() => undefined);
+      }
     }
-    if (!(await completeCliClaim(config, flow.state_id, owner))) {
-      throw new BffError(422, 'fresh_approval_required');
-    }
-    return {
-      capabilities: claimed.capabilities,
-      expires_at: claimed.expires_at,
-      pubky: claimed.pubky,
-      token: claimed.token,
-    };
   } catch (error) {
     if (!(error instanceof BffError && error.code === 'identity_mismatch')) {
       await abandonCliClaim(config, flow.state_id, owner);

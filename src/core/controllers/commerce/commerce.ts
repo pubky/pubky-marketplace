@@ -131,6 +131,7 @@ export class CommerceController {
   private static grantSessionFailures = new WeakMap<object, GrantSessionFailure>();
   /** The grant-minted session this tab installed, to recognise its rejection. */
   private static grantSessionInstalled: { authSession: object; issuedAt: string } | null = null;
+  private static sessionAdoptedUnbind: (() => void) | null = null;
   private static inventorySessionEndedUnbind: (() => void) | null = null;
   /** What the detail page's projection poll last cached per listing, to spot a sale it did not cause. */
   private static cachedListingAvailability = new Map<string, string>();
@@ -151,6 +152,13 @@ export class CommerceController {
         this.onMarketplaceSessionEnded(event);
       });
     }
+    if (!this.sessionAdoptedUnbind) {
+      this.sessionAdoptedUnbind = CommerceApplication.onMarketplaceSessionAdopted((session) => {
+        const auth = useAuthStore.getState();
+        if (auth.currentUserPubky !== session.pubky || auth.isLoggingOut) return;
+        this.writeMarketplaceSessionStore(session);
+      });
+    }
     if (!this.inventorySessionEndedUnbind) {
       this.inventorySessionEndedUnbind = CommerceApplication.onInventorySessionEnded((event) => {
         this.onInventorySessionEnded(event);
@@ -161,6 +169,8 @@ export class CommerceController {
   static unbindMarketplaceSessionStore(): void {
     this.sessionEndedUnbind?.();
     this.sessionEndedUnbind = null;
+    this.sessionAdoptedUnbind?.();
+    this.sessionAdoptedUnbind = null;
     this.inventorySessionEndedUnbind?.();
     this.inventorySessionEndedUnbind = null;
   }

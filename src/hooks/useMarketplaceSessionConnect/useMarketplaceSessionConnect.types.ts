@@ -16,6 +16,7 @@ export type MarketplaceSessionConnectStatus =
   | 'mismatch'
   | 'expired'
   | 'cancelled'
+  | 'superseded'
   | 'error';
 
 export interface UseMarketplaceSessionConnectOptions {

@@ -2193,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "Izin ini diberikan dengan identitas yang berbeda. Gunakan identitas yang sedang Anda gunakan di Shop untuk memberi persetujuan.",
     "thisApprovalExpired": "Permintaan persetujuan ini telah kedaluwarsa.",
     "approvalCancelled": "Persetujuan dibatalkan.",
+    "approvalMovedToAnotherTab": "Persetujuan dimulai di tab lain. Selesaikan di sana, atau coba lagi di sini.",
     "tryAgain": "Coba lagi",
     "anApprovalIsAlreadyInProgressOnAnother": "Permintaan persetujuan sedang terbuka di tampilan lain. Beri persetujuan di sana untuk menghubungkan sesi marketplace ini juga.",
     "copyAuthorizationLink": "Salin tautan otorisasi",

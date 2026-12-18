@@ -162,4 +162,61 @@ describe('CommerceController marketplace session-ended binding', () => {
     expect(useCommerceStore.getState().marketplaceSession).toEqual(session);
     expect(useCommerceStore.getState().marketplaceSession?.issuedAt).not.toBe(cleared.issuedAt);
   });
+
+  it('updates useCommerceStore.marketplaceSession when adopting a longer-lived cross-tab replacement (Greptile P2)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-20T12:00:00.000Z'));
+    const initial = establishIntoStore('2026-08-20T13:00:00.000Z', SESSION_TOKENS.old);
+    expect(useCommerceStore.getState().marketplaceSession?.expiresAt).toBe(initial.expiresAt);
+
+    // Sibling tab persists a longer-lived replacement session and triggers storage adoption.
+    const nextExpiry = '2026-08-21T12:00:00.000Z';
+    const siblingBlob = JSON.stringify({
+      token: SESSION_TOKENS.next,
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      pubky: PUBKY,
+      capabilities: MARKETPLACE_SESSION_GRANT,
+      expiresAt: nextExpiry,
+    });
+    window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, siblingBlob);
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: siblingBlob }));
+
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(SESSION_TOKENS.next);
+    expect(useCommerceStore.getState().marketplaceSession?.expiresAt).toBe(nextExpiry);
+    expect(Date.parse(useCommerceStore.getState().marketplaceSession!.issuedAt)).toBeGreaterThan(
+      Date.parse(initial.issuedAt),
+    );
+
+    // 401 recovery adopting an even newer replacement also refreshes the store without nulling it.
+    const thirdExpiry = '2026-08-22T12:00:00.000Z';
+    window.localStorage.setItem(
+      MARKETPLACE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        token: SESSION_TOKENS.drop,
+        sessionId: '33333333-3333-4333-8333-333333333333',
+        pubky: PUBKY,
+        capabilities: MARKETPLACE_SESSION_GRANT,
+        expiresAt: thirdExpiry,
+      }),
+    );
+    MarketplaceSessionService.clearSessionIfBearer(SESSION_TOKENS.next, 'rejected');
+    await flushSessionEnded();
+
+    expect(MarketplaceSessionService.getActiveSession()?.token).toBe(SESSION_TOKENS.drop);
+    expect(useCommerceStore.getState().marketplaceSession?.expiresAt).toBe(thirdExpiry);
+
+    // While logging out, cross-tab adoption must not write back into the commerce store.
+    useAuthStore.setState({ isLoggingOut: true });
+    const fourthExpiry = '2026-08-23T12:00:00.000Z';
+    const fourthBlob = JSON.stringify({
+      token: SESSION_TOKENS.ttl,
+      sessionId: '44444444-4444-4444-8444-444444444444',
+      pubky: PUBKY,
+      capabilities: MARKETPLACE_SESSION_GRANT,
+      expiresAt: fourthExpiry,
+    });
+    window.localStorage.setItem(MARKETPLACE_SESSION_STORAGE_KEY, fourthBlob);
+    window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: fourthBlob }));
+    expect(useCommerceStore.getState().marketplaceSession?.expiresAt).toBe(thirdExpiry);
+  });
 });

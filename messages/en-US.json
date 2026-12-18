@@ -2193,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "That approval used a different identity. Approve with the same identity currently signed in to Shop.",
     "thisApprovalExpired": "This approval expired.",
     "approvalCancelled": "Approval cancelled.",
+    "approvalMovedToAnotherTab": "Approval started in another tab. Finish it there, or try again here.",
     "tryAgain": "Try again",
     "anApprovalIsAlreadyInProgressOnAnother": "An approval is already in progress on another surface. Approve it there — it also connects this marketplace session.",
     "copyAuthorizationLink": "Copy authorization link",

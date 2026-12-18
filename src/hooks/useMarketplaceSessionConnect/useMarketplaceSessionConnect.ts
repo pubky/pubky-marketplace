@@ -1,12 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AUTH_EPOCH_KEY, readAuthEpoch } from '@/controllers/auth/auth-epoch';
+import { captureAuthScope } from '@/controllers/auth/auth-scope';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { readGrantSigner } from '@/hooks/useGrantSigner/useGrantSigner';
 import {
   marketplaceApprovalSigner,
   marketplaceSignerChoice,
 } from '@/hooks/useMarketplaceApprovalSigner/useMarketplaceApprovalSigner';
+import { HOST_IDENTITY_STORAGE_KEY, readHostIdentity } from '@/libs/auth/host-identity';
 import {
   MARKETPLACE_FAILURE_MESSAGES,
   marketplaceBootstrapFailureMessage,
@@ -31,16 +34,120 @@ import {
   getPassportOrigin,
   getPassportSignInEnabled,
 } from '@/libs/runtime-config/runtime-config';
+import { HOST_CLEANUP_EPOCH_STORAGE_KEY, readAppliedHostCleanupEpoch } from '@/libs/shop-session/cleanup';
 import { copyToClipboard } from '@/libs/utils/utils';
 import { beginMarketplaceBootstrapFlow } from '@/services/marketplace/marketplace-bootstrap-client';
 import { beginMarketplaceGrantFlow, type MarketplaceGrantFlow } from '@/services/marketplace/marketplace-grant-client';
 import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
+import { readPersistedAuthIdentity, readPersistedGrantSessionRecordId } from '@/stores/auth/auth.persisted';
 import { useAuthStore } from '@/stores/auth/auth.store';
+import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import type {
   MarketplaceSessionConnectStatus,
   UseMarketplaceSessionConnectOptions,
   UseMarketplaceSessionConnectReturn,
 } from './useMarketplaceSessionConnect.types';
+
+/** Cross-tab fence for interactive marketplace approvals sharing the browser's single flow cookie. */
+export const MARKETPLACE_APPROVAL_FENCE_KEY = MarketplaceSessionService.APPROVAL_FENCE_STORAGE_KEY;
+const APPROVAL_BEGIN_LOCK_NAME = 'pubky-marketplace-approval-begin';
+
+/**
+ * Serializes cross-tab flow creation and remote cancellation around the
+ * browser's shared `__Host-shop-marketplace-grant` flow cookie so a losing
+ * tab's late `Set-Cookie` cannot overwrite the winning tab's cookie.
+ */
+async function withApprovalBeginLock<T>(run: () => Promise<T>): Promise<T> {
+  const locks = typeof globalThis.navigator !== 'undefined' ? globalThis.navigator.locks : undefined;
+  if (!locks || typeof locks.request !== 'function') {
+    return await run();
+  }
+  let entered = false;
+  try {
+    return await locks.request(APPROVAL_BEGIN_LOCK_NAME, async () => {
+      entered = true;
+      return await run();
+    });
+  } catch (error) {
+    if (!entered) return await run();
+    throw error;
+  }
+}
+
+function readHostBoundarySafe(): { identity: string | null; cleanupEpoch: string | null } {
+  let identity: string | null = null;
+  let cleanupEpoch: string | null = null;
+  try {
+    identity = readHostIdentity();
+  } catch {
+    identity = null;
+  }
+  try {
+    cleanupEpoch = readAppliedHostCleanupEpoch();
+  } catch {
+    cleanupEpoch = null;
+  }
+  return { identity, cleanupEpoch };
+}
+
+type ApprovalFenceRecord = {
+  token: string;
+  pubky: string;
+  authEpoch: number;
+};
+
+function createApprovalFenceToken(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function readApprovalFence(): ApprovalFenceRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const { token, pubky, authEpoch } = parsed as Partial<ApprovalFenceRecord>;
+    if (
+      typeof token !== 'string' ||
+      token.length === 0 ||
+      typeof pubky !== 'string' ||
+      pubky.length === 0 ||
+      typeof authEpoch !== 'number' ||
+      !Number.isSafeInteger(authEpoch) ||
+      authEpoch < 0
+    ) {
+      return null;
+    }
+    return { token, pubky, authEpoch };
+  } catch {
+    return null;
+  }
+}
+
+function writeApprovalFence(record: ApprovalFenceRecord): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    window.localStorage.setItem(MARKETPLACE_APPROVAL_FENCE_KEY, JSON.stringify(record));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearApprovalFenceIfOwned(token: string | null): void {
+  if (!token || typeof window === 'undefined') return;
+  try {
+    if (readApprovalFence()?.token === token) {
+      window.localStorage.removeItem(MARKETPLACE_APPROVAL_FENCE_KEY);
+    }
+  } catch {
+    // Storage unavailable; nothing to clear.
+  }
+}
 
 /** The signed-in grant supplies only the bootstrap proof, never a homeserver cookie. */
 function signedInPubky(): string | null {
@@ -86,7 +193,14 @@ export function useMarketplaceSessionConnect(
   const requiresSignerChoice = selectedSigner === null;
   /** The Passport approval `start()` prepared, waiting for the user's click. */
   const passportRunRef = useRef<(() => void) | null>(null);
+  const activePassportAbortRef = useRef<AbortController | null>(null);
   const activeGrantFlowRef = useRef<MarketplaceGrantFlow | null>(null);
+  const activeApprovalFenceTokenRef = useRef<string | null>(null);
+  const activeFenceGuardRef = useRef<{
+    isCurrent: () => boolean;
+    isSupersededByOtherTab: () => boolean;
+    suppressRemoteCancel?: () => void;
+  } | null>(null);
   const generationRef = useRef(0);
   // Every approval shares one flow cookie per browser, and a cancel response clears it. A flow is
   // created only after the previous one's creation and cancel have settled, or it loses its binding.
@@ -106,13 +220,34 @@ export function useMarketplaceSessionConnect(
     }
   }, []);
 
-  const detachActiveFlow = useCallback(() => {
+  const detachActiveFlow = useCallback((options?: { remoteCancel?: boolean }) => {
     generationRef.current += 1;
     passportRunRef.current = null;
+    const activeGuard = activeFenceGuardRef.current;
+    activeFenceGuardRef.current = null;
+    if (options?.remoteCancel === false) {
+      activeGuard?.suppressRemoteCancel?.();
+    }
+    const passportAbort = activePassportAbortRef.current;
+    activePassportAbortRef.current = null;
+    passportAbort?.abort();
+    const fenceToken = activeApprovalFenceTokenRef.current;
+    activeApprovalFenceTokenRef.current = null;
+    const currentFence = readApprovalFence();
+    const takenByOtherTab = Boolean(fenceToken && currentFence !== null && currentFence.token !== fenceToken);
+    clearApprovalFenceIfOwned(fenceToken);
     const grantFlow = activeGrantFlowRef.current;
     activeGrantFlowRef.current = null;
     if (grantFlow) {
-      flowCookieChainRef.current = flowCookieChainRef.current.then(() => grantFlow.cancel()).catch(() => undefined);
+      // Only send a remote cancel (which clears the shared browser flow cookie)
+      // when another tab has not taken over the cross-tab approval fence.
+      if (options?.remoteCancel !== false && !takenByOtherTab) {
+        flowCookieChainRef.current = flowCookieChainRef.current
+          .then(() => withApprovalBeginLock(() => grantFlow.cancel()))
+          .catch(() => undefined);
+      } else {
+        grantFlow.stop?.();
+      }
     }
   }, []);
 
@@ -134,18 +269,75 @@ export function useMarketplaceSessionConnect(
 
     const generation = generationRef.current;
 
+    const liveAtStart = useAuthStore.getState();
     const expectedSession = authSession;
     const expectedPubky = signedInPubky();
-    const isCurrentIdentity = () =>
-      useAuthStore.getState().session === expectedSession && signedInPubky() === expectedPubky;
+    const expectedSessionOwner = liveAtStart.sessionOwner;
+    const expectedHostGeneration = liveAtStart.hostGeneration;
+    const expectedLiveGrantRecordId = liveAtStart.grantSessionRecordId ?? null;
+    const expectedAuthScope = captureAuthScope();
+    const expectedAuthEpoch = readAuthEpoch();
+    const persistedAtStart = readPersistedAuthIdentity();
+    const expectedPersistedPresent = persistedAtStart.present;
+    const expectedPersistedGrantRecordId = readPersistedGrantSessionRecordId();
+    const hostBoundaryAtStart = expectedSessionOwner === 'host' ? readHostBoundarySafe() : null;
+
+    const isCurrentIdentity = () => {
+      const live = useAuthStore.getState();
+      if (
+        expectedAuthScope.aborted ||
+        readAuthEpoch() !== expectedAuthEpoch ||
+        live.isLoggingOut ||
+        live.session !== expectedSession ||
+        signedInPubky() !== expectedPubky ||
+        live.sessionOwner !== expectedSessionOwner ||
+        live.hostGeneration !== expectedHostGeneration ||
+        (live.grantSessionRecordId ?? null) !== expectedLiveGrantRecordId
+      ) {
+        return false;
+      }
+      if (expectedPubky === null) return true;
+      if (live.sessionOwner === 'host') {
+        if (!hostBoundaryAtStart) return true;
+        const currentHostBoundary = readHostBoundarySafe();
+        if (hostBoundaryAtStart.identity !== null && currentHostBoundary.identity !== hostBoundaryAtStart.identity) {
+          return false;
+        }
+        if (currentHostBoundary.identity !== null && currentHostBoundary.identity !== expectedPubky) {
+          return false;
+        }
+        if (currentHostBoundary.cleanupEpoch !== hostBoundaryAtStart.cleanupEpoch) {
+          return false;
+        }
+        return true;
+      }
+      const persisted = readPersistedAuthIdentity();
+      if (expectedPersistedPresent && !persisted.present) return false;
+      if (persisted.pubky !== null && persisted.pubky !== expectedPubky) return false;
+      const persistedGrantRecordId = readPersistedGrantSessionRecordId();
+      if (expectedPersistedGrantRecordId !== null && persistedGrantRecordId !== expectedPersistedGrantRecordId) {
+        return false;
+      }
+      if (expectedPersistedGrantRecordId === null && persistedGrantRecordId !== null) {
+        return false;
+      }
+      if (
+        expectedPersistedPresent &&
+        expectedLiveGrantRecordId !== null &&
+        persistedGrantRecordId !== expectedLiveGrantRecordId
+      ) {
+        return false;
+      }
+      return true;
+    };
 
     const startApproval = () => {
-      if (!grantFlowEnabled || !expectedPubky) {
+      if (!grantFlowEnabled || !expectedPubky || !isCurrentIdentity()) {
         setAuthorizationUrl('');
         setRequestsGrantReconnect(false);
         setRequestsGrantBootstrap(false);
         setErrorMessage(
-          !expectedPubky
+          !expectedPubky || !isCurrentIdentity()
             ? 'Sign in again to connect the marketplace.'
             : 'Market approvals are unavailable on this deployment.',
         );
@@ -167,6 +359,43 @@ export function useMarketplaceSessionConnect(
         setAuthorizationUrl('');
         setStatus('creating');
         let grantFlow: MarketplaceGrantFlow | null = null;
+        const approvalToken = createApprovalFenceToken();
+        let fenceStored = false;
+        let remoteCancelSuppressed = false;
+        const ownsFence = () => {
+          if (!fenceStored) return true;
+          const current = readApprovalFence();
+          return (
+            current !== null &&
+            current.token === approvalToken &&
+            current.pubky === expectedPubky &&
+            current.authEpoch === expectedAuthEpoch
+          );
+        };
+        const fenceTakenByOtherTab = () => {
+          if (!fenceStored) return false;
+          const current = readApprovalFence();
+          return current !== null && current.token !== approvalToken;
+        };
+        const supersededBySameAccountTab = () =>
+          fenceStored && generationRef.current === generation && isCurrentIdentity() && !ownsFence();
+        const isCurrentApproval = () => generationRef.current === generation && isCurrentIdentity() && ownsFence();
+        const fenceGuard = {
+          isCurrent: isCurrentApproval,
+          isSupersededByOtherTab: supersededBySameAccountTab,
+          suppressRemoteCancel: () => {
+            remoteCancelSuppressed = true;
+          },
+        };
+        const releaseOwnFence = () => {
+          clearApprovalFenceIfOwned(approvalToken);
+          if (activeApprovalFenceTokenRef.current === approvalToken) {
+            activeApprovalFenceTokenRef.current = null;
+          }
+          if (activeFenceGuardRef.current === fenceGuard) {
+            activeFenceGuardRef.current = null;
+          }
+        };
         const attach = async () => {
           const previous = flowCookieChainRef.current;
           let settle = () => {};
@@ -175,56 +404,185 @@ export function useMarketplaceSessionConnect(
           });
           try {
             await previous;
-            const isStale = () => generationRef.current !== generation || !isCurrentIdentity();
-            if (isStale()) throw new PassportAttemptError('cancelled');
-            const flow = await begin();
-            if (isStale()) {
-              await flow.cancel();
+            if (generationRef.current !== generation || !isCurrentIdentity()) {
               throw new PassportAttemptError('cancelled');
             }
-            grantFlow = flow;
-            activeGrantFlowRef.current = flow;
-            setAuthorizationUrl(flow.authorizationUrl);
-            setStatus('awaiting');
-            return flow;
+            fenceStored = writeApprovalFence({
+              token: approvalToken,
+              pubky: expectedPubky,
+              authEpoch: expectedAuthEpoch,
+            });
+            activeApprovalFenceTokenRef.current = fenceStored ? approvalToken : null;
+            activeFenceGuardRef.current = fenceGuard;
+            return await withApprovalBeginLock(async () => {
+              if (!isCurrentApproval()) {
+                releaseOwnFence();
+                throw new PassportAttemptError('cancelled');
+              }
+              const flow = await begin();
+              if (!isCurrentApproval()) {
+                const keepRemoteFlow = remoteCancelSuppressed || fenceTakenByOtherTab() || supersededBySameAccountTab();
+                releaseOwnFence();
+                if (keepRemoteFlow) {
+                  flow.stop?.();
+                } else {
+                  await flow.cancel();
+                }
+                throw new PassportAttemptError('cancelled');
+              }
+              grantFlow = flow;
+              activeGrantFlowRef.current = flow;
+              setAuthorizationUrl(flow.authorizationUrl);
+              setStatus('awaiting');
+              return flow;
+            });
           } finally {
             settle();
+          }
+        };
+        let passportInterrupted = false;
+        let pendingPassportConnected: Awaited<ReturnType<MarketplaceGrantFlow['awaitResult']>> | null = null;
+        const revokePassportConnected = (result: Awaited<ReturnType<MarketplaceGrantFlow['awaitResult']>> | null) => {
+          if (result?.status !== 'connected') return;
+          MarketplaceSessionService.revokeUninstalledSession({
+            token: result.token,
+            sessionId: result.session_id,
+            expiresAt: result.expires_at,
+          });
+        };
+        const passportAbort = viaPassport ? new AbortController() : null;
+        if (passportAbort) {
+          activePassportAbortRef.current = passportAbort;
+          passportAbort.signal.addEventListener(
+            'abort',
+            () => {
+              passportInterrupted = true;
+              const unclaimed = pendingPassportConnected;
+              pendingPassportConnected = null;
+              revokePassportConnected(unclaimed);
+            },
+            { once: true },
+          );
+        }
+        const clearPassportAbort = () => {
+          if (passportAbort && activePassportAbortRef.current === passportAbort) {
+            activePassportAbortRef.current = null;
           }
         };
         const settled = viaPassport
           ? startPassportAttempt(
               async () => {
                 const flow = await attach();
-                return { authorizationUrl: flow.authorizationUrl, result: flow.awaitResult(), cancel: flow.cancel };
+                const guardedResult = flow.awaitResult().then((result) => {
+                  if (result.status === 'connected') {
+                    if (passportInterrupted) {
+                      revokePassportConnected(result);
+                    } else {
+                      pendingPassportConnected = result;
+                    }
+                  }
+                  return result;
+                });
+                return {
+                  authorizationUrl: flow.authorizationUrl,
+                  result: guardedResult,
+                  cancel: () => {
+                    passportInterrupted = true;
+                    const unclaimed = pendingPassportConnected;
+                    pendingPassportConnected = null;
+                    revokePassportConnected(unclaimed);
+                    if (remoteCancelSuppressed || fenceTakenByOtherTab() || supersededBySameAccountTab()) {
+                      flow.stop?.();
+                      return;
+                    }
+                    return withApprovalBeginLock(() => flow.cancel());
+                  },
+                };
               },
-              { passportOrigin: getPassportOrigin() },
+              { passportOrigin: getPassportOrigin(), signal: passportAbort?.signal },
             )
+              .catch((error: unknown) => {
+                passportInterrupted = true;
+                const unclaimed = pendingPassportConnected;
+                pendingPassportConnected = null;
+                revokePassportConnected(unclaimed);
+                throw error;
+              })
+              .finally(clearPassportAbort)
           : attach().then((flow) => flow.awaitResult());
         void settled
           .then(async (result) => {
-            if (
-              generationRef.current !== generation ||
-              !isCurrentIdentity() ||
-              activeGrantFlowRef.current !== grantFlow
-            )
+            pendingPassportConnected = null;
+            if (generationRef.current !== generation || activeGrantFlowRef.current !== grantFlow) {
+              releaseOwnFence();
+              if (result.status === 'connected') {
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
+              }
               return;
+            }
+            if (!isCurrentIdentity() || !ownsFence()) {
+              const superseded = supersededBySameAccountTab();
+              activeGrantFlowRef.current = null;
+              releaseOwnFence();
+              if (result.status === 'connected') {
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
+              }
+              setAuthorizationUrl('');
+              setStatus(superseded ? 'superseded' : 'idle');
+              return;
+            }
             activeGrantFlowRef.current = null;
             setAuthorizationUrl('');
             if (result.status === 'connected') {
               if (!result.token || !result.pubky || result.capabilities === undefined || !result.expires_at) {
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
                 throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'grant_invalid_response', {
                   service: ErrorService.Marketplace,
                   operation: 'marketplaceApproval',
                 });
               }
               if (!expectedPubky) {
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
                 throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'grant_invalid_response', {
                   service: ErrorService.Marketplace,
                   operation: 'marketplaceApproval',
                 });
               }
               if (result.pubky !== expectedPubky) {
+                releaseOwnFence();
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
                 setStatus('mismatch');
+                return;
+              }
+              if (!isCurrentApproval()) {
+                const superseded = supersededBySameAccountTab();
+                releaseOwnFence();
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
+                setStatus(superseded ? 'superseded' : 'idle');
                 return;
               }
               let session;
@@ -232,6 +590,7 @@ export function useMarketplaceSessionConnect(
                 session = MarketplaceSessionService.establishClaimedGrantSession(
                   {
                     token: result.token,
+                    sessionId: result.session_id,
                     pubky: result.pubky,
                     capabilities: result.capabilities,
                     expiresAt: result.expires_at,
@@ -239,16 +598,24 @@ export function useMarketplaceSessionConnect(
                   expectedPubky,
                 );
               } catch (error) {
+                MarketplaceSessionService.revokeUninstalledSession({
+                  token: result.token,
+                  sessionId: result.session_id,
+                  expiresAt: result.expires_at,
+                });
                 if (!isAppError(error) || error.category !== ErrorCategory.Validation) throw error;
+                releaseOwnFence();
                 setErrorMessage(error.message);
                 setStatus('error');
                 return;
               }
+              releaseOwnFence();
               CommerceController.writeMarketplaceSessionStore(session);
               setStatus('connected');
               onConnectedRef.current?.(session);
               return;
             }
+            releaseOwnFence();
             if (result.status === 'mismatch') setStatus('mismatch');
             else if (result.status === 'expired') setStatus('expired');
             else if (result.status === 'cancelled') setStatus('cancelled');
@@ -258,9 +625,16 @@ export function useMarketplaceSessionConnect(
             }
           })
           .catch((error: unknown) => {
-            if (generationRef.current !== generation || !isCurrentIdentity()) return;
+            const current = isCurrentApproval();
+            const superseded = !current && supersededBySameAccountTab();
+            releaseOwnFence();
+            if (generationRef.current !== generation) return;
             activeGrantFlowRef.current = null;
             setAuthorizationUrl('');
+            if (!current) {
+              setStatus(superseded ? 'superseded' : 'idle');
+              return;
+            }
             if (isPassportAttemptError(error)) {
               if (error.reason === 'timeout') {
                 setStatus('expired');
@@ -313,7 +687,10 @@ export function useMarketplaceSessionConnect(
         setRequestsGrantReconnect(false);
         setRequestsGrantBootstrap(true);
         if (viaPassport) {
-          armPassport(() => runBootstrap(bootstrapPubky));
+          armPassport(() => {
+            if (generationRef.current !== generation || !isCurrentIdentity()) return;
+            runBootstrap(bootstrapPubky);
+          });
           return;
         }
         runBootstrap(bootstrapPubky);
@@ -341,7 +718,10 @@ export function useMarketplaceSessionConnect(
             viaPassport,
           );
         if (viaPassport) {
-          armPassport(runReconnect);
+          armPassport(() => {
+            if (generationRef.current !== generation || !isCurrentIdentity()) return;
+            runReconnect();
+          });
           return;
         }
         runReconnect();
@@ -354,12 +734,29 @@ export function useMarketplaceSessionConnect(
 
     // The sign-in grant can mint the session itself; the approval is only the fallback.
     if (getMarketplaceGrantSessionEnabled() && expectedPubky && !MarketplaceSessionService.getActiveSession()) {
+      if (!isCurrentIdentity()) {
+        setAuthorizationUrl('');
+        setErrorMessage('Sign in again to connect the marketplace.');
+        setStatus('error');
+        return;
+      }
       setAuthorizationUrl('');
       setStatus('creating');
+      const grantMintGuard = {
+        isCurrent: () => generationRef.current === generation && isCurrentIdentity(),
+        isSupersededByOtherTab: () => false,
+      };
+      activeFenceGuardRef.current = grantMintGuard;
       void CommerceController.ensureMarketplaceSessionFromGrant({ retryAfterFailure: true })
         .catch(() => null)
         .then((session) => {
-          if (generationRef.current !== generation || !isCurrentIdentity()) return;
+          if (activeFenceGuardRef.current === grantMintGuard) activeFenceGuardRef.current = null;
+          if (generationRef.current !== generation) return;
+          if (!isCurrentIdentity()) {
+            setAuthorizationUrl('');
+            setStatus('idle');
+            return;
+          }
           if (!session) {
             startApproval();
             return;
@@ -384,14 +781,21 @@ export function useMarketplaceSessionConnect(
     run();
   }, []);
 
+  const resetFlow = useCallback(
+    (nextStatus: 'idle' | 'superseded') => {
+      detachActiveFlow({ remoteCancel: nextStatus !== 'superseded' });
+      removeVisibilityHandler();
+      setIsOpeningRing(false);
+      setAuthorizationUrl('');
+      setErrorMessage(null);
+      setStatus(nextStatus);
+    },
+    [detachActiveFlow, removeVisibilityHandler],
+  );
+
   const cancel = useCallback(() => {
-    detachActiveFlow();
-    removeVisibilityHandler();
-    setIsOpeningRing(false);
-    setAuthorizationUrl('');
-    setErrorMessage(null);
-    setStatus('idle');
-  }, [detachActiveFlow, removeVisibilityHandler]);
+    resetFlow('idle');
+  }, [resetFlow]);
 
   const copyAuthUrl = useCallback(async () => {
     if (!authorizationUrl) return;
@@ -412,6 +816,28 @@ export function useMarketplaceSessionConnect(
     document.addEventListener('visibilitychange', onVisibilityChange, { once: true });
     navigateTop(toSignerDeepLink(authorizationUrl, selectedSigner));
   }, [authorizationUrl, removeVisibilityHandler, selectedSigner]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key !== null &&
+        event.key !== AUTH_EPOCH_KEY &&
+        event.key !== AUTH_PERSIST_KEY &&
+        event.key !== HOST_IDENTITY_STORAGE_KEY &&
+        event.key !== HOST_CLEANUP_EPOCH_STORAGE_KEY &&
+        event.key !== MARKETPLACE_APPROVAL_FENCE_KEY
+      ) {
+        return;
+      }
+      const guard = activeFenceGuardRef.current;
+      if (!guard || guard.isCurrent()) return;
+      const superseded = guard.isSupersededByOtherTab();
+      resetFlow(superseded ? 'superseded' : 'idle');
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [resetFlow]);
 
   useEffect(() => {
     // Account switches and replacement sessions retire pending service approvals.

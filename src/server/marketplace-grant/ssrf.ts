@@ -1,4 +1,8 @@
 import { isIP } from 'node:net';
+import {
+  canonicalCliGrantProofPath,
+  CLI_GRANT_PROOF_PATH_PREFIX,
+} from '@/core/services/marketplace/marketplace-cli-grant-proof-uri';
 import { checkDnsSafety } from '@/core/services/nextjs/nextjs.utils';
 import { isIpSafe } from '@/libs/network/network';
 
@@ -25,11 +29,44 @@ export async function assertSafeHomeserverTarget(url: URL): Promise<void> {
   if (dns.addresses.some(({ address }) => !isIpSafe(address))) throw new HomeserverFetchDenied();
 }
 
-export const CLI_PROOF_PATH_PREFIX = '/pub/pubky.app/marketplace/v1/cli-grant-proofs/';
+export const CLI_PROOF_PATH_PREFIX = CLI_GRANT_PROOF_PATH_PREFIX;
 
 export function proofPath(challengeId: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(challengeId)) {
+  const path = canonicalCliGrantProofPath(challengeId);
+  if (!path) {
     throw new HomeserverFetchDenied();
   }
-  return `${CLI_PROOF_PATH_PREFIX}${challengeId}`;
+  return path;
+}
+
+/**
+ * Validates that the configured homeserver origin is a bare HTTPS origin
+ * (no path prefix, query, fragment, userinfo, non-443 port, or IP literal)
+ * and builds the pinned canonical `cli-grant-proofs` URL.
+ */
+export function buildCanonicalHomeserverProofUrl(rawOrigin: string, challengeId: string): URL {
+  if (/\s|[?#\\@]/.test(rawOrigin)) {
+    throw new HomeserverFetchDenied();
+  }
+  let origin: URL;
+  try {
+    origin = new URL(rawOrigin);
+  } catch {
+    throw new HomeserverFetchDenied();
+  }
+  assertSafeHomeserverUrl(origin);
+  if (origin.pathname !== '' && origin.pathname !== '/') {
+    throw new HomeserverFetchDenied();
+  }
+  const normalizedRaw = rawOrigin.replace(/\/$/, '').toLowerCase();
+  if (normalizedRaw !== origin.origin && normalizedRaw !== `${origin.origin}:443`) {
+    throw new HomeserverFetchDenied();
+  }
+  const expectedPath = proofPath(challengeId);
+  const url = new URL(expectedPath, origin.origin);
+  assertSafeHomeserverUrl(url);
+  if (url.origin !== origin.origin || url.pathname !== expectedPath || url.href !== `${origin.origin}${expectedPath}`) {
+    throw new HomeserverFetchDenied();
+  }
+  return url;
 }

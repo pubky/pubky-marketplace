@@ -106,7 +106,7 @@ function installNetwork(signer: { approved: boolean; bffPaired?: boolean }) {
           expires_at: FUTURE,
           nonce: 'n0nce',
           proof_document: { challenge: CHALLENGE_ID },
-          proof_uri: `pubky://${OWNER}/pub/pubky.app/marketplace-bootstrap/${CHALLENGE_ID}`,
+          proof_uri: `pubky://${OWNER}/pub/pubky.app/marketplace/v1/cli-grant-proofs/${CHALLENGE_ID}`,
           result_cpk: 'k',
           result_delivery_id: 'd',
         });

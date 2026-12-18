@@ -2193,6 +2193,7 @@
     "thatApprovalUsedADifferentIdentityApproveWith": "Bu onayda farklı bir kimlik kullanıldı. Mağazaya giriş yaptığınız kimlikle onay verin.",
     "thisApprovalExpired": "Bu onayın süresi doldu.",
     "approvalCancelled": "Onay iptal edildi.",
+    "approvalMovedToAnotherTab": "Başka bir sekmede onay başlatıldı. Orada tamamlayın veya buradan tekrar deneyin.",
     "tryAgain": "Tekrar dene",
     "anApprovalIsAlreadyInProgressOnAnother": "Başka bir ekranda zaten bir onay işlemi sürüyor. İşlemi orada onayladığınızda bu pazar yeri oturumu da bağlanır.",
     "copyAuthorizationLink": "Yetkilendirme bağlantısını kopyala",

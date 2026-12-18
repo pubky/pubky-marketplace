@@ -1,12 +1,12 @@
 import type { ShopHostSnapshot } from './bridge';
 
 // Shared with App: a public cleanup boundary, never a credential or SDK pointer.
-const APPLIED_EPOCH_KEY = 'shop-host-cleanup-epoch-v1';
+export const HOST_CLEANUP_EPOCH_STORAGE_KEY = 'shop-host-cleanup-epoch-v1';
 export function readAppliedHostCleanupEpoch(): string | null {
-  return localStorage.getItem(APPLIED_EPOCH_KEY);
+  return localStorage.getItem(HOST_CLEANUP_EPOCH_STORAGE_KEY);
 }
 export function writeAppliedHostCleanupEpoch(epoch: string): void {
-  localStorage.setItem(APPLIED_EPOCH_KEY, epoch);
+  localStorage.setItem(HOST_CLEANUP_EPOCH_STORAGE_KEY, epoch);
 }
 
 export async function withShopHostCleanupLock<T>(run: () => Promise<T>): Promise<T> {

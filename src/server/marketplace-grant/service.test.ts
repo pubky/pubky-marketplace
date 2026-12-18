@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z, ZodError } from 'zod';
 import type { MarketplaceGrantConfig } from './config';
 import {
+  claimedSessionSchema,
   claimGrantResult,
   getGrantStatus,
   GrantServiceError,
@@ -320,6 +321,60 @@ describe('marketplace grant claim heartbeats', () => {
       'heartbeat',
     ]);
   });
+
+  it('revokes the freshly claimed session when the post-claim heartbeat rejects (P1-3)', async () => {
+    const flowId = '018f4f36-7a61-7d4e-8f22-3e31ed45d2af';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/result-nonces')) {
+        return Response.json({
+          expires_at: '2099-01-01T00:00:00Z',
+          nonce: 'nonce',
+          nonce_id: sessionId,
+        });
+      }
+      if (url.endsWith('/result-ticket')) {
+        return Response.json({ expires_at: '2099-01-01T00:00:00Z', result_token: 'ticket' });
+      }
+      if (url.endsWith('/claim')) {
+        return Response.json({
+          capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+          expires_at: '2099-01-01T00:00:00Z',
+          pubky,
+          session_id: sessionId,
+          token: bearer,
+        });
+      }
+      if (url === `https://service.example/v1/auth/sessions/${sessionId}` && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      return new Response('{}', { status: 500 });
+    });
+
+    let beat = 0;
+    const heartbeat = vi.fn(async () => {
+      beat += 1;
+      if (beat === 4) throw new Error('fresh_approval_required');
+    });
+
+    await expect(
+      claimGrantResult(
+        config,
+        flowId,
+        'd'.repeat(43),
+        Uint8Array.from({ length: 32 }, () => 7),
+        heartbeat,
+      ),
+    ).rejects.toThrow('fresh_approval_required');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://service.example/v1/auth/sessions/${sessionId}`,
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${bearer}` },
+      }),
+    );
+  });
 });
 
 describe('marketplace service session revoke', () => {
@@ -349,4 +404,32 @@ describe('marketplace service session revoke', () => {
     await revokeMarketplaceSession(config, bearer, '../sessions');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
+
+describe('claimedSessionSchema session_id threading', () => {
+  const baseClaim = {
+    capabilities: '/pub/pubky.app/marketplace-service/v1/:rw',
+    expires_at: '2099-01-01T00:00:00Z',
+    pubky,
+    token: bearer,
+  };
+
+  it('preserves canonical and legacy migration-0035 session_id values', () => {
+    expect(claimedSessionSchema.parse({ ...baseClaim, session_id: sessionId }).session_id).toBe(sessionId);
+    expect(claimedSessionSchema.parse({ ...baseClaim, session_id: legacySessionIds.versionNibbleA }).session_id).toBe(
+      legacySessionIds.versionNibbleA,
+    );
+  });
+
+  it('allows omitted or null session_id for older or nullable service responses', () => {
+    expect(claimedSessionSchema.parse(baseClaim).session_id).toBeUndefined();
+    expect(claimedSessionSchema.parse({ ...baseClaim, session_id: null }).session_id).toBeUndefined();
+  });
+
+  it.each(['', 'UPPERCASE-0000-4000-8000-000000000000', '../sessions', 'abc\n', 'ab\u0000c'])(
+    'rejects malformed session_id %j',
+    (badId) => {
+      expect(claimedSessionSchema.safeParse({ ...baseClaim, session_id: badId }).success).toBe(false);
+    },
+  );
 });
