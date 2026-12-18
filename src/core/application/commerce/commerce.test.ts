@@ -274,6 +274,147 @@ describe('CommerceApplication', () => {
     });
   });
 
+  it('refreshListing prevents an older overlapping response from overwriting a newer synced revision', async () => {
+    const rev1 = createCommerceListingFixture({ revision: 1 });
+    const rev2 = createCommerceListingFixture({ revision: 2, title: 'Revision 2 title' });
+    const rev3 = createCommerceListingFixture({ revision: 3, title: 'Revision 3 title' });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+
+    let resolveRev2!: (value: unknown) => void;
+    let resolveRev3!: (value: unknown) => void;
+    vi.mocked(CommerceHomeserverService.fetchJson)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRev2 = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRev3 = resolve;
+          }),
+      );
+
+    const refreshFor2 = CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId);
+    const refreshFor3 = CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId);
+
+    resolveRev3(rev3);
+    await expect(refreshFor3).resolves.toEqual(rev3);
+
+    resolveRev2(rev2);
+    await expect(refreshFor2).resolves.toEqual(rev2);
+
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev3,
+      revision: 3,
+      sync_status: 'synced',
+    });
+  });
+
+  it('refreshListing returns the stale homeserver read for Store Sync confirmation while preserving a newer synced local row', async () => {
+    const rev1 = createCommerceListingFixture({ revision: 1, title: 'Old price' });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      title: 'Updated price',
+      updatedAt: '2026-04-18T12:00:00.000Z',
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const generation = await LocalCommerceService.getListingRowGeneration(listingId);
+    await LocalCommerceService.markPublishedListingSynced(rev2, generation, true);
+
+    vi.mocked(CommerceHomeserverService.fetchJson).mockResolvedValue(rev1);
+
+    // Callers like Store Sync must receive the actual homeserver response (rev1) so the proposal stays pending.
+    await expect(CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId)).resolves.toEqual(rev1);
+
+    // The local cache keeps the newer synced rev2 row (and its read-back marker) for the UI.
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'synced',
+      read_back_pending_since: expect.any(Number),
+    });
+  });
+
+  it('refreshListing with preservePending never overwrites a pending seller revision or a mid-flight staged publish', async () => {
+    const rev1 = createCommerceListingFixture({
+      revision: 1,
+      variants: [{ id: 'variant_01', options: { size: 'S' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const rev2 = createCommerceListingFixture({
+      revision: 2,
+      variants: [{ id: 'variant_02', options: { size: 'M' }, quantity: 2, mediaIds: [], enabled: true }],
+    });
+    const listingId = `${rev1.ownerPubky}:${rev1.listingId}`;
+
+    // 1. Existing pending revision stays untouched while returning the actual homeserver record.
+    await LocalCommerceService.upsertListing(rev2, 'pending');
+    const initialPending = await LocalCommerceService.getListing(listingId);
+    vi.mocked(CommerceHomeserverService.fetchJson).mockResolvedValueOnce(rev1);
+
+    await expect(
+      CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId, { preservePending: true }),
+    ).resolves.toEqual(rev1);
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'pending',
+      write_id: initialPending?.write_id,
+    });
+
+    // 2. Mid-flight seller publish staged while an automatic refresh is in flight keeps its row and generation intact.
+    await LocalCommerceService.upsertListing(rev1, 'synced');
+    let resolveInFlight!: (value: unknown) => void;
+    vi.mocked(CommerceHomeserverService.fetchJson).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInFlight = resolve;
+        }),
+    );
+
+    const inFlightRefresh = CommerceApplication.refreshListing(rev1.ownerPubky, rev1.listingId, {
+      preservePending: true,
+    });
+    await vi.waitFor(() => expect(resolveInFlight).toBeTypeOf('function'));
+
+    const now = Date.now();
+    const stagedGeneration = await LocalCommerceService.stageListingSync(
+      rev2,
+      {
+        id: 'job_mid_flight_publish',
+        owner_id: rev2.ownerPubky,
+        entity_type: 'listing',
+        entity_id: rev2.listingId,
+        operation: 'publish',
+        payload: { url: CommerceRecordNormalizer.listingUri(rev2.ownerPubky, rev2.listingId) },
+        status: 'pending',
+        attempts: 0,
+        next_attempt_at: now,
+        last_error_code: null,
+        created_at: now,
+        updated_at: now,
+      },
+      'unregistered',
+    );
+
+    resolveInFlight(rev1);
+    await expect(inFlightRefresh).resolves.toEqual(rev1);
+
+    // Pending rev2 must remain intact, and the in-flight publish generation must still pass markPublishedListingSynced.
+    await expect(LocalCommerceService.getListing(listingId)).resolves.toMatchObject({
+      record: rev2,
+      revision: 2,
+      sync_status: 'pending',
+      write_id: stagedGeneration?.writeId,
+    });
+    await expect(LocalCommerceService.markPublishedListingSynced(rev2, stagedGeneration, false)).resolves.toEqual({
+      writeId: expect.any(String),
+    });
+  });
+
   it('returns a local shop without a network request', async () => {
     const record = createCommerceShopFixture();
     vi.spyOn(LocalCommerceService, 'getShop').mockResolvedValue(

@@ -570,6 +570,8 @@ export class CommerceCartItemModel
   listing_id: string;
   variant_id: string;
   quantity: number;
+  variant_identity?: string;
+  variant_label?: string[];
   award_id?: string | null;
   award_offer_revision?: number | null;
   pricing_source?: 'listing' | 'offer';
@@ -582,6 +584,8 @@ export class CommerceCartItemModel
     this.listing_id = item.listing_id;
     this.variant_id = item.variant_id;
     this.quantity = item.quantity;
+    if (item.variant_identity !== undefined) this.variant_identity = item.variant_identity;
+    if (item.variant_label !== undefined) this.variant_label = item.variant_label;
     this.award_id = item.award_id ?? null;
     this.award_offer_revision = item.award_offer_revision ?? null;
     this.pricing_source = item.pricing_source ?? 'listing';

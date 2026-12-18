@@ -10,9 +10,13 @@ import {
   type CartListingAvailability,
   cartStockPollIntervalMs,
 } from '@/libs/commerce/cart-stock';
+import { cartItemVariantNeedsReselection } from '@/libs/commerce/listing-variants';
 import { Logger } from '@/libs/logger/logger';
 
-type CartStockItem = Pick<MarketplaceCartItem, 'id' | 'variantId'> & {
+type CartStockItem = Pick<
+  MarketplaceCartItem,
+  'id' | 'variantId' | 'variantIdentity' | 'variantNeedsReselection' | 'pricingSource'
+> & {
   listing: { record: Pick<MarketplaceCartItem['listing']['record'], 'ownerPubky' | 'listingId' | 'variants'> };
 };
 
@@ -91,6 +95,7 @@ export function useMarketplaceCartStock(items: readonly CartStockItem[]) {
 
   const stockByItem = new Map<string, CartLineStock>();
   for (const item of items) {
+    if (cartItemVariantNeedsReselection(item)) continue;
     const stock = cartLineStock(
       item.listing.record.variants,
       item.variantId,

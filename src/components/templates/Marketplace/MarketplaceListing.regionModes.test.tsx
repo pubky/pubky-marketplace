@@ -338,6 +338,8 @@ describe('MarketplaceListing under the region modes', () => {
     renderListing();
 
     expect(buyButton()).toBeDisabled();
+    expect(buyButton()).toHaveAttribute('aria-busy', 'true');
+    expect(buyButton()).toHaveAttribute('data-buy-ready', 'false');
     expect(screen.queryByTestId('marketplace-listing-blocked')).not.toBeInTheDocument();
   });
 

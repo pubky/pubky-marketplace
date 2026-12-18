@@ -286,6 +286,21 @@ import type {
 import type { NexusTag } from '@/services/nexus/nexus.types';
 import { PaykitReceiverService } from '@/services/paykit/paykit-receiver';
 
+export interface CommerceListingRefreshOptions {
+  /**
+   * Fence conditional cache persistence for automatic/background refreshes:
+   * skip overwriting non-synced local rows (`pending`, `local`, `failed`) and
+   * rows whose `write_id` changed since `expectedGeneration` was observed.
+   */
+  preservePending?: boolean;
+  /**
+   * Row generation observed before initiating the refresh. When omitted with
+   * `preservePending: true`, `refreshListing` snapshots the current row
+   * generation before fetching from the homeserver.
+   */
+  expectedGeneration?: CommerceListingRowGeneration;
+}
+
 /**
  * The `review` view inside a successful review command result (camelCased
  * by the wire boundary) — exactly the fields record publication needs.
@@ -2645,8 +2660,16 @@ export class CommerceApplication {
     listingId: string,
     variantId: string,
     quantity: number,
+    expectedVariantIdentity?: string,
   ): Promise<void> {
-    await LocalCommerceService.upsertCartItem(ownerPubky, listingId, variantId, quantity, Date.now());
+    await LocalCommerceService.upsertCartItem(
+      ownerPubky,
+      listingId,
+      variantId,
+      quantity,
+      Date.now(),
+      expectedVariantIdentity,
+    );
   }
 
   static async commitUpsertAwardCartItem(
@@ -4090,14 +4113,35 @@ export class CommerceApplication {
   }
 
   /**
-   * Re-reads the canonical record from the owner's homeserver and replaces the
-   * cached row with it, so the Shop shows what is published rather than a
-   * revision a failed publish staged locally. Network first, then local:
-   * `getOrFetchListing` would serve the staged row back.
+   * Re-reads the canonical record from the owner's homeserver and updates the
+   * local cache conditionally: a newer already-synced cached revision is never
+   * downgraded, and when `options.preservePending` is set, non-synced local
+   * rows (`pending`, `local`, `failed`) and rows whose `write_id` changed
+   * after the observed generation are left untouched. Without
+   * `preservePending`, a failed publish's staged row is replaced with what is
+   * published. Always returns the actual homeserver record (not the cached
+   * row) so callers like Store Sync observe what the homeserver actually
+   * serves.
    */
-  static async refreshListing(ownerPubky: string, listingId: string): Promise<CommerceListingRecord> {
+  static async refreshListing(
+    ownerPubky: string,
+    listingId: string,
+    options?: CommerceListingRefreshOptions,
+  ): Promise<CommerceListingRecord> {
+    const expectedGeneration = options?.preservePending
+      ? options.expectedGeneration !== undefined
+        ? options.expectedGeneration
+        : await LocalCommerceService.getListingRowGeneration(`${ownerPubky}:${listingId}`)
+      : undefined;
     const record = await this.fetchListing(ownerPubky, listingId);
-    await LocalCommerceService.upsertListing(record, 'synced');
+    if (options?.preservePending) {
+      await LocalCommerceService.upsertListing(record, 'synced', {
+        preservePending: true,
+        expectedGeneration,
+      });
+    } else {
+      await LocalCommerceService.upsertListing(record, 'synced');
+    }
     return record;
   }
 

@@ -44,8 +44,9 @@ export function createAuthStore() {
             const resolvedState = rehydratedState ?? state;
             resolvedState.setHasHydrated(true);
             if (
-              shouldAttemptSessionRestore(rehydratedState?.sessionExport) ||
-              Boolean(rehydratedState?.grantSessionRecordId)
+              !resolvedState.sessionRestoreDeferred &&
+              (shouldAttemptSessionRestore(rehydratedState?.sessionExport) ||
+                Boolean(rehydratedState?.grantSessionRecordId))
             ) {
               resolvedState.setIsRestoringSession(true);
             }

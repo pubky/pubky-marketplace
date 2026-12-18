@@ -2626,7 +2626,10 @@
     "removeTitle": "Hapus {title}",
     "cartItemsFromSellerpubky": "Barang di keranjang dari {sellerPubky}",
     "decreaseTitleQuantity": "Kurangi jumlah {title}",
-    "increaseTitleQuantity": "Tambah jumlah {title}"
+    "increaseTitleQuantity": "Tambah jumlah {title}",
+    "optionChanged": "Opsi berubah — pilih lagi",
+    "chooseNewOption": "Pilih opsi baru",
+    "reselectChangedItemsToCheckOut": "Pilih opsi baru atau hapus barang yang berubah agar dapat melanjutkan checkout."
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -2949,7 +2952,16 @@
     "pausedNotice": "Penjual telah menarik iklan ini. Barang ini belum bisa dibeli.",
     "loadFailed": "Iklan ini tidak dapat dimuat.",
     "unavailableForCheckout": "Barang dalam iklan ini belum bisa dibeli saat ini.",
-    "transactionUnavailable": "Layanan transaksi tidak tersedia."
+    "transactionUnavailable": "Layanan transaksi tidak tersedia.",
+    "noAvailableVariantToBuy": "Pilih opsi yang tersedia sebelum membeli.",
+    "selectedVariantSoldOut": "Opsi yang dipilih sudah terjual habis.",
+    "listingChanged": "Iklan ini berubah sejak Anda membukanya. Tinjau rincian terbaru lalu coba lagi.",
+    "listingChangedRefreshFailed": "Iklan ini berubah sejak Anda membukanya dan belum dapat diperbarui.",
+    "retryListingRefresh": "Muat ulang iklan",
+    "chooseOptionPlaceholder": "Pilih opsi",
+    "selectedOptionNoLongerAvailableChooseAgain": "Opsi yang Anda pilih tidak lagi tersedia. Pilih opsi lain sebelum membeli.",
+    "checkingReservationHold": "Barang ini sedang dicadangkan. Memeriksa apakah barang ini dicadangkan untuk Anda…",
+    "reservationHoldUnresolved": "Barang ini sedang dicadangkan. Kami belum dapat memastikan untuk siapa barang ini dicadangkan saat ini."
   },
   "MarketplaceMyShop": {
     "myStorefront": "Etalase toko saya",
@@ -3471,6 +3483,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Profil tidak dapat dimuat",
     "couldNotSubmitReportTryAgain": "Tidak dapat mengirimkan laporan. Coba lagi."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Memulihkan sesi Anda. Coba lagi sebentar lagi.",
+    "continueInPubkyAppToSignIn": "Masuk ke Pubky App untuk melanjutkan."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Tidak bisa keluar. Coba lagi."
@@ -4742,6 +4758,7 @@
     "deliveryAndMethod": "Lengkapi informasi pengiriman dan pilih metode pembayaran.",
     "countryRequired": "Pilih negara tempat tinggal Anda untuk melanjutkan.",
     "stockBlocked": "Hapus barang yang habis dari keranjang untuk membayar.",
+    "variantChangedBlocked": "Pilih opsi baru atau hapus barang yang berubah di keranjang untuk membayar.",
     "digitalSetup": "Penjual belum selesai mengatur pengiriman untuk salah satu barang. Hapus barang itu dari keranjang untuk melanjutkan.",
     "deliveryLoading": "Anda dapat membayar setelah opsi pengiriman dimuat.",
     "paykitOutage": "Paykit sementara tidak dapat dihubungi. Mencoba lagi…",
@@ -4752,6 +4769,7 @@
     "continuePaypal": "Lanjutkan ke PayPal",
     "soldOut": "Habis",
     "sizeSoldOut": "Ukuran ini habis",
+    "optionChanged": "Opsi berubah — pilih lagi",
     "expiredNoLateMoney": "Batas waktu pembayaran telah lewat. Barang tersedia kembali.",
     "unsupportedWallet": "Pembayaran bitcoin belum mendukung Bitkit 2.6.",
     "unsupportedWithPaypal": "Pembayaran bitcoin belum mendukung Bitkit 2.6. Pilih PayPal untuk membayar sekarang.",

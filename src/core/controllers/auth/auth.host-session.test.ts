@@ -14,6 +14,7 @@ import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { captureAppError } from '@/libs/observability/sentry';
 import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { writeAppliedHostCleanupEpoch } from '@/libs/shop-session/cleanup';
+import { isAuthSessionPending } from '@/stores/auth/auth.selectors';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { AUTH_PERSIST_KEY } from '@/stores/persistedKeys';
 import { AuthController } from './auth';
@@ -529,4 +530,97 @@ it('keeps a valid hosted grant usable without depending on the social Nexus boot
   await expect(AuthController.applyHostSession(ready())).resolves.toBe('ready');
   expect(useAuthStore.getState()).toMatchObject({ session, hasProfile: true });
   expect(BootstrapApplication.initialize).not.toHaveBeenCalled();
+});
+
+it('clears standalone restoring state on hosted mode entry while preserving the standalone grant pointer for later retirement', async () => {
+  localStorage.setItem(
+    AUTH_PERSIST_KEY,
+    JSON.stringify({
+      state: {
+        currentUserPubky: 'old-standalone-user',
+        sessionExport: null,
+        grantSessionRecordId: 'old-shop-record',
+        grantSigner: 'bitkit',
+        hasProfile: true,
+        hasHydrated: false,
+      },
+      version: 0,
+    }),
+  );
+  await useAuthStore.persist.rehydrate();
+  expect(useAuthStore.getState()).toMatchObject({
+    hasHydrated: true,
+    isRestoringSession: true,
+    grantSessionRecordId: 'old-shop-record',
+    sessionRestoreDeferred: false,
+  });
+  expect(isAuthSessionPending(useAuthStore.getState())).toBe(true);
+
+  AuthController.setHostSessionMode(true);
+
+  expect(useAuthStore.getState()).toMatchObject({
+    hasHydrated: true,
+    session: null,
+    isRestoringSession: false,
+    sessionRestoreDeferred: true,
+    grantSessionRecordId: 'old-shop-record',
+  });
+  expect(isAuthSessionPending(useAuthStore.getState())).toBe(false);
+  expect(JSON.parse(localStorage.getItem(AUTH_PERSIST_KEY)!).state).toMatchObject({
+    grantSessionRecordId: 'old-shop-record',
+    currentUserPubky: 'old-standalone-user',
+  });
+
+  // Once a host snapshot later arrives, the preserved standalone grant pointer is still retired.
+  const queueRetirement = vi.spyOn(AuthApplication, 'queueGrantRetirement');
+  vi.spyOn(AuthApplication, 'restoreHostSession').mockResolvedValue(grantSession('alice', 'pubky.app', 'grant-alice'));
+  await expect(AuthController.applyHostSession(ready('alice'))).resolves.toBe('ready');
+  expect(queueRetirement).toHaveBeenCalledWith('old-shop-record');
+});
+
+it('does not re-arm isRestoringSession if rehydration completes after entering hosted mode', async () => {
+  localStorage.setItem(
+    AUTH_PERSIST_KEY,
+    JSON.stringify({
+      state: {
+        currentUserPubky: 'old-standalone-user',
+        sessionExport: null,
+        grantSessionRecordId: 'old-shop-record',
+        grantSigner: 'bitkit',
+        hasProfile: true,
+        hasHydrated: false,
+      },
+      version: 0,
+    }),
+  );
+
+  AuthController.setHostSessionMode(true);
+  await useAuthStore.persist.rehydrate();
+
+  expect(useAuthStore.getState()).toMatchObject({
+    hasHydrated: true,
+    isRestoringSession: false,
+    sessionRestoreDeferred: true,
+    grantSessionRecordId: 'old-shop-record',
+  });
+  expect(isAuthSessionPending(useAuthStore.getState())).toBe(false);
+});
+
+it('leaves auth non-pending when a malformed ready host snapshot returns reauth-required', async () => {
+  useAuthStore.setState({ grantSessionRecordId: 'old-shop-record', hasHydrated: true });
+  await expect(
+    AuthController.applyHostSession({
+      generation: '1',
+      status: 'ready',
+      pubky: null,
+      clientId: null,
+      grantId: null,
+      sessionStoreId: null,
+    }),
+  ).resolves.toBe('reauth-required');
+  expect(useAuthStore.getState()).toMatchObject({
+    isRestoringSession: false,
+    sessionRestoreDeferred: true,
+  });
+  expect(isAuthSessionPending(useAuthStore.getState())).toBe(false);
 });

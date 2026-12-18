@@ -34,8 +34,8 @@ describe('useMarketplaceProjection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     config.mode = 'sandbox';
-    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false });
-    useCommerceStore.setState({ marketplaceSession: null });
+    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false, isRestoringSession: false });
+    useCommerceStore.setState({ marketplaceSession: null, isRestoringMarketplaceSession: false });
     vi.mocked(CommerceController.getMarketplaceListingProjection).mockResolvedValue({
       aggregateId: 'listing:seller_item',
       sellerPubky: 'y'.repeat(52),
@@ -61,8 +61,8 @@ describe('useMarketplaceProjection', () => {
   });
 
   afterEach(() => {
-    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false });
-    useCommerceStore.setState({ marketplaceSession: null });
+    useAuthStore.setState({ currentUserPubky: null, isLoggingOut: false, isRestoringSession: false });
+    useCommerceStore.setState({ marketplaceSession: null, isRestoringMarketplaceSession: false });
   });
 
   it('exposes the authoritative sandbox listing projection', async () => {
@@ -761,5 +761,217 @@ describe('useMarketplaceProjection', () => {
       projection: null,
       isLoading: true,
     });
+  });
+
+  it('waits while account or marketplace session restoration is in flight before polling', async () => {
+    config.mode = 'transaction-service';
+    useAuthStore.setState({ isRestoringSession: true });
+
+    const { result } = renderHook(() => useMarketplaceProjection('y'.repeat(52), 'item'));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
+
+    act(() => {
+      useAuthStore.setState({ isRestoringSession: false });
+      useCommerceStore.setState({ isRestoringMarketplaceSession: true });
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
+
+    act(() => {
+      useCommerceStore.setState({ isRestoringMarketplaceSession: false });
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1);
+    expect(result.current.projection).toMatchObject({ serverRevision: 2 });
+  });
+
+  it('ignores a deferred account-A projection resolving after switching to account B', async () => {
+    const seller = 'y'.repeat(52);
+    const accountA = 'a'.repeat(52);
+    const accountB = 'b'.repeat(52);
+    useAuthStore.setState({ currentUserPubky: accountA });
+
+    let resolveA!: (value: MarketplaceListingProjection) => void;
+    let resolveB!: (value: MarketplaceListingProjection) => void;
+    const projectionA: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 10,
+      state: 'available',
+      availableQuantity: 1,
+      reservedQuantity: 0,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+      viewerBid: {
+        maximumAmount: { amountMinor: 9_900, currency: 'USD', exponent: 2 },
+        minimumNextBid: { amountMinor: 10_400, currency: 'USD', exponent: 2 },
+        isLeading: true,
+      },
+    };
+    const projectionB: MarketplaceListingProjection = {
+      ...projectionA,
+      serverRevision: 20,
+      viewerBid: undefined,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveA = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveB = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      useAuthStore.setState({ currentUserPubky: accountB });
+    });
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2));
+
+    // Account A's late response arrives while account B is active and still loading.
+    await act(async () => {
+      resolveA(projectionA);
+      await Promise.resolve();
+    });
+    expect(result.current.projection).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      resolveB(projectionB);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(projectionB);
+  });
+
+  it('transitions synchronously to loading and clears needsSession when refresh() runs after a session-required error', async () => {
+    config.mode = 'transaction-service';
+    const seller = 'y'.repeat(52);
+    let resolveRefreshed!: (value: MarketplaceListingProjection) => void;
+    const refreshedProjection: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 12,
+      state: 'reserved',
+      availableQuantity: 0,
+      reservedQuantity: 1,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveRefreshed = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(result.current.needsSession).toBe(true));
+    expect(result.current.isLoading).toBe(false);
+
+    act(() => {
+      result.current.refresh();
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.needsSession).toBe(false);
+    expect(result.current.projection).toBeNull();
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      resolveRefreshed(refreshedProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(refreshedProjection);
+    expect(result.current.needsSession).toBe(false);
+  });
+
+  it('reuses the session-change reload instead of starting a third read when refresh() runs right after a marketplaceSession store write', async () => {
+    config.mode = 'transaction-service';
+    const seller = 'y'.repeat(52);
+    const buyer = 'b'.repeat(52);
+    useAuthStore.setState({ currentUserPubky: buyer, isLoggingOut: false, isRestoringSession: false });
+
+    let resolveAuthenticatedRead!: (value: MarketplaceListingProjection) => void;
+    const availableProjection: MarketplaceListingProjection = {
+      aggregateId: `listing:${seller}_item`,
+      sellerPubky: seller,
+      listingId: 'item',
+      listingRevision: 1,
+      contentHash: 'c'.repeat(64),
+      serverRevision: 14,
+      state: 'available',
+      availableQuantity: 1,
+      reservedQuantity: 0,
+      unitPrice: { amountMinor: 4_500, currency: 'USD', exponent: 2 },
+      saleFormat: 'fixed_price',
+      fulfillmentMethods: ['shipping'],
+      auction: null,
+    };
+
+    vi.mocked(CommerceController.getMarketplaceListingProjection)
+      .mockRejectedValueOnce(marketplaceSessionRequired('A marketplace session is required.', 'getListing'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketplaceListingProjection>((resolve) => {
+            resolveAuthenticatedRead = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useMarketplaceProjection(seller, 'item'));
+    await waitFor(() => expect(result.current.needsSession).toBe(true));
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useCommerceStore.setState({
+        marketplaceSession: {
+          pubky: buyer,
+          capabilities: 'rw',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          issuedAt: '2026-08-19T20:00:00.000Z',
+        },
+      });
+      result.current.refresh();
+    });
+
+    await waitFor(() => expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveAuthenticatedRead(availableProjection);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.projection).toEqual(availableProjection);
+    expect(CommerceController.getMarketplaceListingProjection).toHaveBeenCalledTimes(2);
   });
 });

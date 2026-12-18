@@ -4,6 +4,7 @@ import {
   type CommerceCatalogPageResult,
   type CommerceCatalogStreamFilters,
   type CommerceCheckoutFulfillmentInput,
+  type CommerceListingRefreshOptions,
   type CommerceReviewsPage,
   type CommerceWatchlistSyncStatus,
 } from '@/application/commerce/commerce';
@@ -236,11 +237,18 @@ export class CommerceController {
     return await CommerceApplication.getManyListings(ids);
   }
 
-  /** Network, then local: replaces the cached row with the record the owner's homeserver publishes. */
-  static async refreshListing(ownerPubky: unknown, listingId: unknown) {
+  /**
+   * Network, then local: reads the canonical record the owner's homeserver
+   * publishes, updates the local cache conditionally (monotonic for synced
+   * rows, and pending/generation-fenced when `options.preservePending` is set),
+   * and always returns the actual homeserver record.
+   */
+  static async refreshListing(ownerPubky: unknown, listingId: unknown, options?: CommerceListingRefreshOptions) {
     const owner = CommerceRecordNormalizer.pubky(ownerPubky);
     const id = CommerceRecordNormalizer.entityId(listingId);
-    return await CommerceApplication.refreshListing(owner, id);
+    return options
+      ? await CommerceApplication.refreshListing(owner, id, options)
+      : await CommerceApplication.refreshListing(owner, id);
   }
 
   static async getOrFetchListing(ownerPubky: unknown, listingId: unknown) {
@@ -458,6 +466,7 @@ export class CommerceController {
         : 0;
 
     const isCurrent = () => useAuthStore.getState().session === session && !useAuthStore.getState().isLoggingOut;
+    useCommerceStore.getState().setIsRestoringMarketplaceSession(true);
     const attempt = (async (): Promise<MarketplaceSessionInfo | null> => {
       try {
         const restored = this.restorePersistedMarketplaceSession(pubky);
@@ -513,7 +522,10 @@ export class CommerceController {
     try {
       return await attempt;
     } finally {
-      if (this.grantSessionMint?.promise === attempt) this.grantSessionMint = null;
+      if (this.grantSessionMint?.promise === attempt) {
+        this.grantSessionMint = null;
+        useCommerceStore.getState().setIsRestoringMarketplaceSession(false);
+      }
     }
   }
 
@@ -2295,9 +2307,23 @@ export class CommerceController {
     return await CommerceApplication.getCartItems(this.getCurrentUserPubky());
   }
 
-  static async commitUpsertCartItem(listingCompositeId: unknown, variantId: unknown, quantity: unknown): Promise<void> {
+  static async commitUpsertCartItem(
+    listingCompositeId: unknown,
+    variantId: unknown,
+    quantity: unknown,
+    expectedVariantIdentity?: unknown,
+  ): Promise<void> {
     const parsedQuantity =
       typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0 ? quantity : Number.NaN;
+    if (
+      expectedVariantIdentity !== undefined &&
+      (typeof expectedVariantIdentity !== 'string' || expectedVariantIdentity.length === 0)
+    ) {
+      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Expected variant identity must be a non-empty string.', {
+        service: ErrorService.Local,
+        operation: 'commitUpsertCartItem',
+      });
+    }
     const listing = CommerceRecordNormalizer.listingCompositeId(listingCompositeId);
     const buyer = this.captureBuyer();
     await CommerceApplication.commitUpsertCartItem(
@@ -2305,6 +2331,7 @@ export class CommerceController {
       listing,
       CommerceRecordNormalizer.entityId(variantId),
       parsedQuantity,
+      expectedVariantIdentity,
     );
     this.autoFollowSellers(buyer, [this.sellerOfListingCompositeId(listing)]);
   }

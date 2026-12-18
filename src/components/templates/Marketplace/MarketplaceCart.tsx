@@ -19,6 +19,7 @@ import { useMarketplaceOffers } from '@/hooks/useMarketplaceOffers/useMarketplac
 import { cartLineStockLabel } from '@/libs/commerce/cart-stock';
 import { getMarketplaceCheckoutRoute, getMarketplaceOfferCheckoutRoute } from '@/libs/commerce/checkout-phase';
 import { formatCommerceMoney } from '@/libs/commerce/format';
+import { cartItemVariantNeedsReselection } from '@/libs/commerce/listing-variants';
 import { commerceListingFulfillmentMethods, commerceVariantUnitPrice } from '@/libs/commerce/marketplace-records';
 import { formatDateTime } from '@/libs/utils/dateTime';
 import { CommerceBlockedNotice } from '@/molecules/Marketplace/CommerceBlockedNotice';
@@ -51,6 +52,7 @@ export function MarketplaceCart() {
   const awardItems = cart.awardItems ?? [];
   const offers = useMarketplaceOffers();
   const stock = useMarketplaceCartStock(ordinaryItems);
+  const hasVariantReselection = ordinaryItems.some(cartItemVariantNeedsReselection);
 
   return (
     <MarketplaceContentLayout disableMainContentOverflow className="pb-28">
@@ -166,14 +168,24 @@ export function MarketplaceCart() {
                     aria-label={ui('cartItemsFromSellerpubky', { sellerPubky: String(group.sellerPubky) })}
                   >
                     {group.items.map((item) => {
-                      const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
-                      const price = commerceVariantUnitPrice(item.listing.record, variant);
+                      const variantChanged = cartItemVariantNeedsReselection(item);
+                      const variant = variantChanged
+                        ? undefined
+                        : item.listing.record.variants.find(({ id }) => id === item.variantId);
+                      const price = variantChanged ? null : commerceVariantUnitPrice(item.listing.record, variant);
                       const coverUrl = cartMediaUrls[cart.items.findIndex(({ id }) => id === item.id)] ?? null;
                       const listingRoute = getMarketplaceListingRoute(
                         item.listing.record.ownerPubky,
                         item.listing.listing_id,
                       );
-                      const lineStock = stock.stockFor(item.id);
+                      const lineStock = variantChanged ? null : stock.stockFor(item.id);
+                      const titleDetails = variantChanged
+                        ? item.variantLabel && item.variantLabel.length > 0
+                          ? item.variantLabel
+                          : undefined
+                        : variant
+                          ? Object.values(variant.options).filter(Boolean)
+                          : undefined;
                       return (
                         <Card key={item.id} className="rounded-md p-0">
                           <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center">
@@ -185,18 +197,39 @@ export function MarketplaceCart() {
                               details={
                                 <>
                                   <MarketplaceSellerLink sellerPubky={group.sellerPubky} />
-                                  {lineStock && (
-                                    <Badge
-                                      variant="outline"
-                                      className="mt-2 border-destructive/50 text-destructive"
-                                      data-testid="marketplace-cart-line-sold-out"
+                                  {variantChanged ? (
+                                    <div
+                                      className="mt-2 flex flex-wrap items-center gap-2"
+                                      data-testid="marketplace-cart-line-variant-changed"
                                     >
-                                      {cartLineStockLabel(lineStock)}
-                                    </Badge>
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-500/50 bg-amber-500/10 text-warning-foreground"
+                                      >
+                                        {ui('optionChanged')}
+                                      </Badge>
+                                      <Link
+                                        href={listingRoute}
+                                        overrideDefaults
+                                        className="text-xs font-medium text-brand underline"
+                                      >
+                                        {ui('chooseNewOption')}
+                                      </Link>
+                                    </div>
+                                  ) : (
+                                    lineStock && (
+                                      <Badge
+                                        variant="outline"
+                                        className="mt-2 border-destructive/50 text-destructive"
+                                        data-testid="marketplace-cart-line-sold-out"
+                                      >
+                                        {cartLineStockLabel(lineStock)}
+                                      </Badge>
+                                    )
                                   )}
                                 </>
                               }
-                              titleDetails={variant ? Object.values(variant.options).filter(Boolean) : undefined}
+                              titleDetails={titleDetails}
                               price={
                                 price && (
                                   <>
@@ -207,7 +240,7 @@ export function MarketplaceCart() {
                               }
                             />
                             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:flex sm:shrink-0">
-                              {!lineStock && ((variant?.quantity ?? 0) > 1 || item.quantity > 1) && (
+                              {!lineStock && !variantChanged && ((variant?.quantity ?? 0) > 1 || item.quantity > 1) && (
                                 <div className="col-start-2 flex items-center gap-1">
                                   <Button
                                     size="icon"
@@ -296,23 +329,33 @@ export function MarketplaceCart() {
                           </Typography>
                         </div>
                       </div>
-                      {stock.hasSoldOut ? (
+                      {hasVariantReselection || stock.hasSoldOut ? (
                         <div className="grid gap-2">
                           <Button
                             className="w-full rounded-full"
                             disabled
-                            aria-describedby="marketplace-cart-sold-out-reason"
+                            aria-describedby={
+                              hasVariantReselection
+                                ? 'marketplace-cart-variant-changed-reason'
+                                : 'marketplace-cart-sold-out-reason'
+                            }
                             data-testid="marketplace-cart-checkout"
                           >
                             {ui('checkout')}
                           </Button>
                           <Typography
-                            id="marketplace-cart-sold-out-reason"
+                            id={
+                              hasVariantReselection
+                                ? 'marketplace-cart-variant-changed-reason'
+                                : 'marketplace-cart-sold-out-reason'
+                            }
                             as="p"
                             role="status"
                             className="text-xs text-muted-foreground"
                           >
-                            {productText('removeSoldOutItemsToCheckOut')}
+                            {hasVariantReselection
+                              ? ui('reselectChangedItemsToCheckOut')
+                              : productText('removeSoldOutItemsToCheckOut')}
                           </Typography>
                         </div>
                       ) : commerce.held ? (

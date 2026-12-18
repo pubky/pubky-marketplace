@@ -2626,7 +2626,10 @@
     "removeTitle": "Remove {title}",
     "cartItemsFromSellerpubky": "Cart items from {sellerPubky}",
     "decreaseTitleQuantity": "Decrease {title} quantity",
-    "increaseTitleQuantity": "Increase {title} quantity"
+    "increaseTitleQuantity": "Increase {title} quantity",
+    "optionChanged": "Option changed — choose again",
+    "chooseNewOption": "Choose a new option",
+    "reselectChangedItemsToCheckOut": "Choose a new option or remove changed items to check out."
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -2949,7 +2952,16 @@
     "pausedNotice": "The seller has unlisted this item. It cannot be purchased right now.",
     "loadFailed": "This listing could not be loaded.",
     "unavailableForCheckout": "This listing isn't available for checkout right now.",
-    "transactionUnavailable": "Transaction service is unavailable."
+    "transactionUnavailable": "Transaction service is unavailable.",
+    "noAvailableVariantToBuy": "Select an available option before buying.",
+    "selectedVariantSoldOut": "The selected option is sold out.",
+    "listingChanged": "This listing changed since you loaded it. Review the latest details and try again.",
+    "listingChangedRefreshFailed": "This listing changed since you loaded it and couldn't be updated yet.",
+    "retryListingRefresh": "Reload listing",
+    "chooseOptionPlaceholder": "Choose an option",
+    "selectedOptionNoLongerAvailableChooseAgain": "The option you selected is no longer available. Choose another option before buying.",
+    "checkingReservationHold": "This item is currently reserved. Checking whether this hold belongs to you…",
+    "reservationHoldUnresolved": "This item is currently reserved. We couldn't confirm who holds it right now."
   },
   "MarketplaceMyShop": {
     "myStorefront": "My storefront",
@@ -3471,6 +3483,10 @@
   "useReportPost": {
     "couldNotLoadProfile": "Could not load profile",
     "couldNotSubmitReportTryAgain": "Could not submit report. Try again."
+  },
+  "useRequireAuth": {
+    "restoringSessionTryAgain": "Restoring your session. Try again in a moment.",
+    "continueInPubkyAppToSignIn": "Sign in to Pubky App to continue."
   },
   "useSignOut": {
     "couldNotSignOutTryAgain": "Could not sign out. Try again."
@@ -4742,6 +4758,7 @@
     "deliveryAndMethod": "Fill in delivery details and choose a payment method to pay.",
     "countryRequired": "Tell us the country you live in to continue.",
     "stockBlocked": "Remove sold-out items from your cart to pay.",
+    "variantChangedBlocked": "Choose a new option or remove changed items in your cart to pay.",
     "digitalSetup": "An item's seller hasn't finished setting up delivery. Remove it in the cart to continue.",
     "deliveryLoading": "Pay unlocks once delivery options load.",
     "paykitOutage": "Paykit is temporarily unreachable, retrying…",
@@ -4752,6 +4769,7 @@
     "continuePaypal": "Continue to PayPal",
     "soldOut": "Sold out",
     "sizeSoldOut": "This size is sold out",
+    "optionChanged": "Option changed — choose again",
     "expiredNoLateMoney": "Payment window elapsed. The item is available again.",
     "unsupportedWallet": "Bitcoin checkout does not support Bitkit 2.6 yet.",
     "unsupportedWithPaypal": "Bitcoin checkout does not support Bitkit 2.6 yet. Choose PayPal to pay now.",
