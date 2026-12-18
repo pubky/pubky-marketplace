@@ -20,6 +20,7 @@ export function ControlledTextareaField<T extends FieldValues>({
   disabled = false,
   className,
   textareaClassName,
+  autoGrow = false,
 }: ControlledTextareaFieldProps<T>) {
   return (
     <Container className="gap-2">
@@ -47,6 +48,7 @@ export function ControlledTextareaField<T extends FieldValues>({
             disabled={disabled}
             className={className}
             textareaClassName={textareaClassName}
+            autoGrow={autoGrow}
             aria-required={markRequired || undefined}
             status={fieldState.error ? 'error' : 'default'}
             message={fieldState.error?.message}
