@@ -114,6 +114,35 @@ describe('marketplace purchase bootstrap client', () => {
     expect(flow.authorizationUrl).toBe(verified.authorization_url);
   });
 
+  it('deletes the proof even when the verification response body stalls', async () => {
+    vi.useFakeTimers();
+    const response = jsonResponse(verified);
+    vi.spyOn(response, 'json').mockReturnValue(Promise.withResolvers<unknown>().promise);
+    fetchMock.mockResolvedValueOnce(jsonResponse(challenge(), 201)).mockResolvedValueOnce(response);
+
+    const failure = expect(beginMarketplaceBootstrapFlow({ pubky: PUBKY })).rejects.toMatchObject({
+      category: ErrorCategory.Timeout,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    await failure;
+    expect(HomeserverService.delete).toHaveBeenCalledWith(PROOF_URI);
+  });
+
+  it('finishes best-effort cancellation even when the bootstrap cancel request hangs', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse(verified))
+      .mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const cancelled = flow.cancel();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[2][1]?.signal?.aborted).toBe(true);
+    await expect(cancelled).resolves.toBeUndefined();
+  });
+
   it('proof deleted after verify', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(challenge(), 201)).mockResolvedValueOnce(jsonResponse(verified));
     await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
@@ -484,6 +513,40 @@ describe('marketplace purchase bootstrap client', () => {
     expect(cancels).toEqual([]);
   });
 
+  it('lets a superseded claim reach the stale-session cleanup without cancelling the shared cookie', async () => {
+    const response = Promise.withResolvers<Response>();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse(verified))
+      .mockReturnValueOnce(response.promise);
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+
+    flow.stop?.();
+    const claimed = { status: 'connected', session_id: STATE_ID, token: 'uninstalled' };
+    response.resolve(jsonResponse(claimed));
+
+    await expect(pending).resolves.toMatchObject(claimed);
+    expect(fetchMock.mock.calls[2][1]?.signal?.aborted).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not poll again after a superseded request returns awaiting', async () => {
+    const response = Promise.withResolvers<Response>();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(challenge(), 201))
+      .mockResolvedValueOnce(jsonResponse(verified))
+      .mockReturnValueOnce(response.promise);
+    const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
+    const pending = flow.awaitResult();
+
+    flow.stop?.();
+    response.resolve(jsonResponse({ status: 'awaiting' }));
+
+    await expect(pending).rejects.toThrow('flow_cancelled');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('stop wakes backoff sleep immediately without posting a remote cancel', async () => {
     vi.useFakeTimers();
     fetchMock
@@ -495,8 +558,7 @@ describe('marketplace purchase bootstrap client', () => {
 
     const flow = await beginMarketplaceBootstrapFlow({ pubky: PUBKY });
     const pending = flow.awaitResult();
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     flow.stop?.();
 
     await expect(pending).rejects.toThrow('flow_cancelled');

@@ -1,4 +1,10 @@
 import { isEqual } from 'lodash-es';
+import { withExclusiveLock } from '@/libs/chat/web-locks';
+import {
+  hasNewThresholdShippingRates,
+  SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE,
+  SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL,
+} from '@/libs/commerce/listing-shipping';
 import type { CommerceShippingProfileRecord } from '@/libs/commerce/marketplace-records';
 import {
   parseShippingProfileBytes,
@@ -10,9 +16,15 @@ import {
   shippingProfileUri,
 } from '@/libs/commerce/shipping-profile';
 import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
+import { ClientErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import { hasHttpStatus } from '@/libs/error/error.utils';
+import { HttpMethod } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
+import { retryHomeserverWrite } from '@/services/homeserver/write-retry';
+import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 
 export type ShippingProfileListing = {
   profiles: ShippingProfileSnapshot[];
@@ -102,13 +114,48 @@ export class CommerceShippingProfilesApplication {
   }
 
   /** Publishes the profile and returns it as read back, so the digest is of the stored bytes. */
-  static async put(record: CommerceShippingProfileRecord): Promise<ShippingProfileSnapshot> {
+  static async put(
+    record: CommerceShippingProfileRecord,
+    expectedSha256: string | null,
+    assertCurrent: () => void,
+  ): Promise<ShippingProfileSnapshot> {
     // The service and the Shop both refuse to read more than this, so a larger record would be stored and then unreadable.
     if (new TextEncoder().encode(JSON.stringify({ ...record })).byteLength > SHIPPING_PROFILE_MAX_BYTES) {
       throw new TypeError('The shipping profile is too large.');
     }
     const written: unknown = JSON.parse(JSON.stringify({ ...record }));
-    await CommerceHomeserverService.putJson(shippingProfileUri(record.ownerPubky, record.profileId), { ...record });
+    const url = shippingProfileUri(record.ownerPubky, record.profileId);
+    // Serialize this profile's writes across tabs. Back off outside the lock and
+    // recheck the editor's exact base and the deployment on every PUT attempt.
+    await retryHomeserverWrite(HttpMethod.PUT, () =>
+      withExclusiveLock(`pubky-shipping-profile|${url}`, async () => {
+        assertCurrent();
+        // A missing file is the normal create path. Avoid reporting it as a failed byte read.
+        const current =
+          expectedSha256 === null && !(await CommerceHomeserverService.fetchJsonIfFound(url)).found
+            ? null
+            : await this.fetch(record.ownerPubky, record.profileId);
+        if (current && isEqual(JSON.parse(JSON.stringify(current.record)), written)) return;
+        if ((current?.sha256 ?? null) !== expectedSha256 || (current?.record.revision ?? 0) + 1 !== record.revision) {
+          throw Err.client(ClientErrorCode.CONFLICT, 'The shipping profile changed. Reload and try again.', {
+            service: ErrorService.Marketplace,
+            operation: 'putShippingProfile',
+          });
+        }
+        if (hasNewThresholdShippingRates(record.zones, current?.record.zones)) {
+          const supported = await MarketplaceGatewayService.getShippingThresholdsCapability().catch(() => false);
+          if (supported !== true) {
+            throw Err.validation(ValidationErrorCode.INVALID_INPUT, SHIPPING_THRESHOLDS_UNSUPPORTED_MESSAGE, {
+              service: ErrorService.Marketplace,
+              operation: 'putShippingProfile',
+              context: { refusal: SHIPPING_THRESHOLDS_UNSUPPORTED_REFUSAL },
+            });
+          }
+        }
+        assertCurrent();
+        await CommerceHomeserverService.putJson(url, { ...record }, { singleAttempt: true });
+      }),
+    );
     // A read that returns an older revision or another writer's content is not a confirmation of this save.
     for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, READ_BACK_DELAY_MS));
@@ -118,7 +165,11 @@ export class CommerceShippingProfilesApplication {
     throw new Error('The shipping profile could not be confirmed after it was saved.');
   }
 
-  static async delete(ownerPubky: string, profileId: string): Promise<void> {
-    await CommerceHomeserverService.delete(shippingProfileUri(ownerPubky, profileId));
+  static async delete(ownerPubky: string, profileId: string, assertCurrent: () => void): Promise<void> {
+    const url = shippingProfileUri(ownerPubky, profileId);
+    await withExclusiveLock(`pubky-shipping-profile|${url}`, async () => {
+      assertCurrent();
+      await CommerceHomeserverService.delete(url);
+    });
   }
 }

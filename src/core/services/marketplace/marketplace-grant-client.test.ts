@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import captured from '@/test/fixtures/auth/marketplace-grant-priv-parity.staging.json';
 import { setBasePath } from '@/test-utils/base-path';
@@ -143,6 +144,33 @@ describe('marketplace reconnect grant client', () => {
       '/api/marketplace/grant-flows',
       `/api/marketplace/grant-flows/${STATE_ID}/cancel`,
     ]);
+  });
+
+  it('bounds the response body of a reconnect request and aborts the native request', async () => {
+    vi.useFakeTimers();
+    const response = created(urlFor(captured.parity_request));
+    vi.spyOn(response, 'json').mockReturnValue(Promise.withResolvers<unknown>().promise);
+    fetchMock.mockResolvedValueOnce(response);
+
+    const failure = expect(beginMarketplaceGrantFlow()).rejects.toMatchObject({
+      code: TimeoutErrorCode.REQUEST_TIMEOUT,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await failure;
+  });
+
+  it('finishes best-effort cancellation even when the reconnect cancel request hangs', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(created(urlFor(captured.parity_request)))
+      .mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    const flow = await beginMarketplaceGrantFlow();
+    const cancelled = flow.cancel();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    await expect(cancelled).resolves.toBeUndefined();
   });
 
   it('retries transient 5xx, 429, and network status poll failures with backoff instead of aborting the QR flow', async () => {
@@ -455,6 +483,38 @@ describe('marketplace reconnect grant client', () => {
     expect(fetchMock.mock.calls.map(([reqUrl]) => reqUrl)).toEqual(['/api/marketplace/grant-flows']);
   });
 
+  it('lets a superseded claim reach the stale-session cleanup without cancelling the shared cookie', async () => {
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(created(urlFor(captured.parity_request))).mockReturnValueOnce(response.promise);
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    flow.stop?.();
+    const claimed = { status: 'connected', session_id: STATE_ID, token: 'uninstalled' };
+    response.resolve(new Response(JSON.stringify(claimed)));
+
+    await expect(pending).resolves.toMatchObject(claimed);
+    expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('still aborts an in-flight claim on explicit cancellation', async () => {
+    const response = Promise.withResolvers<Response>();
+    fetchMock
+      .mockResolvedValueOnce(created(urlFor(captured.parity_request)))
+      .mockReturnValueOnce(response.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const flow = await beginMarketplaceGrantFlow();
+    const pending = flow.awaitResult();
+
+    await flow.cancel();
+    expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    response.resolve(new Response(JSON.stringify({ status: 'connected', token: 'cancelled' })));
+
+    await expect(pending).rejects.toThrow('flow_cancelled');
+    expect(fetchMock.mock.calls[2][0]).toBe(`/api/marketplace/grant-flows/${STATE_ID}/cancel`);
+  });
+
   it('stop wakes backoff sleep immediately without posting a remote cancel', async () => {
     vi.useFakeTimers();
     const url = urlFor(captured.parity_request);
@@ -466,8 +526,7 @@ describe('marketplace reconnect grant client', () => {
 
     const flow = await beginMarketplaceGrantFlow();
     const pending = flow.awaitResult();
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     flow.stop?.();
 
     await expect(pending).rejects.toThrow('flow_cancelled');

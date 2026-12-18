@@ -312,7 +312,10 @@ export function MarketplaceDashboard() {
             {ui('storeConnections')}
           </SellingNavLink>
         </nav>
-        <MarketplaceFinishSetupPanel catalogEmpty={!dashboard.isLoading && dashboard.listings.length === 0} />
+        <MarketplaceFinishSetupPanel
+          catalogEmpty={!dashboard.isLoading && !dashboard.error && dashboard.listings.length === 0}
+          sellingHeld={sellingHeld}
+        />
 
         {dashboard.isLoading ? (
           <Skeleton className="h-48 w-full" />

@@ -182,7 +182,7 @@ export function MarketplaceListingShippingMode({ form, isPublishing, zonesAllowe
             onChange={(next) => {
               form.setValue(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES, next, {
                 shouldDirty: true,
-                shouldValidate: rawZonesError !== undefined && rawZonesError.type !== 'manual',
+                shouldValidate: true,
               });
               if (rawZonesError?.type === 'manual') {
                 form.clearErrors(CREATE_MARKETPLACE_LISTING_FIELDS.SHIPPING_ZONES);

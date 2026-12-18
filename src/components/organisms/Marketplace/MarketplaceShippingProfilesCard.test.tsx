@@ -88,16 +88,18 @@ describe('MarketplaceShippingProfilesCard', () => {
     expect(screen.getByLabelText('Price (JPY)')).toBeInTheDocument();
   });
 
-  it('saves an edited profile with the zone and rate members another client wrote', async () => {
+  it('keeps the original snapshot and unknown zone and rate members if the profile list reloads mid-edit', async () => {
     const user = userEvent.setup();
-    render(<MarketplaceShippingProfilesCard />);
+    const { rerender } = render(<MarketplaceShippingProfilesCard />);
 
     await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
+    hook.profiles = [{ ...profile, sha256: 'b'.repeat(64), record: { ...profile.record, revision: 4 } }];
+    rerender(<MarketplaceShippingProfilesCard />);
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
     expect(hook.save).toHaveBeenCalledWith(
-      'worldwide',
+      profile,
       expect.objectContaining({
         zones: [
           expect.objectContaining({
@@ -129,7 +131,7 @@ describe('MarketplaceShippingProfilesCard', () => {
 
     await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
     expect(hook.save).toHaveBeenCalledWith(
-      'worldwide',
+      stored,
       expect.objectContaining({
         currency,
         exponent,
@@ -149,8 +151,8 @@ describe('MarketplaceShippingProfilesCard', () => {
     expect(screen.getByRole('option', { name: 'One price per order' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'First item plus each additional item' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Free' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
   });
 
   it('hides threshold pricing options when /health capability fetch rejects', async () => {
@@ -162,8 +164,8 @@ describe('MarketplaceShippingProfilesCard', () => {
     await user.click(screen.getByRole('button', { name: 'Add profile' }));
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
 
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
   });
 
   it('exposes both threshold pricing options when shipping_thresholds capability is true and validates positive thresholds', async () => {
@@ -177,11 +179,13 @@ describe('MarketplaceShippingProfilesCard', () => {
     await user.type(screen.getByLabelText('Zone name'), 'US');
     await user.type(screen.getByLabelText('Countries'), 'US');
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    expect(screen.getByRole('option', { name: 'Flat rate, free over threshold' })).toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: 'Per item, free over threshold' }));
+    expect(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Per item with a free shipping minimum' }));
 
-    const freeOverInput = screen.getByLabelText('Free over (USD)');
-    expect(freeOverInput.closest('div.grid')).toHaveClass('sm:grid-cols-5');
+    const freeOverInput = screen.getByLabelText('Free from (USD)');
+    expect(freeOverInput).toHaveAccessibleDescription(
+      'Shipping is free when the item subtotal for this shipping group reaches or exceeds this amount.',
+    );
 
     await user.type(screen.getByLabelText('First item (USD)'), '4.99');
     await user.type(screen.getByLabelText('Each additional (USD)'), '1.50');
@@ -227,40 +231,40 @@ describe('MarketplaceShippingProfilesCard', () => {
     await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
 
     // Existing threshold rate stays visible & editable, and its own pricing option stays selectable.
-    const freeOverInput = screen.getByLabelText('Free over (USD)');
+    const freeOverInput = screen.getByLabelText('Free from (USD)');
     expect(freeOverInput).toHaveValue('50.00');
     await user.clear(freeOverInput);
     await user.type(freeOverInput, '75.00');
 
     // Dropdown offers the current stored threshold mode plus non-threshold downgrades, not the other threshold mode.
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    expect(screen.getByRole('option', { name: 'Flat rate, free over threshold' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: 'Flat rate, free over threshold' }));
+    expect(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' }));
 
     // Adding a second rate inside the same profile still hides both threshold options on the new rate.
     await user.click(screen.getByRole('button', { name: 'Add a rate' }));
     const selects = screen.getAllByRole('combobox', { name: 'Charged as' });
     await user.click(selects[1]);
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Per item, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Per item with a free shipping minimum' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'One price per order' }));
     await user.click(screen.getByRole('button', { name: 'Remove rate 2 of zone 1' }));
 
     // Seller can also downgrade the stored threshold rate cleanly to flat and save.
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
     await user.click(screen.getByRole('option', { name: 'One price per order' }));
-    expect(screen.queryByLabelText('Free over (USD)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Free from (USD)')).not.toBeInTheDocument();
 
     // Once downgraded to flat, threshold options disappear from its picker.
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    expect(screen.queryByRole('option', { name: 'Flat rate, free over threshold' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Flat rate with a free shipping minimum' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'One price per order' }));
 
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
     expect(hook.save).toHaveBeenCalledWith(
-      'worldwide',
+      thresholdProfile,
       expect.objectContaining({
         zones: [
           expect.objectContaining({
@@ -288,9 +292,9 @@ describe('MarketplaceShippingProfilesCard', () => {
     await user.type(screen.getByLabelText('Zone name'), 'US');
     await user.type(screen.getByLabelText('Countries'), 'US');
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    await user.click(screen.getByRole('option', { name: 'Flat rate, free over threshold' }));
+    await user.click(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' }));
     await user.type(screen.getByLabelText('Price (USD)'), '5.00');
-    await user.type(screen.getByLabelText('Free over (USD)'), '50.00');
+    await user.type(screen.getByLabelText('Free from (USD)'), '50.00');
 
     const saveButton = screen.getByRole('button', { name: 'Save profile' });
     const cancelButton = screen.getByRole('button', { name: 'Cancel' });
@@ -302,7 +306,7 @@ describe('MarketplaceShippingProfilesCard', () => {
     await waitFor(() => expect(saveButton).toBeDisabled());
     expect(cancelButton).toBeDisabled();
     expect(screen.getByLabelText('Profile name')).toBeDisabled();
-    expect(screen.getByLabelText('Free over (USD)')).toBeDisabled();
+    expect(screen.getByLabelText('Free from (USD)')).toBeDisabled();
     expect(hook.fetchShippingThresholdsAvailable).toHaveBeenCalledTimes(2);
     expect(hook.save).not.toHaveBeenCalled();
 
@@ -381,7 +385,7 @@ describe('MarketplaceShippingProfilesCard', () => {
 
     // 1. Edit $50 -> $60 and click Save twice + try Cancel during deferred capability check -> Cancel stays disabled and save runs once.
     await user.click(screen.getByRole('button', { name: 'Edit Worldwide' }));
-    const freeOverInput = screen.getByLabelText('Free over (USD)');
+    const freeOverInput = screen.getByLabelText('Free from (USD)');
     await user.clear(freeOverInput);
     await user.type(freeOverInput, '60.00');
 
@@ -401,7 +405,7 @@ describe('MarketplaceShippingProfilesCard', () => {
     });
     await waitFor(() => expect(hook.save).toHaveBeenCalledTimes(1));
     expect(hook.save).toHaveBeenCalledWith(
-      'worldwide',
+      thresholdProfile,
       expect.objectContaining({
         zones: [
           expect.objectContaining({
@@ -457,9 +461,9 @@ describe('MarketplaceShippingProfilesCard', () => {
     await user.type(screen.getByLabelText('Zone name'), 'US');
     await user.type(screen.getByLabelText('Countries'), 'US');
     await user.click(screen.getByRole('combobox', { name: 'Charged as' }));
-    await user.click(screen.getByRole('option', { name: 'Flat rate, free over threshold' }));
+    await user.click(screen.getByRole('option', { name: 'Flat rate with a free shipping minimum' }));
     await user.type(screen.getByLabelText('Price (USD)'), '5.00');
-    await user.type(screen.getByLabelText('Free over (USD)'), '50.00');
+    await user.type(screen.getByLabelText('Free from (USD)'), '50.00');
 
     // Leave Profile name empty -> fails validation after capability resolves.
     const saveButton = screen.getByRole('button', { name: 'Save profile' });

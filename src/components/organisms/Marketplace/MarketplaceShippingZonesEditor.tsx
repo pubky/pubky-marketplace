@@ -130,6 +130,7 @@ export function MarketplaceShippingZonesEditor({
             />
             <div className="grid gap-4">
               {zone.rates.map((rate, rateIndex) => {
+                const hasThreshold = rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over';
                 const rateId = `${zoneId}-rate-${rateIndex}`;
                 return (
                   <div key={rate.rateId} className="grid gap-3 rounded-md bg-muted/40 p-3">
@@ -213,7 +214,7 @@ export function MarketplaceShippingZonesEditor({
                           />
                         </Container>
                       )}
-                      {(rate.pricing === 'flat_free_over' || rate.pricing === 'per_item_free_over') && (
+                      {hasThreshold && (
                         <Container className="gap-2">
                           <Label htmlFor={`${rateId}-free-over`} className={FORM_LABEL_CLASSES}>
                             {ui('freeOverUnit', { unit: String(unit) })}
@@ -221,6 +222,7 @@ export function MarketplaceShippingZonesEditor({
                           <Input
                             theme="dashed"
                             id={`${rateId}-free-over`}
+                            aria-describedby={`${rateId}-threshold-hint`}
                             value={displayDecimal(rate.freeOverAmount ?? '', separator)}
                             placeholder={displayDecimal(example, separator)}
                             onChange={(event) =>
@@ -256,6 +258,11 @@ export function MarketplaceShippingZonesEditor({
                         />
                       </Container>
                     </div>
+                    {hasThreshold && (
+                      <Typography as="p" id={`${rateId}-threshold-hint`} className="text-xs text-muted-foreground">
+                        {ui('freeOverHint')}
+                      </Typography>
+                    )}
                     {zone.rates.length > 1 && (
                       <div>
                         <Button

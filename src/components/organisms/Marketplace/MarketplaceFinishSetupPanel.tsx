@@ -13,7 +13,13 @@ import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useStoreSetupStore } from '@/stores/storeSetup/storeSetup.store';
 
-export function MarketplaceFinishSetupPanel({ catalogEmpty }: { catalogEmpty: boolean }) {
+export function MarketplaceFinishSetupPanel({
+  catalogEmpty,
+  sellingHeld = false,
+}: {
+  catalogEmpty: boolean;
+  sellingHeld?: boolean;
+}) {
   const ui = useTranslations('StoreClaim');
   const productText = useTranslations('ProductCopy');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -55,9 +61,15 @@ export function MarketplaceFinishSetupPanel({ catalogEmpty }: { catalogEmpty: bo
         </div>
         <ol className="flex list-decimal flex-col gap-4 pl-5">
           <li>
-            <Link href={MARKETPLACE_ROUTES.SELL} className="font-medium text-brand hover:underline">
-              {ui('finishCreateListing')}
-            </Link>
+            {sellingHeld ? (
+              <span aria-disabled="true" className="font-medium text-muted-foreground">
+                {ui('finishCreateListing')}
+              </span>
+            ) : (
+              <Link href={MARKETPLACE_ROUTES.SELL} className="font-medium text-brand hover:underline">
+                {ui('finishCreateListing')}
+              </Link>
+            )}
           </li>
           <li>
             <Typography as="p">

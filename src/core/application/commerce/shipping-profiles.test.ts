@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { commerceShippingProfileRecordSchema } from '@/libs/commerce/marketplace-records';
 import { shippingProfileSha256, shippingProfileUri } from '@/libs/commerce/shipping-profile';
+import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
 import { HomeserverService } from '@/services/homeserver/homeserver';
+import {
+  HOMESERVER_PUBLISH_CONFLICT_MESSAGE,
+  installHomeserverWriteRetryDependenciesForTests,
+} from '@/services/homeserver/write-retry';
+import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import { type FakeHomeserver, homeserverHttpError, installFakeHomeserver } from '@/test-utils/fake-homeserver';
 import { CommerceShippingProfilesApplication } from './shipping-profiles';
 
@@ -60,6 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  installHomeserverWriteRetryDependenciesForTests(null);
 });
 
 describe('CommerceShippingProfilesApplication', () => {
@@ -104,7 +112,9 @@ describe('CommerceShippingProfilesApplication', () => {
 
   it('publishes a profile and returns it as stored, with its digest', async () => {
     const stored = await CommerceShippingProfilesApplication.put(
-      profile('printful') as Parameters<typeof CommerceShippingProfilesApplication.put>[0],
+      commerceShippingProfileRecordSchema.parse(profile('printful')),
+      null,
+      vi.fn(),
     );
     expect(homeserver.log).toContain(`PUT ${shippingProfileUri(OWNER, 'printful')}`);
     expect(stored.record.profileId).toBe('printful');
@@ -131,7 +141,7 @@ describe('CommerceShippingProfilesApplication', () => {
 
   it('deletes a profile', async () => {
     homeserver.files.set(shippingProfileUri(OWNER, 'printful'), profile('printful'));
-    await CommerceShippingProfilesApplication.delete(OWNER, 'printful');
+    await CommerceShippingProfilesApplication.delete(OWNER, 'printful', vi.fn());
     expect(homeserver.files.has(shippingProfileUri(OWNER, 'printful'))).toBe(false);
   });
 
@@ -145,21 +155,107 @@ describe('CommerceShippingProfilesApplication', () => {
     expect(listing.truncated).toBe(true);
   });
 
+  describe('saving a shipping threshold', () => {
+    const url = shippingProfileUri(OWNER, 'printful');
+    const plain = commerceShippingProfileRecordSchema.parse(profile('printful'));
+    const threshold = commerceShippingProfileRecordSchema.parse({
+      ...plain,
+      zones: plain.zones.map((zone) => ({
+        ...zone,
+        rates: zone.rates.map((rate) => ({ ...rate, pricing: 'per_item_free_over', freeOverMinor: 5000 })),
+      })),
+    });
+    const edit = { ...threshold, revision: 2, name: 'Renamed' };
+    const digest = (record: typeof threshold) =>
+      shippingProfileSha256(new TextEncoder().encode(JSON.stringify(record)));
+
+    it.each([
+      ['removed', null],
+      ['changed', { ...plain, revision: 2 }],
+      ['replaced at the same revision', plain],
+    ] as const)('does not restore a threshold from an editor after the profile was %s', async (_event, latest) => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      if (latest) homeserver.files.set(url, latest);
+
+      await expect(CommerceShippingProfilesApplication.put(edit, digest(threshold), vi.fn())).rejects.toThrow(
+        /changed/,
+      );
+      expect(homeserver.log).not.toContain(`PUT ${url}`);
+    });
+
+    it('allows an existing rate to be edited while support is off, but refuses a new one', async () => {
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability').mockResolvedValue(false);
+      homeserver.files.set(url, plain);
+      await expect(CommerceShippingProfilesApplication.put(edit, digest(plain), vi.fn())).rejects.toThrow(
+        /thresholds/i,
+      );
+      expect(homeserver.log).not.toContain(`PUT ${url}`);
+
+      homeserver.files.set(url, threshold);
+      await expect(CommerceShippingProfilesApplication.put(edit, digest(threshold), vi.fn())).resolves.toMatchObject({
+        record: edit,
+      });
+    });
+
+    it.each([503, 409])('rechecks the edited profile before retrying a %s response', async (status) => {
+      installHomeserverWriteRetryDependenciesForTests({ sleep: async () => {} });
+      homeserver.files.set(url, threshold);
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementationOnce(async () => {
+        homeserver.files.set(url, { ...plain, revision: 2 });
+        throw homeserverHttpError(status, status === 409 ? HOMESERVER_PUBLISH_CONFLICT_MESSAGE : url);
+      });
+
+      await expect(CommerceShippingProfilesApplication.put(edit, digest(threshold), vi.fn())).rejects.toThrow(
+        /changed/,
+      );
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(put).toHaveBeenCalledWith(url, edit, { singleAttempt: true });
+    });
+
+    it('confirms a create that landed before a retryable response without writing twice', async () => {
+      installHomeserverWriteRetryDependenciesForTests({ sleep: async () => {} });
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockImplementationOnce(async () => {
+        homeserver.files.set(url, plain);
+        throw homeserverHttpError(503, url);
+      });
+
+      await expect(CommerceShippingProfilesApplication.put(plain, null, vi.fn())).resolves.toMatchObject({
+        record: plain,
+      });
+      expect(put).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a new threshold if support disappears between attempts', async () => {
+      installHomeserverWriteRetryDependenciesForTests({ sleep: async () => {} });
+      vi.spyOn(MarketplaceGatewayService, 'getShippingThresholdsCapability')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      const put = vi.spyOn(CommerceHomeserverService, 'putJson').mockRejectedValueOnce(homeserverHttpError(503));
+
+      await expect(CommerceShippingProfilesApplication.put(threshold, null, vi.fn())).rejects.toThrow(/thresholds/i);
+      expect(put).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('confirming a save by reading it back', () => {
-    const record = () => profile('printful', { revision: 2, name: 'New name' }) as never;
+    const previous = profile('printful', { revision: 1, name: 'Old name' });
+    const digest = shippingProfileSha256(new TextEncoder().encode(JSON.stringify(previous)));
+    const record = () =>
+      commerceShippingProfileRecordSchema.parse(profile('printful', { revision: 2, name: 'New name' }));
     const urlOf = shippingProfileUri(OWNER, 'printful');
 
     it('waits out a read that still returns the previous revision', async () => {
       vi.useFakeTimers();
       try {
         const reads = [
-          profile('printful', { revision: 1, name: 'Old name' }),
+          previous, // initial version check
+          previous, // read after PUT is still stale
           profile('printful', { revision: 2, name: 'New name' }),
         ];
         vi.mocked(HomeserverService.getBlob).mockImplementation(
           async () => new TextEncoder().encode(JSON.stringify(reads.shift() ?? reads[0])) as Uint8Array<ArrayBuffer>,
         );
-        const saved = CommerceShippingProfilesApplication.put(record());
+        const saved = CommerceShippingProfilesApplication.put(record(), digest, vi.fn());
         await vi.runAllTimersAsync();
         await expect(saved).resolves.toMatchObject({ record: { revision: 2, name: 'New name' } });
       } finally {
@@ -170,9 +266,9 @@ describe('CommerceShippingProfilesApplication', () => {
     it('does not report success when the stored profile is another writer’s', async () => {
       vi.useFakeTimers();
       try {
-        homeserver.files.set(urlOf, profile('printful', { revision: 9, name: 'Someone else' }));
-        vi.spyOn(HomeserverService, 'request').mockResolvedValue(undefined as never);
-        const saved = CommerceShippingProfilesApplication.put(record());
+        homeserver.files.set(urlOf, previous);
+        homeserver.corruptNextPut(urlOf, () => profile('printful', { revision: 9, name: 'Someone else' }));
+        const saved = CommerceShippingProfilesApplication.put(record(), digest, vi.fn());
         const outcome = expect(saved).rejects.toThrow(/could not be confirmed/);
         await vi.runAllTimersAsync();
         await outcome;
@@ -186,7 +282,11 @@ describe('CommerceShippingProfilesApplication', () => {
     const huge = profile('huge', { name: 'x'.repeat(1024 * 1024 + 1) });
 
     await expect(
-      CommerceShippingProfilesApplication.put(huge as Parameters<typeof CommerceShippingProfilesApplication.put>[0]),
+      CommerceShippingProfilesApplication.put(
+        huge as Parameters<typeof CommerceShippingProfilesApplication.put>[0],
+        null,
+        vi.fn(),
+      ),
     ).rejects.toThrow(/too large/);
     expect(homeserver.log.filter((entry) => entry.startsWith('PUT'))).toEqual([]);
   });

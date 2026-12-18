@@ -71,7 +71,7 @@ export type CommerceListingRowGeneration = { writeId: string | undefined } | nul
  * buyer-side refreshes): never clobber a non-synced seller row or a row whose
  * `write_id` changed after the refresh began.
  */
-export interface CommerceListingUpsertOptions {
+interface CommerceListingUpsertOptions {
   preservePending?: boolean;
   expectedGeneration?: CommerceListingRowGeneration;
 }
