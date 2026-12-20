@@ -34,7 +34,7 @@ import {
 import { IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { getStoreState } from '@/config/store-mode';
 import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
-import { captureAuthScope } from '@/controllers/auth/auth-scope';
+import { captureAuthScope, captureAuthWriteGuard } from '@/controllers/auth/auth-scope';
 import { captureTagViewer } from '@/controllers/commerce/tag-viewer';
 import { StoreSellerGate } from '@/controllers/store-seller-gate/store-seller-gate';
 import type { SellerDeliveryKey } from '@/libs/commerce/delivery-envelope';
@@ -62,6 +62,7 @@ import { isAppError } from '@/libs/error/error';
 import { ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import { getRetryAfter } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
 import { getMarketplaceGrantSessionEnabled, getRegionPolicy } from '@/libs/runtime-config/runtime-config';
 import type { CommerceIndexedReview, CommerceListingProjectionModelSchema } from '@/models/commerce/commerce.schema';
@@ -104,6 +105,7 @@ export interface CommerceCatalogUiFilters {
 const GRANT_SESSION_TRANSIENT_COOLDOWN_MS = 15_000;
 const GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS = 60_000;
 const MAX_GRANT_SESSION_AUTO_RETRIES = 3;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type GrantSessionFailure = { permanent: boolean; retryAfterMs: number; attempts: number };
 
@@ -139,7 +141,7 @@ export class CommerceController {
   private static sessionEndedUnbind: (() => void) | null = null;
   private static grantSessionMint: {
     session: object;
-    forceFresh: boolean;
+    isCurrent: () => boolean;
     promise: Promise<GrantSessionMintOutcome>;
   } | null = null;
   private static grantSessionFailures = new WeakMap<object, GrantSessionFailure>();
@@ -211,9 +213,13 @@ export class CommerceController {
     );
   }
 
-  static async putShippingProfile(record: unknown) {
+  static async putShippingProfile(record: unknown, expectedSha256: string | null) {
     this.assertSellsHere();
-    return await CommerceShippingProfilesApplication.put(CommerceRecordNormalizer.shippingProfile(record));
+    return await CommerceShippingProfilesApplication.put(
+      CommerceRecordNormalizer.shippingProfile(record),
+      expectedSha256,
+      captureAuthWriteGuard(),
+    );
   }
 
   static async deleteShippingProfile(ownerPubky: unknown, profileId: unknown) {
@@ -221,6 +227,7 @@ export class CommerceController {
     await CommerceShippingProfilesApplication.delete(
       CommerceRecordNormalizer.pubky(ownerPubky),
       CommerceRecordNormalizer.entityId(profileId),
+      captureAuthWriteGuard(),
     );
   }
 
@@ -487,10 +494,13 @@ export class CommerceController {
     };
     const inFlight = this.grantSessionMint;
     if (inFlight?.session === session) {
-      if (!options.forceFresh || inFlight.forceFresh) return applyOutcome(await inFlight.promise);
       const outcome = await inFlight.promise;
-      if (outcome.ok && outcome.source === 'minted' && outcome.session) return outcome.session;
-      return await this.ensureMarketplaceSessionFromGrant(options);
+      // Only a restore skipped minting. A failed POST may already have issued a bearer.
+      if (options.forceFresh && outcome.ok && outcome.source === 'restored') {
+        if (!inFlight.isCurrent()) return null;
+        return this.ensureMarketplaceSessionFromGrant(options);
+      }
+      return applyOutcome(outcome);
     }
     const priorFailure = this.grantSessionFailures.get(session);
     if (priorFailure && !options.retryAfterFailure && !options.forceFresh) {
@@ -555,6 +565,7 @@ export class CommerceController {
           const transient = isTransientGrantSessionFailure(error);
           if (transient) {
             const attempts = priorAttempts + 1;
+            const retryAfter = isAppError(error) ? getRetryAfter(error) : undefined;
             const delayMs = Math.min(
               GRANT_SESSION_MAX_TRANSIENT_COOLDOWN_MS,
               GRANT_SESSION_TRANSIENT_COOLDOWN_MS * 2 ** (attempts - 1),
@@ -562,7 +573,7 @@ export class CommerceController {
             this.grantSessionFailures.set(session, {
               permanent: false,
               attempts,
-              retryAfterMs: Date.now() + delayMs,
+              retryAfterMs: Date.now() + Math.max(delayMs, (retryAfter ?? 0) * 1_000),
             });
           } else {
             this.grantSessionFailures.set(session, {
@@ -581,7 +592,7 @@ export class CommerceController {
         return { ok: false, error };
       }
     })();
-    this.grantSessionMint = { session, forceFresh: options.forceFresh === true, promise: attempt };
+    this.grantSessionMint = { session, isCurrent: () => isCurrent(), promise: attempt };
     try {
       return applyOutcome(await attempt);
     } finally {
@@ -605,7 +616,9 @@ export class CommerceController {
     if (useCommerceStore.getState().marketplaceSession) return null;
     const failure = this.grantSessionFailures.get(session);
     if (!failure || failure.permanent || failure.attempts > MAX_GRANT_SESSION_AUTO_RETRIES) return null;
-    return Math.max(0, failure.retryAfterMs - Date.now());
+    // Longer server cooldowns would wrap a browser timer and retry immediately.
+    const delayMs = Math.max(0, failure.retryAfterMs - Date.now());
+    return delayMs <= MAX_TIMEOUT_MS ? delayMs : null;
   }
 
   /**

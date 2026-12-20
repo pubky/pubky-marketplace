@@ -46,8 +46,11 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
   const [isLoading, setIsLoading] = useState(autoFetch);
   const [isExpired, setIsExpired] = useState(false);
   const isMountedRef = useRef(true);
+  const requestRef = useRef(0);
 
   const fetchUrl = useCallback(async (): Promise<void> => {
+    const request = ++requestRef.current;
+    const isCurrent = () => isMountedRef.current && requestRef.current === request;
     setIsLoading(true);
     setIsExpired(false);
     setUrl('');
@@ -79,19 +82,19 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
                 ? getWrongEnvironmentHomeserverMessage()
                 : signInErrorCopy(error, SIGN_IN_FAILED_MESSAGE),
             });
-            if (isMountedRef.current) {
+            if (isCurrent()) {
               setUrl('');
               setIsExpired(true);
             }
           }
         })
         .catch((error: unknown) => {
-          if (isAuthFlowCanceled(error)) return;
+          if (!isCurrent()) return;
+          // Another tab can sign out while the same guest sign-in screen stays mounted.
+          const cancelled = isAuthFlowCanceled(error);
+          if (!cancelled) Logger.error('Authorization promise rejected:', error);
 
-          Logger.error('Authorization promise rejected:', error);
-          if (!isMountedRef.current) return;
-
-          if (isAuthFlowExpiredError(error)) {
+          if (cancelled || isAuthFlowExpiredError(error)) {
             setUrl('');
             setIsExpired(true);
             return;
@@ -103,11 +106,11 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
           });
         });
 
-      if (!isMountedRef.current) return;
+      if (!isCurrent()) return;
       setUrl(authorizationUrl ?? '');
     } catch (error) {
       if (!isAppError(error)) Logger.error('Failed to generate auth URL:', error);
-      if (!isMountedRef.current) return;
+      if (!isCurrent()) return;
       setIsExpired(true);
       // Another sign-in took over while this link was being made; it owns the page.
       if (isAuthFlowCanceled(error)) return;
@@ -116,7 +119,7 @@ export function useAuthUrl(options: UseAuthUrlOptions = {}): UseAuthUrlReturn {
         description: signInErrorCopy(error, SIGN_IN_LINK_FAILED_MESSAGE),
       });
     } finally {
-      if (isMountedRef.current) {
+      if (isCurrent()) {
         setIsLoading(false);
       }
     }

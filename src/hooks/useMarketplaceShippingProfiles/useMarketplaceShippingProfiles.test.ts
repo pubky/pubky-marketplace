@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
+import { buildShippingProfileRecord } from '@/libs/commerce/shipping-profile';
+import { ClientErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import { toast } from '@/molecules/Toaster/toast';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { mockAuthStore } from '@/test-utils/stores';
@@ -141,6 +145,47 @@ describe('useMarketplaceShippingProfiles save', () => {
     });
 
     expect(CommerceController.putShippingProfile).not.toHaveBeenCalled();
+  });
+
+  const original = {
+    sha256: 'a'.repeat(64),
+    record: buildShippingProfileRecord(OWNER, 'p0', INPUT, null, new Date('2026-11-05T10:00:00.000Z')),
+  };
+
+  it('saves against the opening digest even when the profile list has since reloaded', async () => {
+    const { result } = await ready(listing(0));
+
+    await act(async () => {
+      await result.current.save(original, { ...INPUT, name: 'Renamed' });
+    });
+
+    expect(CommerceController.putShippingProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: 'p0', revision: 2 }),
+      original.sha256,
+    );
+  });
+
+  it('asks for a reload only when the submitted profile has changed', async () => {
+    const { result } = await ready();
+    vi.mocked(CommerceController.putShippingProfile)
+      .mockRejectedValueOnce(
+        Err.client(ClientErrorCode.CONFLICT, 'Changed', {
+          service: ErrorService.Marketplace,
+          operation: 'putShippingProfile',
+        }),
+      )
+      .mockRejectedValueOnce(new TypeError('offline'));
+
+    await act(async () => {
+      await result.current.save(original, INPUT);
+    });
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ description: expect.stringMatching(/reload/i) }));
+    await act(async () => {
+      await result.current.save(original, INPUT);
+    });
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ description: expect.stringMatching(/try again/i) }),
+    );
   });
 
   it('saves a new profile when there is room', async () => {

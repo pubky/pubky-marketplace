@@ -1,6 +1,7 @@
 import type { Session } from '@synonymdev/pubky';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceApplication } from '@/application/commerce/commerce';
+import { bumpAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { MarketplaceGrantSessionCoordinator } from '@/coordinators/marketplace-grant-session/marketplace-grant-session';
 import { ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -240,42 +241,107 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     expect(install).toHaveBeenCalledTimes(1);
   });
 
-  it('runs a fresh mint for a non-throwing forceFresh caller after a failing non-fresh flight', async () => {
+  it('keeps a failed coordinator mint single-flight for forced callers, including an ambiguous POST', async () => {
     signIn();
-    const firstFlight = deferred<MintedGrantSession>();
-    mint.mockReturnValueOnce(firstFlight.promise).mockResolvedValueOnce(MINTED);
+    useCommerceStore.getState().setMarketplaceSession(INFO);
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(pending.promise);
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+    useCommerceStore.getState().setMarketplaceSession(null);
+    const silent = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+    const throwing = CommerceController.ensureMarketplaceSessionFromGrant({
+      forceFresh: true,
+      throwOnFailure: true,
+      retryAfterFailure: true,
+    });
+    const failure = Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, 'timeout', {
+      service: ErrorService.Marketplace,
+      operation: 'marketplaceGrantSession',
+      context: { ambiguousCommit: true },
+    });
+    pending.reject(failure);
 
-    const nonFresh = CommerceController.ensureMarketplaceSessionFromGrant();
-    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
-    firstFlight.reject(new Error('first_flight_failed'));
+    await expect(silent).resolves.toBeNull();
+    await expect(throwing).rejects.toBe(failure);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
 
-    await expect(nonFresh).resolves.toBeNull();
-    await expect(forced).resolves.toEqual(INFO);
+    // A later explicit retry is still allowed.
+    await expect(CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true })).resolves.toEqual(INFO);
     expect(mint).toHaveBeenCalledTimes(2);
-    expect(restore).toHaveBeenCalledTimes(1);
   });
 
-  it('runs a fresh mint and surfaces fresh errors for a throwing forceFresh caller after a failing non-fresh flight', async () => {
+  it('surfaces the shared 429 and honours Retry-After before the coordinator tries again', async () => {
+    vi.useFakeTimers();
+    try {
+      signIn();
+      const failure = Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'rate_limited', {
+        service: ErrorService.Marketplace,
+        operation: 'marketplaceGrantSession',
+        context: { statusCode: 429, retryAfter: 90 },
+      });
+      mint.mockRejectedValueOnce(failure);
+      MarketplaceGrantSessionCoordinator.getInstance().start();
+      await expect(
+        CommerceController.ensureMarketplaceSessionFromGrant({
+          forceFresh: true,
+          throwOnFailure: true,
+          retryAfterFailure: true,
+        }),
+      ).rejects.toBe(failure);
+
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(mint).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mint).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not schedule a retry when the server cooldown would overflow a browser timer', async () => {
     signIn();
-    const firstFlight = deferred<MintedGrantSession>();
-    const freshFailure = new Error('fresh_flight_failed');
-    mint.mockReturnValueOnce(firstFlight.promise).mockRejectedValueOnce(freshFailure);
+    mint.mockRejectedValueOnce(
+      Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'rate_limited', {
+        service: ErrorService.Marketplace,
+        operation: 'marketplaceGrantSession',
+        context: { statusCode: 429, retryAfter: 3_000_000 },
+      }),
+    );
 
-    const nonFresh = CommerceController.ensureMarketplaceSessionFromGrant();
-    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true, throwOnFailure: true });
-    firstFlight.reject(new Error('first_flight_failed'));
+    await expect(CommerceController.ensureMarketplaceSessionFromGrant()).resolves.toBeNull();
+    expect(CommerceController.getGrantSessionRetryDelayMs()).toBeNull();
+  });
 
-    await expect(nonFresh).resolves.toBeNull();
-    await expect(forced).rejects.toBe(freshFailure);
+  it('does not let a waiting claim mint over a renewed sign-in for the same pubky', async () => {
+    signIn();
+    const pending = deferred<MintedGrantSession>();
+    mint.mockReturnValueOnce(pending.promise);
+    MarketplaceGrantSessionCoordinator.getInstance().start();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+    await flushMicrotasks();
+    signIn(PUBKY);
+    await flushMicrotasks();
+    expect(useCommerceStore.getState().marketplaceSession).toEqual(INFO);
+    pending.resolve(MINTED);
+    await expect(forced).resolves.toBeNull();
     expect(mint).toHaveBeenCalledTimes(2);
-    expect(restore).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith(MINTED);
+  });
 
-    // A subsequent forceFresh call without retryAfterFailure still bypasses grantSessionFailures.
-    mint.mockResolvedValueOnce(MINTED);
-    await expect(
-      CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true, throwOnFailure: true }),
-    ).resolves.toEqual(INFO);
-    expect(mint).toHaveBeenCalledTimes(3);
+  it('does not mint if another tab signs out while the shared restore is finishing', async () => {
+    signIn();
+    restore.mockImplementationOnce(() => {
+      bumpAuthEpoch();
+      return INFO;
+    });
+    const restoring = CommerceController.ensureMarketplaceSessionFromGrant();
+    const forced = CommerceController.ensureMarketplaceSessionFromGrant({ forceFresh: true });
+
+    await restoring;
+    await expect(forced).resolves.toBeNull();
+    expect(mint).not.toHaveBeenCalled();
   });
 
   it('revokes and drops a session minted after the account changed', async () => {

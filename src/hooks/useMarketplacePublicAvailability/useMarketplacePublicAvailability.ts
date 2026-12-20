@@ -17,7 +17,7 @@ export interface PublicListingStock {
   variants: NonNullable<MarketplacePublicListingAvailability['variants']>;
 }
 
-export interface MarketplacePublicAvailabilityResult {
+interface MarketplacePublicAvailabilityResult {
   stock: PublicListingStock | null;
   /**
    * True while the public availability read is active for the current listing

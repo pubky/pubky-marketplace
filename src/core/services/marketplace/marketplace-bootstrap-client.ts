@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { withBasePath } from '@/config/base-path';
 import { commercePubkySchema } from '@/libs/commerce/transaction-contracts';
 import { isAppError } from '@/libs/error/error';
 import { ErrorCategory } from '@/libs/error/error.types';
@@ -7,12 +6,12 @@ import { HttpMethod } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { getMarketplaceGrantPollMilliseconds } from '@/libs/runtime-config/runtime-config';
 import { HomeserverService } from '@/services/homeserver/homeserver';
+import { createApprovalPolling, postApproval } from './marketplace-approval-client';
 import {
   createBoundedPollSignal,
   isTransientApprovalPollFailure,
   marketplaceApprovalFailure,
   nextApprovalPollDelayMs,
-  parseRetryAfterMs,
   sleepAbortable,
 } from './marketplace-approval-failure';
 import { buildCanonicalCliGrantProofUri, cliGrantChallengeIdSchema } from './marketplace-cli-grant-proof-uri';
@@ -54,36 +53,12 @@ const pollSchema = z.object({
   expires_at: z.string().optional(),
 });
 
-function bootstrapFailure(code: string, status?: number, retryAfterMs?: number) {
-  return marketplaceApprovalFailure(code, 'marketplaceBootstrap', status, retryAfterMs);
+function bootstrapFailure(code: string) {
+  return marketplaceApprovalFailure(code, 'marketplaceBootstrap');
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const body = (await response.json().catch(() => null)) as unknown;
-  if (!response.ok) {
-    const code =
-      typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
-        ? (body as { error: string }).error
-        : 'grant_unavailable';
-    throw bootstrapFailure(
-      /^[a-z_]{1,64}$/.test(code) ? code : 'grant_unavailable',
-      response.status,
-      parseRetryAfterMs(response.headers.get('retry-after')),
-    );
-  }
-  return body;
-}
-
-async function post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
-  return await readJson(
-    await fetch(withBasePath(path), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      ...(signal ? { signal } : {}),
-    }),
-  );
+function post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+  return postApproval('marketplaceBootstrap', path, body, signal);
 }
 
 export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }): Promise<MarketplaceGrantFlow> {
@@ -128,33 +103,32 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
     throw bootstrapFailure('result_denied');
   }
 
-  let cancelled = false;
-  const abortController = new AbortController();
+  const { waitSignal, cancelSignal, stop, cancel } = createApprovalPolling(cancelFlow);
   const expiresAtMs = Date.parse(verified.expires_at);
   return {
     authorizationUrl: verified.authorization_url,
     awaitResult: async () => {
       let consecutiveErrors = 0;
-      while (!cancelled && Date.now() < expiresAtMs) {
+      while (!waitSignal.aborted && Date.now() < expiresAtMs) {
         let result: z.infer<typeof pollSchema>;
-        const pollTimeout = createBoundedPollSignal(expiresAtMs, abortController.signal);
+        const pollTimeout = createBoundedPollSignal(expiresAtMs, cancelSignal);
         try {
           result = pollSchema.parse(
             await post(`/api/marketplace/bootstrap-flows/${verified.state_id}/status`, {}, pollTimeout.signal),
           );
           consecutiveErrors = 0;
         } catch (error) {
-          if (cancelled) break;
+          if (waitSignal.aborted) break;
           if (Date.now() >= expiresAtMs) break;
           // Another poll holds the claim lease; it finishes the approval.
           if (error instanceof Error && error.message === 'claim_in_progress') {
             const remainingMs = Math.max(0, expiresAtMs - Date.now());
             const waitMs = getMarketplaceGrantPollMilliseconds();
             if (waitMs >= remainingMs) {
-              await sleepAbortable(remainingMs, abortController.signal);
+              await sleepAbortable(remainingMs, waitSignal);
               break;
             }
-            await sleepAbortable(waitMs, abortController.signal);
+            await sleepAbortable(waitMs, waitSignal);
             continue;
           }
           if (!isTransientApprovalPollFailure(error)) throw error;
@@ -162,35 +136,27 @@ export async function beginMarketplaceBootstrapFlow({ pubky }: { pubky: string }
           const remainingMs = Math.max(0, expiresAtMs - Date.now());
           const delayMs = nextApprovalPollDelayMs(getMarketplaceGrantPollMilliseconds(), consecutiveErrors, error);
           if (delayMs >= remainingMs) {
-            await sleepAbortable(remainingMs, abortController.signal);
+            await sleepAbortable(remainingMs, waitSignal);
             break;
           }
-          await sleepAbortable(delayMs, abortController.signal);
+          await sleepAbortable(delayMs, waitSignal);
           continue;
         } finally {
           pollTimeout.cleanup();
         }
-        if (cancelled) break;
+        if (cancelSignal.aborted || (waitSignal.aborted && result.status !== 'connected')) break;
         if (!['awaiting', 'verifying'].includes(result.status)) return result;
         const remainingMs = Math.max(0, expiresAtMs - Date.now());
         const waitMs = getMarketplaceGrantPollMilliseconds();
         if (waitMs >= remainingMs) {
-          await sleepAbortable(remainingMs, abortController.signal);
+          await sleepAbortable(remainingMs, waitSignal);
           break;
         }
-        await sleepAbortable(waitMs, abortController.signal);
+        await sleepAbortable(waitMs, waitSignal);
       }
-      throw bootstrapFailure(cancelled ? 'flow_cancelled' : 'flow_expired');
+      throw bootstrapFailure(waitSignal.aborted ? 'flow_cancelled' : 'flow_expired');
     },
-    stop: () => {
-      cancelled = true;
-      abortController.abort();
-    },
-    cancel: async () => {
-      if (cancelled) return;
-      cancelled = true;
-      abortController.abort();
-      await cancelFlow();
-    },
+    stop,
+    cancel,
   };
 }

@@ -31,7 +31,7 @@ import { formatShipsToCountries, isAssignedCountryCode, parseShipsToField } from
 import { MarketplaceShippingZonesEditor } from '@/organisms/Marketplace/MarketplaceShippingZonesEditor';
 
 type Draft = {
-  profileId: string | null;
+  base: ShippingProfileSnapshot | null;
   name: string;
   currency: string;
   /** The stored profile's own decimals, kept when editing so its prices are never re-read in a different unit. */
@@ -43,7 +43,7 @@ type Draft = {
 
 function newDraft(): Draft {
   return {
-    profileId: null,
+    base: null,
     name: '',
     currency: 'USD',
     exponent: assetForListingCurrency('USD').exponent,
@@ -53,9 +53,10 @@ function newDraft(): Draft {
   };
 }
 
-function draftFromProfile({ record }: ShippingProfileSnapshot): Draft {
+function draftFromProfile(base: ShippingProfileSnapshot): Draft {
+  const { record } = base;
   return {
-    profileId: record.profileId,
+    base,
     name: record.name,
     currency: record.currency,
     exponent: record.exponent,
@@ -117,7 +118,7 @@ export function MarketplaceShippingProfilesCard() {
     setProblems([]);
   };
 
-  const editingStored = draft !== null && draft.profileId !== null;
+  const editingStored = draft !== null && draft.base !== null;
   const knownCurrency = draft !== null && isListingCurrencyCode(draft.currency);
   const currency = draft && isListingCurrencyCode(draft.currency) ? draft.currency : 'USD';
   const asset =
@@ -142,10 +143,7 @@ export function MarketplaceShippingProfilesCard() {
       ]) {
         if (problem) found.push(problem);
       }
-      const storedZones =
-        state.status === 'ready'
-          ? (state.profiles.find(({ record }) => record.profileId === snapshot.profileId)?.record.zones ?? [])
-          : [];
+      const storedZones = snapshot.base?.record.zones ?? [];
       let thresholdsAvailableForSubmit = shippingThresholdsAvailable;
       if (hasThresholdShippingRate(snapshot.zones)) {
         try {
@@ -179,7 +177,7 @@ export function MarketplaceShippingProfilesCard() {
       }
       setProblems(found);
       if (found.length > 0 || !zones.ok) return;
-      const saved = await save(snapshot.profileId, {
+      const saved = await save(snapshot.base, {
         name,
         currency: asset.currency,
         exponent: asset.exponent,
@@ -221,7 +219,7 @@ export function MarketplaceShippingProfilesCard() {
           <div
             className="grid gap-4"
             role="group"
-            aria-label={draft.profileId ? ui('editShippingProfile') : ui('newShippingProfile')}
+            aria-label={draft.base ? ui('editShippingProfile') : ui('newShippingProfile')}
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <Container className="gap-2">
@@ -243,7 +241,7 @@ export function MarketplaceShippingProfilesCard() {
                 </Label>
                 <Select
                   value={editingStored ? draft.currency : currency}
-                  disabled={saving || draft.profileId !== null}
+                  disabled={saving || draft.base !== null}
                   onValueChange={(next) =>
                     setDraft({
                       ...draft,
@@ -266,7 +264,7 @@ export function MarketplaceShippingProfilesCard() {
                     )}
                   </SelectContent>
                 </Select>
-                {draft.profileId !== null && (
+                {draft.base !== null && (
                   <Typography as="p" className="text-xs text-muted-foreground">
                     {ui('aProfilePricesOnlyListingsInItsOwn')}
                   </Typography>

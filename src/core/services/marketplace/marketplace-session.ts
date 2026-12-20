@@ -333,6 +333,7 @@ export class MarketplaceSessionService {
       (expectedToken !== undefined && active.token === expectedToken);
     if (!matches) return false;
     this.clearSession(reason);
+    this.retainClaimBearer(active);
     return true;
   }
 
@@ -393,6 +394,7 @@ export class MarketplaceSessionService {
       expiresAtMs: candidate.expiresAtMs,
       issuedAt,
     });
+    if (active && active.sessionId !== candidate.sessionId) this.retainClaimBearer(active);
     resetMarketplaceNotificationDiagnostics();
     resetMarketplaceOrderDiagnostics();
     Logger.info('Adopted newer persisted marketplace transaction session', { pubky, expiresAt: candidate.expiresAt });
@@ -631,6 +633,12 @@ export class MarketplaceSessionService {
         this.unrevokedDisplacedSessions.delete(token);
       }
     }
+  }
+
+  // A bearer refused for claiming can still authorize purchases. Claim recovery
+  // stays local, but sign-out must also retire a bearer only this tab held.
+  private static retainClaimBearer({ token, sessionId, pubky, expiresAtMs }: StoredMarketplaceSession): void {
+    if (sessionId) this.retainDisplacedSession({ token, sessionId, pubky, expiresAtMs });
   }
 
   private static retainDisplacedSession(entry: DisplacedMarketplaceSession): void {

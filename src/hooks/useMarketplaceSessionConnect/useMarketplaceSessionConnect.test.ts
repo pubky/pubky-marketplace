@@ -1422,6 +1422,39 @@ describe('session_id threading and durable cross-tab approval fencing', () => {
     }
   });
 
+  it('releases the approval lock for the next tab after a stalled challenge request', async () => {
+    const client = await vi.importActual<typeof import('@/services/marketplace/marketplace-bootstrap-client')>(
+      '@/services/marketplace/marketplace-bootstrap-client',
+    );
+    const http = vi.fn<typeof fetch>().mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    vi.stubGlobal('fetch', http);
+    vi.mocked(beginMarketplaceBootstrapFlow)
+      .mockImplementationOnce(client.beginMarketplaceBootstrapFlow)
+      .mockResolvedValueOnce(pendingFlow().flow);
+    installWebLocks();
+    vi.useFakeTimers();
+    try {
+      const first = renderHook(() => useMarketplaceSessionConnect());
+      const next = renderHook(() => useMarketplaceSessionConnect());
+      await act(async () => first.result.current.start());
+      expect(http).toHaveBeenCalledTimes(1);
+      await act(async () => next.result.current.start());
+      first.unmount();
+      expect(next.result.current.status).toBe('creating');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(http.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(next.result.current.status).toBe('awaiting');
+      expect(next.result.current.authorizationUrl).toBe(URL);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      removeWebLocks();
+    }
+  });
+
   it('serializes cross-tab begin() via Web Locks so a losing tab cannot overwrite the winning tab’s flow cookie (Greptile P1)', async () => {
     installWebLocks();
     try {

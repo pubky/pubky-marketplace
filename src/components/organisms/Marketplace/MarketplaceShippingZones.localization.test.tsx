@@ -9,7 +9,7 @@ import {
   createMarketplaceListingDefaults,
   createMarketplaceListingSchema,
 } from '@/hooks/useCreateMarketplaceListing/useCreateMarketplaceListing.types';
-import { emptyShippingZone, type ShippingZoneFormValue } from '@/libs/commerce/shipping-zones-form';
+import { emptyShippingRate, emptyShippingZone, type ShippingZoneFormValue } from '@/libs/commerce/shipping-zones-form';
 import spanish from '../../../../messages/es.json';
 import { MarketplaceListingShippingMode } from './MarketplaceListingShippingMode';
 import { MarketplaceShippingProfilesCard } from './MarketplaceShippingProfilesCard';
@@ -97,6 +97,25 @@ describe('Shipping threshold validation localization (Spanish)', () => {
       await screen.findByText('Zona 1, tarifa 1: introduce un umbral positivo de envío gratis en USD.'),
     ).toBeInTheDocument();
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('shows the localized threshold error on edit while publishing is disabled', async () => {
+    const user = userEvent.setup();
+    const rate = emptyShippingRate({ pricing: 'flat_free_over', amount: '5', freeOverAmount: '50' });
+    const zone = emptyShippingZone({ name: 'España', countries: 'ES', rates: [rate] });
+    render(
+      <NextIntlClientProvider locale="es" messages={spanish} timeZone="UTC">
+        <ListingEditorHarness zones={[zone]} />
+      </NextIntlClientProvider>,
+    );
+    const input = screen.getByLabelText('Gratis a partir de (USD)');
+    const message = 'Zona 1, tarifa 1: introduce un umbral positivo de envío gratis en USD.';
+    await user.clear(input);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    await user.type(input, '0');
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    await user.type(input, ',50');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
   it('renders the complete Spanish threshold error with localized zone and rate numbers in MarketplaceListingShippingMode', async () => {

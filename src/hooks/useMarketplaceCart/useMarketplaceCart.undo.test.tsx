@@ -43,7 +43,7 @@ const item = {
     record: {
       title: 'Boots',
       ownerPubky: 'seller',
-      variants: [],
+      variants: [{ id: 'large', options: { size: 'L' }, enabled: true, quantity: 4 }],
       sale: { format: 'fixed_price', unitPrice: { amountMinor: 1000, currency: 'USD', exponent: 2 } },
     },
   },
@@ -97,11 +97,35 @@ describe('cart removal undo', () => {
     const undo = await removeItem();
     await act(() => undo?.());
     await act(() => undo?.());
-    expect(state.restore).toHaveBeenCalledExactlyOnceWith(item.listingId, item.variantId, 3);
+    expect(state.restore).toHaveBeenCalledExactlyOnceWith(
+      item.listingId,
+      item.variantId,
+      3,
+      variantIdentityKey(item.listing.record.variants[0]),
+    );
   });
 
-  it('preserves accepted offer metadata', async () => {
-    state.items = [{ ...item, awardId: 'award', awardOfferRevision: 7 }];
+  it('does not offer undo when a legacy id could be reused after removal', async () => {
+    const small = { id: 'small', options: { size: 'S' }, enabled: true, quantity: 4 };
+    state.items = [
+      { ...item, pricingSource: 'listing', listing: { record: { ...item.listing.record, variants: [small] } } },
+    ];
+    const { result } = renderHook(() => useMarketplaceCart());
+    await act(() => result.current.remove(item.listingId, item.variantId));
+    expect(state.remove).toHaveBeenCalledWith(item.listingId, item.variantId, undefined);
+    expect(state.toast).not.toHaveBeenCalled();
+  });
+
+  it('preserves accepted offer metadata even without a matching listing variant', async () => {
+    state.items = [
+      {
+        ...item,
+        pricingSource: 'offer',
+        awardId: 'award',
+        awardOfferRevision: 7,
+        listing: { record: { ...item.listing.record, variants: [] } },
+      },
+    ];
     const undo = await removeItem('award');
     await act(() => undo?.());
     expect(state.restoreAward).toHaveBeenCalledExactlyOnceWith(item.listingId, item.variantId, 3, 'award', 7);

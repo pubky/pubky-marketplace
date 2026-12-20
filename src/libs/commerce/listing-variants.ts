@@ -58,7 +58,7 @@ export function variantDisplayDetails(
 }
 
 /** Minimal cart-item shape needed to check whether a cart line's variant still matches the cached listing. */
-export interface CartItemVariantCheckInput {
+interface CartItemVariantCheckInput {
   variantId: string;
   variantIdentity?: string;
   variantNeedsReselection?: boolean;

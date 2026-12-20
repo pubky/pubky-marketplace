@@ -66,6 +66,12 @@ function bffPairs(): Array<{ url: string; bearer: string; body: Record<string, u
     }));
 }
 
+// The deadline and the service each await the DELETE. Let its callbacks finish
+// before signing out, regardless of how many microtasks those wrappers need.
+function settleRevocation(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function serviceRevokes(): Array<{ url: string; bearer: string }> {
   return fetchSpy.mock.calls
     .filter(([url, init]) => init?.method === 'DELETE' && String(url).includes('/v1/auth/sessions/'))
@@ -635,7 +641,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
     ]);
 
     // Flush the 204 revocation confirmation; sign-out then revokes B without duplicating A.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await settleRevocation();
     fetchSpy.mockClear();
     MarketplaceSessionService.clearForSignOut();
     expect(serviceRevokes()).toEqual([
@@ -654,7 +660,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
 
     window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: secondBlob }));
     await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await settleRevocation();
 
     fetchSpy.mockClear();
     MarketplaceSessionService.clearForSignOut();
@@ -679,7 +685,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
 
     window.dispatchEvent(new StorageEvent('storage', { key: MARKETPLACE_SESSION_STORAGE_KEY, newValue: newerBlob }));
     await vi.waitFor(() => expect(serviceRevokes()).toHaveLength(1));
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await settleRevocation();
 
     // Switching to the same account keeps retained displaced sessions for future sign-out.
     fetchSpy.mockClear();
@@ -875,7 +881,7 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
         },
       ]),
     );
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await settleRevocation();
 
     // Because immediate revocation failed, sign-out retries the overwritten persisted session too.
     fetchSpy.mockClear();
@@ -961,6 +967,41 @@ describe('purchase-session persistence: a tab only removes the record it owns', 
       unbindReplaced();
       vi.useRealTimers();
     }
+  });
+
+  it.each(['sign-out', 'account switch'])('revokes a memory-only bearer displaced by claim recovery on %s', (exit) => {
+    const newerBlob = otherTabPersists(2 * HOUR);
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    fetchSpy.mockClear();
+
+    expect(MarketplaceSessionService.adoptNewerSession(PUBKY, ref)?.adoptedFromStorage).toBe(true);
+    expect(stored()).toBe(newerBlob);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    if (exit === 'sign-out') MarketplaceSessionService.clearForSignOut();
+    else MarketplaceSessionService.clearOtherAccounts('z'.repeat(52));
+    expect(
+      serviceRevokes()
+        .map(({ bearer }) => bearer)
+        .sort(),
+    ).toEqual([`Bearer ${THIS_TAB.token}`, `Bearer ${OTHER_TAB.token}`]);
+  });
+
+  it('retains the bearer cleared for a claim retry until sign-out', () => {
+    thisTabHolds(HOUR);
+    const ref = MarketplaceSessionService.getActiveSessionWithRef()!.sessionRef;
+    fetchSpy.mockClear();
+    expect(MarketplaceSessionService.clearSessionIfRef(ref, 'cleared')).toBe(true);
+    expect(serviceRevokes()).toEqual([]);
+
+    MarketplaceSessionService.clearForSignOut();
+    expect(serviceRevokes()).toEqual([
+      {
+        url: `http://127.0.0.1:8080/v1/auth/sessions/${THIS_TAB.sessionId}`,
+        bearer: `Bearer ${THIS_TAB.token}`,
+      },
+    ]);
   });
 
   it('ignores expired persisted records in adoptNewerSession', () => {

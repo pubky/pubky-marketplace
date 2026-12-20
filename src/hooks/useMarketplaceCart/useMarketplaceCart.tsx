@@ -237,6 +237,8 @@ export function useMarketplaceCart() {
       return;
 
     const undoExpectedIdentity = cartItemExpectedVariantIdentity(removedItem);
+    // Once removed, a legacy row cannot be stamped when a refresh reuses its variant id.
+    if (!removedItem.awardId && undoExpectedIdentity === undefined) return;
     let undone = false;
     const undo = async () => {
       if (undone || useAuthStore.getState().currentUserPubky !== currentUserPubky) return;
@@ -254,17 +256,13 @@ export function useMarketplaceCart() {
             removedItem.awardId,
             removedItem.awardOfferRevision,
           );
-        } else {
-          if (undoExpectedIdentity !== undefined) {
-            await CommerceController.commitUpsertCartItem(
-              listingId,
-              variantId,
-              removedItem.quantity,
-              undoExpectedIdentity,
-            );
-          } else {
-            await CommerceController.commitUpsertCartItem(listingId, variantId, removedItem.quantity);
-          }
+        } else if (undoExpectedIdentity !== undefined) {
+          await CommerceController.commitUpsertCartItem(
+            listingId,
+            variantId,
+            removedItem.quantity,
+            undoExpectedIdentity,
+          );
         }
       } catch {
         toast({ variant: 'error', description: ui('couldNotRestoreThisItemPleaseAddIt') });

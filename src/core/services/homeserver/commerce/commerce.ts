@@ -1,5 +1,7 @@
 import { DIGITAL_DELIVERABLE_LOG_PATH } from '@/libs/commerce/digital-file';
+import { ErrorService } from '@/libs/error/error.types';
 import { HttpMethod } from '@/libs/http/http.types';
+import { AUTH_IO_TIMEOUT_MS, withIoDeadline } from '@/libs/http/io-deadline';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 
 export class CommerceHomeserverService {
@@ -56,7 +58,12 @@ export class CommerceHomeserverService {
 
   /** The raw bytes of a public or owned record, refusing a body over `maxBytes`; rejects with a 404 when there is none. */
   static async getBytes(url: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
-    return await HomeserverService.getBlob({ url, maxBytes });
+    // Profile and listing writers may hold a cross-tab lock for this read.
+    return await withIoDeadline(() => HomeserverService.getBlob({ url, maxBytes }), {
+      service: ErrorService.Homeserver,
+      operation: 'getBytes',
+      timeoutMs: AUTH_IO_TIMEOUT_MS,
+    });
   }
 
   /** Up to `limit` files under a directory, after `cursor` (a file URL of an earlier page) when given. */

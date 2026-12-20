@@ -251,6 +251,49 @@ describe('StoreClaimFlow auth timing regressions', () => {
     await waitFor(() => expect(screen.getByTestId('sign-in-qr-code')).toBeInTheDocument());
   });
 
+  it('replaces the cancelled guest QR with a working reload action on cross-tab sign-out', async () => {
+    const flows = installTrackedQrFlows();
+    render(<StoreClaimFlow />);
+    await screen.findByTestId('sign-in-qr-code');
+
+    await act(async () => AuthController.handleCrossTabSignOut());
+    expect(window.sessionStorage.getItem(STORE_CLAIM_CODE_SESSION_KEY)).toBeNull();
+    expect(flows).toHaveLength(1);
+    expect(flows[0].isCanceled()).toBe(true);
+    expect(screen.queryByTestId('sign-in-qr-code')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload sign-in QR code' }));
+
+    const qr = await screen.findByTestId('sign-in-qr-code');
+    expect(qr).toHaveAttribute('data-qr-value', flows[1].url);
+    expect(flows[1].isCanceled()).toBe(false);
+    expect(mocks.claim).not.toHaveBeenCalled();
+  });
+
+  it('drops a QR cancelled by delayed cross-tab cleanup after a deferred restore', async () => {
+    seedCompletedSignIn(PUBKY_A);
+    const flows = installTrackedQrFlows();
+    const revocation = deferred<void>();
+    vi.spyOn(AuthApplication, 'logout').mockReturnValueOnce(revocation.promise);
+    vi.spyOn(AuthApplication, 'restorePersistedSession').mockResolvedValueOnce({ status: 'deferred' });
+    render(<StoreClaimFlow />);
+    await waitFor(() => expect(mocks.ensure).toHaveBeenCalledTimes(1));
+
+    let logout!: Promise<void>;
+    act(() => {
+      logout = AuthController.handleCrossTabSignOut();
+    });
+    await act(async () => AuthController.restorePersistedSession());
+    await screen.findByTestId('sign-in-qr-code');
+    await act(async () => {
+      revocation.resolve(undefined);
+      await logout;
+    });
+
+    expect(flows.at(-1)?.isCanceled()).toBe(true);
+    expect(screen.queryByTestId('sign-in-qr-code')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload sign-in QR code' })).toBeEnabled();
+  });
+
   it('waits for delayed revocation across a deferred restore when switching identity so the displayed QR stays active', async () => {
     seedCompletedSignIn(PUBKY_A);
     const flows = installTrackedQrFlows();

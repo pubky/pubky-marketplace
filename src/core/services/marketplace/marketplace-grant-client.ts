@@ -4,12 +4,12 @@ import { ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { getMarketplaceGrantPollMilliseconds } from '@/libs/runtime-config/runtime-config';
+import { createApprovalPolling, postApproval } from './marketplace-approval-client';
 import {
   createBoundedPollSignal,
   isTransientApprovalPollFailure,
   marketplaceApprovalFailure,
   nextApprovalPollDelayMs,
-  parseRetryAfterMs,
   sleepAbortable,
 } from './marketplace-approval-failure';
 import { isMarketplaceSessionGrantUrl } from './marketplace-session-grant';
@@ -38,28 +38,16 @@ export type MarketplaceGrantFlow = {
   authorizationUrl: string;
   awaitResult: () => Promise<z.infer<typeof statusSchema>>;
   cancel: () => Promise<void>;
-  /** Stops local polling without issuing a remote cancel that would delete the shared browser flow cookie. */
+  /** Stops future polls but delivers an in-flight claim for cleanup without cancelling the shared cookie. */
   stop?: () => void;
 };
 
-function grantFailure(code: string, status?: number, retryAfterMs?: number) {
-  return marketplaceApprovalFailure(code, 'marketplaceGrantReconnect', status, retryAfterMs);
+function grantFailure(code: string) {
+  return marketplaceApprovalFailure(code, 'marketplaceGrantReconnect');
 }
 
-async function json(response: Response): Promise<unknown> {
-  const body = (await response.json().catch(() => null)) as unknown;
-  if (!response.ok) {
-    const code =
-      typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
-        ? (body as { error: string }).error
-        : 'grant_unavailable';
-    throw grantFailure(
-      /^[a-z_]{1,64}$/.test(code) ? code : 'grant_unavailable',
-      response.status,
-      parseRetryAfterMs(response.headers.get('retry-after')),
-    );
-  }
-  return body;
+function post(path: string, signal?: AbortSignal): Promise<unknown> {
+  return postApproval('marketplaceGrantReconnect', path, {}, signal);
 }
 
 export async function pairMarketplaceBffSession(session: {
@@ -116,33 +104,10 @@ export async function clearMarketplaceBffSessionConfirmed(): Promise<void> {
 }
 
 export async function beginMarketplaceGrantFlow(): Promise<MarketplaceGrantFlow> {
-  const created = createSchema.parse(
-    await json(
-      await fetch(withBasePath('/api/marketplace/grant-flows'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      }),
-    ),
-  );
-  let cancelled = false;
-  const abortController = new AbortController();
-  const stop = () => {
-    cancelled = true;
-    abortController.abort();
-  };
-  const cancel = async () => {
-    if (cancelled) return;
-    cancelled = true;
-    abortController.abort();
-    await fetch(withBasePath(`/api/marketplace/grant-flows/${created.state_id}/cancel`), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    }).catch(() => undefined);
-  };
+  const created = createSchema.parse(await post('/api/marketplace/grant-flows'));
+  const { waitSignal, cancelSignal, stop, cancel } = createApprovalPolling(async () => {
+    await post(`/api/marketplace/grant-flows/${created.state_id}/cancel`).catch(() => undefined);
+  });
   // Never show a signer a QR that asks for more than the marketplace session grant.
   if (!isMarketplaceSessionGrantUrl(created.authorization_url)) {
     await cancel();
@@ -156,49 +121,41 @@ export async function beginMarketplaceGrantFlow(): Promise<MarketplaceGrantFlow>
     authorizationUrl: created.authorization_url,
     awaitResult: async () => {
       let consecutiveErrors = 0;
-      while (!cancelled && Date.now() < expiresAtMs) {
+      while (!waitSignal.aborted && Date.now() < expiresAtMs) {
         let result: z.infer<typeof statusSchema>;
-        const pollTimeout = createBoundedPollSignal(expiresAtMs, abortController.signal);
+        const pollTimeout = createBoundedPollSignal(expiresAtMs, cancelSignal);
         try {
           result = statusSchema.parse(
-            await json(
-              await fetch(withBasePath(`/api/marketplace/grant-flows/${created.state_id}/status`), {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'content-type': 'application/json' },
-                body: '{}',
-                signal: pollTimeout.signal,
-              }),
-            ),
+            await post(`/api/marketplace/grant-flows/${created.state_id}/status`, pollTimeout.signal),
           );
           consecutiveErrors = 0;
         } catch (error) {
-          if (cancelled) break;
+          if (waitSignal.aborted) break;
           if (Date.now() >= expiresAtMs) break;
           if (!isTransientApprovalPollFailure(error)) throw error;
           consecutiveErrors += 1;
           const remainingMs = Math.max(0, expiresAtMs - Date.now());
           const delayMs = nextApprovalPollDelayMs(getMarketplaceGrantPollMilliseconds(), consecutiveErrors, error);
           if (delayMs >= remainingMs) {
-            await sleepAbortable(remainingMs, abortController.signal);
+            await sleepAbortable(remainingMs, waitSignal);
             break;
           }
-          await sleepAbortable(delayMs, abortController.signal);
+          await sleepAbortable(delayMs, waitSignal);
           continue;
         } finally {
           pollTimeout.cleanup();
         }
-        if (cancelled) break;
+        if (cancelSignal.aborted || (waitSignal.aborted && result.status !== 'connected')) break;
         if (!['awaiting', 'verifying'].includes(result.status)) return result;
         const remainingMs = Math.max(0, expiresAtMs - Date.now());
         const waitMs = getMarketplaceGrantPollMilliseconds();
         if (waitMs >= remainingMs) {
-          await sleepAbortable(remainingMs, abortController.signal);
+          await sleepAbortable(remainingMs, waitSignal);
           break;
         }
-        await sleepAbortable(waitMs, abortController.signal);
+        await sleepAbortable(waitMs, waitSignal);
       }
-      throw grantFailure(cancelled ? 'flow_cancelled' : 'flow_expired');
+      throw grantFailure(waitSignal.aborted ? 'flow_cancelled' : 'flow_expired');
     },
     stop,
     cancel,
