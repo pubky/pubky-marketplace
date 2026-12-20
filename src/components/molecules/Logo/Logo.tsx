@@ -6,6 +6,7 @@ import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Link } from '@/atoms/Link/Link';
 import { handleFeedNavClick } from '@/libs/utils/feedScrollTop';
 import { cn } from '@/libs/utils/utils';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 interface LogoProps {
   width?: number;
@@ -41,8 +42,9 @@ export function Logo({
   ...props
 }: LogoProps & React.HTMLAttributes<HTMLAnchorElement>) {
   const pathname = usePathname();
+  const storeState = useStoreState();
   const isLandingRoute = isLogoLandingRoute(pathname);
-  const homeRoute = getShopHomeRoute();
+  const homeRoute = getShopHomeRoute(storeState);
   const isHome = pathname === homeRoute;
   const href = isLandingRoute ? ROOT_ROUTES : homeRoute;
 
