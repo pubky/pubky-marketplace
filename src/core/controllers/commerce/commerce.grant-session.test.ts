@@ -379,9 +379,8 @@ describe('CommerceController.ensureMarketplaceSessionFromGrant', () => {
     install.mockImplementation((minted: MintedGrantSession) => (minted.pubky === OTHER_PUBKY ? infoB : INFO));
 
     const attemptA = CommerceController.ensureMarketplaceSessionFromGrant();
-    await flushMicrotasks();
-    expect(mint).toHaveBeenCalledTimes(1);
     expect(useCommerceStore.getState().isRestoringMarketplaceSession).toBe(true);
+    await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
 
     signIn(OTHER_PUBKY);
     const attemptB = CommerceController.ensureMarketplaceSessionFromGrant();

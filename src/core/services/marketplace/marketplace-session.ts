@@ -143,13 +143,13 @@ export class MarketplaceSessionService {
 
   private static session: StoredMarketplaceSession | null = null;
   private static lastSessionPubky: string | null = null;
+  private static activeSessionRef: string | null = null;
+  private static nextSessionRef = 0;
+  private static tokenByRef = new Map<string, string>();
   private static storageListenerInstalled = false;
   private static signOutGeneration = 0;
   private static pendingDisplacedRevocations = new Set<PendingDisplacedRevocation>();
   private static unrevokedDisplacedSessions = new Map<string, DisplacedMarketplaceSession>();
-  private static activeSessionRef: string | null = null;
-  private static nextSessionRef = 0;
-  private static tokenByRef = new Map<string, string>();
   private static sessionEndedListeners = new Set<(event: MarketplaceSessionEndedEvent) => void>();
   private static sessionReplacedListeners = new Set<(event: MarketplaceSessionReplacedEvent) => void>();
   private static sessionAdoptedListeners = new Set<(session: MarketplaceSessionInfo) => void>();
@@ -618,6 +618,15 @@ export class MarketplaceSessionService {
     return next;
   }
 
+  private static rememberSessionRef(ref: string, token: string): void {
+    this.tokenByRef.set(ref, token);
+    while (this.tokenByRef.size > MAX_REMEMBERED_SESSION_REFS) {
+      const oldest = this.tokenByRef.keys().next().value;
+      if (oldest === undefined) break;
+      this.tokenByRef.delete(oldest);
+    }
+  }
+
   private static pruneExpiredDisplacedSessions(nowMs = Date.now()): void {
     for (const [token, entry] of this.unrevokedDisplacedSessions) {
       if (entry.expiresAtMs !== undefined && entry.expiresAtMs > 0 && entry.expiresAtMs <= nowMs) {
@@ -755,15 +764,6 @@ export class MarketplaceSessionService {
       }
     } catch {
       // Storage unavailable.
-    }
-  }
-
-  private static rememberSessionRef(ref: string, token: string): void {
-    this.tokenByRef.set(ref, token);
-    while (this.tokenByRef.size > MAX_REMEMBERED_SESSION_REFS) {
-      const oldest = this.tokenByRef.keys().next().value;
-      if (oldest === undefined) break;
-      this.tokenByRef.delete(oldest);
     }
   }
 
