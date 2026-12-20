@@ -1446,6 +1446,8 @@
     "scanTheCodeWithBitkit": "Scan the code with Bitkit",
     "tapContinueWithBitkit": "Tap Continue with Bitkit",
     "thisCodeExpired": "This code expired.",
+    "thisCodeCanNoLongerBeUsed": "This code can no longer be used.",
+    "paykitNoLongerHasABitkitSetupForThis": "Paykit no longer has a Bitkit setup for this pubky, so there is nothing to reconnect. Connect Bitkit to set it up again.",
     "cancel": "Cancel"
   },
   "MarketplaceImportShippingProfilePicker": {

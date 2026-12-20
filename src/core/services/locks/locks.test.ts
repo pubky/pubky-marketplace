@@ -573,3 +573,85 @@ describe('LocksGatewayService', () => {
     });
   });
 });
+
+describe('LocksGatewayService.isPaykitCreatorHeld', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks the same-origin creator route with the pubky-prefixed creator and returns its answer', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ held: true }));
+
+    await expect(LocksGatewayService.isPaykitCreatorHeld(CREATOR)).resolves.toBe(true);
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/paykit-creator\?creator=pubky/);
+    expect(new URL(String(url), 'https://shop.example').searchParams.get('creator')).toBe(`pubky${CREATOR}`);
+    expect(init).toMatchObject({ method: 'GET', credentials: 'omit', cache: 'no-store' });
+  });
+
+  it('keeps the creator out of the error context and the log when the lookup is refused', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'rate_limited' }), {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const loggerError = vi.spyOn(Logger, 'error');
+
+    const error = (await LocksGatewayService.isPaykitCreatorHeld(CREATOR).catch(
+      (caught: unknown) => caught,
+    )) as AppError;
+
+    expect(error.name).toBe('AppError');
+    expect(error.context).toMatchObject({ statusCode: 429 });
+    expect(String(error.context?.endpoint)).toMatch(/\/api\/paykit-creator$/);
+    expect(JSON.stringify(error.context)).not.toContain(CREATOR);
+    expect(JSON.stringify(loggerError.mock.calls)).not.toContain(CREATOR);
+    loggerError.mockRestore();
+  });
+
+  it('keeps the creator out of the error context when the lookup cannot reach the route', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const loggerError = vi.spyOn(Logger, 'error');
+
+    const error = (await LocksGatewayService.isPaykitCreatorHeld(CREATOR).catch(
+      (caught: unknown) => caught,
+    )) as AppError;
+
+    expect(error.name).toBe('AppError');
+    expect(JSON.stringify(error.context)).not.toContain(CREATOR);
+    expect(JSON.stringify(loggerError.mock.calls)).not.toContain(CREATOR);
+    loggerError.mockRestore();
+  });
+
+  it.each([
+    ['a body without held', { answer: true }],
+    ['a held that is not a boolean', { held: 'yes' }],
+  ])('rejects %s as an invalid server response, without the creator', async (_name, body) => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(body));
+    const loggerError = vi.spyOn(Logger, 'error');
+
+    const error = (await LocksGatewayService.isPaykitCreatorHeld(CREATOR).catch(
+      (caught: unknown) => caught,
+    )) as AppError;
+
+    expect(error).toMatchObject({ name: 'AppError', code: 'INVALID_RESPONSE' });
+    expect(JSON.stringify(error.context)).not.toContain(CREATOR);
+    expect(JSON.stringify(loggerError.mock.calls)).not.toContain(CREATOR);
+    loggerError.mockRestore();
+  });
+
+  it('keeps the creator out of the error context when the body is not JSON', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('not json', { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+
+    const error = (await LocksGatewayService.isPaykitCreatorHeld(CREATOR).catch(
+      (caught: unknown) => caught,
+    )) as AppError;
+
+    expect(error.name).toBe('AppError');
+    expect(JSON.stringify(error.context)).not.toContain(CREATOR);
+  });
+});

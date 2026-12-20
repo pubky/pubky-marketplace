@@ -253,6 +253,7 @@ const COMMERCE_INVENTORY: Record<string, Entry> = {
   commitMarkReady: refuse,
   getPaykitSetupUrl: refuse,
   getPaykitReconnectUrl: refuse,
+  isPaykitCreatorHeld: refuse,
   getListingDrafts: refuse,
   commitUpdateListingDraft: refuse,
   commitDeleteListingDraft: refuse,
