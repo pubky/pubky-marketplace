@@ -20,24 +20,27 @@ export function showPaymentMethodRefusalToast({
   fallback,
   title,
   onRetry,
+  text,
 }: {
   error: unknown;
   fallback: string;
   title?: string;
   onRetry?: () => void;
+  text?: (key: string) => string;
 }): void {
   if (isBuyerWalletRequired(error)) {
+    const retry = text?.('walletRequiredRetry') ?? BUYER_WALLET_REQUIRED_COPY.retry;
     toast({
       variant: 'error',
-      title: BUYER_WALLET_REQUIRED_COPY.title,
-      description: BUYER_WALLET_REQUIRED_COPY.description,
+      title: text?.('walletRequiredTitle') ?? BUYER_WALLET_REQUIRED_COPY.title,
+      description: text?.('walletRequired') ?? BUYER_WALLET_REQUIRED_COPY.description,
       durationMs: BUYER_WALLET_REQUIRED_TOAST_MS,
       dismissButton: true,
       ...(onRetry
         ? {
             action: {
-              label: BUYER_WALLET_REQUIRED_COPY.retry,
-              altText: BUYER_WALLET_REQUIRED_COPY.retry,
+              label: retry,
+              altText: retry,
               onClick: onRetry,
             },
           }

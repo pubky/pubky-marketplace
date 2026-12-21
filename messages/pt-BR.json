@@ -5041,7 +5041,10 @@
     "shippoTokenMissing": "Nenhum token de API do Shippo foi configurado neste dispositivo.",
     "shippoOriginMissing": "Nenhum endereço de origem do envio foi configurado neste dispositivo.",
     "shippoParcelInvalid": "O peso ou as dimensões do pacote estão fora dos limites permitidos.",
-    "shippoRateRequired": "Selecione uma tarifa de uma cotação anterior."
+    "shippoRateRequired": "Selecione uma tarifa de uma cotação anterior.",
+    "walletRequiredTitle": "É necessário o Bitkit 3.3 ou posterior",
+    "walletRequired": "Configure o Bitkit 3.3 ou posterior com esta pubky e tente novamente. Você também pode escolher outro método de pagamento.",
+    "walletRequiredRetry": "Tentar novamente"
   },
   "StoreSync": {
     "content": "Título, descrição e fotos",

@@ -5041,7 +5041,10 @@
     "shippoTokenMissing": "Token API Shippo belum diatur di perangkat ini.",
     "shippoOriginMissing": "Alamat asal pengiriman belum diatur di perangkat ini.",
     "shippoParcelInvalid": "Berat atau ukuran paket berada di luar batas yang diizinkan.",
-    "shippoRateRequired": "Pilih tarif dari penawaran harga sebelumnya."
+    "shippoRateRequired": "Pilih tarif dari penawaran harga sebelumnya.",
+    "walletRequiredTitle": "Perlu Bitkit 3.3 atau lebih baru",
+    "walletRequired": "Siapkan Bitkit 3.3 atau lebih baru dengan pubky ini, lalu coba lagi. Anda juga dapat memilih metode pembayaran lain.",
+    "walletRequiredRetry": "Coba lagi"
   },
   "StoreSync": {
     "content": "Judul, deskripsi, dan foto",

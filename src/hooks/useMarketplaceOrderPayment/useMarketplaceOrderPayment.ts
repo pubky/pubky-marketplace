@@ -41,6 +41,7 @@ export function useMarketplaceOrderPayment({
   onPaymentChanged: () => void | Promise<void>;
 }) {
   const ui = useTranslations('useMarketplaceOrderPayment');
+  const failureText = useTranslations('CheckoutFailures');
   const needsConfig = enabled && !order.paymentMethod;
   const [sellerConfig, setSellerConfig] = useState<SellerPaymentConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -105,12 +106,13 @@ export function useMarketplaceOrderPayment({
           fallback: 'The payment action could not be completed.',
           title: ui('paymentActionFailed'),
           onRetry,
+          text: failureText,
         });
       } finally {
         setPendingAction(null);
       }
     },
-    [onPaymentChanged, markPaykitRefused, ui],
+    [onPaymentChanged, markPaykitRefused, ui, failureText],
   );
 
   const bind = async (method: PaymentMethodKind) => {

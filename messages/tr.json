@@ -5041,7 +5041,10 @@
     "shippoTokenMissing": "Bu cihazda Shippo API erişim belirteci tanımlanmamış.",
     "shippoOriginMissing": "Bu cihazda gönderici adresi tanımlanmamış.",
     "shippoParcelInvalid": "Paketin ağırlığı veya boyutları izin verilen sınırların dışında.",
-    "shippoRateRequired": "Daha önce alınan bir fiyat teklifinden kargo ücreti seçin."
+    "shippoRateRequired": "Daha önce alınan bir fiyat teklifinden kargo ücreti seçin.",
+    "walletRequiredTitle": "Bitkit 3.3 veya daha yeni bir sürüm gerekiyor",
+    "walletRequired": "Bitkit 3.3 veya daha yeni bir sürümü bu Pubky anahtarıyla kurun ve tekrar deneyin. Başka bir ödeme yöntemi de seçebilirsiniz.",
+    "walletRequiredRetry": "Tekrar dene"
   },
   "StoreSync": {
     "content": "Başlık, açıklama ve fotoğraflar",

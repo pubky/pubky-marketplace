@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
+import spanish from '../../../../messages/es.json';
 import { BUYER_WALLET_REQUIRED_TOAST_MS, showPaymentMethodRefusalToast } from './payment-method-refusal-toast';
 import { toast } from './toast';
 import { dispatch, getSnapshot } from './toast.store';
@@ -77,6 +78,21 @@ describe('showPaymentMethodRefusalToast', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     expect(screen.queryByText('Bitkit 3.3 or later needed')).not.toBeInTheDocument();
+  });
+
+  it('shows the missing-wallet refusal in the language of the Shop', () => {
+    render(<Toaster />);
+    act(() => {
+      showPaymentMethodRefusalToast({
+        error: refusal('buyer_paykit_wallet_required'),
+        fallback: 'x',
+        onRetry: vi.fn(),
+        text: (key) => spanish.CheckoutFailures[key as keyof typeof spanish.CheckoutFailures],
+      });
+    });
+    expect(screen.getByText('Se necesita Bitkit 3.3 o posterior')).toBeInTheDocument();
+    expect(screen.getByText(/Configura Bitkit 3\.3 o posterior/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Volver a intentar' })).toBeInTheDocument();
   });
 
   it('leaves a new toast from the retry callback open', () => {

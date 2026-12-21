@@ -5041,7 +5041,10 @@
     "shippoTokenMissing": "No Shippo API token is configured on this device.",
     "shippoOriginMissing": "No ship-from address is configured on this device.",
     "shippoParcelInvalid": "The parcel weight or dimensions are out of range.",
-    "shippoRateRequired": "A rate from a previous quote is required."
+    "shippoRateRequired": "A rate from a previous quote is required.",
+    "walletRequiredTitle": "Bitkit 3.3 or later needed",
+    "walletRequired": "Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.",
+    "walletRequiredRetry": "Try again"
   },
   "StoreSync": {
     "content": "Title, description and photos",
