@@ -36,10 +36,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
   }),
 }));
 
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: () => ({ state: 'payable', recheck: vi.fn() }),
-}));
-
 vi.mock('@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment', () => ({
   useMarketplaceOrderPayment: () => ({
     availableMethods: null,

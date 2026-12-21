@@ -31,7 +31,6 @@ import {
   isLocksPaymentAvailable,
 } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
-import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
 import { useMarketplaceLocksPayment } from '@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
 import {
@@ -86,7 +85,6 @@ import {
   paykitAwaitingTitle,
   unboundOrderMayPayInUsdt,
 } from '@/libs/commerce/paykit-rail';
-import { bitcoinWalletUnsupportedBody, bitcoinWalletUnverifiedBody } from '@/libs/commerce/paykit-wallet';
 import { formatUsdt } from '@/libs/commerce/payment-options';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { buildMarketplaceOrderAggregateId } from '@/libs/commerce/transaction-commands';
@@ -99,7 +97,6 @@ import {
 import { paymentReviewRail } from '@/libs/commerce/usdt-payment-review';
 import { getDeployEnv } from '@/libs/runtime-config/runtime-config';
 import { cn } from '@/libs/utils/utils';
-import { BitkitDownloads } from '@/molecules/BitkitDownloads/BitkitDownloads';
 import { MarketplacePaymentStatusLabels } from '@/molecules/Marketplace/MarketplacePaymentStatusBadge';
 import { PaykitOutageNotice } from '@/molecules/Marketplace/PaykitOutageNotice';
 import {
@@ -111,7 +108,6 @@ import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplac
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceAuctionDeliveryAddress } from './MarketplaceAuctionDeliveryAddress';
 import { MarketplaceBitcoinAmountBreakdown } from './MarketplaceBitcoinAmountBreakdown';
-import { MarketplaceBuyerBitkitConnectDialog } from './MarketplaceBuyerBitkitConnectDialog';
 import { SellerUsdtResolutionReview } from './MarketplaceUsdtPaymentReview';
 import { MarketplaceUsdtPaymentSummary } from './MarketplaceUsdtPaymentSummary';
 
@@ -173,7 +169,6 @@ export function MarketplacePaymentStatusCard({
   const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const paymentMessage = useTranslations();
-  const flow = useTranslations('CommerceFlow');
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isSandbox = adapterMode === 'sandbox';
@@ -198,11 +193,6 @@ export function MarketplacePaymentStatusCard({
     lock: null,
   }));
   const [digitalLockRetryToken, setDigitalLockRetryToken] = useState(0);
-  const [buyerConnection, setBuyerConnection] = useState<{
-    owner: string;
-    orderId: string;
-    open: boolean;
-  } | null>(null);
 
   // The digital lock lives on the seller-signed listing record (cached
   // locally when the buyer browsed it; fetched from the seller's homeserver
@@ -290,34 +280,7 @@ export function MarketplacePaymentStatusCard({
     orderMayPayInUsdt(order) ||
     (usesMethodFlow &&
       unboundOrderMayPayInUsdt(order, methodPayment.availableMethods === null ? null : methodPayment.paykitAssets));
-  const buyerConnectionRequested =
-    paykitBindOffered && buyerConnection?.owner === currentUserPubky && buyerConnection?.orderId === order.id;
-  const supportsBuyerConnectionGuide = getPaykitServerApi() === 'upstream';
   const showPaymentCode = hasBitcoinPaymentCode(getPaykitServerApi());
-  const buyerConnectionOpen =
-    supportsBuyerConnectionGuide && buyerConnectionRequested && Boolean(buyerConnection?.open);
-  const buyerWallet = useBuyerPaykitWallet(currentUserPubky, paykitBindOffered, buyerConnectionOpen);
-  const buyerConnectionRequired = buyerConnectionRequested && buyerWallet.state !== 'payable';
-  const bitcoinWalletMissing = paykitBindOffered && buyerWallet.state === 'not_payable';
-  const bitcoinWalletUnsupported = paykitBindOffered && buyerWallet.state === 'unsupported';
-  const bitcoinWalletUnverified =
-    paykitBindOffered &&
-    (buyerWallet.state === 'unverified' || (buyerConnectionRequested && buyerWallet.state === 'unknown'));
-  const bitcoinWalletChecking = paykitBindOffered && buyerWallet.state === 'checking';
-
-  useEffect(() => {
-    setBuyerConnection((connection) => {
-      if (!connection || connection.owner !== currentUserPubky || connection.orderId !== order.id) return null;
-      if (!paykitBindOffered && connection.open) return { ...connection, open: false };
-      return connection;
-    });
-  }, [paykitBindOffered, currentUserPubky, order.id]);
-
-  const checkBuyerConnection = (open: boolean) => {
-    if (!currentUserPubky || !paykitBindOffered) return;
-    setBuyerConnection({ owner: currentUserPubky, orderId: order.id, open });
-    buyerWallet.recheck();
-  };
   const reviewRail = paymentReviewRail(order);
   // A digital order's instant lines are released in the same step as the seller's confirmation.
   const releasesOnConfirm = hasInstantDigitalLines(order);
@@ -381,16 +344,6 @@ export function MarketplacePaymentStatusCard({
       )}
       data-surface={statusInLabels ? 'marketplace-payment-details' : 'marketplace-payment-status-card'}
     >
-      {buyerConnectionOpen && currentUserPubky && (
-        <MarketplaceBuyerBitkitConnectDialog
-          open
-          buyerPubky={currentUserPubky}
-          state={buyerWallet.state}
-          canPayWithPaypal={methodPayment.availableMethods?.includes('paypal') ?? false}
-          onOpenChange={(open) => setBuyerConnection({ owner: currentUserPubky, orderId: order.id, open })}
-          onRecheck={() => buyerWallet.recheck()}
-        />
-      )}
       {showStatusLabels && !statusInLabels && (
         <div className="flex flex-wrap items-center gap-2">
           <MarketplacePaymentStatusLabels order={order} payment={payment} isBuyer={isBuyer} isSandbox={isSandbox} />
@@ -664,16 +617,7 @@ export function MarketplacePaymentStatusCard({
                   <Button
                     size="sm"
                     className="rounded-full"
-                    disabled={
-                      methodPayment.pendingAction !== null ||
-                      methodPayment.paykitOutage ||
-                      buyerWallet.state === 'idle' ||
-                      bitcoinWalletMissing ||
-                      buyerConnectionRequired ||
-                      bitcoinWalletChecking ||
-                      bitcoinWalletUnsupported ||
-                      bitcoinWalletUnverified
-                    }
+                    disabled={methodPayment.pendingAction !== null || methodPayment.paykitOutage}
                     data-testid="order-payment-method-paykit"
                     onClick={() => void methodPayment.bind('paykit')}
                   >
@@ -698,94 +642,6 @@ export function MarketplacePaymentStatusCard({
                 <Typography as="p" className="text-xs text-muted-foreground" data-testid="order-payment-paykit-hint">
                   {ui('paykitPayInBitkitWith')} {paykitAssetsLabel(methodPayment.paykitAssets)}.
                 </Typography>
-              )}
-              {bitcoinWalletChecking && (
-                <Typography as="p" aria-live="polite" className="text-xs text-muted-foreground">
-                  {ui('checkingYourBitkitWallet')}
-                </Typography>
-              )}
-              {bitcoinWalletMissing && (
-                <div
-                  role="alert"
-                  className="grid gap-4 rounded-md border bg-card/60 p-6"
-                  data-testid="order-payment-bitkit-required"
-                >
-                  <Typography as="p" className="text-sm font-medium">
-                    {supportsBuyerConnectionGuide
-                      ? ui('connectBitkitToPayWithPaykit')
-                      : productText('aCompatibleBitkitWalletIsRequired')}
-                  </Typography>
-                  {supportsBuyerConnectionGuide && <BitkitDownloads compact />}
-                  <Typography as="p" className="text-sm text-muted-foreground">
-                    {supportsBuyerConnectionGuide
-                      ? ui('useYourMarketplacePubkyInBitkitToReceive')
-                      : productText('bitcoinCheckoutDoesNotSupportBitkit26Or')}
-                  </Typography>
-                  <div className="flex flex-wrap gap-2">
-                    {supportsBuyerConnectionGuide && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!currentUserPubky}
-                        onClick={() => checkBuyerConnection(true)}
-                      >
-                        {ui('connectBitkit')}
-                      </Button>
-                    )}
-                    <Button type="button" size="sm" variant="secondary" onClick={() => checkBuyerConnection(false)}>
-                      {ui('checkConnection')}
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {bitcoinWalletUnsupported && (
-                <div
-                  role="alert"
-                  className="grid gap-1 rounded-xl border bg-card/60 p-4"
-                  data-testid="order-payment-bitkit-unsupported"
-                >
-                  <Typography as="p" className="text-sm font-medium">
-                    {productText('bitcoinCheckoutDoesNotSupportBitkit26Yet')}
-                  </Typography>
-                  <Typography as="p" className="text-xs text-muted-foreground">
-                    {bitcoinWalletUnsupportedBody(methodPayment.availableMethods.includes('paypal'))}
-                  </Typography>
-                </div>
-              )}
-              {bitcoinWalletUnverified && (
-                <div
-                  role="alert"
-                  className="grid gap-2 rounded-xl border bg-card/60 p-4"
-                  data-testid="order-payment-bitkit-unverified"
-                >
-                  <Typography as="p" className="text-sm font-medium">
-                    {productText('couldnTVerifyYourBitcoinWallet')}
-                  </Typography>
-                  <Typography as="p" className="text-xs text-muted-foreground">
-                    {bitcoinWalletUnverifiedBody(
-                      methodPayment.availableMethods.includes('paypal'),
-                      getPaykitServerApi(),
-                      flow,
-                    )}
-                  </Typography>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="w-fit rounded-full"
-                    data-testid="order-payment-bitkit-unverified-recheck"
-                    disabled={buyerWallet.pending}
-                    onClick={() => buyerWallet.recheck({ keepVerdict: true })}
-                  >
-                    {buyerWallet.pending ? (
-                      <>
-                        <LoaderCircle className="size-4 animate-spin" />
-                        {ui('checking')}
-                      </>
-                    ) : (
-                      ui('checkConnection')
-                    )}
-                  </Button>
-                </div>
               )}
               {methodPayment.pendingAction === 'bind' && (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
