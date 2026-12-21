@@ -399,6 +399,6 @@ Example: https://shop.pubky.app/marketplace/listing/adjnbqbam6b6nkcjp8iarxorjmqy
 ## Not in the index
 
 Current auction bid, live drop stock, order state, carts, offers, messages. Those are on the shop
-pages after sign-in with Pubky Ring, and are not available to agents.
+pages after sign-in with Pubky Ring or Bitkit, and are not available to agents.
 `;
 }

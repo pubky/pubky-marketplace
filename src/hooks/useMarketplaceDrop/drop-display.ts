@@ -94,11 +94,11 @@ export function deriveDropReadyCheck({
   const items: MarketplaceDropReadyCheckItem[] = [
     {
       id: 'session',
-      label: 'Purchases approved in Pubky Ring',
+      label: 'Purchases approved',
       ready: hasSession,
       detail: hasSession
-        ? 'Your approval is ready; claiming will not need a Ring detour.'
-        : 'Approve purchases in Pubky Ring now so the claim needs no approval detour at T-0.',
+        ? 'Your approval is ready; claiming will not need an approval detour.'
+        : 'Approve purchases now so the claim needs no approval detour at T-0.',
     },
     {
       id: 'address',
