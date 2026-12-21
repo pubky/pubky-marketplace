@@ -143,31 +143,34 @@ describe('useMarketplaceOfferCheckout', () => {
     },
   );
 
-  it('keeps the order for a buyer without a wallet, so the accepted price is not lost', async () => {
-    vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
-      new AppError({
-        category: ErrorCategory.Client,
-        code: ClientErrorCode.BAD_REQUEST,
-        message: 'SENTINEL',
-        service: ErrorService.Marketplace,
-        operation: 'bindPaymentMethod',
-        context: { statusCode: 409, reason: 'buyer_paykit_wallet_required', paymentMethod: 'paykit' },
-      }),
-    );
-    const completed = vi.fn();
-    const { result } = renderHook(() => useMarketplaceOfferCheckout(completed));
+  it.each(['buyer_paykit_wallet_required', 'buyer_paykit_wallet_setup_needed'])(
+    'keeps the order for a buyer refused with %s, so the accepted price is not lost',
+    async (reason) => {
+      vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
+        new AppError({
+          category: ErrorCategory.Client,
+          code: ClientErrorCode.BAD_REQUEST,
+          message: 'SENTINEL',
+          service: ErrorService.Marketplace,
+          operation: 'bindPaymentMethod',
+          context: { statusCode: 409, reason, paymentMethod: 'paykit' },
+        }),
+      );
+      const completed = vi.fn();
+      const { result } = renderHook(() => useMarketplaceOfferCheckout(completed));
 
-    await act(async () => {
-      await expect(result.current.submit(offer, address, 'paykit', vi.fn())).resolves.toEqual({
-        ok: true,
-        orderId: '00000000-0000-4000-8000-000000000703',
-        boundOrder: null,
+      await act(async () => {
+        await expect(result.current.submit(offer, address, 'paykit')).resolves.toEqual({
+          ok: true,
+          orderId: '00000000-0000-4000-8000-000000000703',
+          boundOrder: null,
+        });
       });
-    });
 
-    expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
-    expect(completed).toHaveBeenCalledTimes(1);
-  });
+      expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
+      expect(completed).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('re-reads the accepted projection and submits its locked award terms', async () => {
     const completed = vi.fn();

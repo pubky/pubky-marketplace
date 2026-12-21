@@ -56,7 +56,6 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
     offer: MarketplaceOffer,
     deliveryAddress: DeliveryAddress | null,
     method?: PaymentMethodKind | null,
-    onRetry?: () => void,
   ): Promise<MarketplaceOfferCheckoutResult> => {
     if (submittingRef.current) return { ok: false, code: 'SUBMITTING' };
     submittingRef.current = true;
@@ -170,7 +169,6 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
             showPaymentMethodRefusalToast({
               error: bindError,
               fallback: MARKETPLACE_FAILURE_MESSAGES.checkout,
-              onRetry,
             });
             return {
               ok: false,

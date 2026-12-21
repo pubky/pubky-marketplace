@@ -5,6 +5,7 @@ import { ClientErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/er
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { englishCommerceFlow } from '@/test-utils/english-commerce-flow';
 import {
+  isBuyerWalletRequired,
   isReaderWalletSetupNeeded,
   MARKETPLACE_FAILURE_MESSAGES,
   MARKETPLACE_PAYMENT_METHOD_REASON_MESSAGES,
@@ -473,6 +474,7 @@ describe('marketplacePaymentMethodFailureMessage', () => {
       'Reader wallet setup needed. Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
     );
     expect(isReaderWalletSetupNeeded(error)).toBe(true);
+    expect(isBuyerWalletRequired(error)).toBe(true);
     const required = new AppError({
       category: ErrorCategory.Client,
       code: ClientErrorCode.CONFLICT,
@@ -482,6 +484,7 @@ describe('marketplacePaymentMethodFailureMessage', () => {
       context: { statusCode: 409, reason: 'buyer_paykit_wallet_required' },
     });
     expect(isReaderWalletSetupNeeded(required)).toBe(false);
+    expect(isBuyerWalletRequired(required)).toBe(true);
     expect(isReaderWalletSetupNeeded(new Error('buyer_paykit_wallet_setup_needed'))).toBe(false);
   });
 
