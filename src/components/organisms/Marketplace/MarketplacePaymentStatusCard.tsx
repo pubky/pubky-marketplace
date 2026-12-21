@@ -1156,9 +1156,11 @@ function BuyerPaykitPaymentProgress({
                 ? tStatus('walletWait')
                 : paykitAwaitingBody(assets, tStatus, locale)}
             </Typography>
-            <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-              {approveInBitkitCopy(order, tStatus, locale)}
-            </Typography>
+            {order.paykitDeliveryState !== 'waiting_for_buyer' && (
+              <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
+                {approveInBitkitCopy(order, tStatus, locale)}
+              </Typography>
+            )}
           </div>
           <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />
           {checkoutActions}

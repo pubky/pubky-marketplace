@@ -173,12 +173,13 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
 
     const status = screen.getByTestId('paykit-awaiting-status');
     expect(status).toHaveTextContent('Waiting for Bitkit. Keep Bitkit open to receive the payment request.');
-    expect(status).not.toHaveTextContent('approve the payment request');
+    expect(status).not.toHaveTextContent(/approve/i);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     unmount();
     renderPhase('unpaid', true, { paykitDeliveryState: 'delivered' });
     expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('approve the payment request');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit');
     expect(screen.getByTestId('paykit-awaiting-status')).not.toHaveTextContent('Waiting for Bitkit');
   });
 
