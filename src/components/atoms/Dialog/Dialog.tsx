@@ -5,6 +5,10 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useDialogKeyboardOrchestrator } from '@/hooks/useDialogKeyboardOrchestrator/useDialogKeyboardOrchestrator';
 import { cn } from '@/libs/utils/utils';
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+
+const DialogTitleCountContext = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null);
+
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" data-testid="dialog" {...props} />;
 }
@@ -82,6 +86,7 @@ function DialogContent({
   const ui = useTranslations('Dialog');
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const [mountedTitleCount, setMountedTitleCount] = React.useState(0);
   const {
     contentStyle: keyboardContentStyle,
     layerStyle,
@@ -137,8 +142,12 @@ function DialogContent({
           style={contentStyle}
           {...props}
         >
-          {hiddenTitle && <DialogPrimitive.Title className="sr-only">{hiddenTitle}</DialogPrimitive.Title>}
-          {children}
+          {hiddenTitle && mountedTitleCount === 0 && (
+            <DialogPrimitive.Title className="sr-only">{hiddenTitle}</DialogPrimitive.Title>
+          )}
+          <DialogTitleCountContext.Provider value={hiddenTitle ? setMountedTitleCount : null}>
+            {children}
+          </DialogTitleCountContext.Provider>
           {avoidKeyboard && spacerHeight > 0 && (
             <div
               aria-hidden="true"
@@ -186,6 +195,13 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
+  const setMountedTitleCount = React.useContext(DialogTitleCountContext);
+  useIsomorphicLayoutEffect(() => {
+    if (!setMountedTitleCount) return;
+    setMountedTitleCount((count) => count + 1);
+    return () => setMountedTitleCount((count) => Math.max(0, count - 1));
+  }, [setMountedTitleCount]);
+
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"

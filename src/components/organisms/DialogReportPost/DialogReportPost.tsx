@@ -1,26 +1,22 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useTranslations } from 'next-intl';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/atoms/Dialog/Dialog';
+import { Dialog, DialogContent } from '@/atoms/Dialog/Dialog';
 import { useReportPost } from '@/hooks/useReportPost/useReportPost';
 import { REPORT_POST_STEPS } from '@/hooks/useReportPost/useReportPost.constants';
 import type { ReportTarget } from '@/hooks/useReportPost/useReportPost.types';
-import { REPORT_SUBJECT_TITLES } from './DialogReportPost.constants';
 import type { DialogReportPostProps } from './DialogReportPost.types';
 import { DialogReportPostIssueStep } from './DialogReportPostIssueStep/DialogReportPostIssueStep';
 import { DialogReportPostReasonStep } from './DialogReportPostReasonStep/DialogReportPostReasonStep';
 import { DialogReportPostSuccess } from './DialogReportPostSuccess/DialogReportPostSuccess';
 
 export function DialogReportPost({ open, onOpenChange, postId, listing, review }: DialogReportPostProps) {
-  const ui = useTranslations('DialogReportPost');
   const target: ReportTarget = review
     ? { kind: 'review', ...review }
     : listing
       ? { kind: 'listing', sellerPubky: listing.sellerPubky, listingId: listing.listingId }
       : { kind: 'post', postId };
   const subject = target.kind;
-  const subjectTitle = REPORT_SUBJECT_TITLES[subject];
   const {
     step,
     selectedIssueType,
@@ -76,13 +72,7 @@ export function DialogReportPost({ open, onOpenChange, postId, listing, review }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-xl" hiddenTitle={subjectTitle} onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogHeader>
-          <DialogTitle className="sr-only">{subjectTitle}</DialogTitle>
-          <DialogDescription className="sr-only">
-            {ui('reportSubjectDialog', { subject: String(subject) })}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="w-xl" onOpenAutoFocus={(e) => e.preventDefault()}>
         {renderContent()}
       </DialogContent>
     </Dialog>

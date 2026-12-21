@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DialogTitle } from '@/atoms/Dialog/Dialog';
 import { REPORT_POST_STEPS } from '@/hooks/useReportPost/useReportPost.constants';
 import { REPORT_ISSUE_TYPES } from '@/pipes/report/report.constants';
 import { DialogReportPost } from './DialogReportPost';
+import { REPORT_SUBJECT_TITLES } from './DialogReportPost.constants';
 
 // Mock hooks
 const mockUseCurrentUserProfile = vi.fn();
@@ -21,10 +23,10 @@ vi.mock('@/hooks/useReportPost/useReportPost', () => ({
 vi.mock('./DialogReportPostIssueStep/DialogReportPostIssueStep', () => ({
   DialogReportPostIssueStep: ({
     onSelectIssueType,
-    subject,
+    subject = 'post',
   }: {
     onSelectIssueType: (type: string) => void;
-    subject?: string;
+    subject?: keyof typeof REPORT_SUBJECT_TITLES;
   }) => {
     mockStepSubject('issue', subject);
     return (
@@ -32,6 +34,7 @@ vi.mock('./DialogReportPostIssueStep/DialogReportPostIssueStep', () => ({
         data-testid="dialog-report-post-issue-step"
         onClick={() => onSelectIssueType(REPORT_ISSUE_TYPES.PERSONAL_INFO)}
       >
+        <DialogTitle>{REPORT_SUBJECT_TITLES[subject]}</DialogTitle>
         DialogReportPostIssueStep
       </div>
     );
@@ -194,7 +197,11 @@ describe('DialogReportPost', () => {
       listingId: 'boots_01',
     });
     expect(mockStepSubject).toHaveBeenCalledWith('issue', 'listing');
-    expect(screen.getByText('Report Listing', { selector: '[data-slot="dialog-title"]' })).toBeInTheDocument();
+    const titles = document.querySelectorAll('[data-slot="dialog-title"]');
+    expect(titles).toHaveLength(1);
+    expect(titles[0]).toHaveTextContent('Report Listing');
+    const ids = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('reports a review by its URI, reviewer and reviewed listing', () => {

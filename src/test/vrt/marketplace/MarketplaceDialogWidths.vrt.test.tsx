@@ -13,7 +13,7 @@ const dialogFixtures = [
 function DialogWidthFixture({ title, className }: { title: string; className: string }) {
   return (
     <Dialog open>
-      <DialogContent centered className={className} hiddenTitle={title}>
+      <DialogContent centered className={className}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

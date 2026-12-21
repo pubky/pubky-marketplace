@@ -7,7 +7,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Typography } from '@/atoms/Typography/Typography';
 import type { PendingDeliveryKeyChange } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
 import { formatDeliveryKeyFingerprint } from '@/libs/commerce/delivery-envelope';
-import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { truncateMiddle } from '@/libs/utils/utils';
 
 export type MarketplaceDeliveryKeyChangeDialogProps = {
@@ -21,7 +20,7 @@ export function MarketplaceDeliveryKeyChangeDialog({ change, onDecision }: Marke
   const ui = useTranslations('MarketplaceDeliveryKeyChangeDialog');
   return (
     <Dialog open={change !== null} onOpenChange={(open) => !open && onDecision(false)}>
-      <DialogContent className="w-xl" hiddenTitle={DELIVERY_KEY_COPY.changedTitle}>
+      <DialogContent className="w-xl">
         <DialogHeader>
           <DialogTitle>{productText('theSellerChangedTheirDeliveryKey')}</DialogTitle>
         </DialogHeader>
