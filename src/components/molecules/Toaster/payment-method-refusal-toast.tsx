@@ -5,7 +5,7 @@ import {
   marketplacePaymentMethodFailureMessage,
   READER_WALLET_SETUP_COPY,
 } from '@/libs/commerce/failure-messages';
-import { toast } from '@/molecules/Toaster/toast';
+import { toast, type ToastHandle } from '@/molecules/Toaster/toast';
 
 /** Long enough to finish wallet setup on the phone and come back to try again. */
 export const READER_WALLET_SETUP_TOAST_MS = 60_000;
@@ -25,9 +25,9 @@ export function showPaymentMethodRefusalToast({
   fallback: string;
   title?: string;
   onRetry?: () => void;
-}): void {
+}): ToastHandle {
   if (isReaderWalletSetupNeeded(error)) {
-    toast({
+    return toast({
       variant: 'error',
       title: READER_WALLET_SETUP_COPY.title,
       description: READER_WALLET_SETUP_COPY.description,
@@ -43,9 +43,8 @@ export function showPaymentMethodRefusalToast({
           }
         : {}),
     });
-    return;
   }
-  toast({
+  return toast({
     variant: 'error',
     ...(title ? { title } : {}),
     description: marketplacePaymentMethodFailureMessage(error, fallback),

@@ -25,7 +25,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
   },
 }));
 
-vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
+vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn(() => ({ dismiss: vi.fn() })) }));
 vi.mock('@/libs/logger/logger', () => ({ Logger: { error: vi.fn(), warn: vi.fn() } }));
 
 const appError = (message: string, reason?: string) =>
@@ -152,6 +152,78 @@ describe('useMarketplaceOrderPayment', () => {
     await waitFor(() => expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(2));
     expect(CommerceController.bindPaymentMethod).toHaveBeenLastCalledWith(order.id, 'paykit', undefined);
     await waitFor(() => expect(onPaymentChanged).toHaveBeenCalledTimes(1));
+  });
+
+  describe('an old Try again', () => {
+    const refuseOnce = async (order = createOrderFixture('pending_payment')) => {
+      vi.mocked(CommerceController.getSellerPaymentConfig).mockResolvedValue({
+        bitcoinAvailable: true,
+        bitcoinOfferAvailable: true,
+        paypalAvailable: true,
+      });
+      vi.mocked(CommerceController.bindPaymentMethod).mockReset();
+      vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
+        appError('SENTINEL', 'buyer_paykit_wallet_setup_needed'),
+      );
+      const hook = renderHook((props) => useMarketplaceOrderPayment(props), {
+        initialProps: { order, enabled: true, onPaymentChanged: vi.fn() },
+      });
+      await act(() => hook.result.current.bind('paykit'));
+      const retry = vi.mocked(toast).mock.calls.at(-1)?.[0].action?.onClick;
+      expect(retry).toBeTypeOf('function');
+      return {
+        ...hook,
+        order,
+        retry: () => act(async () => retry?.()),
+        message: vi.mocked(toast).mock.results.at(-1)?.value,
+      };
+    };
+
+    it('ends when the buyer chooses PayPal, also while PayPal is still starting', async () => {
+      const { result, order, retry, message } = await refuseOnce();
+      let finishPaypal = () => {};
+      vi.mocked(CommerceController.bindPaymentMethod).mockImplementationOnce(
+        () => new Promise((resolve) => (finishPaypal = () => resolve(order))),
+      );
+      let paypal = Promise.resolve();
+      act(() => {
+        paypal = result.current.bind('paypal');
+      });
+      expect(message.dismiss).toHaveBeenCalledTimes(1);
+
+      await retry();
+      await act(() => result.current.bind('paykit'));
+      expect(result.current.pendingAction).toBe('bind');
+      await act(async () => {
+        finishPaypal();
+        await paypal;
+      });
+      await retry();
+
+      expect(vi.mocked(CommerceController.bindPaymentMethod).mock.calls.map(([, method]) => method)).toEqual([
+        'paykit',
+        'paypal',
+      ]);
+      expect(result.current.pendingAction).toBeNull();
+    });
+
+    it('ends when the order has a payment method, and when the buyer leaves the order', async () => {
+      const bound = await refuseOnce();
+      bound.rerender({
+        order: { ...bound.order, paymentMethod: 'paypal' },
+        enabled: true,
+        onPaymentChanged: vi.fn(),
+      });
+      expect(bound.message.dismiss).toHaveBeenCalledTimes(1);
+      await bound.retry();
+      expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
+
+      const left = await refuseOnce();
+      left.unmount();
+      expect(left.message.dismiss).toHaveBeenCalledTimes(1);
+      await left.retry();
+      expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('a Paykit outage', () => {
