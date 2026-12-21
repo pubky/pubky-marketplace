@@ -1303,11 +1303,6 @@ export class CommerceController {
     return await CommerceApplication.fetchBuyerPaykitUsdtAddress(CommerceRecordNormalizer.pubky(buyerPubky));
   }
 
-  /** Whether the buyer's Paykit wallet can receive a Bitcoin payment request from the Shop. */
-  static async fetchBuyerPaykitWallet(buyerPubky: unknown) {
-    return await CommerceApplication.fetchBuyerPaykitWallet(CommerceRecordNormalizer.pubky(buyerPubky));
-  }
-
   /** The current user's own stored payment configuration, or null. */
   static async getMyPaymentConfig() {
     const ownerPubky = this.sellerPubky();
