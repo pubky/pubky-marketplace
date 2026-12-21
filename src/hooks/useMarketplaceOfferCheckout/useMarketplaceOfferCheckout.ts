@@ -8,6 +8,7 @@ import { useDeliveryKeyGate } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGat
 import { checkDestinationCountry } from '@/hooks/useMarketplaceSellerShipsTo/useMarketplaceSellerShipsTo';
 import { BIND_FAIL_CANCEL_REASON, extractCheckoutOrderIds } from '@/libs/commerce/checkout-phase';
 import {
+  isBuyerWalletRequired,
   isPaykitUnavailableRefusal,
   MARKETPLACE_FAILURE_MESSAGES,
   marketplaceOfferCheckoutFailureMessage,
@@ -147,6 +148,12 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
           try {
             boundOrder = await CommerceController.bindPaymentMethod(orderId, method);
           } catch (bindError) {
+            if (isBuyerWalletRequired(bindError)) {
+              // The order stays open: canceling it would lose the accepted price.
+              showPaymentMethodRefusalToast({ error: bindError, fallback: MARKETPLACE_FAILURE_MESSAGES.checkout });
+              await onCompleted?.();
+              return { ok: true, orderId, boundOrder: null };
+            }
             try {
               await CommerceController.executeMarketplaceCommand({
                 version: 1,

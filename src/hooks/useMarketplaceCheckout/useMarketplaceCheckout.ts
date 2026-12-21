@@ -35,6 +35,7 @@ import {
 } from '@/libs/commerce/digital';
 import {
   classifyMarketplaceCheckoutRefusal,
+  isBuyerWalletRequired,
   isPaykitUnavailableRefusal,
   marketplaceErrorCode,
   marketplaceFailureMessage,
@@ -979,6 +980,13 @@ export function useMarketplaceCheckout(
               boundOrders.push(await CommerceController.bindPaymentMethod(orderId, method));
             }
           } catch (bindError) {
+            if (isBuyerWalletRequired(bindError)) {
+              // The orders stay open: the buyer sets up a wallet or picks another method there.
+              showPaymentMethodRefusalToast({ error: bindError, fallback: failureText('service_checkout') });
+              await finishCreatedCheckout(data);
+              outcome = { ok: true, orderIds: createdIds, boundOrders };
+              return;
+            }
             await cancelCreatedCheckouts(createdIds);
             showPaymentMethodRefusalToast({
               error: bindError,
