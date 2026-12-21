@@ -1702,35 +1702,6 @@ describe('useMarketplaceCheckout', () => {
       description: 'Paykit is temporarily unreachable, retrying…',
     });
     expect(paidAfterFail.paykitUnavailable).toBeUndefined();
-
-    // A missing wallet refuses the bind. The toast names it and offers
-    // Try again, which runs only the caller's step on click; the hook never retries by itself.
-    const onRetry = vi.fn();
-    const bindsBefore = vi.mocked(CommerceController.bindPaymentMethod).mock.calls.length;
-    vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
-      new AppError({
-        category: ErrorCategory.Client,
-        code: ClientErrorCode.BAD_REQUEST,
-        message: 'SENTINEL',
-        service: ErrorService.Marketplace,
-        operation: 'bindPaymentMethod',
-        context: { statusCode: 409, reason: 'buyer_paykit_wallet_required', serviceCode: 'INVALID_STATE' },
-      }),
-    );
-    const setupNeeded = await act(async () => result.current.pay('bitcoin', onRetry));
-    expect(setupNeeded.ok).toBe(false);
-    const setupToast = vi.mocked(toast).mock.calls.at(-1)?.[0];
-    expect(setupToast).toMatchObject({
-      variant: 'error',
-      title: 'Bitkit 3.3 or later needed',
-      description:
-        'Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
-    });
-    expect(vi.mocked(CommerceController.bindPaymentMethod).mock.calls.length).toBe(bindsBefore + 1);
-    expect(onRetry).not.toHaveBeenCalled();
-    setupToast?.action?.onClick();
-    expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(CommerceController.bindPaymentMethod).mock.calls.length).toBe(bindsBefore + 1);
   });
 
   describe('after a refused Paykit bind', () => {
@@ -1780,6 +1751,52 @@ describe('useMarketplaceCheckout', () => {
         expect.objectContaining({ kind: 'order.cancel_request', payload: expect.objectContaining({ orderId }) }),
       );
       expect(vi.mocked(toast)).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the order for a buyer without a wallet, so they can pay it another way', async () => {
+      config.mode = 'locks-paykit';
+      vi.mocked(toast).mockClear();
+      vi.mocked(CommerceController.executeMarketplaceCommand).mockClear();
+      vi.mocked(CommerceController.commitCreateMarketplaceCheckout).mockResolvedValue({
+        ok: true,
+        version: 1,
+        commandId: '00000000-0000-4000-8000-000000001111',
+        aggregateId: 'checkout:00000000-0000-4000-8000-000000001111',
+        revision: 1,
+        eventIds: [],
+        result: { kind: 'checkout', orders: [{ id: orderId }] },
+      });
+      vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
+        new AppError({
+          category: ErrorCategory.Client,
+          code: ClientErrorCode.BAD_REQUEST,
+          message: 'SENTINEL',
+          service: ErrorService.Marketplace,
+          operation: 'bindPaymentMethod',
+          context: { statusCode: 409, reason: 'buyer_paykit_wallet_required', paymentMethod: 'paykit' },
+        }),
+      );
+      const clear = vi.fn(async () => {});
+      const { result } = renderHook(() => useMarketplaceCheckout([item], clear));
+      act(() => {
+        result.current.form.setValue('name', 'Alice Buyer');
+        result.current.form.setValue('line1', '1 Market Street');
+        result.current.form.setValue('city', 'New York');
+        result.current.form.setValue('region', 'NY');
+        result.current.form.setValue('postalCode', '10001');
+      });
+
+      const paid = await act(async () => result.current.pay('paykit', vi.fn()));
+
+      expect(paid).toEqual({ ok: true, orderIds: [orderId], boundOrders: [] });
+      expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(toast)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatchObject({
+        variant: 'error',
+        title: 'Bitkit 3.3 or later needed',
+      });
+      expect(vi.mocked(toast).mock.calls[0]?.[0]).not.toHaveProperty('action');
     });
   });
 
