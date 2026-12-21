@@ -117,7 +117,7 @@ describe('useMarketplaceOrderPayment', () => {
     expect(toastCall?.description).not.toContain('SENTINEL');
   });
 
-  it('asks the buyer to finish reader wallet setup and binds again only when they choose Try again', async () => {
+  it('asks the buyer to set up Bitkit and binds again only when they choose Try again', async () => {
     const order = createOrderFixture('paid');
     vi.mocked(CommerceController.getSellerPaymentConfig).mockResolvedValue({
       bitcoinAvailable: true,
@@ -126,7 +126,7 @@ describe('useMarketplaceOrderPayment', () => {
     });
     vi.mocked(CommerceController.bindPaymentMethod).mockReset();
     vi.mocked(CommerceController.bindPaymentMethod)
-      .mockRejectedValueOnce(appError('SENTINEL_ORDER_PAYMENT_ACTION', 'buyer_paykit_wallet_setup_needed'))
+      .mockRejectedValueOnce(appError('SENTINEL_ORDER_PAYMENT_ACTION', 'buyer_paykit_wallet_required'))
       .mockResolvedValueOnce(order);
     const onPaymentChanged = vi.fn();
     const { result } = renderHook(() => useMarketplaceOrderPayment({ order, enabled: true, onPaymentChanged }));
@@ -137,8 +137,9 @@ describe('useMarketplaceOrderPayment', () => {
     const toastCall = vi.mocked(toast).mock.calls.at(-1)?.[0];
     expect(toastCall).toMatchObject({
       variant: 'error',
-      title: 'Reader wallet setup needed',
-      description: 'Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
+      title: 'Bitkit 3.3 or later needed',
+      description:
+        'Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
       durationMs: 60_000,
     });
     expect(JSON.stringify(toastCall)).not.toContain('SENTINEL');

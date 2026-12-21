@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode } from '@/libs/error/error.codes';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
-import { READER_WALLET_SETUP_TOAST_MS, showPaymentMethodRefusalToast } from './payment-method-refusal-toast';
+import { BUYER_WALLET_REQUIRED_TOAST_MS, showPaymentMethodRefusalToast } from './payment-method-refusal-toast';
 import { toast } from './toast';
 import { dispatch, getSnapshot } from './toast.store';
 import { Toaster } from './Toaster';
@@ -34,54 +34,56 @@ describe('showPaymentMethodRefusalToast', () => {
     render(<Toaster />);
 
     act(() => {
-      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_setup_needed'), fallback: 'x', onRetry });
+      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_required'), fallback: 'x', onRetry });
     });
 
-    expect(screen.getByText('Reader wallet setup needed')).toBeInTheDocument();
+    expect(screen.getByText('Bitkit 3.3 or later needed')).toBeInTheDocument();
     expect(
-      screen.getByText('Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.'),
+      screen.getByText(
+        'Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
+      ),
     ).toBeInTheDocument();
     act(() => {
-      vi.advanceTimersByTime(READER_WALLET_SETUP_TOAST_MS - 1_000);
+      vi.advanceTimersByTime(BUYER_WALLET_REQUIRED_TOAST_MS - 1_000);
     });
     expect(onRetry).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Reader wallet setup needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bitkit 3.3 or later needed')).not.toBeInTheDocument();
   });
 
   it('expires wallet setup at 60 seconds without retrying automatically', () => {
     const onRetry = vi.fn();
     render(<Toaster />);
     act(() => {
-      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_setup_needed'), fallback: 'x', onRetry });
-      vi.advanceTimersByTime(READER_WALLET_SETUP_TOAST_MS - 1);
+      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_required'), fallback: 'x', onRetry });
+      vi.advanceTimersByTime(BUYER_WALLET_REQUIRED_TOAST_MS - 1);
     });
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.queryByText('Reader wallet setup needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bitkit 3.3 or later needed')).not.toBeInTheDocument();
     expect(onRetry).not.toHaveBeenCalled();
   });
 
   it('keeps the separate OK action when no retry callback is available', () => {
     render(<Toaster />);
     act(() => {
-      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_setup_needed'), fallback: 'x' });
+      showPaymentMethodRefusalToast({ error: refusal('buyer_paykit_wallet_required'), fallback: 'x' });
       vi.advanceTimersByTime(3_000);
     });
-    expect(screen.getByText('Reader wallet setup needed')).toBeInTheDocument();
+    expect(screen.getByText('Bitkit 3.3 or later needed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-    expect(screen.queryByText('Reader wallet setup needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bitkit 3.3 or later needed')).not.toBeInTheDocument();
   });
 
   it('leaves a new toast from the retry callback open', () => {
     render(<Toaster />);
     act(() => {
       showPaymentMethodRefusalToast({
-        error: refusal('buyer_paykit_wallet_setup_needed'),
+        error: refusal('buyer_paykit_wallet_required'),
         fallback: 'x',
         onRetry: () => {
           toast({ title: 'Payment request sent' });
@@ -90,7 +92,7 @@ describe('showPaymentMethodRefusalToast', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByText('Payment request sent')).toBeInTheDocument();
-    expect(screen.queryByText('Reader wallet setup needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bitkit 3.3 or later needed')).not.toBeInTheDocument();
   });
 
   it('keeps other refusals as a plain mapped toast with the normal three-second lifetime', () => {
@@ -99,7 +101,7 @@ describe('showPaymentMethodRefusalToast', () => {
 
     act(() => {
       showPaymentMethodRefusalToast({
-        error: refusal('buyer_paykit_wallet_required'),
+        error: refusal('paykit_rejected'),
         fallback: 'x',
         title: 'Payment action failed',
         onRetry,
@@ -108,9 +110,7 @@ describe('showPaymentMethodRefusalToast', () => {
 
     expect(screen.getByText('Payment action failed')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'Connect Bitkit to pay with Bitcoin: this pubky has no Paykit wallet that can receive a payment request.',
-      ),
+      screen.getByText('The Bitcoin payment request was refused. Try again, or choose another payment method.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     act(() => {

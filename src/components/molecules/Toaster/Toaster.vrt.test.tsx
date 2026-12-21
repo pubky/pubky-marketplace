@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
-import { READER_WALLET_SETUP_COPY } from '@/libs/commerce/failure-messages';
 import { PUBKY_52_STAGING_FIXTURE } from '@/test-utils/pubky';
 import { renderForVRT } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
@@ -27,12 +26,12 @@ const scenes = [
     name: 'wallet-retry',
     options: {
       variant: 'error',
-      title: READER_WALLET_SETUP_COPY.title,
-      description: READER_WALLET_SETUP_COPY.description,
+      title: 'Reader wallet setup needed',
+      description: 'Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
       dismissButton: true,
       action: {
-        label: READER_WALLET_SETUP_COPY.retry,
-        altText: READER_WALLET_SETUP_COPY.retry,
+        label: 'Try again',
+        altText: 'Try again',
         onClick: () => {},
       },
     },

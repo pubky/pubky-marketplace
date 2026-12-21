@@ -1703,7 +1703,7 @@ describe('useMarketplaceCheckout', () => {
     });
     expect(paidAfterFail.paykitUnavailable).toBeUndefined();
 
-    // service#84: an unfinished Paykit wallet refuses the bind. The toast names it and offers
+    // A missing wallet refuses the bind. The toast names it and offers
     // Try again, which runs only the caller's step on click; the hook never retries by itself.
     const onRetry = vi.fn();
     const bindsBefore = vi.mocked(CommerceController.bindPaymentMethod).mock.calls.length;
@@ -1714,7 +1714,7 @@ describe('useMarketplaceCheckout', () => {
         message: 'SENTINEL',
         service: ErrorService.Marketplace,
         operation: 'bindPaymentMethod',
-        context: { statusCode: 409, reason: 'buyer_paykit_wallet_setup_needed', serviceCode: 'INVALID_STATE' },
+        context: { statusCode: 409, reason: 'buyer_paykit_wallet_required', serviceCode: 'INVALID_STATE' },
       }),
     );
     const setupNeeded = await act(async () => result.current.pay('bitcoin', onRetry));
@@ -1722,8 +1722,9 @@ describe('useMarketplaceCheckout', () => {
     const setupToast = vi.mocked(toast).mock.calls.at(-1)?.[0];
     expect(setupToast).toMatchObject({
       variant: 'error',
-      title: 'Reader wallet setup needed',
-      description: 'Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
+      title: 'Bitkit 3.3 or later needed',
+      description:
+        'Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
     });
     expect(vi.mocked(CommerceController.bindPaymentMethod).mock.calls.length).toBe(bindsBefore + 1);
     expect(onRetry).not.toHaveBeenCalled();

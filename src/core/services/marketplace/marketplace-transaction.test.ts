@@ -1916,29 +1916,6 @@ describe('MarketplaceTransactionService read projections', () => {
       });
     });
 
-    it('maps the service#84 wallet-setup refusal to its own copy and reason, with one request and no retry', async () => {
-      await establishSession();
-      vi.mocked(fetch).mockClear();
-      vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(409, {
-          ok: false,
-          error: {
-            code: 'INVALID_STATE',
-            message:
-              'Reader wallet setup needed. Finish setting up Bitkit (or another Paykit wallet) for this identity, then choose Pay again.',
-            reason: 'buyer_paykit_wallet_setup_needed',
-          },
-        }),
-      );
-
-      await expect(MarketplaceTransactionService.bindPaymentMethod(ACTOR, ORDER_ID, 'bitcoin')).rejects.toMatchObject({
-        message:
-          'Reader wallet setup needed. Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
-        context: { statusCode: 409, reason: 'buyer_paykit_wallet_setup_needed', serviceCode: 'INVALID_STATE' },
-      });
-      expect(fetch).toHaveBeenCalledTimes(1);
-    });
-
     it('sends paykit as the bind method and reads each refusal in Paykit copy, tagged with the method', async () => {
       await establishSession();
       vi.mocked(fetch).mockClear();
@@ -1974,7 +1951,7 @@ describe('MarketplaceTransactionService read projections', () => {
       );
       await expect(MarketplaceTransactionService.bindPaymentMethod(ACTOR, ORDER_ID, 'paykit')).rejects.toMatchObject({
         message:
-          'Connect Bitkit to pay with Paykit: this pubky has no Paykit wallet that can receive a payment request.',
+          'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
       });
     });
 
