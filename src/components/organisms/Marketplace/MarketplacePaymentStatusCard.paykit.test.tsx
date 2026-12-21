@@ -168,6 +168,20 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(container).not.toHaveTextContent(/USDT/);
   });
 
+  it('asks for approval only once the request can be in Bitkit', () => {
+    const { unmount } = renderPhase('unpaid', true, { paykitDeliveryState: 'waiting_for_buyer' });
+
+    const status = screen.getByTestId('paykit-awaiting-status');
+    expect(status).toHaveTextContent('Waiting for Bitkit. Keep Bitkit open to receive the payment request.');
+    expect(status).not.toHaveTextContent('approve the payment request');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    unmount();
+    renderPhase('unpaid', true, { paykitDeliveryState: 'delivered' });
+    expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('approve the payment request');
+    expect(screen.getByTestId('paykit-awaiting-status')).not.toHaveTextContent('Waiting for Bitkit');
+  });
+
   it('does not claim non-delivery when the request could not be confirmed', () => {
     const { order, payment } = createPaykitOrderFixture('unpaid', { paykitDeliveryState: 'failed' });
     const { container } = renderCard({ order, payment }, true);
@@ -184,7 +198,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(screen.queryByTestId('paykit-awaiting-status')).not.toBeInTheDocument();
   });
 
-  it.each(['pending', 'delivered'] as const)(
+  it.each(['pending', 'waiting_for_buyer', 'delivered'] as const)(
     'shows the seller add-contact QR and Open in Bitkit link up front when delivery is %s',
     async (paykitDeliveryState) => {
       clipboardMocks.copyToClipboard.mockResolvedValue(undefined);
