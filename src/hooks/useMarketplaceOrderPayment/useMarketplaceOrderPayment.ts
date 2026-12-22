@@ -90,22 +90,28 @@ export function useMarketplaceOrderPayment({
     };
   }, [needsConfig, order.sellerPubky, railRefresh, paykitRecheck, settlePaykitRead]);
 
+  // The picker names its assets from the seller config read with the USDT answer, so it waits for that answer.
+  const ready = sellerConfig !== null && usdtCapability !== 'checking';
+  const availableMethods = ready ? availablePaymentMethods(sellerConfig, { usdtPaymentsAvailable }) : null;
+  const paykitSelectable =
+    needsConfig && configError === null && !paykitOutage && availableMethods?.includes('paykit') === true;
+
   const bindInFlight = useRef(false);
-  const unboundOrder = useRef<string | null>(null);
-  // The refusal message whose "Try again" still counts. The buyer's next choice, a change of the order and
-  // leaving the page end it.
+  const paykitOrder = useRef<string | null>(null);
+  // The refusal message whose "Try again" still counts. The buyer's next choice, a change of the order,
+  // Paykit leaving the picker and leaving the page end it.
   const retry = useRef<ToastHandle | null>(null);
   const endRetry = useCallback(() => {
     retry.current?.dismiss();
     retry.current = null;
   }, []);
   useEffect(() => {
-    unboundOrder.current = needsConfig ? order.id : null;
+    paykitOrder.current = paykitSelectable ? order.id : null;
     return () => {
-      unboundOrder.current = null;
+      paykitOrder.current = null;
       endRetry();
     };
-  }, [endRetry, needsConfig, order.id]);
+  }, [endRetry, paykitSelectable, order.id]);
 
   const runAction = useCallback(
     async (action: 'bind' | 'verify' | 'mark-paid' | 'confirm', run: () => Promise<void>, onRetry?: () => void) => {
@@ -119,7 +125,7 @@ export function useMarketplaceOrderPayment({
           if (isPaykitUnavailableRefusal(error)) markPaykitRefused();
           setRailRefresh((refresh) => refresh + 1);
         }
-        const canRetry = onRetry !== undefined && unboundOrder.current === order.id;
+        const canRetry = onRetry !== undefined && paykitOrder.current === order.id;
         const message = showPaymentMethodRefusalToast({
           error,
           fallback: 'The payment action could not be completed.',
@@ -185,11 +191,8 @@ export function useMarketplaceOrderPayment({
     });
   }, [order.id, releasesDigital, runAction]);
 
-  // The picker names its assets from the seller config read with the USDT answer, so it waits for that answer.
-  const ready = sellerConfig !== null && usdtCapability !== 'checking';
-
   return {
-    availableMethods: ready ? availablePaymentMethods(sellerConfig, { usdtPaymentsAvailable }) : null,
+    availableMethods,
     paykitAssets: ready ? sellerPaykitAssets(sellerConfig, { usdtPaymentsAvailable }) : [],
     bitcoinOfferUnavailable:
       paykitOutage || (sellerConfig?.bitcoinAvailable === true && sellerConfig.bitcoinOfferAvailable === false),
