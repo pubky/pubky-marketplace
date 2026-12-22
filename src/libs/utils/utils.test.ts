@@ -15,6 +15,7 @@ import {
   sanitizeTagInput,
   stripPubkyPrefix,
   truncateString,
+  withPubkyPrefix,
 } from './utils';
 import { HASHTAG_IN_TEXT_REGEX, TAG_BANNED_CHARS } from './utils.constants';
 
@@ -731,6 +732,41 @@ describe('Utils', () => {
     it('should handle null-like values gracefully', () => {
       expect(stripPubkyPrefix(asInvalid<string>(null))).toBe('');
       expect(stripPubkyPrefix(asInvalid<string>(undefined))).toBe('');
+    });
+  });
+
+  describe('withPubkyPrefix', () => {
+    const validRawKey = 'o1gg96ewuojmopcjbz8895478wdtxtzzber7aezq6ror5a91j7dy';
+
+    it('should add "pubky" prefix to a raw 52-character z-base-32 key', () => {
+      expect(withPubkyPrefix(validRawKey)).toBe(`pubky${validRawKey}`);
+    });
+
+    it('should return an already prefixed 52-character z-base-32 key unchanged', () => {
+      expect(withPubkyPrefix(`pubky${validRawKey}`)).toBe(`pubky${validRawKey}`);
+    });
+
+    it('should still prefix a raw 52-character z-base-32 key that happens to start with "pubky"', () => {
+      const rawStartingWithPubky = `pubky${'y'.repeat(47)}`;
+      expect(rawStartingWithPubky).toHaveLength(52);
+      expect(withPubkyPrefix(rawStartingWithPubky)).toBe(`pubky${rawStartingWithPubky}`);
+    });
+
+    it('should not treat "pubky" followed by non-z-base-32 characters or wrong length as already prefixed', () => {
+      const invalidZ32 = `pubky${'0'.repeat(52)}`;
+      const tooLong = `pubky${validRawKey}y`;
+      expect(withPubkyPrefix(invalidZ32)).toBe(`pubky${invalidZ32}`);
+      expect(withPubkyPrefix(tooLong)).toBe(`pubky${tooLong}`);
+    });
+
+    it('should replace legacy "pk:" prefix with "pubky"', () => {
+      expect(withPubkyPrefix(`pk:${validRawKey}`)).toBe(`pubky${validRawKey}`);
+    });
+
+    it('should return empty string for empty or null-like input', () => {
+      expect(withPubkyPrefix('')).toBe('');
+      expect(withPubkyPrefix(asInvalid<string>(null))).toBe('');
+      expect(withPubkyPrefix(asInvalid<string>(undefined))).toBe('');
     });
   });
 
