@@ -2,6 +2,7 @@
 import { useTranslations } from 'next-intl';
 import { Toast, ToastAction, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from '@/atoms/Toast/Toast';
 import { TOAST_ICONS, toastIconVariants } from '@/atoms/Toast/Toast.variants';
+import { cn } from '@/libs/utils/utils';
 import { useToastState } from './useToastState';
 
 export function Toaster() {
@@ -14,12 +15,15 @@ export function Toaster() {
       {toasts.map(({ id, title, description, action, dismissButton, variant, open }) => {
         const Icon = TOAST_ICONS[variant];
         const effectiveTitle = title ?? (variant === 'error' ? ui('error') : undefined);
+        // Beside two buttons a phone leaves too little width for the text, so they go below it.
+        const hasTwoButtons = Boolean(action && dismissButton);
 
         return (
           <Toast
             key={id}
             variant={variant}
             data-cy="toast"
+            className={cn(hasTwoButtons && 'max-sm:flex-wrap')}
             open={open}
             onOpenChange={(isOpen) => {
               if (!isOpen) dismiss(id);
@@ -30,7 +34,12 @@ export function Toaster() {
               {effectiveTitle && <ToastTitle>{effectiveTitle}</ToastTitle>}
               {description && <ToastDescription>{description}</ToastDescription>}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-2',
+                hasTwoButtons && 'max-sm:basis-full max-sm:justify-end',
+              )}
+            >
               {action && (
                 <ToastAction
                   altText={action.altText}
