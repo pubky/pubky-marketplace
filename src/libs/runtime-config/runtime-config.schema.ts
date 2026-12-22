@@ -706,12 +706,6 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
    */
   locksUrl: urlValue.optional(),
   paykitSetupUrl: urlValue.default(APP_RUNTIME_DEFAULTS.paykitSetupUrl),
-  /**
-   * Whether the Paykit `/setup` iframe URL carries `creator`. The
-   * BitcoinErrorLog paykit-server fork requires it; upstream
-   * pubky/paykit-server rejects every query parameter except `return_to`
-   * and `state`. Switch it together with `paykitSetupUrl`.
-   */
   /** Fork or upstream Paykit Server API; see {@link PaykitServerApi}. */
   paykitServerApi: paykitServerApiValue.default(APP_RUNTIME_DEFAULTS.paykitServerApi),
   commerceAdapterMode: commerceAdapterModeValue.default(APP_RUNTIME_DEFAULTS.commerceAdapterMode),
