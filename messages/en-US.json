@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Stage everything before T-0. Nothing is reserved early — when the drop opens, the claim is one tap.",
     "ready": "— ready",
     "notReady": "— not ready",
-    "addADeliveryAddress": "Add a delivery address"
+    "addADeliveryAddress": "Add a delivery address",
+    "purchasesApproved": "Purchases approved",
+    "approvalReady": "Your approval is ready; claiming will not need an approval detour.",
+    "approveNow": "Approve purchases now so the claim needs no approval detour at T-0."
   },
   "DropRemindMe": {
     "remindMe": "Remind me",

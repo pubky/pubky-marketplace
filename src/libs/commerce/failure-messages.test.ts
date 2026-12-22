@@ -278,6 +278,10 @@ describe('marketplacePaymentMethodFailureMessage', () => {
         'buyer_paykit_wallet_required',
         'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
       ],
+      [
+        'buyer_paykit_wallet_setup_needed',
+        'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
+      ],
       ['paykit_rejected', 'The Bitcoin payment request was refused. Try again, or choose another payment method.'],
       [
         'paykit_total_inconsistent',
@@ -325,6 +329,10 @@ describe('marketplacePaymentMethodFailureMessage', () => {
       ],
       [
         'buyer_paykit_wallet_required',
+        'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
+      ],
+      [
+        'buyer_paykit_wallet_setup_needed',
         'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
       ],
       [
@@ -438,21 +446,24 @@ describe('marketplacePaymentMethodFailureMessage', () => {
     });
   });
 
-  it('tells a buyer without a wallet which Bitkit they need, never that Paykit is down', () => {
-    const error = new AppError({
-      category: ErrorCategory.Client,
-      code: ClientErrorCode.CONFLICT,
-      message: 'SENTINEL',
-      service: ErrorService.Marketplace,
-      operation: 'bindPaymentMethod',
-      context: { statusCode: 409, reason: 'buyer_paykit_wallet_required', serviceCode: 'INVALID_STATE' },
-    });
-    expect(marketplacePaymentMethodFailureMessage(error, 'fallback')).toBe(
-      'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
-    );
-    expect(isBuyerWalletRequired(error)).toBe(true);
-    expect(isBuyerWalletRequired(new Error('buyer_paykit_wallet_required'))).toBe(false);
-  });
+  it.each(['buyer_paykit_wallet_required', 'buyer_paykit_wallet_setup_needed'])(
+    'tells a buyer refused with %s which Bitkit they need, never that Paykit is down',
+    (reason) => {
+      const error = new AppError({
+        category: ErrorCategory.Client,
+        code: ClientErrorCode.CONFLICT,
+        message: 'SENTINEL',
+        service: ErrorService.Marketplace,
+        operation: 'bindPaymentMethod',
+        context: { statusCode: 409, reason, serviceCode: 'INVALID_STATE' },
+      });
+      expect(marketplacePaymentMethodFailureMessage(error, 'fallback')).toBe(
+        'Bitkit 3.3 or later needed. Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
+      );
+      expect(isBuyerWalletRequired(error)).toBe(true);
+      expect(isBuyerWalletRequired(new Error(reason))).toBe(false);
+    },
+  );
 
   it('keeps the action fallback when no payment-method reason is present', () => {
     const error = new AppError({

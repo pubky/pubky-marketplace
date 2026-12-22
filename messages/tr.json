@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Hazırlıklarınızı satış başlamadan tamamlayın. Önceden ürün ayrılmaz. Satış başladığında tek dokunuşla ürün ayırtabilirsiniz.",
     "ready": "— hazır",
     "notReady": "— hazır değil",
-    "addADeliveryAddress": "Teslimat adresi ekle"
+    "addADeliveryAddress": "Teslimat adresi ekle",
+    "purchasesApproved": "Alışveriş izni verildi",
+    "approvalReady": "İzniniz hazır. Ürün ayırtırken yeniden izin vermeniz gerekmez.",
+    "approveNow": "Satış başladığında izinle uğraşmamak için satın alma iznini şimdi verin."
   },
   "DropRemindMe": {
     "remindMe": "Bana hatırlat",

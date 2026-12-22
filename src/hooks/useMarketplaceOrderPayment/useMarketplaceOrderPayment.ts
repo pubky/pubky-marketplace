@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAuctionWinnerDeliveryAddress } from '@/hooks/useAuctionWinnerDeliveryAddress/useAuctionWinnerDeliveryAddress';
@@ -22,6 +22,7 @@ import {
 } from '@/libs/commerce/payment-methods';
 import { Logger } from '@/libs/logger/logger';
 import { showPaymentMethodRefusalToast } from '@/molecules/Toaster/payment-method-refusal-toast';
+import type { ToastHandle } from '@/molecules/Toaster/toast';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 
 /**
@@ -89,6 +90,23 @@ export function useMarketplaceOrderPayment({
     };
   }, [needsConfig, order.sellerPubky, railRefresh, paykitRecheck, settlePaykitRead]);
 
+  const bindInFlight = useRef(false);
+  const unboundOrder = useRef<string | null>(null);
+  // The refusal message whose "Try again" still counts. The buyer's next choice, a change of the order and
+  // leaving the page end it.
+  const retry = useRef<ToastHandle | null>(null);
+  const endRetry = useCallback(() => {
+    retry.current?.dismiss();
+    retry.current = null;
+  }, []);
+  useEffect(() => {
+    unboundOrder.current = needsConfig ? order.id : null;
+    return () => {
+      unboundOrder.current = null;
+      endRetry();
+    };
+  }, [endRetry, needsConfig, order.id]);
+
   const runAction = useCallback(
     async (action: 'bind' | 'verify' | 'mark-paid' | 'confirm', run: () => Promise<void>, onRetry?: () => void) => {
       setPendingAction(action);
@@ -101,40 +119,55 @@ export function useMarketplaceOrderPayment({
           if (isPaykitUnavailableRefusal(error)) markPaykitRefused();
           setRailRefresh((refresh) => refresh + 1);
         }
-        showPaymentMethodRefusalToast({
+        const canRetry = onRetry !== undefined && unboundOrder.current === order.id;
+        const message = showPaymentMethodRefusalToast({
           error,
           fallback: 'The payment action could not be completed.',
           title: ui('paymentActionFailed'),
-          onRetry,
+          onRetry: canRetry
+            ? () => {
+                if (retry.current === message) onRetry();
+              }
+            : undefined,
           text: failureText,
         });
+        if (canRetry) retry.current = message;
       } finally {
         setPendingAction(null);
       }
     },
-    [onPaymentChanged, markPaykitRefused, ui, failureText],
+    [onPaymentChanged, markPaykitRefused, order.id, ui, failureText],
   );
 
   const bind = async (method: PaymentMethodKind) => {
-    let delivery: BindDeliveryAddress | undefined;
-    if (shippingAddressRequired) {
-      setPendingAction('bind');
-      const prepared = await winnerDelivery.prepare();
-      if (!prepared.ok) {
-        setPendingAction(null);
-        return;
+    if (bindInFlight.current) return;
+    bindInFlight.current = true;
+    endRetry();
+    try {
+      let delivery: BindDeliveryAddress | undefined;
+      if (shippingAddressRequired) {
+        setPendingAction('bind');
+        const prepared = await winnerDelivery.prepare();
+        if (!prepared.ok) {
+          setPendingAction(null);
+          return;
+        }
+        delivery = prepared.delivery;
       }
-      delivery = prepared.delivery;
+      const run = async () => {
+        await CommerceController.bindPaymentMethod(order.id, method, delivery);
+        if (shippingAddressRequired) await winnerDelivery.rememberUsed();
+      };
+      // Trying again is a new choice of the same method, with the delivery address of that moment.
+      await runAction('bind', run, () => void latestBind.current(method));
+    } finally {
+      bindInFlight.current = false;
     }
-    const run = async () => {
-      await CommerceController.bindPaymentMethod(order.id, method, delivery);
-      if (shippingAddressRequired) await winnerDelivery.rememberUsed();
-    };
-    async function attempt(): Promise<void> {
-      await runAction('bind', run, () => void attempt());
-    }
-    await attempt();
   };
+  const latestBind = useRef(bind);
+  useEffect(() => {
+    latestBind.current = bind;
+  });
 
   const markPaid = useCallback(
     async (transactionRef: string) => {

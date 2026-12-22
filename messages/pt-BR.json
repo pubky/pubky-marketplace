@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Prepare tudo antes da abertura. Nenhuma unidade é reservada com antecedência. Quando o lançamento abrir, basta um toque para reservar.",
     "ready": "— pronto",
     "notReady": "— preparação incompleta",
-    "addADeliveryAddress": "Adicionar endereço de entrega"
+    "addADeliveryAddress": "Adicionar endereço de entrega",
+    "purchasesApproved": "Compras autorizadas",
+    "approvalReady": "Sua autorização está pronta. Você não vai precisar autorizar de novo na hora de reservar.",
+    "approveNow": "Autorize as compras agora para não precisar fazer isso quando o lançamento abrir."
   },
   "DropRemindMe": {
     "remindMe": "Criar lembrete",
