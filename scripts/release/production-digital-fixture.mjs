@@ -86,7 +86,7 @@ const { Pubky } = repoRequire('@synonymdev/pubky');
 const ORIGIN = process.env.PROOF_ORIGIN ?? '';
 const SERVICE = process.env.PROOF_SERVICE ?? '';
 const NEXUS = process.env.PROOF_NEXUS ?? '';
-const FX_FEED = process.env.PROOF_FX_FEED ?? 'https://api1.blocktank.to/api/fx/rates/btc';
+const FX_FEED = process.env.PROOF_FX_FEED ?? 'https://rates.bitkit.to/api/fx/rates/btc';
 const PHOTO = process.env.PROOF_FIXTURE_PHOTO ?? join(dirname(fileURLToPath(import.meta.url)), 'fixture-photo.png');
 const CLIENT_ID = 'release-proof-digital';
 

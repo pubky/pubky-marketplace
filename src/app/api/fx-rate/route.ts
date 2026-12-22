@@ -10,8 +10,8 @@ import { PARSE_JSON_WITH_BODY_EXCERPT, parseResponseOrThrow } from '@/libs/http/
 import { FX_RATE_FETCH_TIMEOUT_MS, getOrFetchCachedFxRate } from './fx-rate-cache';
 
 /**
- * Same-origin proxy for the Blocktank bitcoin rate feed
- * (`https://api1.blocktank.to/api/fx/rates/btc`, the feed Bitkit shows). It
+ * Same-origin proxy for Bitkit's bitcoin rate feed
+ * (`https://rates.bitkit.to/api/fx/rates/btc`). It
  * carries a `BTC<CCY>` ticker for every listing currency, so one response backs
  * the converted price hint in any of them. The upstream sends no
  * Access-Control-Allow-Origin header, so browsers on shop.pubky.app cannot

@@ -565,7 +565,7 @@ export const PRODUCTION_HTTP_RELAY_HOST = 'httprelay.pubky.app';
 /**
  * A deployed staging container must name its own relay and FX source: the
  * relay must not be production's, and the FX source has no default, because
- * the schema default is production Blocktank. Strict (deployed) parse only;
+ * the schema default is Bitkit's production feed. Strict (deployed) parse only;
  * local dev keeps its staging defaults.
  */
 function validateStagingEndpointsEnvInput(
@@ -615,7 +615,7 @@ export const APP_RUNTIME_DEFAULTS = {
   moderationId: 'nto4u7kkagk5hfjk4wgueemzy61nssic811hid1ty9u81uatmqzy',
   moderatedTags: ['nudity'],
   auctionDurationsMinutes: [DEFAULT_AUCTION_DURATION_MINUTES],
-  exchangeRateApi: 'https://api1.blocktank.to/api/fx/rates/btc',
+  exchangeRateApi: 'https://rates.bitkit.to/api/fx/rates/btc',
   marketplaceUrl: 'http://localhost:3100',
   marketplaceTagsBackfilled: false,
   paykitSetupUrl: 'http://localhost:3102/setup',
