@@ -47,15 +47,23 @@ export function useMarketplaceSellerPaymentConfig() {
   // Reads overlap: a session refresh can still be in flight when the Bitkit
   // step's read returns. The older read must not put the claim back.
   const loadGeneration = useRef(0);
+  // A save or a Bitkit confirmation makes a running load's answer outdated, but loading still ends with that load.
+  const latestLoad = useRef(0);
   const ownConfigGeneration = useRef(0);
 
   const load = useCallback(async (): Promise<boolean | null> => {
     const generation = ++loadGeneration.current;
+    const thisLoad = ++latestLoad.current;
     setIsLoading(true);
     setLoadError(null);
-    let loaded: SellerPaymentConfigOwnView | null;
     try {
-      loaded = await CommerceController.getMyPaymentConfig();
+      const loaded = await CommerceController.getMyPaymentConfig();
+      const claimed = bitcoinSetupClaim(loaded);
+      if (generation === loadGeneration.current) {
+        setConfig(loaded);
+        setAccountClaimed(claimed);
+      }
+      return claimed;
     } catch (error) {
       if (generation !== loadGeneration.current) return null;
       Logger.error('Failed to load the payment configuration', { error });
@@ -63,15 +71,10 @@ export function useMarketplaceSellerPaymentConfig() {
         marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettings, error),
       );
       setAccountClaimed(null);
-      setIsLoading(false);
       return null;
+    } finally {
+      if (thisLoad === latestLoad.current) setIsLoading(false);
     }
-    const claimed = bitcoinSetupClaim(loaded);
-    if (generation !== loadGeneration.current) return claimed;
-    setConfig(loaded);
-    setAccountClaimed(claimed);
-    setIsLoading(false);
-    return claimed;
   }, []);
 
   /**

@@ -437,6 +437,48 @@ describe('MarketplaceGetPaidSettings Bitkit reconnect (upstream Paykit)', () => 
       }
     });
 
+    /** A tab that resumes after the timeout gets the timeout first and then the callback; each reads the service. */
+    async function resumeWithTimeoutAndCallback(extra: Record<string, unknown> = {}) {
+      const setupFrame = await openSetup();
+      const answers: Array<(config: ReturnType<typeof ownConfig>) => void> = [];
+      mocked.getMyPaymentConfig.mockClear().mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+      act(() => {
+        vi.advanceTimersByTime(6 * 60 * 1_000);
+      });
+      sendCallback(setupFrame, extra);
+      return answers;
+    }
+
+    it('stops loading when a resumed tab gets both the timeout and the callback', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const answers = await resumeWithTimeoutAndCallback({ error: 'setup-failed' });
+        for (const answer of answers) await act(async () => answer(ownConfig('ready', null)));
+
+        expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+        expect(screen.queryByText('Loading payment settings…')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('PayPal merchant email')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('connects when the check after the timeout says no and the callback then succeeds', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const [afterTimeout, afterCallback] = await resumeWithTimeoutAndCallback();
+        await act(async () => afterTimeout(ownConfig('setup_required', 'setup')));
+        await act(async () => afterCallback(ownConfig('ready', null)));
+
+        expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+        expect(mockedToast).toHaveBeenCalledWith({ title: 'Bitkit setup connected' });
+        expect(screen.queryByText(/No approval received/)).not.toBeInTheDocument();
+        expect(screen.queryByText('Loading payment settings…')).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('still says no approval was received when the code timed out and the service shows no setup', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
