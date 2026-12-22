@@ -4,6 +4,12 @@ import { BUYER_WALLET_REQUIRED_COPY } from '@/libs/commerce/failure-messages';
 import { PUBKY_52_STAGING_FIXTURE } from '@/test-utils/pubky';
 import { renderForVRT } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
+import en from '../../../../messages/en-US.json';
+import es from '../../../../messages/es.json';
+import id from '../../../../messages/id.json';
+import ptBR from '../../../../messages/pt-BR.json';
+import ptPT from '../../../../messages/pt-PT.json';
+import tr from '../../../../messages/tr.json';
 import { toast, type ToastOptions } from './toast';
 import { dispatch, getSnapshot } from './toast.store';
 import { Toaster } from './Toaster';
@@ -74,6 +80,30 @@ for (const theme of ['dark', 'light'] as const) {
       }
     });
   }
+}
+
+// The longest translations need the most room, on the narrowest phone.
+for (const [locale, { CheckoutFailures: text }] of Object.entries({ en, es, id, 'pt-BR': ptBR, 'pt-PT': ptPT, tr })) {
+  it(`shows the whole wallet message and both buttons at 320 px in ${locale}`, async () => {
+    const screen = await renderForVRT(<Toaster />, { viewport: { width: 320, height: 568 } });
+    toast({
+      variant: 'error',
+      title: text.walletRequiredTitle,
+      description: text.walletRequired,
+      dismissButton: true,
+      durationMs: 60_000,
+      action: { label: text.walletRequiredRetry, altText: text.walletRequiredRetry, onClick: () => {} },
+    });
+    const title = screen.getByText(text.walletRequiredTitle);
+    await expect.element(title).toBeVisible();
+    const message = title.element().parentElement;
+    if (!message) throw new Error('The production toast text did not render.');
+    expect(message.scrollHeight).toBeLessThanOrEqual(message.clientHeight);
+    await expect.element(title).toBeInViewport({ ratio: 1 });
+    await expect.element(screen.getByText(text.walletRequired)).toBeInViewport({ ratio: 1 });
+    await expect.element(screen.getByRole('button', { name: text.walletRequiredRetry })).toBeInViewport({ ratio: 1 });
+    await expect.element(screen.getByRole('button', { name: 'OK' })).toBeInViewport({ ratio: 1 });
+  });
 }
 
 it('expires an action-created replacement while the pointer stays over the toast viewport', async () => {

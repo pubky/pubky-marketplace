@@ -15,7 +15,8 @@ export function Toaster() {
       {toasts.map(({ id, title, description, action, dismissButton, variant, open }) => {
         const Icon = TOAST_ICONS[variant];
         const effectiveTitle = title ?? (variant === 'error' ? ui('error') : undefined);
-        // Beside two buttons a phone leaves too little width for the text, so they go below it.
+        // Beside two buttons a phone leaves too little width for the text, so they go below it and
+        // the text takes the height it needs.
         const hasTwoButtons = Boolean(action && dismissButton);
 
         return (
@@ -30,7 +31,12 @@ export function Toaster() {
             }}
           >
             <Icon className={toastIconVariants({ variant })} aria-hidden />
-            <div className="flex max-h-32 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 overflow-y-auto overscroll-y-contain">
+            <div
+              className={cn(
+                'flex max-h-32 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 overflow-y-auto overscroll-y-contain',
+                hasTwoButtons && 'max-sm:max-h-none',
+              )}
+            >
               {effectiveTitle && <ToastTitle>{effectiveTitle}</ToastTitle>}
               {description && <ToastDescription>{description}</ToastDescription>}
             </div>
