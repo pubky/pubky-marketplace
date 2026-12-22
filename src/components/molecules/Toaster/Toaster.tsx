@@ -33,7 +33,7 @@ export function Toaster() {
             <Icon className={toastIconVariants({ variant })} aria-hidden />
             <div
               className={cn(
-                'flex max-h-32 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 overflow-y-auto overscroll-y-contain',
+                'flex max-h-32 min-w-0 flex-1 flex-col items-start justify-center-safe gap-0.5 overflow-y-auto overscroll-y-contain',
                 hasTwoButtons && 'max-sm:max-h-none',
               )}
             >
