@@ -940,6 +940,8 @@ export function MarketplacePaymentStatusCard({
                 {ui('paymentRequestSentCheckYourWalletForThe')}
               </div>
             )}
+            {/* The request reaches Bitkit only once the buyer has the seller as a contact. */}
+            {locks.admission?.kind === 'in_flight' && <PaykitSellerContactStep sellerPubky={order.sellerPubky} />}
           </div>
         ))}
 
