@@ -1,6 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CommerceController } from '@/controllers/commerce/commerce';
+import { toCamelCaseWire } from '@/libs/commerce/wire-casing';
+import { ClientErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
+import { parseMarketplaceOrderList } from '@/services/marketplace/marketplace-projections';
 import {
   createOrderFixture,
   createPaymentFixture,
@@ -238,5 +244,75 @@ describe('MarketplaceOrders: the seller confirms a payment that waits on a reser
 
     expect(within(reservations).queryByRole('button', { name: 'Confirm payment received' })).not.toBeInTheDocument();
     expect(within(reservations).getByText('Held')).toBeInTheDocument();
+  });
+});
+
+describe('MarketplaceOrders: the seller resolves a payment on both rails', () => {
+  // The service's order when neither payment qualified: it names no rail as paid first.
+  const paidOnBothRails = () =>
+    parseMarketplaceOrderList({
+      orders: [
+        {
+          ...createOrderFixture('pending_payment', {
+            id: ORDER_ID,
+            paymentId: PAYMENT_ID,
+            buyerPubky: ORDER_FIXTURE_BUYER,
+            sellerPubky: ORDER_FIXTURE_SELLER,
+            paymentMethod: 'paykit',
+            paykitRequestState: 'confirmed',
+            nextActor: 'seller',
+            holdExpiresAt: '2099-01-01T00:00:00.000Z',
+          }),
+          ...(toCamelCaseWire({
+            paykit_observation: {
+              txid: 'ab'.repeat(32),
+              observed_sats: 6173,
+              confirmations: 3,
+              amount_matched: false,
+              observed_at: '2026-12-22T09:00:00.000Z',
+              disappeared: false,
+              other_rail_asset: 'USDT',
+              other_rail_amount: 5_000_000,
+              other_rail_reference: `0x${'cd'.repeat(32)}`,
+              paid_rail_unknown: true,
+            },
+          }) as Record<string, unknown>),
+          payment: createPaymentFixture('manual_review', {
+            id: PAYMENT_ID,
+            orderId: ORDER_ID,
+            adapter: 'paykit',
+            reviewReason: 'amount_mismatch',
+            manualReviewEnteredAt: '2026-12-22T09:00:00.000Z',
+          }),
+        },
+      ],
+    });
+
+  it('keeps the order in view and says why a refund is refused', async () => {
+    const { orders, parseErrors } = paidOnBothRails();
+    expect(parseErrors).toEqual([]);
+    ordersState.orders = orders.map((order) => ({ order, payment: order.payment, receipt: null }));
+    const resolve = vi.spyOn(CommerceController, 'resolveBitcoinPayment').mockRejectedValue(
+      Err.client(ClientErrorCode.CONFLICT, 'The refund has no rail to follow.', {
+        service: ErrorService.Marketplace,
+        operation: 'resolveBitcoinPayment',
+        context: { reason: 'refund_rail_unknown' },
+      }),
+    );
+    render(<MarketplaceOrders />);
+    const review = await screen.findByRole('region', { name: 'Resolve payment review' });
+
+    expect(within(review).getByText('Also paid in').nextElementSibling).toHaveTextContent('USDT');
+    expect(within(review).getByText('Reference there').nextElementSibling).toHaveTextContent(`0x${'cd'.repeat(32)}`);
+
+    const user = userEvent.setup();
+    await user.selectOptions(within(review).getByLabelText('Outcome'), 'refunded');
+    await user.type(within(review).getByLabelText(/External refund reference/), 'tx-1');
+    await user.click(within(review).getByRole('button', { name: 'Resolve payment' }));
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(await within(review).findByRole('alert')).toHaveTextContent(
+      'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
+    );
   });
 });

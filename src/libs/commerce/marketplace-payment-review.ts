@@ -41,6 +41,8 @@ export const sellerPaymentObservationSchema = z
     otherRailAsset: z.string().nullish().catch(undefined),
     otherRailAmount: z.union([z.string(), z.number()]).nullish().catch(undefined),
     otherRailReference: z.string().nullish().catch(undefined),
+    // Money is on both rails and Paykit names none as paid first, so the service refuses a refund.
+    paidRailUnknown: z.boolean().nullish().catch(undefined),
   })
   .strict();
 
