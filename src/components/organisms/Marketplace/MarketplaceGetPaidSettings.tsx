@@ -789,18 +789,21 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               </div>
             </div>
           )}
-          <Typography as="p" className="text-sm text-muted-foreground">
-            {paykitSetupMode === 'usdt' ? (
-              productText('scanTheCodeWithBitkitOrOpenThisPage')
-            ) : paykitSetupMode === 'reconnect' ? (
-              productText('approveThisShopAgainInBitkitIfYou')
-            ) : (
-              <>
-                <span className="pointer-coarse:hidden">{ui('scanTheCodeWithBitkit')}</span>
-                <span className="hidden pointer-coarse:inline">{ui('tapContinueWithBitkit')}</span>
-              </>
-            )}
-          </Typography>
+          {paykitSetupMode !== 'reconnect' && (
+            <Typography as="p" className="text-sm text-muted-foreground">
+              <span className="pointer-coarse:hidden">
+                {paykitSetupMode === 'usdt'
+                  ? productText('scanTheCodeWithBitkitOrOpenThisPage')
+                  : ui('scanTheCodeWithBitkit')}
+              </span>
+              <span className="hidden pointer-coarse:inline">{ui('tapContinueWithBitkit')}</span>
+            </Typography>
+          )}
+          {paykitSetupMode !== 'setup' && (
+            <Typography as="p" className="text-sm text-muted-foreground">
+              {productText('approveThisShopAgainInBitkitIfYou')}
+            </Typography>
+          )}
           {paykitSetupUrl && paykitCodeExpired ? (
             <div
               data-testid="paykit-setup-qr-expired"

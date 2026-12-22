@@ -478,9 +478,13 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(url.hash).toBe('#embed');
       expect(screen.getByRole('heading', { name: 'Add USDT in Bitkit' })).toBeInTheDocument();
       const dialog = within(screen.getByRole('dialog', { name: 'Add USDT in Bitkit' }));
-      expect(dialog.queryByText(/choose another account/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/stay the same/)).not.toBeInTheDocument();
-      expect(screen.getByText(/tap Continue with Bitkit, to share a USDT address/)).toBeInTheDocument();
+      expect(dialog.getByText(/tap Continue with Bitkit, to share a USDT address/)).toBeInTheDocument();
+      // The approval is for the whole shop, not for USDT alone.
+      expect(
+        dialog.getByText(
+          "Approve this shop again in Bitkit. If you choose another account than before, payment requests that buyers haven't accepted yet are canceled.",
+        ),
+      ).toBeInTheDocument();
     });
 
     it('re-reads the configuration on completion and shows USDT ready', async () => {
