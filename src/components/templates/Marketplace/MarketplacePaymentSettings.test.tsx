@@ -799,9 +799,7 @@ describe('MarketplacePaymentSettings', () => {
         }),
       ),
     );
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
-    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
   });
 
   it('closes the setup dialog when the viewer identity is cleared', async () => {
@@ -866,11 +864,9 @@ describe('MarketplacePaymentSettings', () => {
     });
     act(() => window.dispatchEvent(message));
 
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
-    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
     expect(screen.queryByTitle('Connect Bitkit')).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Connect Bitkit' }));
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
     const secondIframe = screen.getByTitle('Connect Bitkit') as HTMLIFrameElement;
     expect(new URL(secondIframe.src).searchParams.get('state')).not.toBe(firstState);
   });
@@ -893,9 +889,7 @@ describe('MarketplacePaymentSettings', () => {
     );
 
     const dialog = screen.getByTestId('dialog-content');
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
-    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
     expect(within(dialog).queryByTitle('Connect Bitkit')).not.toBeInTheDocument();
     expect(dialog.querySelector('iframe, img, canvas')).toBeNull();
     const placeholder = screen.getByTestId('paykit-setup-qr-expired');

@@ -391,7 +391,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   const upstreamPaykit = getPaykitServerApi() === 'upstream';
   // Paykit knows the seller, but they have to approve the shop in Bitkit again before it can take payments.
   const bitcoinNeedsReconnect =
-    payments.accountClaimed === false && payments.config?.bitcoinSetupAction === 'reconnect';
+    upstreamPaykit && payments.accountClaimed === false && payments.config?.bitcoinSetupAction === 'reconnect';
   // Before a session there is no read: the pill matches PayPal and USDT and the
   // Enable selling card is the next step. A reload keeps a known answer; with
   // none yet, nothing is claimed until the read returns.
@@ -420,12 +420,13 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
       ? paykitSetupProblemState.problem
       : null;
   const paykitCodeExpired = paykitSetupStatus === 'error' || paykitSetupStatus === 'timeout';
+  // The fork knows only the first setup.
   const bitcoinMode: PaykitSetupMode =
-    payments.accountClaimed === true || bitcoinNeedsReconnect ? 'reconnect' : 'setup';
-  // Paykit's failure callback carries no reason. For a first setup it is most likely the end of its five minutes, so
-  // the way on is a new code rather than a retry.
-  const firstSetupFailedInDialog = paykitSetupMode === 'setup' && paykitSetupStatus === 'error';
-  const firstSetupFailedOnCard = bitcoinMode === 'setup' && paykitSetupProblem === 'error';
+    upstreamPaykit && (payments.accountClaimed === true || bitcoinNeedsReconnect) ? 'reconnect' : 'setup';
+  // Upstream Paykit's failure callback carries no reason. For a first setup it is most likely the end of its five
+  // minutes, so the way on is a new code rather than a retry.
+  const firstSetupFailedInDialog = upstreamPaykit && paykitSetupMode === 'setup' && paykitSetupStatus === 'error';
+  const firstSetupFailedOnCard = upstreamPaykit && bitcoinMode === 'setup' && paykitSetupProblem === 'error';
   const paykitSetupTitle =
     paykitSetupMode === 'usdt'
       ? ui('addUsdtInBitkit')
@@ -586,7 +587,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                     ? productText('weCouldnTConfirmBitkitSApprovalJustNow')
                     : firstSetupFailedOnCard
                       ? productText('theBitkitSetupRequestRanOutOfTimeSo')
-                      : productText('reconnectingBitkitFailedTryAgain')}
+                      : bitcoinMode === 'reconnect'
+                        ? productText('reconnectingBitkitFailedTryAgain')
+                        : ui('bitkitSetupFailedTryAgain')}
               </Typography>
             )}
           </div>
@@ -607,7 +610,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               >
                 {bitcoinMode === 'reconnect'
                   ? ui('reconnectBitkit')
-                  : paykitSetupProblem && !firstSetupFailedOnCard
+                  : paykitSetupProblem && payments.accountClaimed !== true && !firstSetupFailedOnCard
                     ? ui('tryAgain')
                     : ui('connectBitkit')}
                 <ExternalLink className="size-4" />

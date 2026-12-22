@@ -226,6 +226,17 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
       expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
     });
 
+    it('ignores the action on the fork, which knows only the first setup', async () => {
+      runtime.api = 'fork';
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', 'reconnect'));
+      await renderSettings();
+
+      expect(await screen.findByTestId('payment-method-status-bitcoin')).toHaveTextContent('Not set up');
+      expect(screen.queryByRole('button', { name: /Reconnect/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /Connect Bitkit/ }));
+      expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
+    });
+
     it('offers to check again, and no setup, while the service cannot say which one it is', async () => {
       mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', null));
       await renderSettings();
@@ -412,5 +423,31 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  it('keeps the fork Paykit on its first setup', async () => {
+    runtime.api = 'fork';
+    mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('ready'));
+    await renderSettings();
+    await userEvent.click(await screen.findByRole('button', { name: /Connect Bitkit/ }));
+
+    expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
+    sendCallback(paykitFrame('Connect Bitkit'), { error: 'setup-failed' });
+    expect(await screen.findByText('Bitkit setup failed. Try again.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reconnect Bitkit/ })).not.toBeInTheDocument();
+  });
+
+  it('says that the setup failed, with one Try again, on the card of a fork seller', async () => {
+    runtime.api = 'fork';
+    await renderSettings();
+    await userEvent.click(await screen.findByRole('button', { name: /Connect Bitkit/ }));
+    sendCallback(paykitFrame('Connect Bitkit'), { error: 'setup-failed' });
+    const dialog = screen.getByRole('dialog', { name: 'Connect Bitkit' });
+    expect(await within(dialog).findByText('Bitkit setup failed. Try again.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /Retry/ })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByTestId('paykit-setup-problem')).toHaveTextContent('Bitkit setup failed. Try again.');
+    expect(screen.getByTestId('get-paid-connect-bitkit')).toHaveTextContent('Try again');
   });
 });
