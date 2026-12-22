@@ -793,10 +793,8 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
               productText('approveThisShopAgainInBitkitIfYou')
             ) : (
               <>
-                <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">{ui('scanTheCodeWithBitkit')}</span>
-                <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">
-                  {ui('tapContinueWithBitkit')}
-                </span>
+                <span className="pointer-coarse:hidden">{ui('scanTheCodeWithBitkit')}</span>
+                <span className="hidden pointer-coarse:inline">{ui('tapContinueWithBitkit')}</span>
               </>
             )}
           </Typography>
@@ -819,9 +817,7 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 referrerPolicy="no-referrer"
                 className={
                   // Upstream Paykit's page is only its 192px QR panel (a 60px Bitkit button on touch screens).
-                  upstreamPaykit
-                    ? 'h-48 w-full [@media(hover:none)_and_(pointer:coarse)]:h-15'
-                    : 'h-[40rem] w-full rounded-lg border bg-popover'
+                  upstreamPaykit ? 'h-48 w-full pointer-coarse:h-15' : 'h-[40rem] w-full rounded-lg border bg-popover'
                 }
               />
             )

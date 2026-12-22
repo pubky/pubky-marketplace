@@ -29,7 +29,7 @@ const view = vi.hoisted(() => ({
   touch: false,
 }));
 
-// A phone's touch screen, for the page and the Paykit frame: `(hover: none) and (pointer: coarse)`.
+// A phone's touch screen, for the page and the Paykit frame: `(pointer: coarse)`.
 async function setTouch(enabled: boolean) {
   if (view.touch === enabled) return;
   await commands.emulateVrtTouch(enabled);
