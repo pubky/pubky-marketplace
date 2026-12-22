@@ -1,6 +1,6 @@
 'use client';
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -16,16 +16,22 @@ import { toast } from '@/molecules/Toaster/toast';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 /**
- * A definite `bitcoin_setup` from a later read or save replaces the claim and
- * supersedes an older full load; `unavailable` keeps what is shown.
+ * Shows the configuration of a later read or save. Its definite Bitcoin answer
+ * replaces the claim and supersedes an older full load; without one, the claim
+ * and what the seller does in Bitkit stay as shown.
  */
-function adoptBitcoinSetup(
+function adoptConfig(
   next: SellerPaymentConfigOwnView | null,
   loadGeneration: RefObject<number>,
+  setConfig: Dispatch<SetStateAction<SellerPaymentConfigOwnView | null>>,
   setAccountClaimed: (claimed: boolean) => void,
 ) {
   const claimed = bitcoinSetupClaim(next);
-  if (claimed === null) return;
+  if (claimed === null) {
+    setConfig((shown) => next && { ...next, bitcoinSetupAction: shown?.bitcoinSetupAction });
+    return;
+  }
+  setConfig(next);
   loadGeneration.current += 1;
   setAccountClaimed(claimed);
 }
@@ -89,8 +95,7 @@ export function useMarketplaceSellerPaymentConfig() {
       const next = await CommerceController.getMyPaymentConfig();
       if (generation !== ownConfigGeneration.current) return null;
       if (loadAtStart !== loadGeneration.current) return next;
-      setConfig(next);
-      adoptBitcoinSetup(next, loadGeneration, setAccountClaimed);
+      adoptConfig(next, loadGeneration, setConfig, setAccountClaimed);
       return next;
     } catch (error) {
       Logger.error('Failed to refresh the payment configuration', { error });
@@ -129,8 +134,7 @@ export function useMarketplaceSellerPaymentConfig() {
           ...(input.usdtEnabled === undefined ? {} : { usdtEnabled: input.usdtEnabled }),
         });
         loadGeneration.current += 1;
-        setConfig(saved);
-        adoptBitcoinSetup(saved, loadGeneration, setAccountClaimed);
+        adoptConfig(saved, loadGeneration, setConfig, setAccountClaimed);
         toast({ title: ui('paymentSettingsSaved') });
         return saved;
       } catch (error) {

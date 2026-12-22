@@ -315,6 +315,33 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       expect(result.current.accountClaimed).toBe(true);
     });
 
+    it.each([
+      ['unavailable', { bitcoinSetup: 'unavailable', bitcoinSetupAction: null }],
+      ['setup_required without an action', { bitcoinSetup: 'setup_required', bitcoinSetupAction: null }],
+    ] as const)('keeps asking for the reconnect when a later answer is %s', async (_, answer) => {
+      vi.mocked(CommerceController.getMyPaymentConfig)
+        .mockReset()
+        .mockResolvedValueOnce({ ...config, bitcoinSetup: 'setup_required', bitcoinSetupAction: 'reconnect' })
+        .mockResolvedValueOnce({ ...config, ...answer });
+      vi.mocked(CommerceController.putMyPaymentConfig)
+        .mockReset()
+        .mockResolvedValue({ ...config, ...answer });
+      const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+      await waitFor(() => expect(result.current.accountClaimed).toBe(false));
+
+      await act(async () => {
+        await result.current.refreshOwnConfig();
+      });
+      expect(result.current.accountClaimed).toBe(false);
+      expect(result.current.config?.bitcoinSetupAction).toBe('reconnect');
+
+      await act(async () => {
+        await result.current.save({ bitcoinEnabled: false, paypalMerchantEmail: '' });
+      });
+      expect(result.current.accountClaimed).toBe(false);
+      expect(result.current.config?.bitcoinSetupAction).toBe('reconnect');
+    });
+
     it('never lets an older config refresh replace a newer Bitkit confirmation', async () => {
       let releaseStale: (value: SellerPaymentConfigOwnView) => void = () => {};
       vi.mocked(CommerceController.getMyPaymentConfig)

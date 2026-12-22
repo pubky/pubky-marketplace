@@ -48,7 +48,7 @@ Listings are priced in the studio's listing currencies (USD, EUR, CHF, GBP, JPY,
 | `usdt_setup` / `usdtSetup`              | `ready`, `setup_required`, `unavailable` | The service's signed Paykit `/setup/status {asset: "USDT"}` result                  |
 | `usdt_setup_action` / `usdtSetupAction` | `setup`, `reconnect`, `null`             | The Bitkit flow for a `setup_required` seller; `null` when `ready` or `unavailable` |
 
-The Bitcoin card reads the same choice from `bitcoin_setup_action` / `bitcoinSetupAction` (`setup`, `reconnect`, `null`), which the service sends beside `bitcoin_setup` on the upstream Paykit API whatever its USDT flag says; the key is absent on the fork and on a service that predates it.
+The Bitcoin card reads the same choice from `bitcoin_setup_action` / `bitcoinSetupAction` (`setup`, `reconnect`, `null`), which the service sends beside `bitcoin_setup` on the upstream Paykit API whatever its USDT flag says; the key is absent on the fork and on a service that predates it. `setup_required` with a `null` action means that Paykit did not say which one it is: the card then says that Bitkit can't be checked and offers "Check again".
 
 `deriveUsdtSellerReadiness` collapses them to `ready`, `setup`, `reconnect` or `unavailable`. Only a `ready` status from the service means ready: the sign-in type never decides it, and a Ring-only seller is never ready. A missing or unknown status, or `setup_required` without a usable action, fails closed to `unavailable`, and `unavailable` never offers an authorization flow. A seller who has never saved a payment configuration has no own view (the service answers `null`), so the card reads `unavailable` until a first save.
 

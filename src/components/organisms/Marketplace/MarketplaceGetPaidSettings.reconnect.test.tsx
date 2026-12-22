@@ -226,6 +226,20 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
       expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
     });
 
+    it('offers to check again, and no setup, while the service cannot say which one it is', async () => {
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', null));
+      await renderSettings();
+
+      expect(await screen.findByTestId('bitkit-setup-unknown')).toHaveTextContent("We can't check Bitkit right now.");
+      expect(
+        screen.queryByRole('button', { name: /Connect Bitkit|Reconnect Bitkit|Connect now|Reconnect now/ }),
+      ).toBeNull();
+
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', 'reconnect'));
+      await userEvent.click(screen.getByRole('button', { name: /Check again/ }));
+      expect(await screen.findByRole('button', { name: /Reconnect Bitkit/ })).toBeInTheDocument();
+    });
+
     it('offers no flow while the answer is unavailable, whatever the action says', async () => {
       mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('unavailable', 'reconnect'));
       await renderSettings();
@@ -347,7 +361,6 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
     it.each([
       ['no action', ownConfig('setup_required')],
       ['bitcoin_setup_action: setup', ownConfig('setup_required', 'setup')],
-      ['bitcoin_setup_action: null', ownConfig('setup_required', null)],
     ])('makes Connect Bitkit the one main action and offers no Reconnect Bitkit (%s)', async (_name, config) => {
       const { setupFrame, dialog } = await failFirstSetup(config);
 

@@ -164,12 +164,15 @@ export type SellerPaymentConfigOwnView = z.infer<typeof sellerPaymentConfigOwnVi
 /**
  * Whether the seller's Bitkit setup can receive Bitcoin: `true` for
  * `ready`, `false` for `setup_required`, and `null` when the service cannot
- * say (`unavailable`, or a service that predates the field). `null` is never a
- * reason to tell the seller Bitkit is missing.
+ * say (`unavailable`, `setup_required` with a `null` action, or a service that
+ * predates the field). `null` is never a reason to tell the seller Bitkit is
+ * missing.
  */
-export function bitcoinSetupClaim(config: Pick<SellerPaymentConfigOwnView, 'bitcoinSetup'> | null): boolean | null {
+export function bitcoinSetupClaim(
+  config: Pick<SellerPaymentConfigOwnView, 'bitcoinSetup' | 'bitcoinSetupAction'> | null,
+): boolean | null {
   if (config?.bitcoinSetup === 'ready') return true;
-  if (config?.bitcoinSetup === 'setup_required') return false;
+  if (config?.bitcoinSetup === 'setup_required' && config.bitcoinSetupAction !== null) return false;
   return null;
 }
 
