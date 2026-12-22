@@ -216,6 +216,23 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
       expect(screen.queryByRole('button', { name: /Connect Bitkit|Try again/ })).not.toBeInTheDocument();
     });
 
+    it('names no expired first setup after a failed reconnect, once the service cannot say', async () => {
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', 'reconnect'));
+      await renderSettings();
+      await userEvent.click(await screen.findByRole('button', { name: /Reconnect Bitkit/ }));
+      sendCallback(paykitFrame('Reconnect Bitkit'), { error: 'setup-failed' });
+      const dialog = screen.getByRole('dialog', { name: 'Reconnect Bitkit' });
+      await within(dialog).findByText('Reconnecting Bitkit failed. Try again.');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('unavailable'));
+      const session = useCommerceStore.getState().marketplaceSession!;
+      act(() => useCommerceStore.setState({ marketplaceSession: { ...session } }));
+
+      expect(await screen.findByTestId('bitkit-setup-unknown')).toHaveTextContent("We can't check Bitkit right now.");
+      expect(screen.queryByText(EXPIRED_SETUP_COPY)).not.toBeInTheDocument();
+    });
+
     it('says Connect Bitkit to a seller who is new to Paykit', async () => {
       mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', 'setup'));
       await renderSettings();

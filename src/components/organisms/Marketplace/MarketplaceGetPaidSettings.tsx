@@ -270,12 +270,14 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
     setPaykitSetupStatus('verifying');
     void refreshOwnConfig().then((next) => {
       if (paykitSetupGenerationRef.current !== state) return;
-      if (next && deriveUsdtSellerReadiness(next) === 'ready') {
+      const readiness = next ? deriveUsdtSellerReadiness(next) : 'unavailable';
+      if (readiness === 'ready') {
         closePaykitSetup();
         toast({ title: ui('usdtIsReady') });
         return;
       }
-      if (outcome === 'finished') setPaykitSetupStatus('usdt-missing');
+      if (readiness === 'unavailable') setPaykitSetupStatus('unconfirmed');
+      else if (outcome === 'finished') setPaykitSetupStatus('usdt-missing');
       else showSetupFailure(outcome);
     });
   }
@@ -426,7 +428,8 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
   // Upstream Paykit's failure callback carries no reason. For a first setup it is most likely the end of its five
   // minutes, so the way on is a new code rather than a retry.
   const firstSetupFailedInDialog = upstreamPaykit && paykitSetupMode === 'setup' && paykitSetupStatus === 'error';
-  const firstSetupFailedOnCard = upstreamPaykit && bitcoinMode === 'setup' && paykitSetupProblem === 'error';
+  const firstSetupFailedOnCard =
+    upstreamPaykit && payments.accountClaimed === false && bitcoinMode === 'setup' && paykitSetupProblem === 'error';
   const paykitSetupTitle =
     paykitSetupMode === 'usdt'
       ? ui('addUsdtInBitkit')
@@ -766,8 +769,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                     variant="secondary"
                     className="w-fit rounded-full"
                     onClick={() => {
+                      const confirmSetup = paykitSetupMode === 'usdt' ? confirmUsdtSetup : confirmBitcoinSetup;
                       if (paykitSetupGenerationRef.current) {
-                        confirmBitcoinSetup(paykitSetupGenerationRef.current, paykitSetupOutcomeRef.current);
+                        confirmSetup(paykitSetupGenerationRef.current, paykitSetupOutcomeRef.current);
                       }
                     }}
                   >

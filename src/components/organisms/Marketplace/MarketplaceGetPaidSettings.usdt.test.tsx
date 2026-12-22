@@ -521,6 +521,28 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(mockedToast).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['the read fails', () => mocked.getMyPaymentConfig.mockRejectedValue(new Error('offline'))],
+      [
+        'Paykit cannot be checked',
+        () => mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_UNAVAILABLE_WIRE)),
+      ],
+    ])('claims neither success nor failure when %s, and checks again without a new approval', async (_name, fail) => {
+      const iframe = await openAddUsdt();
+      fail();
+      sendCallback(iframe);
+
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent("We couldn't confirm Bitkit's approval just now."),
+      );
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+      mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
+      await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(mockedToast).toHaveBeenCalledWith({ title: 'USDT is ready' }));
+      expect(mocked.getPaykitSetupUrl).toHaveBeenCalledTimes(1);
+    });
+
     it('shows USDT ready when an expired callback arrives after the setup had completed', async () => {
       const iframe = await openAddUsdt();
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
