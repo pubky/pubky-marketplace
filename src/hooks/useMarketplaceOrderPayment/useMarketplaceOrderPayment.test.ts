@@ -132,6 +132,7 @@ describe('useMarketplaceOrderPayment', () => {
         .mockResolvedValueOnce(order);
       const onPaymentChanged = vi.fn();
       const { result } = renderHook(() => useMarketplaceOrderPayment({ order, enabled: true, onPaymentChanged }));
+      await waitFor(() => expect(result.current.availableMethods).toEqual(['paykit']));
 
       await act(async () => {
         await result.current.bind('paykit');
@@ -159,19 +160,17 @@ describe('useMarketplaceOrderPayment', () => {
   );
 
   describe('an old Try again', () => {
-    const refuseOnce = async (order = createOrderFixture('pending_payment')) => {
-      vi.mocked(CommerceController.getSellerPaymentConfig).mockResolvedValue({
-        bitcoinAvailable: true,
-        bitcoinOfferAvailable: true,
-        paypalAvailable: true,
-      });
+    const both = { bitcoinAvailable: true, bitcoinOfferAvailable: true, paypalAvailable: true };
+    const refuseOnce = async (reason = 'buyer_paykit_wallet_setup_needed', readAgain = async () => both) => {
+      const order = createOrderFixture('pending_payment');
+      vi.mocked(CommerceController.getSellerPaymentConfig).mockReset();
+      vi.mocked(CommerceController.getSellerPaymentConfig).mockResolvedValueOnce(both).mockImplementation(readAgain);
       vi.mocked(CommerceController.bindPaymentMethod).mockReset();
-      vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(
-        appError('SENTINEL', 'buyer_paykit_wallet_setup_needed'),
-      );
+      vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(appError('SENTINEL', reason));
       const hook = renderHook((props) => useMarketplaceOrderPayment(props), {
         initialProps: { order, enabled: true, onPaymentChanged: vi.fn() },
       });
+      await waitFor(() => expect(hook.result.current.availableMethods).toEqual(['paykit', 'paypal']));
       await act(() => hook.result.current.bind('paykit'));
       const retry = vi.mocked(toast).mock.calls.at(-1)?.[0].action?.onClick;
       expect(retry).toBeTypeOf('function');
@@ -226,6 +225,33 @@ describe('useMarketplaceOrderPayment', () => {
       left.unmount();
       expect(left.message.dismiss).toHaveBeenCalledTimes(1);
       await left.retry();
+      expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['buyer_paykit_wallet_required', 'buyer_paykit_wallet_setup_needed'])(
+      'ends after %s when the seller now takes only PayPal',
+      async (reason) => {
+        const paypalOnly = { ...both, bitcoinAvailable: false, bitcoinOfferAvailable: false };
+        const { result, retry, message } = await refuseOnce(reason, async () => paypalOnly);
+        await waitFor(() => expect(result.current.availableMethods).toEqual(['paypal']));
+        expect(message.dismiss).toHaveBeenCalledTimes(1);
+        await retry();
+        expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('ends when Paykit goes down, and when the payment methods can no longer be read', async () => {
+      const down = await refuseOnce(undefined, async () => ({ ...both, paykitUnreachable: true }));
+      await waitFor(() => expect(down.result.current.paykitOutage).toBe(true));
+      await down.retry();
+      expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
+      down.unmount();
+
+      const unread = await refuseOnce(undefined, async () => {
+        throw appError('SENTINEL');
+      });
+      await waitFor(() => expect(unread.result.current.configError).toBeTypeOf('string'));
+      await unread.retry();
       expect(CommerceController.bindPaymentMethod).toHaveBeenCalledTimes(1);
     });
   });
