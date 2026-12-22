@@ -67,7 +67,7 @@ export type CommerceAdapterMode = z.infer<typeof commerceAdapterModeValue>;
  * service's `PAYKIT_SERVER_API`:
  *  - `fork`: the BitcoinErrorLog paykit-server fork (rc55). Buyers pay on
  *    receiver markers and seller readiness is the fork's `GET /v0/accounts/{creator}`.
- *  - `upstream`: pubky/paykit-server (rc11) with pubky/locks (rc10). Buyers pay
+ *  - `upstream`: pubky/paykit-server (Paykit v0.2) with pubky/locks (rc10). Buyers pay
  *    only through a Paykit App Registry, and seller readiness is the Lock
  *    Server's `GET /creator/paykit/setup-status`.
  */
