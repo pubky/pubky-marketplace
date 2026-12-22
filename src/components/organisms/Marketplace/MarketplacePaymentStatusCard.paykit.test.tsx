@@ -529,8 +529,22 @@ describe('MarketplacePaymentStatusCard — one Paykit order after payment', () =
 });
 
 describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
-  const heldForReview = (observation: Record<string, unknown> | null) => {
-    const { order } = createPaykitOrderFixture('unpaid', {
+  const BITCOIN_TXID = 'ab'.repeat(32);
+  const USDT_TX_HASH = `0x${'cd'.repeat(32)}`;
+  // As the service sends them: satoshis without an asset for Bitcoin, millionths for USDT.
+  const bitcoinSeen = { txid: BITCOIN_TXID, observedSats: 6173, confirmations: 3, amountMatched: false };
+  const usdtSeen = {
+    txid: USDT_TX_HASH,
+    observedSats: null,
+    asset: 'USDT',
+    observedUnits: 5_250_000,
+    confirmations: 1,
+  };
+  const alsoUsdt = { otherRailAsset: 'USDT', otherRailAmount: 5_250_000, otherRailReference: USDT_TX_HASH };
+  const alsoBitcoin = { otherRailAsset: 'BTC', otherRailAmount: 6173, otherRailReference: BITCOIN_TXID };
+
+  const heldForReview = (observation: Record<string, unknown> | null, paidIn: 'unpaid' | 'paid-usdt' = 'unpaid') => {
+    const { order } = createPaykitOrderFixture(paidIn, {
       state: 'pending_payment',
       paykitObservation: observation as never,
     });
@@ -542,28 +556,43 @@ describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
       }),
     };
   };
+  const fact = (label: string) => screen.getByText(label).nextElementSibling;
 
-  it('lets the seller resolve it with the neutral title and names the other rail', () => {
-    renderCard(
-      heldForReview({ asset: 'BTC', observedUnits: 6173, otherRailAsset: 'USDT', otherRailAmount: '5000000' }),
-      false,
-    );
+  it('lets the seller resolve it with the neutral title and names both payments', () => {
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt, paidRailUnknown: true }), false);
 
     expect(screen.getByTestId('seller-bitcoin-resolve-prompt')).toHaveTextContent('Resolve payment review');
-    expect(screen.getByText('Also paid in')).toBeInTheDocument();
-    expect(screen.getByText('USDT')).toBeInTheDocument();
-    expect(screen.getByText('5000000')).toBeInTheDocument();
+    expect(fact('Transaction ID')).toHaveTextContent(BITCOIN_TXID);
+    expect(fact('Observed amount')).toHaveTextContent('₿6,173');
+    expect(fact('Also paid in')).toHaveTextContent('USDT');
+    expect(fact('Amount paid there')).toHaveTextContent('5.250000 USDT');
+    expect(fact('Reference there')).toHaveTextContent(USDT_TX_HASH);
   });
 
-  it('names no other rail when the service reports none', () => {
-    renderCard(heldForReview({ asset: 'BTC' }), false);
+  it('names both payments when the USDT one came first', () => {
+    renderCard(heldForReview({ ...usdtSeen, ...alsoBitcoin }, 'paid-usdt'), false);
 
-    expect(screen.getByTestId('seller-bitcoin-resolve-prompt')).toBeInTheDocument();
+    expect(screen.getByTestId('seller-usdt-resolve-prompt')).toBeInTheDocument();
+    expect(fact('Transaction ID')).toHaveTextContent(USDT_TX_HASH);
+    expect(fact('Observed amount')).toHaveTextContent('5.250000 USDT');
+    expect(fact('Also paid in')).toHaveTextContent('BTC');
+    expect(fact('Amount paid there')).toHaveTextContent('₿6,173');
+    expect(fact('Reference there')).toHaveTextContent(BITCOIN_TXID);
+  });
+
+  it.each([
+    ['Bitcoin', bitcoinSeen, 'unpaid', 'seller-bitcoin-resolve-prompt'],
+    ['USDT', usdtSeen, 'paid-usdt', 'seller-usdt-resolve-prompt'],
+  ] as const)('adds no payment facts when only %s was paid', (_rail, observation, paidIn, prompt) => {
+    renderCard(heldForReview(observation, paidIn), false);
+
+    expect(screen.getByTestId(prompt)).toBeInTheDocument();
+    expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument();
     expect(screen.queryByText('Also paid in')).not.toBeInTheDocument();
   });
 
   it('shows the buyer the generic review line, in no rail terms', () => {
-    renderCard(heldForReview({ asset: 'BTC', otherRailAsset: 'USDT' }), true);
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt }), true);
 
     expect(screen.getByTestId('payment-manual-review-copy')).toBeInTheDocument();
     expect(screen.queryByTestId('seller-bitcoin-resolve-prompt')).not.toBeInTheDocument();

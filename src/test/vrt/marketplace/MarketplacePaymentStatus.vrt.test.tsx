@@ -981,6 +981,39 @@ describe('Marketplace payment status card — USDT orders', () => {
     ['desktop', VRT_VIEWPORT_DESKTOP],
     ['mobile', VRT_VIEWPORT_MOBILE],
   ] as const) {
+    it(`names both payments to the seller of an order paid on both rails on ${name}`, async () => {
+      const screen = await renderCard('manual_review', 'transaction-service', {
+        adapter: 'paykit',
+        deployEnv: 'production',
+        isBuyer: false,
+        viewport,
+        paymentOverrides: { reviewReason: 'amount_mismatch', manualReviewEnteredAt: ORDER_CREATED_AT },
+        orderOverrides: paykit({
+          paykitRequestState: 'confirmed',
+          paykitObservation: {
+            txid: 'ab'.repeat(32),
+            observedSats: 6173,
+            confirmations: 3,
+            amountMatched: false,
+            disappeared: false,
+            otherRailAsset: 'USDT',
+            otherRailAmount: 5_250_000,
+            otherRailReference: `0x${'cd'.repeat(32)}`,
+            paidRailUnknown: true,
+          },
+        }),
+      });
+      await expect.element(screen.getByText('5.250000 USDT')).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        `payment-status-seller-both-rails-review-${name}`,
+      );
+    });
+  }
+
+  for (const [name, viewport] of [
+    ['desktop', VRT_VIEWPORT_DESKTOP],
+    ['mobile', VRT_VIEWPORT_MOBILE],
+  ] as const) {
     it(`asks the buyer of a single-bind Paykit order to check Bitkit, never claiming non-delivery, when the request reads failed on ${name}`, async () => {
       const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
         adapter: 'paykit',

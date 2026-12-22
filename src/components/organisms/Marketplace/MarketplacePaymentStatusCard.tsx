@@ -520,6 +520,7 @@ export function MarketplacePaymentStatusCard({
         payment.state === 'manual_review' && (
           <SellerUsdtResolutionReview
             order={order}
+            bothRails={<BothRailsFacts observation={order.paykitObservation ?? null} />}
             enteredAt={payment.manualReviewEnteredAt}
             form={sellerReview.resolveForm}
             isSubmitting={sellerReview.isSubmitting}
@@ -1279,12 +1280,20 @@ function observedAmountFact(
   observation: NonNullable<MarketplaceOrder['paykitObservation']>,
   locale: string,
 ): string | null {
-  if (observation.asset === 'USDT') {
-    if (observation.observedUnits == null) return null;
-    const units = Number(observation.observedUnits);
-    return Number.isSafeInteger(units) && units >= 0 ? formatUsdt(units, { locale }) : null;
-  }
-  return observation.observedSats == null ? null : formatBitcoinAmount(observation.observedSats, locale);
+  const units = observation.asset === 'USDT' ? observation.observedUnits : observation.observedSats;
+  return railAmountFact(observation.asset, units, locale);
+}
+
+/** The service reports a rail's amount in its base units: millionths of a USDT, or satoshis. */
+function railAmountFact(
+  asset: string | null | undefined,
+  units: string | number | null | undefined,
+  locale: string,
+): string | null {
+  if (units == null) return null;
+  const amount = Number(units);
+  if (!Number.isSafeInteger(amount) || amount < 0) return null;
+  return asset === 'USDT' ? formatUsdt(amount, { locale }) : formatBitcoinAmount(amount, locale);
 }
 
 function sellerUsdtConfirmPrompt(
@@ -1506,7 +1515,7 @@ function SellerBitcoinResolutionReview({
 }: {
   /** Neutral when no rail was observed on the order (a payment on both rails). */
   title?: string;
-  /** Names the other rail when the buyer paid on both. */
+  /** Names both payments when the buyer paid on both rails. */
   observation?: MarketplaceOrder['paykitObservation'] | null;
   enteredAt?: string | null;
   form: UseFormReturn<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>;
@@ -1536,13 +1545,7 @@ function SellerBitcoinResolutionReview({
       </Typography>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? ui('notProvided')} />
-        {observation?.otherRailAsset ? (
-          <>
-            <ReviewFact label={ui('alsoPaidIn')} value={observation.otherRailAsset} />
-            <ReviewFact label={ui('amountPaidThere')} value={observation.otherRailAmount} />
-            <ReviewFact label={ui('referenceThere')} value={observation.otherRailReference} />
-          </>
-        ) : null}
+        <BothRailsFacts observation={observation} />
       </dl>
       <label className="grid gap-1 text-sm" htmlFor="bitcoin-resolution-outcome">
         {ui('outcome')}
@@ -1605,6 +1608,25 @@ function SellerBitcoinResolutionReview({
         {ui('resolvePayment')}
       </Button>
     </section>
+  );
+}
+
+/** Both payments of an order paid on both rails, since the seller has to return each one; nothing for a single rail. */
+function BothRailsFacts({ observation }: { observation: MarketplaceOrder['paykitObservation'] | null }) {
+  const ui = useTranslations('MarketplacePaymentStatusCard');
+  const locale = useLocale();
+  if (!observation?.otherRailAsset) return null;
+  return (
+    <>
+      <ReviewFact label={ui('transactionId2')} value={observation.txid} />
+      <ReviewFact label={ui('observedAmount')} value={observedAmountFact(observation, locale)} />
+      <ReviewFact label={ui('alsoPaidIn')} value={observation.otherRailAsset} />
+      <ReviewFact
+        label={ui('amountPaidThere')}
+        value={railAmountFact(observation.otherRailAsset, observation.otherRailAmount, locale)}
+      />
+      <ReviewFact label={ui('referenceThere')} value={observation.otherRailReference} />
+    </>
   );
 }
 
