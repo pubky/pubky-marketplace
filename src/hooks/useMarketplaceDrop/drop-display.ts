@@ -81,24 +81,25 @@ export interface MarketplaceDropReadyCheckView {
  * read is unavailable (no session, not loaded) it is honestly not-ready
  * with the reason.
  */
-export function deriveDropReadyCheck({
-  hasSession,
-  hasAddress,
-  readyCheck,
-}: {
-  hasSession: boolean;
-  hasAddress: boolean;
-  readyCheck: MarketplaceDropReadyCheck | null;
-}): MarketplaceDropReadyCheckView {
+export function deriveDropReadyCheck(
+  {
+    hasSession,
+    hasAddress,
+    readyCheck,
+  }: {
+    hasSession: boolean;
+    hasAddress: boolean;
+    readyCheck: MarketplaceDropReadyCheck | null;
+  },
+  text: (key: 'purchasesApproved' | 'approvalReady' | 'approveNow') => string,
+): MarketplaceDropReadyCheckView {
   const allowance = readyCheck?.remainingAllowance ?? null;
   const items: MarketplaceDropReadyCheckItem[] = [
     {
       id: 'session',
-      label: 'Purchases approved',
+      label: text('purchasesApproved'),
       ready: hasSession,
-      detail: hasSession
-        ? 'Your approval is ready; claiming will not need an approval detour.'
-        : 'Approve purchases now so the claim needs no approval detour at T-0.',
+      detail: hasSession ? text('approvalReady') : text('approveNow'),
     },
     {
       id: 'address',

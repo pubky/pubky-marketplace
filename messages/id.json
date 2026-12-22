@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Siapkan semuanya sebelum rilis dimulai. Barang tidak dicadangkan lebih awal. Begitu rilis dibuka, Anda cukup mengetuk sekali untuk mengeklaim barang.",
     "ready": "· siap",
     "notReady": "· belum siap",
-    "addADeliveryAddress": "Tambahkan alamat pengiriman"
+    "addADeliveryAddress": "Tambahkan alamat pengiriman",
+    "purchasesApproved": "Pembelian disetujui",
+    "approvalReady": "Izin Anda sudah siap. Anda tidak perlu memberi izin lagi saat mengeklaim barang.",
+    "approveNow": "Beri izin pembelian sekarang agar tidak perlu melakukannya saat rilis dibuka."
   },
   "DropRemindMe": {
     "remindMe": "Ingatkan saya",
