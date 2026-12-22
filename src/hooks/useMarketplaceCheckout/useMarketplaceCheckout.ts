@@ -981,7 +981,11 @@ export function useMarketplaceCheckout(
           } catch (bindError) {
             if (isBuyerWalletRequired(bindError)) {
               // The orders stay open: the buyer sets up a wallet or picks another method there.
-              showPaymentMethodRefusalToast({ error: bindError, fallback: failureText('service_checkout') });
+              showPaymentMethodRefusalToast({
+                error: bindError,
+                fallback: failureText('service_checkout'),
+                text: failureText,
+              });
               await finishCreatedCheckout(data);
               outcome = { ok: true, orderIds: createdIds, boundOrders };
               return;

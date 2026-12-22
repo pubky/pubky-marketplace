@@ -940,6 +940,8 @@ export function MarketplacePaymentStatusCard({
                 {ui('paymentRequestSentCheckYourWalletForThe')}
               </div>
             )}
+            {/* The request reaches Bitkit only once the buyer has the seller as a contact. */}
+            {locks.admission?.kind === 'in_flight' && <PaykitSellerContactStep sellerPubky={order.sellerPubky} />}
           </div>
         ))}
 
@@ -1152,11 +1154,15 @@ function BuyerPaykitPaymentProgress({
               {paykitAwaitingTitle(assets, tStatus, locale)}
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
-              {paykitAwaitingBody(assets, tStatus, locale)}
+              {order.paykitDeliveryState === 'waiting_for_buyer'
+                ? tStatus('walletWait')
+                : paykitAwaitingBody(assets, tStatus, locale)}
             </Typography>
-            <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-              {approveInBitkitCopy(order, tStatus, locale)}
-            </Typography>
+            {order.paykitDeliveryState !== 'waiting_for_buyer' && (
+              <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
+                {approveInBitkitCopy(order, tStatus, locale)}
+              </Typography>
+            )}
           </div>
           <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />
           {checkoutActions}

@@ -1,17 +1,17 @@
 'use client';
 
 import {
-  isReaderWalletSetupNeeded,
+  BUYER_WALLET_REQUIRED_COPY,
+  isBuyerWalletRequired,
   marketplacePaymentMethodFailureMessage,
-  READER_WALLET_SETUP_COPY,
 } from '@/libs/commerce/failure-messages';
 import { toast, type ToastHandle } from '@/molecules/Toaster/toast';
 
 /** Long enough to finish wallet setup on the phone and come back to try again. */
-export const READER_WALLET_SETUP_TOAST_MS = 60_000;
+export const BUYER_WALLET_REQUIRED_TOAST_MS = 60_000;
 
 /**
- * Error toast for a refused payment-method bind. The wallet-setup refusal
+ * Error toast for a refused payment-method bind. The missing-wallet refusal
  * gets its own title and a Try again action that re-runs the caller's step
  * on the buyer's click. Nothing retries on its own.
  */
@@ -20,24 +20,27 @@ export function showPaymentMethodRefusalToast({
   fallback,
   title,
   onRetry,
+  text,
 }: {
   error: unknown;
   fallback: string;
   title?: string;
   onRetry?: () => void;
+  text?: (key: string) => string;
 }): ToastHandle {
-  if (isReaderWalletSetupNeeded(error)) {
+  if (isBuyerWalletRequired(error)) {
+    const retry = text?.('walletRequiredRetry') ?? BUYER_WALLET_REQUIRED_COPY.retry;
     return toast({
       variant: 'error',
-      title: READER_WALLET_SETUP_COPY.title,
-      description: READER_WALLET_SETUP_COPY.description,
-      durationMs: READER_WALLET_SETUP_TOAST_MS,
+      title: text?.('walletRequiredTitle') ?? BUYER_WALLET_REQUIRED_COPY.title,
+      description: text?.('walletRequired') ?? BUYER_WALLET_REQUIRED_COPY.description,
+      durationMs: BUYER_WALLET_REQUIRED_TOAST_MS,
       dismissButton: true,
       ...(onRetry
         ? {
             action: {
-              label: READER_WALLET_SETUP_COPY.retry,
-              altText: READER_WALLET_SETUP_COPY.retry,
+              label: retry,
+              altText: retry,
               onClick: onRetry,
             },
           }

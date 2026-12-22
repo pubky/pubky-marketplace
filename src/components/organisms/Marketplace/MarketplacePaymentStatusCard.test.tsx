@@ -1341,7 +1341,7 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByTestId('locks-admission-stalled')).toBeInTheDocument();
     });
 
-    it('keeps the sent-request line, with no action, for a pending task that is not stalled', () => {
+    it('shows how to add the seller in Bitkit, with no new request action, while the request waits', () => {
       locksView.overrides = {
         correlation: registered,
         admission: { kind: 'in_flight', readerWalletSetupNeeded: false, stalled: false },
@@ -1349,7 +1349,8 @@ describe('MarketplacePaymentStatusCard', () => {
       renderAwaiting();
 
       expect(screen.getByText(/Payment request sent/)).toBeInTheDocument();
-      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Request payment|Retry registration/ })).toBeNull();
       expect(screen.queryByTestId('locks-admission-stalled')).toBeNull();
     });
 
@@ -1364,6 +1365,7 @@ describe('MarketplacePaymentStatusCard', () => {
       renderAwaiting();
 
       expect(screen.getByTestId('locks-admission-failed')).toHaveTextContent(copy);
+      expect(screen.queryByTestId('paykit-seller-contact')).toBeNull();
       expect(screen.queryByText(/Payment request sent/)).toBeNull();
       expect(screen.queryByTestId('locks-reader-wallet-setup')).toBeNull();
       expect(screen.queryByRole('button', { name: /Request payment|Retry|Check again/ })).toBeNull();

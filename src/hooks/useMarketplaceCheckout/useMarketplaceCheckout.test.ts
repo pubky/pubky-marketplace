@@ -1794,7 +1794,10 @@ describe('useMarketplaceCheckout', () => {
         expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
         expect(clear).toHaveBeenCalledTimes(1);
         expect(vi.mocked(toast)).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatchObject({ variant: 'error' });
+        expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatchObject({
+          variant: 'error',
+          title: 'Bitkit 3.3 or later needed',
+        });
         expect(vi.mocked(toast).mock.calls[0]?.[0]).not.toHaveProperty('action');
       },
     );

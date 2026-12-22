@@ -38,6 +38,7 @@ export type MarketplaceOfferCheckoutResult =
 export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | void) {
   const productText = useTranslations('ProductCopy');
   const flow = useTranslations('CommerceFlow');
+  const failureText = useTranslations('CheckoutFailures');
   const ui = useTranslations('useMarketplaceOfferCheckout');
   const submittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -149,7 +150,11 @@ export function useMarketplaceOfferCheckout(onCompleted?: () => Promise<void> | 
           } catch (bindError) {
             if (isBuyerWalletRequired(bindError)) {
               // The order stays open: canceling it would lose the accepted price.
-              showPaymentMethodRefusalToast({ error: bindError, fallback: MARKETPLACE_FAILURE_MESSAGES.checkout });
+              showPaymentMethodRefusalToast({
+                error: bindError,
+                fallback: MARKETPLACE_FAILURE_MESSAGES.checkout,
+                text: failureText,
+              });
               await onCompleted?.();
               return { ok: true, orderId, boundOrder: null };
             }

@@ -180,11 +180,11 @@ When a seller in a multi-seller cart does not take USDT, a muted line under the 
 
 ### Refusals
 
-| Reason                                                                                    | Copy                                                                                                                               |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `buyer_paykit_wallet_required`, `paykit_*`, `seller_account_unclaimed` on a `paykit` bind | The Bitcoin string with "Paykit" for "Bitcoin" (`PAYKIT_PAYMENT_METHOD_REASON_MESSAGES`)                                           |
-| `seller_setup_pending` on a `paykit` bind                                                 | This seller's Paykit setup isn't finished, so they can't take a payment yet. Choose another payment method, or contact the seller. |
-| `usdt_unavailable`, `usdt_seller_not_ready`, `buyer_usdt_wallet_required` (reserved)      | Static USDT copy in the main table, for a service that still answers with them                                                     |
+| Reason                                                                               | Copy                                                                                                                               |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `paykit_*`, `seller_account_unclaimed` on a `paykit` bind                            | The Bitcoin string with "Paykit" for "Bitcoin" (`PAYKIT_PAYMENT_METHOD_REASON_MESSAGES`)                                           |
+| `seller_setup_pending` on a `paykit` bind                                            | This seller's Paykit setup isn't finished, so they can't take a payment yet. Choose another payment method, or contact the seller. |
+| `usdt_unavailable`, `usdt_seller_not_ready`, `buyer_usdt_wallet_required` (reserved) | Static USDT copy in the main table, for a service that still answers with them                                                     |
 
 A `paykit` bind tags its refusal with `context.paymentMethod: "paykit"` so the toast picks the Paykit string; a legacy Bitcoin or PayPal refusal is unchanged. The USDT refusal memory (`usdtRefusals`) is gone: nothing binds `usdt` any more, so there is no repeated refusal to remember.
 

@@ -863,7 +863,8 @@ export const marketplaceOrderProjectionSchema = z
       .nullable()
       .optional(),
     // Whether the Paykit payment request reached the buyer's wallet
-    // (`pending`, `delivered`, `failed`; null before the first poll). Typed
+    // (`pending`, `waiting_for_buyer` until the buyer adds the seller,
+    // `delivered`, `failed`; null before the first poll). Typed
     // as a string so a new service value never fails the order parse.
     paykitDeliveryState: z.string().nullable().optional(),
     // Seller-only evidence. The service omits these keys from buyer and

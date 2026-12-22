@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Prepáralo todo antes del inicio. No se reserva nada por adelantado. Cuando se abra el lanzamiento, podrás reservar con un toque.",
     "ready": "— listo",
     "notReady": "— no está listo",
-    "addADeliveryAddress": "Añadir una dirección de entrega"
+    "addADeliveryAddress": "Añadir una dirección de entrega",
+    "purchasesApproved": "Compras autorizadas",
+    "approvalReady": "Tu autorización está lista. No tendrás que volver a autorizar al reservar.",
+    "approveNow": "Autoriza las compras ahora para no tener que hacerlo cuando se abra el lanzamiento."
   },
   "DropRemindMe": {
     "remindMe": "Recordármelo",
@@ -3590,7 +3593,7 @@
     "couldNotUpdateThisOrder": "No se ha podido actualizar este pedido.",
     "couldNotFilterTheReviewsShowingAllOfThem": "No se han podido filtrar las reseñas. Se muestran todas.",
     "couldNotDeleteThisSavedSearch": "No se pudo borrar esta búsqueda guardada.",
-    "yourSessionNoLongerHasWriteAccessAnOlder": "Tu sesión ya no tiene permiso de escritura porque se ha sustituido por una autorización anterior. Cierra la sesión y vuelve a iniciarla con Pubky Ring para recuperar el permiso.",
+    "yourSessionNoLongerHasWriteAccessAnOlder": "Tu sesión ya no tiene permiso de escritura porque se ha sustituido por una autorización anterior. Cierra la sesión y vuelve a iniciarla con Pubky Ring o Bitkit para recuperar el permiso.",
     "couldNotSaveShopSettings": "No se pudo guardar la configuración de la tienda.",
     "trackingSaved": "Seguimiento guardado",
     "thisOrderChangedSinceYouLoadedItTheLatest": "El pedido ha cambiado. Revisa la versión más reciente y vuelve a intentarlo.",
@@ -5041,7 +5044,10 @@
     "shippoTokenMissing": "No hay ningún token de API de Shippo configurado en este dispositivo.",
     "shippoOriginMissing": "No hay ninguna dirección de origen del envío configurada en este dispositivo.",
     "shippoParcelInvalid": "El peso o las dimensiones del paquete están fuera de los límites permitidos.",
-    "shippoRateRequired": "Selecciona una tarifa de una cotización anterior."
+    "shippoRateRequired": "Selecciona una tarifa de una cotización anterior.",
+    "walletRequiredTitle": "Se necesita Bitkit 3.3 o posterior",
+    "walletRequired": "Configura Bitkit 3.3 o posterior con esta clave pública y vuelve a intentarlo. También puedes elegir otro método de pago.",
+    "walletRequiredRetry": "Volver a intentar"
   },
   "StoreSync": {
     "content": "Título, descripción y fotos",
@@ -5340,7 +5346,7 @@
     "sessionUpdated": "Tu sesión se ha actualizado. Vuelve a intentarlo con el mismo código de configuración.",
     "sessionExpired": "Tu sesión ha caducado. Vuelve a iniciar sesión para reclamar esta tienda.",
     "invalidCode": "El código de configuración es incorrecto. Revísalo y vuelve a intentarlo.",
-    "capabilityRequired": "Esta sesión no permite reclamar la tienda. Vuelve a iniciar sesión con Pubky Ring.",
+    "capabilityRequired": "Esta sesión no permite reclamar la tienda. Vuelve a iniciar sesión con Pubky Ring o Bitkit.",
     "confirmSignIn": "Por seguridad, vuelve a iniciar sesión para confirmar.",
     "signInUnavailable": "Esta tienda no está configurada para iniciar sesión.",
     "ownerKnown": "{seller} ya ha reclamado esta tienda. Si no has sido tú, pide a quien la administra que libere la tienda con {command} o, si no se ha vendido nada, que vuelva a desplegarla con una base de datos nueva.",

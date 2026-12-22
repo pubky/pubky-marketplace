@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Hazırlıklarınızı satış başlamadan tamamlayın. Önceden ürün ayrılmaz. Satış başladığında tek dokunuşla ürün ayırtabilirsiniz.",
     "ready": "— hazır",
     "notReady": "— hazır değil",
-    "addADeliveryAddress": "Teslimat adresi ekle"
+    "addADeliveryAddress": "Teslimat adresi ekle",
+    "purchasesApproved": "Alışveriş izni verildi",
+    "approvalReady": "İzniniz hazır. Ürün ayırtırken yeniden izin vermeniz gerekmez.",
+    "approveNow": "Satış başladığında izinle uğraşmamak için satın alma iznini şimdi verin."
   },
   "DropRemindMe": {
     "remindMe": "Bana hatırlat",
@@ -3590,7 +3593,7 @@
     "couldNotUpdateThisOrder": "Sipariş güncellenemedi.",
     "couldNotFilterTheReviewsShowingAllOfThem": "Değerlendirmeler filtrelenemedi. Tümü gösteriliyor.",
     "couldNotDeleteThisSavedSearch": "Bu kaydedilmiş arama silinemedi.",
-    "yourSessionNoLongerHasWriteAccessAnOlder": "Önceki bir onay mevcut izinlerin yerini aldığı için oturumunuzun yazma erişimi kalmadı. Erişimi geri almak için çıkış yapıp Pubky Ring ile yeniden giriş yapın.",
+    "yourSessionNoLongerHasWriteAccessAnOlder": "Önceki bir onay mevcut izinlerin yerini aldığı için oturumunuzun yazma erişimi kalmadı. Erişimi geri almak için çıkış yapıp Pubky Ring ya da Bitkit ile yeniden giriş yapın.",
     "couldNotSaveShopSettings": "Mağaza ayarları kaydedilemedi.",
     "trackingSaved": "Kargo takip bilgileri kaydedildi",
     "thisOrderChangedSinceYouLoadedItTheLatest": "Sayfayı açtığınızdan beri sipariş değişti. Güncel durum yüklendi. Kontrol edip tekrar deneyin.",
@@ -5041,7 +5044,10 @@
     "shippoTokenMissing": "Bu cihazda Shippo API erişim belirteci tanımlanmamış.",
     "shippoOriginMissing": "Bu cihazda gönderici adresi tanımlanmamış.",
     "shippoParcelInvalid": "Paketin ağırlığı veya boyutları izin verilen sınırların dışında.",
-    "shippoRateRequired": "Daha önce alınan bir fiyat teklifinden kargo ücreti seçin."
+    "shippoRateRequired": "Daha önce alınan bir fiyat teklifinden kargo ücreti seçin.",
+    "walletRequiredTitle": "Bitkit 3.3 veya daha yeni bir sürüm gerekiyor",
+    "walletRequired": "Bitkit 3.3 veya daha yeni bir sürümü bu Pubky anahtarıyla kurun ve tekrar deneyin. Başka bir ödeme yöntemi de seçebilirsiniz.",
+    "walletRequiredRetry": "Tekrar dene"
   },
   "StoreSync": {
     "content": "Başlık, açıklama ve fotoğraflar",
@@ -5340,7 +5346,7 @@
     "sessionUpdated": "Oturumunuz güncellendi. Aynı kurulum koduyla tekrar deneyin.",
     "sessionExpired": "Oturumunuzun süresi doldu. Bu mağazayı sahiplenmek için tekrar giriş yapın.",
     "invalidCode": "Kurulum kodu yanlış. Kodu kontrol edip tekrar deneyin.",
-    "capabilityRequired": "Bu oturumla mağazayı sahiplenemezsiniz. Pubky Ring ile tekrar giriş yapın.",
+    "capabilityRequired": "Bu oturumla mağazayı sahiplenemezsiniz. Pubky Ring ya da Bitkit ile tekrar giriş yapın.",
     "confirmSignIn": "Güvenliğiniz için onaylamak üzere tekrar giriş yapın.",
     "signInUnavailable": "Bu mağazada oturum açma yapılandırılmamış.",
     "ownerKnown": "Bu mağazayı {seller} zaten sahiplendi. Bu siz değilseniz mağaza yöneticisinden {command} ile sahipliği kaldırmasını veya henüz satış yapılmadıysa yeni bir veritabanıyla yeniden kurulum yapmasını isteyin.",

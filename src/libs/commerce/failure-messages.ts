@@ -293,17 +293,16 @@ export function marketplaceFailureMessage(
 }
 
 /**
- * A buyer whose Paykit wallet has no App Registry yet: Paykit answers
- * `503 reader_setup_pending` and the bind refuses with `409 INVALID_STATE`,
- * reason `buyer_paykit_wallet_setup_needed` (pubky-marketplace-service#84,
- * pubky/paykit-server#45). The buyer finishes setup and tries again; the Shop
- * never retries it on its own.
+ * The buyer's pubky has no wallet that can receive a payment request, or its
+ * setup isn't finished. The buyer sets it up and tries again; the Shop never
+ * retries it on its own.
  */
-export const BUYER_PAYKIT_WALLET_SETUP_NEEDED = 'buyer_paykit_wallet_setup_needed';
+const BUYER_WALLET_REQUIRED_REASONS = ['buyer_paykit_wallet_required', 'buyer_paykit_wallet_setup_needed'] as const;
 
-export const READER_WALLET_SETUP_COPY = {
-  title: 'Reader wallet setup needed',
-  description: 'Finish setting up Bitkit (or another Paykit wallet) for this pubky, then try again.',
+export const BUYER_WALLET_REQUIRED_COPY = {
+  title: 'Bitkit 3.3 or later needed',
+  description:
+    'Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.',
   retry: 'Try again',
 } as const;
 
@@ -333,11 +332,10 @@ export const MARKETPLACE_PAYMENT_METHOD_REASON_MESSAGES: ReadonlyMap<string, str
     'buyer_usdt_wallet_required',
     "Your wallet doesn't support USDT yet. Pay with a Bitkit version that supports USDT, or choose another payment method.",
   ],
-  [BUYER_PAYKIT_WALLET_SETUP_NEEDED, `${READER_WALLET_SETUP_COPY.title}. ${READER_WALLET_SETUP_COPY.description}`],
-  [
-    'buyer_paykit_wallet_required',
-    'Connect Bitkit to pay with Bitcoin: this pubky has no Paykit wallet that can receive a payment request.',
-  ],
+  ...BUYER_WALLET_REQUIRED_REASONS.map((reason): [string, string] => [
+    reason,
+    `${BUYER_WALLET_REQUIRED_COPY.title}. ${BUYER_WALLET_REQUIRED_COPY.description}`,
+  ]),
   ['capability_required', 'This payment needs a marketplace grant. Approve access on your signer and try again.'],
   ['currency_unsupported', 'This payment method does not support the checkout currency.'],
   ['auction_window_ended', 'Your window to pay for this auction has ended.'],
@@ -412,10 +410,6 @@ export const PAYKIT_PAYMENT_METHOD_REASON_MESSAGES: ReadonlyMap<string, string> 
     'Too little time is left on this auction win to pay with Paykit. Choose another payment method, or message the seller.',
   ],
   [
-    'buyer_paykit_wallet_required',
-    'Connect Bitkit to pay with Paykit: this pubky has no Paykit wallet that can receive a payment request.',
-  ],
-  [
     'paykit_expiry_inconsistent',
     'The payment window didn’t match this checkout, so Paykit wasn’t started. Try again, or choose another payment method.',
   ],
@@ -473,14 +467,7 @@ export function isPaykitUnavailableRefusal(error: unknown): boolean {
 
 /** True for the bind refusals that ask the buyer to set up a wallet first, or to finish setting it up. */
 export function isBuyerWalletRequired(error: unknown): boolean {
-  return (
-    isReaderWalletSetupNeeded(error) || (isAppError(error) && error.context?.reason === 'buyer_paykit_wallet_required')
-  );
-}
-
-/** True for the bind refusal that asks the buyer to finish Paykit wallet setup. */
-export function isReaderWalletSetupNeeded(error: unknown): boolean {
-  return isAppError(error) && error.context?.reason === BUYER_PAYKIT_WALLET_SETUP_NEEDED;
+  return isAppError(error) && BUYER_WALLET_REQUIRED_REASONS.some((reason) => reason === error.context?.reason);
 }
 
 /** Buyer/seller payment-action toast: map reason or family code, never a wire message. */

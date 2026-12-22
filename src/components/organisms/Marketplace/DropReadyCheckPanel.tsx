@@ -35,7 +35,7 @@ export function DropReadyCheckPanel({
   onSessionConnected,
 }: DropReadyCheckPanelProps) {
   const ui = useTranslations('DropReadyCheckPanel');
-  const view = deriveDropReadyCheck({ hasSession, hasAddress, readyCheck });
+  const view = deriveDropReadyCheck({ hasSession, hasAddress, readyCheck }, ui);
 
   return (
     <section

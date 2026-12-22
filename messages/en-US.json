@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Stage everything before T-0. Nothing is reserved early — when the drop opens, the claim is one tap.",
     "ready": "— ready",
     "notReady": "— not ready",
-    "addADeliveryAddress": "Add a delivery address"
+    "addADeliveryAddress": "Add a delivery address",
+    "purchasesApproved": "Purchases approved",
+    "approvalReady": "Your approval is ready; claiming will not need an approval detour.",
+    "approveNow": "Approve purchases now so the claim needs no approval detour at T-0."
   },
   "DropRemindMe": {
     "remindMe": "Remind me",
@@ -3590,7 +3593,7 @@
     "couldNotUpdateThisOrder": "Could not update this order.",
     "couldNotFilterTheReviewsShowingAllOfThem": "Could not filter the reviews. Showing all of them.",
     "couldNotDeleteThisSavedSearch": "Could not delete this saved search.",
-    "yourSessionNoLongerHasWriteAccessAnOlder": "Your session no longer has write access (an older approval replaced it). Sign out and sign back in with Pubky Ring to restore it.",
+    "yourSessionNoLongerHasWriteAccessAnOlder": "Your session no longer has write access (an older approval replaced it). Sign out and sign back in with Pubky Ring or Bitkit to restore it.",
     "couldNotSaveShopSettings": "Could not save shop settings.",
     "trackingSaved": "Tracking saved",
     "thisOrderChangedSinceYouLoadedItTheLatest": "This order changed since you loaded it. The latest state was reloaded, so check it and try again.",
@@ -5041,7 +5044,10 @@
     "shippoTokenMissing": "No Shippo API token is configured on this device.",
     "shippoOriginMissing": "No ship-from address is configured on this device.",
     "shippoParcelInvalid": "The parcel weight or dimensions are out of range.",
-    "shippoRateRequired": "A rate from a previous quote is required."
+    "shippoRateRequired": "A rate from a previous quote is required.",
+    "walletRequiredTitle": "Bitkit 3.3 or later needed",
+    "walletRequired": "Set up Bitkit 3.3 or later with this pubky, then try again. You can also choose another payment method.",
+    "walletRequiredRetry": "Try again"
   },
   "StoreSync": {
     "content": "Title, description and photos",
@@ -5340,7 +5346,7 @@
     "sessionUpdated": "Your session was updated. Try again with the same setup code.",
     "sessionExpired": "Your sign-in expired. Sign in again to claim this shop.",
     "invalidCode": "That setup code is not right. Check it and try again.",
-    "capabilityRequired": "This sign-in cannot claim the shop. Sign in again with Pubky Ring.",
+    "capabilityRequired": "This sign-in cannot claim the shop. Sign in again with Pubky Ring or Bitkit.",
     "confirmSignIn": "For safety, sign in again to confirm.",
     "signInUnavailable": "This shop is not set up to sign in.",
     "ownerKnown": "This shop has already been claimed by {seller}. If that was not you, ask whoever runs this shop to release the claim ({command}, or redeploy with a fresh database if nothing has been sold).",

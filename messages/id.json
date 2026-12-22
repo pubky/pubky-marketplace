@@ -915,7 +915,10 @@
     "stageEverythingBeforeT0NothingIsReserved": "Siapkan semuanya sebelum rilis dimulai. Barang tidak dicadangkan lebih awal. Begitu rilis dibuka, Anda cukup mengetuk sekali untuk mengeklaim barang.",
     "ready": "· siap",
     "notReady": "· belum siap",
-    "addADeliveryAddress": "Tambahkan alamat pengiriman"
+    "addADeliveryAddress": "Tambahkan alamat pengiriman",
+    "purchasesApproved": "Pembelian disetujui",
+    "approvalReady": "Izin Anda sudah siap. Anda tidak perlu memberi izin lagi saat mengeklaim barang.",
+    "approveNow": "Beri izin pembelian sekarang agar tidak perlu melakukannya saat rilis dibuka."
   },
   "DropRemindMe": {
     "remindMe": "Ingatkan saya",
@@ -3590,7 +3593,7 @@
     "couldNotUpdateThisOrder": "Pesanan ini tidak dapat diperbarui.",
     "couldNotFilterTheReviewsShowingAllOfThem": "Ulasan tidak dapat difilter. Semua ulasan ditampilkan.",
     "couldNotDeleteThisSavedSearch": "Tak bisa menghapus pencarian tersimpan ini.",
-    "yourSessionNoLongerHasWriteAccessAnOlder": "Sesi Anda tidak lagi memiliki akses tulis karena telah digantikan oleh izin yang lebih lama. Keluar, lalu masuk kembali dengan Pubky Ring untuk memulihkan akses.",
+    "yourSessionNoLongerHasWriteAccessAnOlder": "Sesi Anda tidak lagi memiliki akses tulis karena telah digantikan oleh izin yang lebih lama. Keluar, lalu masuk kembali dengan Pubky Ring atau Bitkit untuk memulihkan akses.",
     "couldNotSaveShopSettings": "Tidak dapat menyimpan pengaturan toko.",
     "trackingSaved": "Informasi pelacakan disimpan",
     "thisOrderChangedSinceYouLoadedItTheLatest": "Pesanan berubah sejak Anda membukanya. Status terbaru sudah dimuat. Periksa, lalu coba lagi.",
@@ -5041,7 +5044,10 @@
     "shippoTokenMissing": "Token API Shippo belum diatur di perangkat ini.",
     "shippoOriginMissing": "Alamat asal pengiriman belum diatur di perangkat ini.",
     "shippoParcelInvalid": "Berat atau ukuran paket berada di luar batas yang diizinkan.",
-    "shippoRateRequired": "Pilih tarif dari penawaran harga sebelumnya."
+    "shippoRateRequired": "Pilih tarif dari penawaran harga sebelumnya.",
+    "walletRequiredTitle": "Perlu Bitkit 3.3 atau lebih baru",
+    "walletRequired": "Siapkan Bitkit 3.3 atau lebih baru dengan pubky ini, lalu coba lagi. Anda juga dapat memilih metode pembayaran lain.",
+    "walletRequiredRetry": "Coba lagi"
   },
   "StoreSync": {
     "content": "Judul, deskripsi, dan foto",
@@ -5340,7 +5346,7 @@
     "sessionUpdated": "Sesi Anda telah diperbarui. Coba lagi dengan kode penyiapan yang sama.",
     "sessionExpired": "Sesi masuk Anda kedaluwarsa. Masuk kembali untuk mengklaim toko ini.",
     "invalidCode": "Kode penyiapan salah. Periksa kode lalu coba lagi.",
-    "capabilityRequired": "Sesi ini tidak dapat digunakan untuk mengklaim toko. Masuk kembali dengan Pubky Ring.",
+    "capabilityRequired": "Sesi ini tidak dapat digunakan untuk mengklaim toko. Masuk kembali dengan Pubky Ring atau Bitkit.",
     "confirmSignIn": "Demi keamanan, masuk kembali untuk mengonfirmasi.",
     "signInUnavailable": "Toko ini belum disiapkan untuk proses masuk.",
     "ownerKnown": "Toko ini sudah diklaim oleh {seller}. Jika itu bukan Anda, minta pengelola melepas klaim dengan {command}, atau melakukan deployment ulang dengan basis data baru jika belum ada penjualan.",
