@@ -1,8 +1,8 @@
 'use client';
 
+import { type ReactNode, useId } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -49,6 +49,13 @@ export function SellerUsdtResolutionReview({
   onResolve: () => void;
   allowPaid?: boolean;
 }) {
+  const idPrefix = useId();
+  const titleId = `${idPrefix}-usdt-resolution-title`;
+  const outcomeId = `${idPrefix}-usdt-resolution-outcome`;
+  const refundReferenceId = `${idPrefix}-usdt-refund-reference`;
+  const referenceErrorId = `${idPrefix}-usdt-resolution-reference-error`;
+  const reasonId = `${idPrefix}-usdt-resolution-reason`;
+  const errorId = `${idPrefix}-usdt-resolution-error`;
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtPaymentReview');
   const paymentText = useTranslations('MarketplacePaymentStatusCard');
@@ -64,10 +71,10 @@ export function SellerUsdtResolutionReview({
   return (
     <section
       className="grid gap-3 rounded-md bg-amber-500/5 p-4"
-      aria-labelledby="usdt-resolution-title"
+      aria-labelledby={titleId}
       data-testid="seller-usdt-resolution"
     >
-      <Typography as="h3" id="usdt-resolution-title" className="font-semibold" data-testid="seller-usdt-resolve-prompt">
+      <Typography as="h3" id={titleId} className="font-semibold" data-testid="seller-usdt-resolve-prompt">
         {productText('resolveUsdtPaymentReview')}
       </Typography>
       <Typography as="p" className="text-sm text-muted-foreground">
@@ -80,13 +87,13 @@ export function SellerUsdtResolutionReview({
         />
         <ReviewFact label={productText('orderTotal')} value={totalLine} testId="usdt-resolution-total" />
       </dl>
-      <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-outcome">
+      <label className="grid gap-1 text-sm" htmlFor={outcomeId}>
         {ui('outcome')}
         <Controller
           control={form.control}
           name="outcome"
           render={({ field }) => (
-            <select {...field} id="usdt-resolution-outcome" className={`${secondarySelectClasses()} w-full`}>
+            <select {...field} id={outcomeId} className={`${secondarySelectClasses()} w-full`}>
               {allowPaid && <option value="paid">{productText('paid')}</option>}
               <option value="refunded">{productText('refunded')}</option>
               <option value="abandoned">{productText('abandoned')}</option>
@@ -127,15 +134,15 @@ export function SellerUsdtResolutionReview({
             control={form.control}
             name="externalRefundReference"
             render={({ field }) => (
-              <label className="grid gap-1 text-sm" htmlFor="usdt-refund-reference">
+              <label className="grid gap-1 text-sm" htmlFor={refundReferenceId}>
                 {flow('referenceLabel')}
                 <Input
                   theme="dashed"
                   {...field}
-                  id="usdt-refund-reference"
+                  id={refundReferenceId}
                   maxLength={66}
                   placeholder={ui('0x')}
-                  aria-describedby="usdt-resolution-reference-error usdt-resolution-error"
+                  aria-describedby={`${referenceErrorId} ${errorId}`}
                   aria-invalid={!validRefundReference}
                   inputMode="text"
                   autoComplete="off"
@@ -146,7 +153,7 @@ export function SellerUsdtResolutionReview({
           />
           {!validRefundReference && (
             <Typography
-              id="usdt-resolution-reference-error"
+              id={referenceErrorId}
               role="alert"
               className="text-sm text-warning-foreground"
               data-testid="usdt-resolution-reference-error"
@@ -163,15 +170,15 @@ export function SellerUsdtResolutionReview({
         control={form.control}
         name="reason"
         render={({ field, fieldState }) => (
-          <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-reason">
+          <label className="grid gap-1 text-sm" htmlFor={reasonId}>
             {ui('reasonOptional')}
-            <Input theme="dashed" {...field} id="usdt-resolution-reason" maxLength={500} />
+            <Input theme="dashed" {...field} id={reasonId} maxLength={500} />
             {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
           </label>
         )}
       />
       {error && (
-        <Typography id="usdt-resolution-error" role="alert" className="text-sm text-warning-foreground">
+        <Typography id={errorId} role="alert" className="text-sm text-warning-foreground">
           {error}
         </Typography>
       )}

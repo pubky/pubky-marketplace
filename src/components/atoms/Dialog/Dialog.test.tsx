@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UseDialogKeyboardOrchestratorResult } from '@/hooks/useDialogKeyboardOrchestrator/useDialogKeyboardOrchestrator.types';
-import { Dialog, DialogContent } from './Dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './Dialog';
 
 const mockUseDialogKeyboardOrchestrator = vi.hoisted(() =>
   vi.fn<() => UseDialogKeyboardOrchestratorResult>(() => ({
@@ -179,5 +179,49 @@ describe('Dialog', () => {
     expect(dialogContent.parentElement).toHaveClass('items-center');
     expect(dialogContent).toHaveClass('m-6', 'sm:m-4', 'data-[state=open]:zoom-in-95');
     expect(dialogContent).not.toHaveClass('rounded-xl', 'bg-background');
+  });
+
+  it('renders an sr-only title when hiddenTitle is provided without DialogTitle', () => {
+    render(
+      <Dialog open={true}>
+        <DialogContent hiddenTitle="Hidden Accessible Title">
+          <div>Dialog Content</div>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Hidden Accessible Title' });
+    expect(dialog).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading');
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveClass('sr-only');
+  });
+
+  it('suppresses hiddenTitle when a nested DialogTitle is mounted to avoid duplicate ids', () => {
+    function NestedHeader() {
+      return (
+        <DialogHeader>
+          <DialogTitle>Visible Title</DialogTitle>
+        </DialogHeader>
+      );
+    }
+
+    render(
+      <Dialog open={true}>
+        <DialogContent hiddenTitle="Hidden Fallback Title">
+          <NestedHeader />
+          <div>Dialog Content</div>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Visible Title' });
+    expect(dialog).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading');
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('Visible Title');
+
+    const ids = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

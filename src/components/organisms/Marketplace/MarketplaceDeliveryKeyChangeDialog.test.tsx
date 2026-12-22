@@ -16,6 +16,12 @@ describe('MarketplaceDeliveryKeyChangeDialog', () => {
     const onDecision = vi.fn();
     render(<MarketplaceDeliveryKeyChangeDialog change={CHANGE} onDecision={onDecision} />);
 
+    const dialog = screen.getByRole('dialog', { name: /the seller changed their delivery key/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.querySelectorAll('h2')).toHaveLength(1);
+    const ids = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
     expect(screen.getByText(formatDeliveryKeyFingerprint(CHANGE.pinnedKeyId))).toBeInTheDocument();
     expect(screen.getByText(formatDeliveryKeyFingerprint(CHANGE.currentKeyId))).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: /use the new key/i }));

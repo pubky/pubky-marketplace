@@ -24,7 +24,12 @@ describe('DeliveryPrivacyCard', () => {
   it('explains device custody before creating the first key', async () => {
     const props = renderCard({ local: null, publication: 'missing', publishedKeyId: null });
     await userEvent.click(screen.getByRole('button', { name: 'Create delivery key' }));
-    expect(await screen.findByText(/private half stays on this device/)).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /^create your delivery key\?$/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.querySelectorAll('h2')).toHaveLength(1);
+    const ids = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(screen.getByText(/private half stays on this device/)).toBeInTheDocument();
     expect(props.onCreate).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
@@ -37,7 +42,10 @@ describe('DeliveryPrivacyCard', () => {
     expect(screen.getByText('Key fingerprint (public, safe to share)')).toBeInTheDocument();
     expect(screen.getByText('Published')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Rotate key' }));
-    expect(await screen.findByText(/keeps your earlier keys/)).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /^rotate your delivery key\?$/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.querySelectorAll('h2')).toHaveLength(1);
+    expect(screen.getByText(/keeps your earlier keys/)).toBeInTheDocument();
   });
 
   it('offers to publish a key that only exists on this device', async () => {

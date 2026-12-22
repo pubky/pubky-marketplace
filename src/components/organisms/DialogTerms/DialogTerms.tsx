@@ -27,7 +27,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger || defaultTrigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-xl" hiddenTitle={ui('termsOfService')}>
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader className="pr-6">
           <DialogTitle>{ui('termsOfService')}</DialogTitle>
         </DialogHeader>

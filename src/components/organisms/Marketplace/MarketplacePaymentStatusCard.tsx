@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import {
   Banknote,
   CheckCircle2,
@@ -1562,19 +1562,18 @@ function SellerBitcoinConfirmationReview({
   onConfirm: () => void;
 }) {
   const tStatus = useTranslations('BitcoinStatus');
+  const idPrefix = useId();
+  const titleId = `${idPrefix}-bitcoin-review-title`;
+  const reasonId = `${idPrefix}-bitcoin-confirm-reason`;
+  const errorId = `${idPrefix}-bitcoin-confirm-error`;
   const locale = useLocale();
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const nowMs = useNowMs(formatOrderInstant(deadline, locale) !== null);
   const countdown = holdCountdownCopy(deadline, nowMs, tStatus);
   return (
-    <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby="bitcoin-review-title">
-      <Typography
-        as="h3"
-        id="bitcoin-review-title"
-        className="font-semibold"
-        data-testid="seller-bitcoin-confirm-prompt"
-      >
+    <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby={titleId}>
+      <Typography as="h3" id={titleId} className="font-semibold" data-testid="seller-bitcoin-confirm-prompt">
         {prompt}
       </Typography>
       <Typography as="p" className="text-sm text-muted-foreground">
@@ -1606,21 +1605,15 @@ function SellerBitcoinConfirmationReview({
         control={form.control}
         name="reason"
         render={({ field, fieldState }) => (
-          <label className="grid gap-1 text-sm" htmlFor="bitcoin-confirm-reason">
+          <label className="grid gap-1 text-sm" htmlFor={reasonId}>
             {ui('sellerNoteOptional')}
-            <Input
-              theme="dashed"
-              {...field}
-              id="bitcoin-confirm-reason"
-              maxLength={500}
-              aria-describedby="bitcoin-confirm-error"
-            />
+            <Input theme="dashed" {...field} id={reasonId} maxLength={500} aria-describedby={errorId} />
             {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
           </label>
         )}
       />
       {error && (
-        <Typography id="bitcoin-confirm-error" role="alert" className="text-sm text-warning-foreground">
+        <Typography id={errorId} role="alert" className="text-sm text-warning-foreground">
           {error}
         </Typography>
       )}
@@ -1653,6 +1646,13 @@ function SellerBitcoinResolutionReview({
   onResolve: () => void;
   allowPaid?: boolean;
 }) {
+  const idPrefix = useId();
+  const titleId = `${idPrefix}-bitcoin-resolution-title`;
+  const outcomeId = `${idPrefix}-bitcoin-resolution-outcome`;
+  const refundReferenceId = `${idPrefix}-bitcoin-refund-reference`;
+  const reasonId = `${idPrefix}-bitcoin-resolution-reason`;
+  const referenceErrorId = `${idPrefix}-bitcoin-resolution-reference-error`;
+  const errorId = `${idPrefix}-bitcoin-resolution-error`;
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const outcome = form.watch('outcome');
   const refundReference = form.watch('externalRefundReference') ?? '';
@@ -1660,13 +1660,8 @@ function SellerBitcoinResolutionReview({
   const canResolve =
     !isSubmitting && (allowPaid || outcome !== 'paid') && (outcome !== 'refunded' || validRefundReference);
   return (
-    <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby="bitcoin-resolution-title">
-      <Typography
-        as="h3"
-        id="bitcoin-resolution-title"
-        className="font-semibold"
-        data-testid="seller-bitcoin-resolve-prompt"
-      >
+    <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby={titleId}>
+      <Typography as="h3" id={titleId} className="font-semibold" data-testid="seller-bitcoin-resolve-prompt">
         {title}
       </Typography>
       <Typography as="p" className="text-sm text-muted-foreground">
@@ -1682,13 +1677,13 @@ function SellerBitcoinResolutionReview({
           </>
         ) : null}
       </dl>
-      <label className="grid gap-1 text-sm" htmlFor="bitcoin-resolution-outcome">
+      <label className="grid gap-1 text-sm" htmlFor={outcomeId}>
         {ui('outcome')}
         <Controller
           control={form.control}
           name="outcome"
           render={({ field }) => (
-            <select {...field} id="bitcoin-resolution-outcome" className={`${secondarySelectClasses()} w-full`}>
+            <select {...field} id={outcomeId} className={`${secondarySelectClasses()} w-full`}>
               {allowPaid && <option value="paid">{ui('paid')}</option>}
               <option value="refunded">{ui('refunded')}</option>
               <option value="abandoned">{ui('abandoned')}</option>
@@ -1701,14 +1696,14 @@ function SellerBitcoinResolutionReview({
           control={form.control}
           name="externalRefundReference"
           render={({ field, fieldState }) => (
-            <label className="grid gap-1 text-sm" htmlFor="bitcoin-refund-reference">
+            <label className="grid gap-1 text-sm" htmlFor={refundReferenceId}>
               {ui('externalRefundReferenceRequired')}
               <Input
                 theme="dashed"
                 {...field}
-                id="bitcoin-refund-reference"
+                id={refundReferenceId}
                 maxLength={64}
-                aria-describedby="bitcoin-resolution-reference-error bitcoin-resolution-error"
+                aria-describedby={`${referenceErrorId} ${errorId}`}
                 aria-invalid={!validRefundReference}
                 inputMode="text"
               />
@@ -1721,20 +1716,20 @@ function SellerBitcoinResolutionReview({
         control={form.control}
         name="reason"
         render={({ field, fieldState }) => (
-          <label className="grid gap-1 text-sm" htmlFor="bitcoin-resolution-reason">
+          <label className="grid gap-1 text-sm" htmlFor={reasonId}>
             {ui('reasonOptional')}
-            <Input theme="dashed" {...field} id="bitcoin-resolution-reason" maxLength={500} />
+            <Input theme="dashed" {...field} id={reasonId} maxLength={500} />
             {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
           </label>
         )}
       />
       {outcome === 'refunded' && !validRefundReference && (
-        <Typography id="bitcoin-resolution-reference-error" role="alert" className="text-sm text-warning-foreground">
+        <Typography id={referenceErrorId} role="alert" className="text-sm text-warning-foreground">
           {ui('enterAPrintableAsciiRefundReferenceFrom1')}
         </Typography>
       )}
       {error && (
-        <Typography id="bitcoin-resolution-error" role="alert" className="text-sm text-warning-foreground">
+        <Typography id={errorId} role="alert" className="text-sm text-warning-foreground">
           {error}
         </Typography>
       )}

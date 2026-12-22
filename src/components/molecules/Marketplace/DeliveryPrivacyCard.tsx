@@ -105,7 +105,7 @@ export function DeliveryPrivacyCard({ status, isWorking, loadFailed, onCreate, o
       </CardContent>
 
       <Dialog open={confirming} onOpenChange={(open) => !isWorking && setConfirming(open)}>
-        <DialogContent hiddenTitle={rotating ? ui('rotateYourDeliveryKey') : ui('createYourDeliveryKey')}>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{rotating ? ui('rotateYourDeliveryKey') : ui('createYourDeliveryKey')}</DialogTitle>
             <DialogDescription>{labels('deliveryKeyCustody')}</DialogDescription>

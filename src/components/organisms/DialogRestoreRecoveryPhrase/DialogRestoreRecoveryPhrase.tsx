@@ -82,7 +82,7 @@ export function DialogRestoreRecoveryPhrase({ onRestore }: DialogRestoreRecovery
           {ui('useRecoveryPhrase')}
         </Button>
       </DialogTrigger>
-      <DialogContent className="gap-6 p-8" hiddenTitle={'Restore with recovery phrase'}>
+      <DialogContent className="gap-6 p-8">
         <RestoreForm
           userWords={userWords}
           errors={errors}

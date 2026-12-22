@@ -405,7 +405,7 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     await user.type(screen.getByLabelText(/Arbitrum transaction hash/), USDT_RESOLVE_TX_HASH);
     await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
 
-    expect(await screen.findByText(HASH_COPY, { selector: '#usdt-resolution-error' })).toBeInTheDocument();
+    expect(await screen.findByText(HASH_COPY, { selector: '[id$="-usdt-resolution-error"]' })).toBeInTheDocument();
   });
 
   it('shows the refusal that the buyer has not confirmed an address', async () => {
@@ -422,7 +422,40 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     await user.type(screen.getByLabelText(/Arbitrum transaction hash/), USDT_RESOLVE_TX_HASH);
     await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
 
-    expect(await screen.findByText(NO_ADDRESS_COPY, { selector: '#usdt-resolution-error' })).toBeInTheDocument();
+    expect(
+      await screen.findByText(NO_ADDRESS_COPY, { selector: '[id$="-usdt-resolution-error"]' }),
+    ).toBeInTheDocument();
+  });
+
+  it('generates unique HTML ids when multiple USDT review cards render on the same screen', () => {
+    const first = reviewFixtures();
+    const second = reviewFixtures();
+    auth.currentUserPubky = first.order.sellerPubky;
+    render(
+      <>
+        <MarketplacePaymentStatusCard
+          order={first.order}
+          payment={first.payment}
+          isBuyer={false}
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={vi.fn()}
+        />
+        <MarketplacePaymentStatusCard
+          order={second.order}
+          payment={second.payment}
+          isBuyer={false}
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={vi.fn()}
+        />
+      </>,
+    );
+
+    expect(screen.getAllByTestId('seller-usdt-resolution')).toHaveLength(2);
+    const ids = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 

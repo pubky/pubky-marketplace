@@ -881,7 +881,7 @@ export function MarketplaceDashboard() {
           }
         }}
       >
-        <DialogContent className="w-xl" hiddenTitle="Replace your unsaved draft?">
+        <DialogContent className="w-xl">
           <DialogHeader>
             <DialogTitle>{ui('replaceYourUnsavedDraft')}</DialogTitle>
           </DialogHeader>
