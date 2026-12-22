@@ -69,8 +69,7 @@ export type CommerceAdapterMode = z.infer<typeof commerceAdapterModeValue>;
  *    receiver markers and seller readiness is the fork's `GET /v0/accounts/{creator}`.
  *  - `upstream`: pubky/paykit-server (rc11) with pubky/locks (rc10). Buyers pay
  *    only through a Paykit App Registry, and seller readiness is the Lock
- *    Server's `GET /creator/paykit/setup-status`. Requires
- *    `paykitSetupCreatorParam=false` (see `validatePaykitServerApiEnvInput`).
+ *    Server's `GET /creator/paykit/setup-status`.
  */
 const paykitServerApiValue = z.enum(['fork', 'upstream']);
 export type PaykitServerApi = z.infer<typeof paykitServerApiValue>;
@@ -461,36 +460,6 @@ function validateAuctionDurationsEnvInput(
 }
 
 /**
- * Upstream pubky/paykit-server rejects every `/setup` query parameter except
- * `return_to` and `state`, so `paykitServerApi=upstream` needs the creator
- * parameter explicitly off. Unset counts as on (the fork default) and fails.
- * The other way round, the creator parameter off only fits upstream: the fork
- * requires it, and a fork-mode Shop reads seller readiness from a route
- * upstream Paykit does not serve, so it would offer initial setup to every
- * seller.
- */
-function validatePaykitServerApiEnvInput(
-  input: { paykitServerApi?: PaykitServerApi; paykitSetupCreatorParam?: boolean },
-  ctx: z.RefinementCtx,
-): void {
-  if (input.paykitServerApi === 'upstream') {
-    if (input.paykitSetupCreatorParam === false) return;
-    ctx.addIssue({
-      code: 'custom',
-      path: ['paykitSetupCreatorParam'],
-      message: `paykitServerApi=upstream requires ${PUBKY_RUNTIME_ENV_NAMES.paykitSetupCreatorParam}=false; upstream Paykit rejects the creator parameter.`,
-    });
-    return;
-  }
-  if (input.paykitSetupCreatorParam !== false) return;
-  ctx.addIssue({
-    code: 'custom',
-    path: ['paykitServerApi'],
-    message: `${PUBKY_RUNTIME_ENV_NAMES.paykitSetupCreatorParam}=false requires ${PUBKY_RUNTIME_ENV_NAMES.paykitServerApi}=upstream; the fork Paykit needs the creator parameter.`,
-  });
-}
-
-/**
  * Store mode serves one seller's shop, top level, on the seller's own origin. The embedded build
  * runs inside pubky.app's chrome as the whole Market, and allowing framers turns a framed page
  * into an embedded one, so store mode takes neither.
@@ -619,7 +588,6 @@ export const APP_RUNTIME_DEFAULTS = {
   marketplaceUrl: 'http://localhost:3100',
   marketplaceTagsBackfilled: false,
   paykitSetupUrl: 'http://localhost:3102/setup',
-  paykitSetupCreatorParam: true,
   paykitServerApi: 'fork' as PaykitServerApi,
   commerceAdapterMode: 'unavailable' as CommerceAdapterMode,
   commercePollIntervalMs: 5_000,
@@ -744,7 +712,6 @@ export const runtimeConfigValueSchema = networkConfigValueSchema.extend({
    * pubky/paykit-server rejects every query parameter except `return_to`
    * and `state`. Switch it together with `paykitSetupUrl`.
    */
-  paykitSetupCreatorParam: z.boolean().default(APP_RUNTIME_DEFAULTS.paykitSetupCreatorParam),
   /** Fork or upstream Paykit Server API; see {@link PaykitServerApi}. */
   paykitServerApi: paykitServerApiValue.default(APP_RUNTIME_DEFAULTS.paykitServerApi),
   commerceAdapterMode: commerceAdapterModeValue.default(APP_RUNTIME_DEFAULTS.commerceAdapterMode),
@@ -958,7 +925,6 @@ export const runtimeEnvInputSchema = z
     inboxAudience: optionalTrimmedString,
     locksUrl: optionalUrlFromString,
     paykitSetupUrl: optionalUrlFromString,
-    paykitSetupCreatorParam: optionalBooleanFromString,
     paykitServerApi: paykitServerApiValue.optional(),
     commerceAdapterMode: commerceAdapterModeValue.optional(),
     commercePollIntervalMs: optionalPositiveIntFromString,
@@ -1006,7 +972,6 @@ export const runtimeEnvInputSchema = z
     playStoreUrl: optionalUrlFromString,
   })
   .superRefine(validateLocksPaykitEnvInput)
-  .superRefine(validatePaykitServerApiEnvInput)
   .superRefine(validateAuctionDurationsEnvInput)
   .superRefine(validateStagingEndpointsEnvInput)
   .superRefine((input, ctx) => validateStoreModeEnvInput(input, ctx, false))
@@ -1068,7 +1033,6 @@ export const runtimeEnvInputSchemaWithDefaults = z
     inboxAudience: optionalTrimmedString,
     locksUrl: optionalUrlFromString,
     paykitSetupUrl: optionalUrlFromString,
-    paykitSetupCreatorParam: optionalBooleanFromString,
     paykitServerApi: paykitServerApiValue.optional(),
     commerceAdapterMode: commerceAdapterModeValue.optional(),
     commercePollIntervalMs: optionalPositiveIntFromString,
@@ -1116,7 +1080,6 @@ export const runtimeEnvInputSchemaWithDefaults = z
     playStoreUrl: optionalUrlFromString,
   })
   .superRefine(validateLocksPaykitEnvInput)
-  .superRefine(validatePaykitServerApiEnvInput)
   .superRefine(validateAuctionDurationsEnvInput)
   // The lenient schema is the existing local development and test boundary for loopback HTTP.
   .superRefine((input, ctx) => validateStoreModeEnvInput(input, ctx, true))
@@ -1170,7 +1133,6 @@ export const PUBKY_RUNTIME_ENV_NAMES: Record<keyof RuntimeConfig, string> = {
   inboxAudience: 'PUBKY_RUNTIME_INBOX_AUDIENCE',
   locksUrl: 'PUBKY_RUNTIME_LOCKS_URL',
   paykitSetupUrl: 'PUBKY_RUNTIME_PAYKIT_SETUP_URL',
-  paykitSetupCreatorParam: 'PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM',
   paykitServerApi: 'PUBKY_RUNTIME_PAYKIT_SERVER_API',
   commerceAdapterMode: 'PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE',
   commercePollIntervalMs: 'PUBKY_RUNTIME_COMMERCE_POLL_INTERVAL_MS',

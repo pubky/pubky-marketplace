@@ -302,42 +302,12 @@ describe('runtimeEnvInputSchema', () => {
     ).toThrow(/PUBKY_RUNTIME_AUCTION_DURATIONS_MINUTES value: duplicate lengths are not allowed/);
   });
 
-  it('keeps the fork Paykit setup creator parameter unless explicitly turned off', () => {
-    expect(runtimeEnvInputSchema.parse(VALID_ENV_INPUT).paykitSetupCreatorParam).toBe(true);
-    expect(runtimeEnvInputSchemaWithDefaults.parse({}).paykitSetupCreatorParam).toBe(true);
-    expect(
-      runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitSetupCreatorParam: '' }).paykitSetupCreatorParam,
-    ).toBe(true);
-    expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitSetupCreatorParam: 'no' })).toThrow();
-  });
-
-  it('refuses the creator parameter off unless the Paykit Server API is upstream', () => {
-    for (const paykitServerApi of [undefined, 'fork']) {
-      expect(() =>
-        runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitServerApi, paykitSetupCreatorParam: 'false' }),
-      ).toThrow(/PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM=false requires PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream/);
-      expect(() =>
-        runtimeEnvInputSchemaWithDefaults.parse({ paykitServerApi, paykitSetupCreatorParam: 'false' }),
-      ).toThrow(/PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream/);
-    }
-  });
-
-  it('defaults to the fork Paykit Server API and takes upstream only with the creator parameter off', () => {
+  it('defaults to the fork Paykit Server API and takes upstream', () => {
     expect(runtimeEnvInputSchema.parse(VALID_ENV_INPUT).paykitServerApi).toBe('fork');
     expect(runtimeEnvInputSchemaWithDefaults.parse({}).paykitServerApi).toBe('fork');
-    const upstream = runtimeEnvInputSchema.parse({
-      ...VALID_ENV_INPUT,
-      paykitServerApi: 'upstream',
-      paykitSetupCreatorParam: 'false',
-    });
-    expect(upstream.paykitServerApi).toBe('upstream');
-    expect(upstream.paykitSetupCreatorParam).toBe(false);
-    expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitServerApi: 'upstream' })).toThrow(
-      /PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM=false/,
+    expect(runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitServerApi: 'upstream' }).paykitServerApi).toBe(
+      'upstream',
     );
-    expect(() =>
-      runtimeEnvInputSchemaWithDefaults.parse({ paykitServerApi: 'upstream', paykitSetupCreatorParam: 'true' }),
-    ).toThrow(/PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM=false/);
     expect(() => runtimeEnvInputSchema.parse({ ...VALID_ENV_INPUT, paykitServerApi: 'rc11' })).toThrow();
   });
 
