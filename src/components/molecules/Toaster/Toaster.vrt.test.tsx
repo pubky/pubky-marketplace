@@ -84,7 +84,7 @@ for (const theme of ['dark', 'light'] as const) {
 
 // The longest translations need the most room, on the narrowest phone.
 for (const [locale, { CheckoutFailures: text }] of Object.entries({ en, es, id, 'pt-BR': ptBR, 'pt-PT': ptPT, tr })) {
-  it(`shows the whole wallet message and both buttons at 320 px in ${locale}`, async () => {
+  const showWalletMessage = async (action?: ToastOptions['action']) => {
     const screen = await renderForVRT(<Toaster />, { viewport: { width: 320, height: 568 } });
     toast({
       variant: 'error',
@@ -92,17 +92,39 @@ for (const [locale, { CheckoutFailures: text }] of Object.entries({ en, es, id, 
       description: text.walletRequired,
       dismissButton: true,
       durationMs: 60_000,
-      action: { label: text.walletRequiredRetry, altText: text.walletRequiredRetry, onClick: () => {} },
+      action,
     });
-    const title = screen.getByText(text.walletRequiredTitle);
-    await expect.element(title).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'OK' })).toBeInViewport({ ratio: 1 });
+    // Radix repeats the text for screen readers, so look only inside the toast.
+    const surface = document.querySelector('[data-cy="toast"]');
+    if (!(surface instanceof HTMLElement)) throw new Error('The production toast did not render.');
+    const visible = page.elementLocator(surface);
+    const title = visible.getByText(text.walletRequiredTitle);
     const message = title.element().parentElement;
     if (!message) throw new Error('The production toast text did not render.');
+    return { visible, title, message, description: visible.getByText(text.walletRequired) };
+  };
+
+  it(`shows the whole wallet message and both buttons at 320 px in ${locale}`, async () => {
+    const { visible, title, message, description } = await showWalletMessage({
+      label: text.walletRequiredRetry,
+      altText: text.walletRequiredRetry,
+      onClick: () => {},
+    });
     expect(message.scrollHeight).toBeLessThanOrEqual(message.clientHeight);
     await expect.element(title).toBeInViewport({ ratio: 1 });
-    await expect.element(screen.getByText(text.walletRequired)).toBeInViewport({ ratio: 1 });
-    await expect.element(screen.getByRole('button', { name: text.walletRequiredRetry })).toBeInViewport({ ratio: 1 });
-    await expect.element(screen.getByRole('button', { name: 'OK' })).toBeInViewport({ ratio: 1 });
+    await expect.element(description).toBeInViewport({ ratio: 1 });
+    await expect.element(visible.getByRole('button', { name: text.walletRequiredRetry })).toBeInViewport({ ratio: 1 });
+  });
+
+  // Checkout shows the message with OK alone, where a long text scrolls.
+  it(`starts the wallet message at its title and scrolls to its end at 320 px in ${locale}`, async () => {
+    const { title, message, description } = await showWalletMessage();
+    await expect.element(title).toBeInViewport({ ratio: 1 });
+    message.scrollTop = message.scrollHeight;
+    expect(description.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      message.getBoundingClientRect().bottom + 1,
+    );
   });
 }
 
