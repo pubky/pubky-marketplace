@@ -12,7 +12,6 @@ import {
   COMMERCE_WATCH_ENDING_SOON_THRESHOLD_MS,
   getCommerceAdapterMode,
   getMarketplaceUrl,
-  getPaykitServerApi,
   getUsdtPaymentsEnabled,
   isDurableCommerceMode,
   isTransactionalCommerceMode,
@@ -112,22 +111,15 @@ import {
   reviewsOfReviewer,
 } from '@/libs/commerce/order-reviews';
 import {
+  PAYKIT_APP_REGISTRY_PATH,
   PAYKIT_ENDPOINT_MAX_BYTES,
   PAYKIT_REFUND_MAX_APPS,
+  paykitAppRegistryUrl,
   paykitEndpointUrl,
   paykitRegistryAppIds,
   USDT_ARBITRUM_ENDPOINT_ID,
   usdtAddressFromEndpointPayload,
 } from '@/libs/commerce/paykit-refund-endpoint';
-import {
-  appRegistryTakesPaymentRequests,
-  type BuyerPaykitWallet,
-  foundAppRegistryShowsNewWallet,
-  PAYKIT_APP_REGISTRY_PATH,
-  PAYKIT_READER_AUTHORIZATION_PATH,
-  paykitAppRegistryUrl,
-  paykitReaderAuthorizationUrl,
-} from '@/libs/commerce/paykit-wallet';
 import {
   PAYMENT_METHOD_DISCOVERY_CONCURRENCY,
   PAYMENT_METHOD_SELLERS_MAX_PAGES,
@@ -285,7 +277,6 @@ import type {
   NexusReviewFilterParams,
 } from '@/services/nexus/marketplace/marketplace.types';
 import type { NexusTag } from '@/services/nexus/nexus.types';
-import { PaykitReceiverService } from '@/services/paykit/paykit-receiver';
 
 export interface CommerceListingRefreshOptions {
   /**
@@ -2211,48 +2202,6 @@ export class CommerceApplication {
     if (config.bitcoinAvailable && config.bitcoinOfferAvailable) return config;
     const rail = await MarketplaceGatewayService.getPaykitRailStatus().catch(() => 'unknown' as const);
     return rail === 'unreachable' ? { ...config, paykitUnreachable: true } : config;
-  }
-
-  /**
-   * Whether the buyer can receive a Bitcoin payment request from the Shop's
-   * Paykit server (see {@link BuyerPaykitWallet}). The registry wins over
-   * receiver markers: Bitkit 2.6 keeps the markers 2.5 published but no
-   * longer answers on them. So a registry read that fails (anything but a
-   * 404, already logged by the homeserver service) is `unverified`, never a
-   * marker verdict. Rejects only when the marker read fails after the
-   * registry was ruled out. With `paykitServerApi=upstream` the registry
-   * alone decides (see {@link appRegistryTakesPaymentRequests}).
-   */
-  static async fetchBuyerPaykitWallet(buyerPubky: string): Promise<BuyerPaykitWallet> {
-    const upstream = getPaykitServerApi() === 'upstream';
-    let registry: { found: false } | { found: true; json: unknown };
-    try {
-      registry = await HomeserverService.getJsonIfFound<unknown>({
-        url: paykitAppRegistryUrl(buyerPubky),
-        logUrl: PAYKIT_APP_REGISTRY_PATH,
-        publicRead: true,
-      });
-    } catch {
-      return upstream ? 'unknown' : 'unverified';
-    }
-    // Upstream Paykit delivers only to an App Registry wallet that also
-    // published its signed key authorization: markers never decide. The
-    // Shop checks the authorization is there; Paykit verifies its signature.
-    if (upstream) {
-      if (!registry.found || !appRegistryTakesPaymentRequests(registry.json)) return 'not_payable';
-      try {
-        const authorization = await HomeserverService.getJsonIfFound<unknown>({
-          url: paykitReaderAuthorizationUrl(buyerPubky),
-          logUrl: PAYKIT_READER_AUTHORIZATION_PATH,
-          publicRead: true,
-        });
-        return authorization.found ? 'payable' : 'not_payable';
-      } catch {
-        return 'unknown';
-      }
-    }
-    if (registry.found && foundAppRegistryShowsNewWallet(registry.json)) return 'unsupported';
-    return (await PaykitReceiverService.hasPaymentRequestReceiver(buyerPubky)) ? 'payable' : 'not_payable';
   }
 
   /**

@@ -14,7 +14,6 @@ import { USDT_ORDER_FIELDS } from '@/test/fixtures/commerce/usdt-orders';
 import { USDT_RESOLVE_TX_HASH } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
 import { userEvent } from 'vitest/browser';
-import type { BuyerPaykitWalletState } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
 
 setupFixedDateLocale('en-US');
 
@@ -57,14 +56,6 @@ const view = vi.hoisted(() => ({
     paypalAvailable: true,
   } as Record<string, boolean>,
   usdtAvailable: false,
-  buyerWalletState: 'payable' as BuyerPaykitWalletState,
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (_pubky: string | null, enabled: boolean) => ({
-    state: enabled ? view.buyerWalletState : 'idle',
-    recheck: vi.fn(),
-  }),
 }));
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -196,26 +187,12 @@ async function renderCard(
 describe('Marketplace payment status card — visual regression', () => {
   afterEach(() => {
     view.locks = { ...view.locks, admission: null };
-    view.buyerWalletState = 'payable';
   });
 
   for (const [name, viewport] of [
     ['desktop', VRT_VIEWPORT_DESKTOP],
     ['mobile', VRT_VIEWPORT_MOBILE],
   ] as const) {
-    it(`guides a returning buyer with a missing wallet on ${name}`, async () => {
-      view.buyerWalletState = 'not_payable';
-      const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
-        viewport,
-        currentUserPubky: (await fixtures).buyer,
-        paykitServerApi: 'upstream',
-        orderOverrides: { holdExpiresAt: HOLD_DEADLINE },
-      });
-      await expect.element(screen.getByTestId('order-payment-bitkit-required')).toBeVisible();
-      await expect.element(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeDisabled();
-      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`payment-status-bitkit-required-${name}`);
-    });
-
     it(`keeps the contact hint visible while waiting on ${name}`, async () => {
       const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
         viewport,

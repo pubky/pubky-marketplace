@@ -35,6 +35,7 @@ import {
 } from '@/libs/commerce/digital';
 import {
   classifyMarketplaceCheckoutRefusal,
+  isBuyerWalletRequired,
   isPaykitUnavailableRefusal,
   marketplaceErrorCode,
   marketplaceFailureMessage,
@@ -177,8 +178,7 @@ export function useMarketplaceCheckout(
   award: { sellerPubky: string; fulfillmentMethods: readonly MarketplaceFulfillmentMethod[] } | null = null,
 ): {
   form: UseFormReturn<MarketplaceCheckoutData>;
-  /** `onRetry` backs the Try again action of a wallet-setup refusal; it runs only on the buyer's click. */
-  pay: (method: PaymentMethodKind | null, onRetry?: () => void) => Promise<MarketplacePayResult>;
+  pay: (method: PaymentMethodKind | null) => Promise<MarketplacePayResult>;
   isPaying: boolean;
   /** True from the moment Pay starts until it ends; the shipping picks do not change meanwhile. */
   checkoutBusy: boolean;
@@ -916,7 +916,7 @@ export function useMarketplaceCheckout(
     );
   };
 
-  const pay = async (method: PaymentMethodKind | null, onRetry?: () => void): Promise<MarketplacePayResult> => {
+  const pay = async (method: PaymentMethodKind | null): Promise<MarketplacePayResult> => {
     const empty: MarketplacePayResult = { ok: false, orderIds: [], boundOrders: [] };
     if (!items.length || isPaying || checkoutInFlight.current) return empty;
     const route = locksCheckoutRoute(getCommerceAdapterMode(), getPaykitServerApi(), items, getLocksUrl() !== null);
@@ -979,11 +979,17 @@ export function useMarketplaceCheckout(
               boundOrders.push(await CommerceController.bindPaymentMethod(orderId, method));
             }
           } catch (bindError) {
+            if (isBuyerWalletRequired(bindError)) {
+              // The orders stay open: the buyer sets up a wallet or picks another method there.
+              showPaymentMethodRefusalToast({ error: bindError, fallback: failureText('service_checkout') });
+              await finishCreatedCheckout(data);
+              outcome = { ok: true, orderIds: createdIds, boundOrders };
+              return;
+            }
             await cancelCreatedCheckouts(createdIds);
             showPaymentMethodRefusalToast({
               error: bindError,
               fallback: failureText('service_checkout'),
-              onRetry,
             });
             if (isPaykitUnavailableRefusal(bindError)) outcome = { ...empty, paykitUnavailable: true };
             return;

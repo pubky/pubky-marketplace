@@ -135,7 +135,6 @@ const COMMERCE_INVENTORY: Record<string, Entry> = {
   syncDropRegistration: none,
   syncListingRegistration: none,
   fetchBuyerPaykitUsdtAddress: none,
-  fetchBuyerPaykitWallet: none,
   bindPaymentMethod: none,
   markFiatPaid: none,
   resolveDeliveryKeysForCheckout: none,

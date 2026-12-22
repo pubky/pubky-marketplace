@@ -20,6 +20,12 @@ export const PAYKIT_ENDPOINT_MAX_BYTES = 512;
 /** The most registered apps whose endpoint is read; the registry is the buyer's own. */
 export const PAYKIT_REFUND_MAX_APPS = 20;
 
+export const PAYKIT_APP_REGISTRY_PATH = '/pub/paykit/v0/app-registry.json';
+
+export function paykitAppRegistryUrl(ownerPubky: string): string {
+  return `pubky://${ownerPubky}${PAYKIT_APP_REGISTRY_PATH}`;
+}
+
 export function paykitEndpointUrl(ownerPubky: string, appId: string, endpointId: string): string {
   return `pubky://${ownerPubky}/pub/paykit/v0/apps/${encodeURIComponent(appId)}/endpoints/${endpointId}`;
 }

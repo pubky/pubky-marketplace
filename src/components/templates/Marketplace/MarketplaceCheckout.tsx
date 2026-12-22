@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HandCoins, LoaderCircle, ShoppingCart, WalletCards } from 'lucide-react';
 import { useLocale } from 'next-intl';
@@ -23,7 +23,6 @@ import { withBasePath } from '@/config/base-path';
 import { getCommerceAdapterMode, getLocksUrl, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { isMarketplaceAwardCheckoutEligible } from '@/core/services/marketplace/marketplace-projections';
-import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
 import { useCheckoutRegion } from '@/hooks/useCheckoutRegion/useCheckoutRegion';
 import {
   groupMarketplaceCartItems,
@@ -70,7 +69,6 @@ import {
   unboundOrderMayPayInUsdt,
   unionPaykitAssets,
 } from '@/libs/commerce/paykit-rail';
-import { bitcoinWalletUnsupportedBody, bitcoinWalletUnverifiedBody } from '@/libs/commerce/paykit-wallet';
 import { availablePaymentMethods, type PaymentMethodKind, sellerPaykitAssets } from '@/libs/commerce/payment-methods';
 import { formatUsdt, type PaymentAsset } from '@/libs/commerce/payment-options';
 import { sumMoneyByAsset } from '@/libs/commerce/pricing';
@@ -81,7 +79,6 @@ import { getDeployEnv } from '@/libs/runtime-config/runtime-config';
 import { formatDateTime } from '@/libs/utils/dateTime';
 import { cn } from '@/libs/utils/utils';
 import type { CommerceListingModelSchema } from '@/models/commerce/commerce.schema';
-import { BitkitDownloads } from '@/molecules/BitkitDownloads/BitkitDownloads';
 import { ControlledInputField } from '@/molecules/ControlledInputField/ControlledInputField';
 import { BuyerCountryField } from '@/molecules/Marketplace/BuyerCountryField';
 import { CheckoutSaleTerms } from '@/molecules/Marketplace/CheckoutSaleTerms';
@@ -95,7 +92,6 @@ import { PaykitOutageNotice } from '@/molecules/Marketplace/PaykitOutageNotice';
 import { RegionRefusal } from '@/molecules/Marketplace/RegionRefusal';
 import { MarketplaceAddressFields } from '@/molecules/MarketplaceAddressFields/MarketplaceAddressFields';
 import { SettingsSectionContent } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
-import { MarketplaceBuyerBitkitConnectDialog } from '@/organisms/Marketplace/MarketplaceBuyerBitkitConnectDialog';
 import { MarketplaceCheckoutItem } from '@/organisms/Marketplace/MarketplaceCheckoutItem';
 import { MarketplaceCheckoutShippingRates } from '@/organisms/Marketplace/MarketplaceCheckoutShippingRates';
 import { MarketplaceCheckoutStoreShare } from '@/organisms/Marketplace/MarketplaceCheckoutStoreShare';
@@ -271,7 +267,6 @@ function MarketplaceCartCheckout() {
   const usdtCapabilityChecking = !isSandbox && usdtCapability === 'checking';
   const isStaging = getDeployEnv() === 'staging';
   const isProduction = getDeployEnv() === 'production';
-  const supportsBuyerConnectionGuide = getPaykitServerApi() === 'upstream';
   const formValues = useWatch({ control: checkout.form.control });
   const formValid = marketplaceCheckoutSchema.safeParse(formValues).success;
   const displayGroups = useMemo(() => groupMarketplaceCartItems(checkoutItems), [checkoutItems]);
@@ -323,7 +318,6 @@ function MarketplaceCartCheckout() {
   const approvalNeeded = isDurableCommerceMode(adapterMode) && (!checkout.hasMarketplaceSession || sessionExpired);
   const [payingOrderIds, setPayingOrderIds] = useState<string[]>([]);
   const [preferredMethod, setSelectedMethod] = useState<CheckoutRail | null>(null);
-  const [buyerConnection, setBuyerConnection] = useState<{ owner: string; open: boolean } | null>(null);
   const [loadedMethods, setLoadedMethods] = useState<{
     sellerKey: string;
     attempt: number;
@@ -529,40 +523,11 @@ function MarketplaceCartCheckout() {
     return () => window.clearInterval(timer);
   }, [showPaying]);
 
-  // A Paykit payment request is delivered to the buyer's Paykit wallet;
-  // without one, Pay cannot succeed, so it is gated before the attempt.
   const paykitChosen = !isSandbox && selectedMethod === 'paykit';
   const paykitSelected = paykitChosen && isDurableCommerceMode(adapterMode);
   // Hide the whole-cart Bitcoin estimate unless every seller in the cart accepts BTC.
   const hideBitcoinEstimate = paykitChosen && !paykitAssets.includes('BTC');
   const usdtMillionths = paykitChosen && paykitOffersUsdt ? usdtParityMillionths(totalSubtotals) : null;
-  const buyerConnectionRequested = paykitSelected && buyerConnection?.owner === currentUserPubky;
-  const buyerConnectionOpen =
-    supportsBuyerConnectionGuide && buyerConnectionRequested && Boolean(buyerConnection?.open) && !showPaying;
-  const buyerWallet = useBuyerPaykitWallet(currentUserPubky ?? null, paykitSelected, buyerConnectionOpen);
-  // A failed read during setup must never turn a known missing wallet into permission to pay.
-  const buyerConnectionRequired = buyerConnectionRequested && buyerWallet.state !== 'payable';
-  const buyerWalletMissing = paykitSelected && buyerWallet.state === 'not_payable';
-  const buyerWalletUnsupported = paykitSelected && buyerWallet.state === 'unsupported';
-  const buyerWalletUnverified =
-    paykitSelected &&
-    (buyerWallet.state === 'unverified' || (buyerConnectionRequested && buyerWallet.state === 'unknown'));
-  const buyerWalletChecking = paykitSelected && buyerWallet.state === 'checking';
-  const canPayWithPaypal = sharedMethods?.includes('paypal') ?? false;
-
-  useEffect(() => {
-    setBuyerConnection((connection) => {
-      if (!connection || connection.owner !== currentUserPubky) return null;
-      if ((!paykitSelected || showPaying) && connection.open) return { ...connection, open: false };
-      return connection;
-    });
-  }, [paykitSelected, currentUserPubky, showPaying]);
-
-  const checkBuyerConnection = (open: boolean) => {
-    if (!currentUserPubky || !paykitSelected) return;
-    setBuyerConnection({ owner: currentUserPubky, open });
-    buyerWallet.recheck();
-  };
 
   // A group that is loading, unreadable, in another currency or refused cannot be charged; a missing country
   // is left to the form, which shows the buyer which input to fix.
@@ -582,11 +547,6 @@ function MarketplaceCartCheckout() {
     locksRoute !== 'unavailable' &&
     checkout.isDigitalReady &&
     !isPaying &&
-    !buyerWalletMissing &&
-    !buyerWalletUnsupported &&
-    !buyerWalletUnverified &&
-    !buyerWalletChecking &&
-    !buyerConnectionRequired &&
     (!isOfferCheckout || offerEligible) &&
     !paykitBlocksPay &&
     !hasVariantReselection &&
@@ -622,29 +582,19 @@ function MarketplaceCartCheckout() {
               ? checkout.digitalNotReadyItemIds.length > 0
                 ? flow('digitalSetup')
                 : flow('deliveryLoading')
-              : buyerWalletMissing
-                ? flow('walletRequired')
-                : buyerWalletUnsupported
-                  ? flow(canPayWithPaypal ? 'unsupportedWithPaypal' : 'unsupportedWallet')
-                  : buyerWalletUnverified
-                    ? flow(canPayWithPaypal ? 'unverifiedWithPaypal' : 'unverifiedWallet')
-                    : buyerWalletChecking
-                      ? flow('checkingWallet')
-                      : railsFailed
-                        ? flow('loadingRails')
-                        : paykitBlocksPay || (paykitOutageForCart && sharedMethods?.length === 0)
-                          ? flow('paykitOutage')
-                          : sharedMethods && sharedMethods.length === 0 && !isSandbox
-                            ? isMultiSeller
-                              ? flow('sharedRail')
-                              : flow('sellerSetup')
-                            : buyerConnectionRequired
-                              ? flow('checkConnection')
-                              : isOfferCheckout && !offerEligible
-                                ? flow('offerUnavailable')
-                                : zoneShippingBlocksPay
-                                  ? flow('shippingPending')
-                                  : flow('deliveryAndMethod');
+              : railsFailed
+                ? flow('loadingRails')
+                : paykitBlocksPay || (paykitOutageForCart && sharedMethods?.length === 0)
+                  ? flow('paykitOutage')
+                  : sharedMethods && sharedMethods.length === 0 && !isSandbox
+                    ? isMultiSeller
+                      ? flow('sharedRail')
+                      : flow('sellerSetup')
+                    : isOfferCheckout && !offerEligible
+                      ? flow('offerUnavailable')
+                      : zoneShippingBlocksPay
+                        ? flow('shippingPending')
+                        : flow('deliveryAndMethod');
   const payDisabledReason =
     locksRoute === 'mixed'
       ? flow('locksSeparate')
@@ -659,7 +609,6 @@ function MarketplaceCartCheckout() {
     if (line) await cart.remove(line.listingId, line.variantId, line.awardId ?? undefined, false);
   };
 
-  const latestPay = useRef<() => Promise<void>>(async () => {});
   const payOffer = async () => {
     if (!offer || !award || !offerEligible) return;
     const method = isSandbox && selectedMethod === null ? null : selectedMethod;
@@ -679,7 +628,6 @@ function MarketplaceCartCheckout() {
             countryCode: values.countryCode,
           },
       method,
-      () => void latestPay.current(),
     );
     if (result.ok) {
       await removeAwardLine();
@@ -730,7 +678,7 @@ function MarketplaceCartCheckout() {
     // real rail. A Locks checkout binds none either (`locksCheckoutRoute`).
     const method = isSandbox || isLocksCheckout ? null : selectedMethod;
     setPayRefusal(null);
-    const result = await checkout.pay(method, () => void latestPay.current());
+    const result = await checkout.pay(method);
     if (!result.ok) {
       if (result.paykitUnavailable) markPaykitRefused();
       if (result.refusal) setPayRefusal(result.refusal);
@@ -750,17 +698,6 @@ function MarketplaceCartCheckout() {
     }
     await orders.refresh();
   };
-  // The wallet-setup Try again toast outlives this render; it runs the latest pay, never the one that raised it.
-  useEffect(() => {
-    latestPay.current = pay;
-  });
-  // After the checkout unmounts a still-open toast must not place another order.
-  useEffect(
-    () => () => {
-      latestPay.current = async () => {};
-    },
-    [],
-  );
 
   return (
     <MarketplaceContentLayout disableMainContentOverflow className="pb-28">
@@ -768,16 +705,6 @@ function MarketplaceCartCheckout() {
         change={checkout.pendingKeyChange ?? offerPay.pendingKeyChange}
         onDecision={checkout.pendingKeyChange ? checkout.decideKeyChange : offerPay.decideKeyChange}
       />
-      {buyerConnectionOpen && currentUserPubky && (
-        <MarketplaceBuyerBitkitConnectDialog
-          open
-          buyerPubky={currentUserPubky}
-          state={buyerWallet.state}
-          canPayWithPaypal={canPayWithPaypal}
-          onOpenChange={(open) => setBuyerConnection({ owner: currentUserPubky, open })}
-          onRecheck={() => buyerWallet.recheck()}
-        />
-      )}
       <Container
         overrideDefaults
         className="flex w-full flex-col gap-6"
@@ -1515,101 +1442,6 @@ function MarketplaceCartCheckout() {
                                 {productText('youLlApproveOneRequestPerSellerInBitkit')}
                               </Typography>
                             )}
-                          </div>
-                        )}
-                        {buyerWalletChecking && (
-                          <Typography as="p" aria-live="polite" className="text-xs text-muted-foreground">
-                            {ui('checkingYourBitkitWallet')}
-                          </Typography>
-                        )}
-                        {buyerWalletMissing && (
-                          <div
-                            role="alert"
-                            className="grid gap-4 rounded-md border bg-card/60 p-6"
-                            data-testid="marketplace-checkout-bitkit-required"
-                          >
-                            <Typography as="p" className="text-sm font-medium">
-                              {supportsBuyerConnectionGuide
-                                ? ui('connectBitkitToPayWithPaykit')
-                                : productText('aCompatibleBitkitWalletIsRequired')}
-                            </Typography>
-                            {supportsBuyerConnectionGuide && <BitkitDownloads compact />}
-                            <Typography as="p" className="text-sm text-muted-foreground">
-                              {supportsBuyerConnectionGuide
-                                ? ui('useYourMarketplacePubkyInBitkitToReceive')
-                                : productText('bitcoinCheckoutDoesNotSupportBitkit26Or')}
-                            </Typography>
-                            <div className="flex flex-wrap gap-2">
-                              {supportsBuyerConnectionGuide && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  data-testid="marketplace-checkout-bitkit-connect"
-                                  disabled={!currentUserPubky}
-                                  onClick={() => checkBuyerConnection(true)}
-                                >
-                                  {ui('connectBitkit')}
-                                </Button>
-                              )}
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                className="rounded-full"
-                                data-testid="marketplace-checkout-bitkit-recheck"
-                                onClick={() => checkBuyerConnection(false)}
-                              >
-                                {ui('checkConnection')}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                        {buyerWalletUnsupported && (
-                          <div
-                            role="alert"
-                            className="grid gap-2 rounded-xl border bg-card/60 p-4"
-                            data-testid="marketplace-checkout-bitkit-unsupported"
-                          >
-                            <Typography as="p" className="text-sm font-medium">
-                              {productText('bitcoinCheckoutDoesNotSupportBitkit26Yet')}
-                            </Typography>
-                            <Typography as="p" className="text-xs text-muted-foreground">
-                              {bitcoinWalletUnsupportedBody(canPayWithPaypal)}
-                            </Typography>
-                          </div>
-                        )}
-                        {buyerWalletUnverified && (
-                          <div
-                            role="alert"
-                            className="grid gap-2 rounded-xl border bg-card/60 p-4"
-                            data-testid="marketplace-checkout-bitkit-unverified"
-                          >
-                            <Typography as="p" className="text-sm font-medium">
-                              {productText('couldnTVerifyYourBitcoinWallet')}
-                            </Typography>
-                            <Typography as="p" className="text-xs text-muted-foreground">
-                              {bitcoinWalletUnverifiedBody(canPayWithPaypal, getPaykitServerApi(), flow)}
-                            </Typography>
-                            <div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                className="rounded-full"
-                                data-testid="marketplace-checkout-bitkit-unverified-recheck"
-                                disabled={buyerWallet.pending}
-                                onClick={() => buyerWallet.recheck({ keepVerdict: true })}
-                              >
-                                {buyerWallet.pending ? (
-                                  <>
-                                    <LoaderCircle className="size-4 animate-spin" />
-                                    {ui('checking')}
-                                  </>
-                                ) : (
-                                  ui('checkConnection')
-                                )}
-                              </Button>
-                            </div>
                           </div>
                         )}
                         {allPickup && (

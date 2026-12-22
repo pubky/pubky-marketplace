@@ -471,6 +471,13 @@ export function isPaykitUnavailableRefusal(error: unknown): boolean {
   return paymentMethodRefusalLookupKeys(error).includes('paykit_unavailable');
 }
 
+/** True for the bind refusals that ask the buyer to set up a wallet first, or to finish setting it up. */
+export function isBuyerWalletRequired(error: unknown): boolean {
+  return (
+    isReaderWalletSetupNeeded(error) || (isAppError(error) && error.context?.reason === 'buyer_paykit_wallet_required')
+  );
+}
+
 /** True for the bind refusal that asks the buyer to finish Paykit wallet setup. */
 export function isReaderWalletSetupNeeded(error: unknown): boolean {
   return isAppError(error) && error.context?.reason === BUYER_PAYKIT_WALLET_SETUP_NEEDED;
