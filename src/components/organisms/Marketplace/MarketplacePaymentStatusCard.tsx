@@ -46,6 +46,7 @@ import {
   buyerBitcoinReviewCopy,
   buyerBitcoinWalletCopy,
   holdCountdownCopy,
+  seenPaymentWaitsForSeller,
   sellerBitcoinConfirmPrompt,
   sellerConfirmsByCopy,
 } from '@/libs/commerce/bitcoin-buyer-status';
@@ -1062,11 +1063,9 @@ function BuyerBitcoinPaymentProgress({
   // Manual review and refund copy are rendered by the card paragraphs above.
   if (progress.kind === 'refund' || progress.kind === 'review') return null;
   if (progress.kind === 'seen') {
-    const awaitingSeller =
-      order.paykitRequestState === 'detected' || order.paykitRequestState === 'awaiting_seller_confirmation';
     return (
       <div className="grid gap-2" data-testid="bitcoin-payment-seen">
-        {awaitingSeller && (
+        {seenPaymentWaitsForSeller(order) && (
           <>
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="bitcoin-seller-confirms-by">
               {sellerConfirmsByCopy(confirmDeadline, tStatus, locale)}

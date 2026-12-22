@@ -21,6 +21,7 @@ import {
   PAYMENT_CONFIRMED_ON_CHAIN_COPY,
   PAYMENT_CONFIRMED_ON_CHAIN_LABEL,
   PAYMENT_SEEN_LABEL,
+  PAYMENT_SEEN_WAITING_COPY,
   PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY,
   SELLER_CONFIRMED_ON_CHAIN_COPY,
   SELLER_CONFIRMED_PAYMENT_COPY,
@@ -126,6 +127,35 @@ describe('bitcoin buyer status', () => {
     );
     expect(sellerBitcoinConfirmPrompt(seenOrder)).toBe('Confirm you received ₿1,303');
     expect(sellerBitcoinDecision(seenOrder, { state: 'awaiting_entitlement' })).toBe('confirm');
+  });
+
+  describe('an order that a matching payment pays by itself', () => {
+    const automatic = {
+      ...seenOrder,
+      paymentConfirmation: 'automatic' as const,
+      paykitRequestState: 'detected' as const,
+      paykitSellerConfirmationDeadline: null,
+      holdExpiresAt: SHORT_HOLD,
+    };
+
+    it('names no seller deadline while the payment waits for its block', () => {
+      const payment = { state: 'awaiting_entitlement', confirmations: 0 };
+      expect(buyerCheckoutProgressCopy(automatic, payment, NOW)).toBe(PAYMENT_SEEN_LABEL);
+      expect(buyerBitcoinWalletCopy(automatic, payment)).toEqual({ kind: 'seen', text: PAYMENT_SEEN_WAITING_COPY });
+    });
+
+    it('waits for no seller once the block is there', () => {
+      const payment = { state: 'awaiting_entitlement', confirmations: 1 };
+      expect(buyerCheckoutProgressCopy(automatic, payment, NOW)).toBe(PAYMENT_CONFIRMED_ON_CHAIN_COPY);
+      expect(buyerBitcoinWalletCopy(automatic, payment).text).toBe(PAYMENT_CONFIRMED_ON_CHAIN_COPY);
+    });
+
+    it('still names the deadline when the service waits for the seller, who chose to confirm Bitcoin payments', () => {
+      const order = { ...seenOrder, paymentConfirmation: 'automatic' as const };
+      expect(buyerCheckoutProgressCopy(order, { state: 'awaiting_entitlement' }, NOW)).toBe(
+        `Seller confirms by 29 Sept 2026, 10:56. ${COUNTDOWN}`,
+      );
+    });
   });
 
   it('asks the seller to resolve a late settlement', () => {
@@ -246,6 +276,26 @@ describe('bitcoin buyer status', () => {
       expect(bitcoinPaidConfirmationCopy(bitcoinPaidConfirmation(late, payment)!)).toBe(
         PAYMENT_CONFIRMED_ON_CHAIN_COPY,
       );
+    });
+
+    it('credits the chain, not the seller, for an automatic order with a recorded confirmation', () => {
+      const automatic = { ...paidOrder, paymentConfirmation: 'automatic' as const };
+      const payment = { state: 'confirmed', confirmations: 1 };
+      expect(bitcoinPaidConfirmation(automatic, payment)).toEqual({ sellerConfirmed: false, onChain: true });
+      expect(bitcoinPaidConfirmationCopy(bitcoinPaidConfirmation(automatic, payment)!)).toBe(
+        PAYMENT_CONFIRMED_ON_CHAIN_COPY,
+      );
+    });
+
+    it('credits the seller of an automatic order for a payment without a block and for a review they resolved', () => {
+      const automatic = { ...paidOrder, paymentConfirmation: 'automatic' as const };
+      expect(bitcoinPaidConfirmation(automatic, { state: 'confirmed', confirmations: 0 })).toEqual({
+        sellerConfirmed: true,
+        onChain: false,
+      });
+      expect(
+        bitcoinPaidConfirmation(automatic, { state: 'confirmed', confirmations: 1, resolutionOutcome: 'paid' }),
+      ).toEqual({ sellerConfirmed: true, onChain: true });
     });
 
     it('is null before payment and on other rails', () => {
