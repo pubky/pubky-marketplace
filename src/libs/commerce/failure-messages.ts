@@ -293,10 +293,11 @@ export function marketplaceFailureMessage(
 }
 
 /**
- * The buyer's pubky has no wallet that can receive a payment request. The
- * buyer sets one up and tries again; the Shop never retries it on its own.
+ * The buyer's pubky has no wallet that can receive a payment request, or its
+ * setup isn't finished. The buyer sets it up and tries again; the Shop never
+ * retries it on its own.
  */
-const BUYER_PAYKIT_WALLET_REQUIRED = 'buyer_paykit_wallet_required';
+const BUYER_WALLET_REQUIRED_REASONS = ['buyer_paykit_wallet_required', 'buyer_paykit_wallet_setup_needed'] as const;
 
 export const BUYER_WALLET_REQUIRED_COPY = {
   title: 'Bitkit 3.3 or later needed',
@@ -331,7 +332,10 @@ export const MARKETPLACE_PAYMENT_METHOD_REASON_MESSAGES: ReadonlyMap<string, str
     'buyer_usdt_wallet_required',
     "Your wallet doesn't support USDT yet. Pay with a Bitkit version that supports USDT, or choose another payment method.",
   ],
-  [BUYER_PAYKIT_WALLET_REQUIRED, `${BUYER_WALLET_REQUIRED_COPY.title}. ${BUYER_WALLET_REQUIRED_COPY.description}`],
+  ...BUYER_WALLET_REQUIRED_REASONS.map((reason): [string, string] => [
+    reason,
+    `${BUYER_WALLET_REQUIRED_COPY.title}. ${BUYER_WALLET_REQUIRED_COPY.description}`,
+  ]),
   ['capability_required', 'This payment needs a marketplace grant. Approve access on your signer and try again.'],
   ['currency_unsupported', 'This payment method does not support the checkout currency.'],
   ['auction_window_ended', 'Your window to pay for this auction has ended.'],
@@ -461,9 +465,9 @@ export function isPaykitUnavailableRefusal(error: unknown): boolean {
   return paymentMethodRefusalLookupKeys(error).includes('paykit_unavailable');
 }
 
-/** True for the bind refusal that asks the buyer to set up a wallet first. */
+/** True for the bind refusals that ask the buyer to set up a wallet first, or to finish setting it up. */
 export function isBuyerWalletRequired(error: unknown): boolean {
-  return isAppError(error) && error.context?.reason === BUYER_PAYKIT_WALLET_REQUIRED;
+  return isAppError(error) && BUYER_WALLET_REQUIRED_REASONS.some((reason) => reason === error.context?.reason);
 }
 
 /** Buyer/seller payment-action toast: map reason or family code, never a wire message. */

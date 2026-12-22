@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HandCoins, LoaderCircle, ShoppingCart, WalletCards } from 'lucide-react';
 import { useLocale } from 'next-intl';
@@ -609,7 +609,6 @@ function MarketplaceCartCheckout() {
     if (line) await cart.remove(line.listingId, line.variantId, line.awardId ?? undefined, false);
   };
 
-  const latestPay = useRef<() => Promise<void>>(async () => {});
   const payOffer = async () => {
     if (!offer || !award || !offerEligible) return;
     const method = isSandbox && selectedMethod === null ? null : selectedMethod;
@@ -629,7 +628,6 @@ function MarketplaceCartCheckout() {
             countryCode: values.countryCode,
           },
       method,
-      () => void latestPay.current(),
     );
     if (result.ok) {
       await removeAwardLine();
@@ -680,7 +678,7 @@ function MarketplaceCartCheckout() {
     // real rail. A Locks checkout binds none either (`locksCheckoutRoute`).
     const method = isSandbox || isLocksCheckout ? null : selectedMethod;
     setPayRefusal(null);
-    const result = await checkout.pay(method, () => void latestPay.current());
+    const result = await checkout.pay(method);
     if (!result.ok) {
       if (result.paykitUnavailable) markPaykitRefused();
       if (result.refusal) setPayRefusal(result.refusal);
@@ -700,17 +698,6 @@ function MarketplaceCartCheckout() {
     }
     await orders.refresh();
   };
-  // The wallet-setup Try again toast outlives this render; it runs the latest pay, never the one that raised it.
-  useEffect(() => {
-    latestPay.current = pay;
-  });
-  // After the checkout unmounts a still-open toast must not place another order.
-  useEffect(
-    () => () => {
-      latestPay.current = async () => {};
-    },
-    [],
-  );
 
   return (
     <MarketplaceContentLayout disableMainContentOverflow className="pb-28">

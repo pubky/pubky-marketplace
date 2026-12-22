@@ -5,7 +5,7 @@ import {
   isBuyerWalletRequired,
   marketplacePaymentMethodFailureMessage,
 } from '@/libs/commerce/failure-messages';
-import { toast } from '@/molecules/Toaster/toast';
+import { toast, type ToastHandle } from '@/molecules/Toaster/toast';
 
 /** Long enough to finish wallet setup on the phone and come back to try again. */
 export const BUYER_WALLET_REQUIRED_TOAST_MS = 60_000;
@@ -27,10 +27,10 @@ export function showPaymentMethodRefusalToast({
   title?: string;
   onRetry?: () => void;
   text?: (key: string) => string;
-}): void {
+}): ToastHandle {
   if (isBuyerWalletRequired(error)) {
     const retry = text?.('walletRequiredRetry') ?? BUYER_WALLET_REQUIRED_COPY.retry;
-    toast({
+    return toast({
       variant: 'error',
       title: text?.('walletRequiredTitle') ?? BUYER_WALLET_REQUIRED_COPY.title,
       description: text?.('walletRequired') ?? BUYER_WALLET_REQUIRED_COPY.description,
@@ -46,9 +46,8 @@ export function showPaymentMethodRefusalToast({
           }
         : {}),
     });
-    return;
   }
-  toast({
+  return toast({
     variant: 'error',
     ...(title ? { title } : {}),
     description: marketplacePaymentMethodFailureMessage(error, fallback),
