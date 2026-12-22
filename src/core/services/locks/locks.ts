@@ -2,7 +2,7 @@
 // loaded through the dynamic import in loadLocksSdk(), never at module scope, so this
 // file stays safe to pull into server-rendered module graphs.
 import { z } from 'zod';
-import { getLocksUrl, getPaykitSetupUrl } from '@/config/commerce';
+import { getLocksUrl, getPaykitServerApi, getPaykitSetupUrl } from '@/config/commerce';
 import { LOCKS_SUBMIT_REFUSAL_CODES, type LocksSubmitRefusalCode } from '@/libs/commerce/locks-submit-refusal';
 import { isAppError } from '@/libs/error/error';
 import { ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
@@ -349,12 +349,14 @@ export class LocksGatewayService {
 
   /**
    * The Paykit page where a seller approves this shop in Bitkit, the first time and every time after. `creator` names
-   * the seller, so no other identity can approve. Paykit parses it only in its canonical `pubky<z32>` form; the
-   * controller passes a validated bare 52-character id.
+   * the seller, so no other identity can approve. The controller passes a validated bare 52-character id: the fork takes
+   * it as it is, upstream Paykit parses only the canonical `pubky<z32>` form.
    */
   static buildPaykitSetupUrl(returnTo: string, state: string, creator: string): string {
     const url = new URL(getPaykitSetupUrl());
-    url.searchParams.set('creator', `pubky${creator}`);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('creator', getPaykitServerApi() === 'upstream' ? `pubky${creator}` : creator);
     url.searchParams.set('return_to', returnTo);
     url.searchParams.set('state', state);
     return url.toString();

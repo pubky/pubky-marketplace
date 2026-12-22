@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError } from '@/libs/error/error';
 import { Logger } from '@/libs/logger/logger';
 import { isValidLocksClientReference, LocksGatewayService } from './locks';
@@ -19,6 +19,7 @@ vi.mock('@synonymdev/locks-sdk', () => ({
 }));
 
 const paykitSetupConfig = vi.hoisted(() => ({
+  serverApi: 'upstream' as 'fork' | 'upstream',
   setupUrl: 'https://paykit.example.com/setup',
   locksUrl: 'https://locks.example.com' as string | null,
 }));
@@ -28,6 +29,7 @@ vi.mock('@/config/commerce', async () => {
   return {
     ...actual,
     getLocksUrl: () => paykitSetupConfig.locksUrl,
+    getPaykitServerApi: () => paykitSetupConfig.serverApi,
     getPaykitSetupUrl: () => paykitSetupConfig.setupUrl,
   };
 });
@@ -437,15 +439,33 @@ describe('LocksGatewayService', () => {
   describe('buildPaykitSetupUrl', () => {
     const returnTo = 'https://app.example.com/marketplace/settings';
 
-    // Paykit parses only the canonical `pubky<z32>` form.
+    const creator = 'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco';
+    const creatorStartingWithPubky = 'pubky3f4khszd4gzg38bsazw88dmcfws36js9ct19s9dikb3a9ht';
+
+    afterEach(() => {
+      paykitSetupConfig.serverApi = 'upstream';
+      paykitSetupConfig.setupUrl = 'https://paykit.example.com/setup';
+    });
+
+    // Upstream Paykit parses only the canonical `pubky<z32>` form, the fork only the bare 52-character id.
     it.each([
-      'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco',
-      // A bare id that itself starts with pubky still gets the prefix.
-      'pubky3f4khszd4gzg38bsazw88dmcfws36js9ct19s9dikb3a9ht',
-    ])('names the seller in the form Paykit parses (%s)', (creator) => {
-      expect(LocksGatewayService.buildPaykitSetupUrl(returnTo, 'opaque-state', creator)).toBe(
-        `https://paykit.example.com/setup?creator=pubky${creator}&return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state`,
+      ['upstream', creator, `pubky${creator}`],
+      ['upstream', creatorStartingWithPubky, `pubky${creatorStartingWithPubky}`],
+      ['fork', creator, creator],
+      ['fork', creatorStartingWithPubky, creatorStartingWithPubky],
+    ] as const)('names the seller in the form the %s Paykit parses (%s)', (serverApi, id, sent) => {
+      paykitSetupConfig.serverApi = serverApi;
+      expect(LocksGatewayService.buildPaykitSetupUrl(returnTo, 'opaque-state', id)).toBe(
+        `https://paykit.example.com/setup?creator=${sent}&return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state`,
       );
+    });
+
+    it('drops a query and fragment of the configured setup URL', () => {
+      paykitSetupConfig.setupUrl = 'https://paykit.example.com/setup?stale=1#embed';
+      const built = new URL(LocksGatewayService.buildPaykitSetupUrl(returnTo, 'opaque-state', creator));
+      expect(built.pathname).toBe('/setup');
+      expect([...built.searchParams.keys()]).toEqual(['creator', 'return_to', 'state']);
+      expect(built.hash).toBe('');
     });
   });
 
