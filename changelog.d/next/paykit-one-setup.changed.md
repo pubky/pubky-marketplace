@@ -1,0 +1,1 @@
+Sellers who come back to Bitkit payments approve the shop again on the same setup page as new sellers. The page says that payment requests buyers haven't accepted yet are canceled if they choose another account.

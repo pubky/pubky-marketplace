@@ -134,12 +134,11 @@ export const BITCOIN_SETUP_STATUSES = ['ready', 'setup_required', 'unavailable']
 const bitcoinSetupSchema = z.enum(BITCOIN_SETUP_STATUSES).optional().catch(undefined);
 
 /**
- * The Bitkit flow for a seller whose `bitcoin_setup` is `setup_required`, on a
- * service with upstream Paykit: `reconnect` when Paykit already holds the seller
- * (its initial setup refuses them, so only a reconnect works), `setup` when it
- * does not, `null` when nothing is missing. Absent on the fork and on a service
- * that predates it, and an unrecognised value is dropped, which keeps today's
- * behaviour.
+ * What a seller whose `bitcoin_setup` is `setup_required` does in Bitkit, on a
+ * service with upstream Paykit: `reconnect` when Paykit holds the seller, who
+ * approves again, `setup` when it does not, `null` when nothing is missing or
+ * Paykit did not say. Absent on the fork and on a service that predates it, and
+ * an unrecognised value is dropped, which keeps today's behaviour.
  */
 const bitcoinSetupActionSchema = usdtSetupActionSchema;
 

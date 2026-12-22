@@ -19,7 +19,6 @@ vi.mock('@synonymdev/locks-sdk', () => ({
 }));
 
 const paykitSetupConfig = vi.hoisted(() => ({
-  creatorParam: true,
   setupUrl: 'https://paykit.example.com/setup',
   locksUrl: 'https://locks.example.com' as string | null,
 }));
@@ -30,7 +29,6 @@ vi.mock('@/config/commerce', async () => {
     ...actual,
     getLocksUrl: () => paykitSetupConfig.locksUrl,
     getPaykitSetupUrl: () => paykitSetupConfig.setupUrl,
-    getPaykitSetupCreatorParam: () => paykitSetupConfig.creatorParam,
   };
 });
 
@@ -436,107 +434,18 @@ describe('LocksGatewayService', () => {
     loggerError.mockRestore();
   });
 
-  it('builds exact-origin Paykit setup callbacks with the creator the paykit-server fork requires', () => {
-    paykitSetupConfig.creatorParam = true;
-    expect(
-      LocksGatewayService.buildPaykitSetupUrl(
-        'https://app.example.com/marketplace/settings',
-        'opaque-state',
-        'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco',
-      ),
-    ).toBe(
-      'https://paykit.example.com/setup?return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state&creator=gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco',
-    );
-  });
-
-  // Upstream pubky/paykit-server `http/setup.rs::parse_setup_query` (master
-  // 722ef26, feat/lock-payment-draining 7f1fec9) accepts exactly one
-  // `return_to` and one `state` and answers 400 invalid_request otherwise.
-  it('builds the upstream Paykit setup URL with only return_to and state', () => {
-    paykitSetupConfig.creatorParam = false;
-    try {
-      const built = LocksGatewayService.buildPaykitSetupUrl(
-        'https://app.example.com/marketplace/settings',
-        'opaque-state',
-        'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco',
-      );
-      expect(built).toBe(
-        'https://paykit.example.com/setup?return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state',
-      );
-      expect([...new URL(built).searchParams.keys()]).toEqual(['return_to', 'state']);
-    } finally {
-      paykitSetupConfig.creatorParam = true;
-    }
-  });
-
-  describe('buildPaykitReconnectUrl', () => {
+  describe('buildPaykitSetupUrl', () => {
     const returnTo = 'https://app.example.com/marketplace/settings';
-    const creator = 'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco';
 
-    // Upstream pubky/paykit-server answers `GET /setup/reconnect` with a
-    // required `creator` plus `return_to` and `state`; `/setup` rejects `creator`.
-    it('builds the reconnect URL beside the setup URL with creator, return_to and state', () => {
-      const built = LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', creator);
-      expect(built).toBe(
-        `https://paykit.example.com/setup/reconnect?creator=pubky${creator}&return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state`,
+    // Paykit parses only the canonical `pubky<z32>` form.
+    it.each([
+      'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco',
+      // A bare id that itself starts with pubky still gets the prefix.
+      'pubky3f4khszd4gzg38bsazw88dmcfws36js9ct19s9dikb3a9ht',
+    ])('names the seller in the form Paykit parses (%s)', (creator) => {
+      expect(LocksGatewayService.buildPaykitSetupUrl(returnTo, 'opaque-state', creator)).toBe(
+        `https://paykit.example.com/setup?creator=pubky${creator}&return_to=https%3A%2F%2Fapp.example.com%2Fmarketplace%2Fsettings&state=opaque-state`,
       );
-      expect([...new URL(built).searchParams.keys()]).toEqual(['creator', 'return_to', 'state']);
-    });
-
-    // `asset=USDT` asks Bitkit for the USDT address alone and keeps the Bitcoin
-    // account (paykit-server#111).
-    it('adds asset=USDT for a USDT-only reconnect', () => {
-      const built = new URL(LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', creator, 'USDT'));
-      expect([...built.searchParams.keys()]).toEqual(['creator', 'return_to', 'state', 'asset']);
-      expect(built.searchParams.get('asset')).toBe('USDT');
-    });
-
-    it('always sends creator, even where the setup URL deliberately omits it', () => {
-      paykitSetupConfig.creatorParam = false;
-      try {
-        expect(LocksGatewayService.buildPaykitSetupUrl(returnTo, 'opaque-state', creator)).not.toContain('creator=');
-        expect(
-          new URL(LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', creator)).searchParams.get(
-            'creator',
-          ),
-        ).toBe(`pubky${creator}`);
-      } finally {
-        paykitSetupConfig.creatorParam = true;
-      }
-    });
-
-    // Upstream `parse_setup_query` -> `parse_creator` accepts only the
-    // canonical `pubky<z32>` form; the bare z32 id answers 400 invalid_request.
-    it('sends the bare seller id in the pubky-prefixed form Paykit parses', () => {
-      const z32 = '3f4khszd4gzg38bsazw88dmcfws36js9ct19s9dikb3a9ht3r84y';
-      const built = new URL(LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', z32));
-      expect(built.searchParams.get('creator')).toBe(`pubky${z32}`);
-    });
-
-    it('prefixes a bare id that itself starts with pubky', () => {
-      const z32 = 'pubky3f4khszd4gzg38bsazw88dmcfws36js9ct19s9dikb3a9ht';
-      const built = new URL(LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', z32));
-      expect(built.searchParams.get('creator')).toBe(`pubky${z32}`);
-    });
-
-    it('builds /setup/reconnect from the configured origin, whatever path or query the setup URL carries', () => {
-      for (const configured of [
-        'https://paykit.example.com/setup/?stale=1#embed',
-        'https://paykit.example.com/setup',
-        'https://paykit.example.com',
-        'https://paykit.example.com/custom/setup',
-      ]) {
-        paykitSetupConfig.setupUrl = configured;
-        try {
-          const built = new URL(LocksGatewayService.buildPaykitReconnectUrl(returnTo, 'opaque-state', creator));
-          expect(built.origin).toBe('https://paykit.example.com');
-          expect(built.pathname).toBe('/setup/reconnect');
-          expect([...built.searchParams.keys()]).toEqual(['creator', 'return_to', 'state']);
-          expect(built.hash).toBe('');
-        } finally {
-          paykitSetupConfig.setupUrl = 'https://paykit.example.com/setup';
-        }
-      }
     });
   });
 

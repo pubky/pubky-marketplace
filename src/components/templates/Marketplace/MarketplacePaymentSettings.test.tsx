@@ -30,13 +30,6 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       url.searchParams.set('creator', creator);
       return url.toString();
     }),
-    getPaykitReconnectUrl: vi.fn((returnTo: string, state: string, creator: string) => {
-      const url = new URL('https://paykit.example/setup/reconnect');
-      url.searchParams.set('creator', creator);
-      url.searchParams.set('return_to', returnTo);
-      url.searchParams.set('state', state);
-      return url.toString();
-    }),
     fetchUsdtPaymentsAvailable: vi.fn(),
     getMyPaymentConfig: vi.fn(),
     putMyPaymentConfig: vi.fn(),
@@ -222,7 +215,6 @@ describe('MarketplacePaymentSettings', () => {
           "We can't check Bitkit right now.",
         );
         expect(mockedController.getPaykitSetupUrl).not.toHaveBeenCalled();
-        expect(mockedController.getPaykitReconnectUrl).not.toHaveBeenCalled();
       },
     );
 
@@ -807,7 +799,9 @@ describe('MarketplacePaymentSettings', () => {
         }),
       ),
     );
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
+    );
   });
 
   it('closes the setup dialog when the viewer identity is cleared', async () => {
@@ -872,9 +866,11 @@ describe('MarketplacePaymentSettings', () => {
     });
     act(() => window.dispatchEvent(message));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
+    );
     expect(screen.queryByTitle('Connect Bitkit')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Connect Bitkit' }));
     const secondIframe = screen.getByTitle('Connect Bitkit') as HTMLIFrameElement;
     expect(new URL(secondIframe.src).searchParams.get('state')).not.toBe(firstState);
   });
@@ -897,7 +893,9 @@ describe('MarketplacePaymentSettings', () => {
     );
 
     const dialog = screen.getByTestId('dialog-content');
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('The Bitkit setup request ran out of time'),
+    );
     expect(within(dialog).queryByTitle('Connect Bitkit')).not.toBeInTheDocument();
     expect(dialog.querySelector('iframe, img, canvas')).toBeNull();
     const placeholder = screen.getByTestId('paykit-setup-qr-expired');

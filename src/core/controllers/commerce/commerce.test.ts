@@ -85,47 +85,8 @@ describe('CommerceController', () => {
     expect(() =>
       CommerceController.getPaykitSetupUrl('https://app.example/marketplace/settings', 'opaque-state', 'not-a-pubky'),
     ).toThrow();
-  });
-
-  it('binds a valid creator to the Paykit reconnect URL and rejects invalid input', () => {
-    const getPaykitReconnectUrl = vi
-      .spyOn(CommerceApplication, 'getPaykitReconnectUrl')
-      .mockReturnValue('https://paykit.example/setup/reconnect?creator=valid');
-
-    expect(
-      CommerceController.getPaykitReconnectUrl(
-        'https://app.example/marketplace/settings',
-        'opaque-state',
-        COMMERCE_FIXTURE_SELLER,
-      ),
-    ).toBe('https://paykit.example/setup/reconnect?creator=valid');
-    expect(getPaykitReconnectUrl).toHaveBeenCalledWith(
-      'https://app.example/marketplace/settings',
-      'opaque-state',
-      COMMERCE_FIXTURE_SELLER,
-      undefined,
-    );
-    CommerceController.getPaykitReconnectUrl(
-      'https://app.example/marketplace/settings',
-      'opaque-state',
-      COMMERCE_FIXTURE_SELLER,
-      'USDT',
-    );
-    expect(getPaykitReconnectUrl).toHaveBeenLastCalledWith(
-      'https://app.example/marketplace/settings',
-      'opaque-state',
-      COMMERCE_FIXTURE_SELLER,
-      'USDT',
-    );
     expect(() =>
-      CommerceController.getPaykitReconnectUrl(
-        'https://app.example/marketplace/settings',
-        'opaque-state',
-        'not-a-pubky',
-      ),
-    ).toThrow();
-    expect(() =>
-      CommerceController.getPaykitReconnectUrl('javascript:alert(1)', 'opaque-state', COMMERCE_FIXTURE_SELLER),
+      CommerceController.getPaykitSetupUrl('javascript:alert(1)', 'opaque-state', COMMERCE_FIXTURE_SELLER),
     ).toThrow();
   });
 

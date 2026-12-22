@@ -32,7 +32,6 @@ const PUBKY = 'gy1wnkhfwezwdnawnur1bc3kw1x3jf5ggjj3cm37e31i5ntq3pco';
 vi.mock('@/controllers/commerce/commerce', () => ({
   CommerceController: {
     getPaykitSetupUrl: vi.fn(),
-    getPaykitReconnectUrl: vi.fn(),
     fetchUsdtPaymentsAvailable: vi.fn(),
     getMyPaymentConfig: vi.fn(),
     putMyPaymentConfig: vi.fn(),
@@ -84,7 +83,6 @@ beforeEach(() => {
   runtime.api = 'fork';
   mockedToast.mockReset();
   mocked.getPaykitSetupUrl.mockReset().mockImplementation(paykitUrl('/setup'));
-  mocked.getPaykitReconnectUrl.mockReset().mockImplementation(paykitUrl('/setup/reconnect'));
   mocked.fetchUsdtPaymentsAvailable.mockReset().mockResolvedValue(true);
   mocked.getMyPaymentConfig.mockReset().mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
   mocked.putMyPaymentConfig.mockReset().mockImplementation(async (input) => ({
@@ -453,49 +451,40 @@ describe('MarketplaceGetPaidSettings USDT', () => {
     });
   });
 
-  describe('Bitkit reconnect', () => {
+  describe('adding USDT in Bitkit', () => {
     beforeEach(() => {
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_RECONNECT_WIRE));
     });
 
-    async function openReconnect() {
+    async function openAddUsdt() {
       await renderSettings();
       await userEvent.click(await screen.findByRole('button', { name: /Add USDT in Bitkit/ }));
       return screen.getByTitle('Add USDT in Bitkit') as HTMLIFrameElement;
     }
 
-    it('opens the reconnect URL in the same embedded Paykit iframe, not the setup URL', async () => {
+    it('opens the setup page in the embedded Paykit iframe', async () => {
       runtime.api = 'upstream';
-      const iframe = await openReconnect();
+      const iframe = await openAddUsdt();
 
-      expect(mocked.getPaykitReconnectUrl).toHaveBeenCalledTimes(1);
-      expect(mocked.getPaykitReconnectUrl).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.any(String),
-        expect.any(String),
-        'USDT',
-      );
-      expect(mocked.getPaykitSetupUrl).not.toHaveBeenCalled();
+      expect(mocked.getPaykitSetupUrl).toHaveBeenCalledTimes(1);
       expect(iframe).not.toHaveAttribute('scrolling', 'no');
       expect(iframe).toHaveAttribute('allow', 'clipboard-write');
       expect(iframe).toHaveClass('h-48', 'w-full');
       expect(iframe).not.toHaveClass('h-[40rem]');
       const url = new URL(iframe.getAttribute('src')!);
-      expect(url.origin + url.pathname).toBe('https://paykit.example/setup/reconnect');
+      expect(url.origin + url.pathname).toBe('https://paykit.example/setup');
       expect(url.searchParams.get('creator')).toBe(PUBKY);
       expect(url.searchParams.get('state')).toHaveLength(22);
       expect(url.hash).toBe('#embed');
       expect(screen.getByRole('heading', { name: 'Add USDT in Bitkit' })).toBeInTheDocument();
       const dialog = within(screen.getByRole('dialog', { name: 'Add USDT in Bitkit' }));
-      // Adding USDT keeps the Bitcoin account (paykit-server#111), so its warning stays out.
-      expect(dialog.queryByText(/new Bitcoin account/)).not.toBeInTheDocument();
-      expect(dialog.queryByText(/can cancel a buyer's pending Bitcoin request/)).not.toBeInTheDocument();
+      expect(dialog.queryByText(/choose another account/)).not.toBeInTheDocument();
       expect(screen.queryByText(/stay the same/)).not.toBeInTheDocument();
       expect(screen.getByText(/tap Continue with Bitkit, to share a USDT address/)).toBeInTheDocument();
     });
 
     it('re-reads the configuration on completion and shows USDT ready', async () => {
-      const iframe = await openReconnect();
+      const iframe = await openAddUsdt();
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
       sendCallback(iframe);
 
@@ -505,8 +494,8 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(mocked.getMyPaymentConfig).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps the dialog open when the service still reports no USDT address, and retries in reconnect mode', async () => {
-      const iframe = await openReconnect();
+    it('keeps the dialog open when the service still reports no USDT address, and retries', async () => {
+      const iframe = await openAddUsdt();
       const firstState = new URL(iframe.src).searchParams.get('state');
       sendCallback(iframe);
 
@@ -516,21 +505,20 @@ describe('MarketplaceGetPaidSettings USDT', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
       const retried = screen.getByTitle('Add USDT in Bitkit') as HTMLIFrameElement;
-      expect(mocked.getPaykitReconnectUrl).toHaveBeenCalledTimes(2);
-      expect(mocked.getPaykitSetupUrl).not.toHaveBeenCalled();
+      expect(mocked.getPaykitSetupUrl).toHaveBeenCalledTimes(2);
       expect(new URL(retried.src).searchParams.get('state')).not.toBe(firstState);
     });
 
     it('reports a failed completion only after the service still shows no USDT address', async () => {
-      const iframe = await openReconnect();
+      const iframe = await openAddUsdt();
       sendCallback(iframe, { error: 'setup-failed' });
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Bitkit setup failed. Try again.'));
       expect(mocked.getMyPaymentConfig).toHaveBeenCalledTimes(2);
       expect(mockedToast).not.toHaveBeenCalled();
     });
 
-    it('shows USDT ready when an expired callback arrives after the service completed the reconnect', async () => {
-      const iframe = await openReconnect();
+    it('shows USDT ready when an expired callback arrives after the setup had completed', async () => {
+      const iframe = await openAddUsdt();
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
       sendCallback(iframe, { error: 'expired' });
 
@@ -541,13 +529,13 @@ describe('MarketplaceGetPaidSettings USDT', () => {
     });
 
     it('reports a different Bitkit identity', async () => {
-      const iframe = await openReconnect();
+      const iframe = await openAddUsdt();
       sendCallback(iframe, { error: 'identity-mismatch' });
       expect(screen.getByRole('alert')).toHaveTextContent('Bitkit approved a different pubky');
     });
 
-    it('ignores a late callback from a closed reconnect dialog', async () => {
-      const iframe = await openReconnect();
+    it('ignores a late callback from a closed dialog', async () => {
+      const iframe = await openAddUsdt();
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       mocked.getMyPaymentConfig.mockClear();
       sendCallback(iframe);
@@ -556,24 +544,22 @@ describe('MarketplaceGetPaidSettings USDT', () => {
     });
   });
 
-  describe('an existing Bitcoin seller adds USDT (reconnect)', () => {
+  describe('an existing Bitcoin seller adds USDT', () => {
     const readyBitcoinNoUsdt = () => ({
       ...fromWire(USDT_SELLER_CONFIG_RECONNECT_WIRE),
       bitcoinSetup: 'ready' as const,
       bitcoinSetupAction: null,
     });
 
-    it('is offered the reconnect again, never the initial setup Paykit refuses, when the reconnect stops after Paykit stored the credentials', async () => {
+    it('is offered Reconnect Bitkit when adding USDT stopped halfway', async () => {
       runtime.api = 'upstream';
       mocked.getMyPaymentConfig.mockResolvedValue(readyBitcoinNoUsdt());
       await renderSettings();
       expect(await screen.findByTestId('payment-method-status-bitcoin')).toHaveTextContent('Connected');
       await userEvent.click(await screen.findByRole('button', { name: /Add USDT in Bitkit/ }));
       const iframe = screen.getByTitle('Add USDT in Bitkit') as HTMLIFrameElement;
-      expect(new URL(iframe.src).pathname).toBe('/setup/reconnect');
 
-      // The approval went through in Bitkit and paykit-server stored the new credentials, but the reconnect did
-      // not finish: Paykit now reads the seller as setup_required on every rail.
+      // Paykit knows the seller, but the approval in Bitkit was not finished.
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_STRANDED_WIRE));
       sendCallback(iframe);
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('did not confirm a USDT address'));
@@ -586,19 +572,17 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(screen.queryByRole('button', { name: /^Connect Bitkit/ })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Reconnect Bitkit/ })).toBeEnabled();
 
-      // Either card finishes it through the reconnect route, and both rails are ready again.
+      // Either card finishes it, and both rails are ready again.
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
       await userEvent.click(screen.getByRole('button', { name: /Reconnect Bitkit/ }));
       const retried = screen.getByTitle('Reconnect Bitkit') as HTMLIFrameElement;
-      expect(new URL(retried.src).pathname).toBe('/setup/reconnect');
       sendCallback(retried);
       expect(await screen.findByTestId('usdt-readiness-ready')).toBeInTheDocument();
       expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
       expect(screen.getByTestId('payment-method-status-bitcoin')).toHaveTextContent('Connected');
-      expect(mocked.getPaykitSetupUrl).not.toHaveBeenCalled();
     });
 
-    it('adds USDT in one reconnect and leaves Bitcoin connected', async () => {
+    it('adds USDT in one approval and leaves Bitcoin connected', async () => {
       runtime.api = 'upstream';
       mocked.getMyPaymentConfig.mockResolvedValue(readyBitcoinNoUsdt());
       await renderSettings();
@@ -611,10 +595,9 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(await screen.findByTestId('usdt-readiness-ready')).toBeInTheDocument();
       expect(mockedToast).toHaveBeenCalledWith({ title: 'USDT is ready' });
       expect(screen.getByTestId('payment-method-status-bitcoin')).toHaveTextContent('Connected');
-      expect(mocked.getPaykitSetupUrl).not.toHaveBeenCalled();
     });
 
-    it('still offers the initial setup, and only that, to a seller Paykit has never held', async () => {
+    it('offers the first setup, and only that, to a seller who is new to Paykit', async () => {
       runtime.api = 'upstream';
       mocked.getMyPaymentConfig.mockResolvedValue({
         ...fromWire(USDT_SELLER_CONFIG_SETUP_WIRE),
@@ -636,7 +619,6 @@ describe('MarketplaceGetPaidSettings USDT', () => {
 
       const iframe = screen.getByTitle('Connect Bitkit') as HTMLIFrameElement;
       expect(mocked.getPaykitSetupUrl).toHaveBeenCalledTimes(1);
-      expect(mocked.getPaykitReconnectUrl).not.toHaveBeenCalled();
       expect(new URL(iframe.src).pathname).toBe('/setup');
 
       mocked.getMyPaymentConfig.mockResolvedValue(fromWire(USDT_SELLER_CONFIG_READY_WIRE));
