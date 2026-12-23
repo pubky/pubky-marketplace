@@ -1,0 +1,1 @@
+A buyer whose USDT payment waits for the seller's decision can enter a refund address at checkout, whatever the reason. Before, the form was missing there for most reasons, so the seller had no address to refund to.

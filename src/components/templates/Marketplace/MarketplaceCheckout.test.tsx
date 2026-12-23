@@ -8,6 +8,7 @@ import { getMarketplaceOrderViewRoute } from '@/libs/commerce/activity-links';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { variantIdentityKey } from '@/libs/commerce/listing-variants';
+import { CONFIRM_REFUND_DESTINATION_KIND } from '@/libs/commerce/usdt-refund';
 import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
 import { setHeavySuiteBudgets } from '@/test-utils/load-budget';
@@ -3013,6 +3014,50 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     const panel = within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('usdt-refund-buyer');
     expect(panel).toHaveTextContent(/if you are ever refunded/i);
     expect(within(panel).getByRole('button', { name: 'Confirm refund address' })).toBeInTheDocument();
+  });
+
+  it.each(['used_elsewhere', 'late_settlement', 'amount_mismatch', 'refund_required'] as const)(
+    'lets a buyer confirm the refund address the seller needs during a %s USDT review',
+    async (reviewReason) => {
+      const user = userEvent.setup();
+      const address = `0x${'ab'.repeat(20)}`;
+      const order = createOrderFixture('pending_payment', {
+        paymentMethod: 'paykit',
+        paymentAsset: 'USDT',
+        receiptId: null,
+        refundDestination: null,
+      });
+      const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason });
+      view.orders = [{ order, payment, receipt: null }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      checkoutActions.actOnOrder.mockClear();
+      render(<MarketplaceCheckout />);
+
+      const panel = within(within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('usdt-refund-buyer'));
+      await user.type(panel.getByLabelText('Arbitrum One USDT address'), address);
+      await user.click(panel.getByRole('checkbox'));
+      await user.click(panel.getByRole('button', { name: 'Confirm refund address' }));
+
+      await waitFor(() =>
+        expect(checkoutActions.actOnOrder).toHaveBeenCalledWith(order, CONFIRM_REFUND_DESTINATION_KIND, { address }),
+      );
+    },
+  );
+
+  it('asks for no refund address during a Bitcoin payment review', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paykit',
+      paymentAsset: 'BTC',
+      receiptId: null,
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByTestId('order-reference')).toBeInTheDocument();
+    expect(paying.queryByTestId('usdt-refund-buyer')).not.toBeInTheDocument();
   });
 
   it('finds and displays a valid paying order when another unrelated order in the list is malformed', () => {

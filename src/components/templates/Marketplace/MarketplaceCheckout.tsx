@@ -820,7 +820,7 @@ function MarketplaceCartCheckout() {
                           }
                         />
                       )}
-                      {payment?.reviewReason === 'upstream_inconsistent' && payment.state === 'manual_review' && (
+                      {payment?.state === 'manual_review' && (
                         <MarketplaceUsdtRefundAddress
                           order={order}
                           payment={payment}
