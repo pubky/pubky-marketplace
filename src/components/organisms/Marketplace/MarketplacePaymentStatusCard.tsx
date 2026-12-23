@@ -1290,7 +1290,7 @@ function railAmountFact(
   units: string | number | null | undefined,
   locale: string,
 ): string | null {
-  if (units == null) return null;
+  if (units == null || (typeof units === 'string' && !/^\d+$/.test(units))) return null;
   const amount = Number(units);
   if (!Number.isSafeInteger(amount) || amount < 0) return null;
   return asset === 'USDT' ? formatUsdt(amount, { locale }) : formatBitcoinAmount(amount, locale);

@@ -581,6 +581,17 @@ describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
   });
 
   it.each([
+    ['', 'Not provided'],
+    [' ', 'Not provided'],
+    ['5.25', 'Not provided'],
+    ['5250000', '5.250000 USDT'],
+  ])('reads the amount %j on the other rail as %s', (otherRailAmount, shown) => {
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt, otherRailAmount }), false);
+
+    expect(fact('Amount paid there')).toHaveTextContent(shown);
+  });
+
+  it.each([
     ['Bitcoin', bitcoinSeen, 'unpaid', 'seller-bitcoin-resolve-prompt'],
     ['USDT', usdtSeen, 'paid-usdt', 'seller-usdt-resolve-prompt'],
   ] as const)('adds no payment facts when only %s was paid', (_rail, observation, paidIn, prompt) => {
