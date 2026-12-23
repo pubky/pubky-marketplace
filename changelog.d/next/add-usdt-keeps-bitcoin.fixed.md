@@ -1,1 +1,1 @@
-"Add USDT in Bitkit" keeps the seller's Bitcoin account and a buyer's pending Bitcoin request. Bitkit asks for the account and a USDT address together, and the seller keeps the account they used before unless they choose another one.
+With "Add USDT in Bitkit", Bitkit asks for the account and a USDT address together. A seller who chooses the account they used before keeps it and a buyer's pending Bitcoin request.
