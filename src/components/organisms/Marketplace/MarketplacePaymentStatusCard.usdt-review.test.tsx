@@ -449,7 +449,11 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
       await user.type(screen.getByLabelText(referenceLabel), reference);
       await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
 
-      expect(await screen.findByText(/return it from your own wallet and choose Abandoned/)).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "The Shop has no record of this payment, so it can't record a refund. If you received it and haven't returned it yet, return it from your own wallet and choose Abandoned.",
+        ),
+      ).toBeInTheDocument();
 
       await chooseOutcome('abandoned');
       await user.click(screen.getByRole('button', { name: 'Resolve payment' }));

@@ -5282,7 +5282,7 @@
     "invalid_refund_reference": "The external refund reference is not valid.",
     "missing_pin": "This payment resolution requires the seller confirmation step first.",
     "not_in_manual_review": "This payment is no longer awaiting manual resolution.",
-    "refund_payment_unknown": "The Shop has no record of this payment, so it can't record a refund. If you received it, return it from your own wallet and choose Abandoned.",
+    "refund_payment_unknown": "The Shop has no record of this payment, so it can't record a refund. If you received it and haven't returned it yet, return it from your own wallet and choose Abandoned.",
     "resolution_not_applicable": "This payment cannot be resolved from its current state.",
     "stock_unavailable": "Stock is no longer available. Choose refunded or abandoned.",
     "failed": "The payment review could not be completed.",

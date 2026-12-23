@@ -5282,7 +5282,7 @@
     "invalid_refund_reference": "Referensi pengembalian dana eksternal tidak valid.",
     "missing_pin": "Penjual harus menyelesaikan langkah konfirmasi terlebih dahulu sebelum pembayaran ini dapat dituntaskan.",
     "not_in_manual_review": "Pembayaran ini sudah tidak menunggu penyelesaian manual.",
-    "refund_payment_unknown": "Toko tidak memiliki catatan pembayaran ini, sehingga pengembalian dana tidak dapat dicatat. Jika Anda sudah menerimanya, kembalikan dari dompet Anda sendiri, lalu pilih “Ditinggalkan”.",
+    "refund_payment_unknown": "Toko tidak memiliki catatan pembayaran ini, sehingga pengembalian dana tidak dapat dicatat. Jika Anda sudah menerimanya dan belum mengembalikannya, kembalikan dari dompet Anda sendiri, lalu pilih “Ditinggalkan”.",
     "resolution_not_applicable": "Pembayaran tidak dapat dituntaskan dalam statusnya saat ini.",
     "stock_unavailable": "Stok sudah habis. Pilih “Dana dikembalikan” atau “Ditinggalkan”.",
     "failed": "Pemeriksaan pembayaran tidak dapat diselesaikan.",

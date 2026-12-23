@@ -5282,7 +5282,7 @@
     "invalid_refund_reference": "A referência externa do reembolso não é válida.",
     "missing_pin": "O vendedor tem de concluir a etapa de confirmação antes de resolver este pagamento.",
     "not_in_manual_review": "Este pagamento já não aguarda resolução manual.",
-    "refund_payment_unknown": "A loja não tem registo deste pagamento, por isso não pode registar um reembolso. Se o recebeu, devolva-o a partir da sua própria carteira e escolha «Abandonado».",
+    "refund_payment_unknown": "A loja não tem registo deste pagamento, por isso não pode registar um reembolso. Se o recebeu e ainda não o devolveu, devolva-o a partir da sua própria carteira e escolha «Abandonado».",
     "resolution_not_applicable": "Não é possível resolver este pagamento no estado atual.",
     "stock_unavailable": "O artigo está esgotado. Escolha «Reembolsado» ou «Abandonado».",
     "failed": "Não foi possível concluir a análise do pagamento.",

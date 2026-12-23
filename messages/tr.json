@@ -5282,7 +5282,7 @@
     "invalid_refund_reference": "Harici iade işleminin referansı geçersiz.",
     "missing_pin": "Ödemeyi sonuçlandırmak için önce satıcı onayı gerekir.",
     "not_in_manual_review": "Bu ödeme artık manuel olarak sonuçlandırılmayı beklemiyor.",
-    "refund_payment_unknown": "Mağazada bu ödemenin kaydı yok, bu nedenle iade kaydedilemiyor. Ödemeyi aldıysanız kendi cüzdanınızdan iade edin ve “Vazgeçildi” seçeneğini seçin.",
+    "refund_payment_unknown": "Mağazada bu ödemenin kaydı yok, bu nedenle iade kaydedilemiyor. Ödemeyi aldıysanız ve henüz iade etmediyseniz kendi cüzdanınızdan iade edin ve “Vazgeçildi” seçeneğini seçin.",
     "resolution_not_applicable": "Ödeme mevcut durumdayken sonuçlandırılamaz.",
     "stock_unavailable": "Stok tükendi. “İade edildi” veya “Vazgeçildi” seçeneğini seçin.",
     "failed": "Ödeme incelemesi tamamlanamadı.",
