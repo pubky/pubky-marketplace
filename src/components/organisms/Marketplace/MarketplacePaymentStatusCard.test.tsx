@@ -2544,13 +2544,31 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 
-    it.each([true, false])(
-      'does not call a late payment the seller accepted before its block on-chain (buyer: %s)',
-      (isBuyer) => {
-        renderPaid({ isBuyer, payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
+    it.each([
+      ['buyer', undefined],
+      ['seller', undefined],
+      [
+        'seller, whose own evidence has 2 confirmations',
+        {
+          txid: 'c'.repeat(64),
+          observedSats: 1_753,
+          confirmations: 2,
+          amountMatched: true,
+          disappeared: false,
+          observedAt: '2026-10-01T09:28:54.000Z',
+        },
+      ],
+    ])(
+      'does not say who was first, the seller or the chain, on a review resolved with a stored count of 0 (%s)',
+      (viewer, paykitObservation) => {
+        renderPaid({
+          isBuyer: viewer === 'buyer',
+          order: { paykitObservation },
+          payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' },
+        });
         expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
         expect(screen.queryByTestId('bitcoin-on-chain-badge')).not.toBeInTheDocument();
-        expect(screen.getByTestId('bitcoin-seller-confirmed-before-chain')).toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
       },
     );
 

@@ -379,7 +379,8 @@ export function MarketplacePaymentStatusCard({
             : ui('stagingEnvironmentTestRailsNoRealFundsMove')}
         </Typography>
       )}
-      {paidBitcoin?.sellerConfirmed && !paidBitcoin.onChain && (
+      {/* On a resolved review a count of 0 can also mean that the service did not store it. */}
+      {paidBitcoin?.sellerConfirmed && !paidBitcoin.onChain && payment?.resolutionOutcome !== 'paid' && (
         <Typography
           as="p"
           className="min-w-0 text-sm break-words whitespace-normal text-muted-foreground"
