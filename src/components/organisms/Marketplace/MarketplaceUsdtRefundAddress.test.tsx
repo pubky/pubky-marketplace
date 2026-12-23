@@ -264,12 +264,17 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
       'If you verify a transfer in your wallet and need to return it, ask the buyer to confirm their refund address.',
     ],
   ] as const)(
-    'tells the seller of a transfer used elsewhere to send nothing while they decide (%s an address)',
+    'tells the seller to send nothing while the transfer is unproven (%s an address)',
     (_case, refundDestination, copy) => {
       render(
         <MarketplaceUsdtRefundAddress
-          order={createUsdtOrderFixture('cancelled', { paymentMethod: 'paykit', refundDestination })}
-          payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'used_elsewhere' })}
+          order={createUsdtOrderFixture('cancelled', {
+            paymentMethod: 'paykit',
+            paymentFinality: null,
+            receiptId: null,
+            refundDestination,
+          })}
+          payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'upstream_inconsistent' })}
           isBuyer={false}
           actOnOrder={vi.fn(async () => true)}
         />,

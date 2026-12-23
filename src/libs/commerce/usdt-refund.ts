@@ -3,11 +3,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
 import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
-import {
-  isAbandonedUsedElsewhere,
-  isUnverifiedUpstreamPayment,
-  observedPaymentRail,
-} from '@/libs/commerce/paykit-rail';
+import { isUnverifiedUpstreamPayment, observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from '@/libs/commerce/payment-options';
 
 /**
@@ -165,7 +161,7 @@ export type UsdtRefundSurface =
       kind: 'buyer';
       /** `recorded` once the seller recorded the refund; the address can no longer change. */
       phase: 'needed' | 'confirmed' | 'recorded';
-      /** Nobody knows yet whether a refund follows: no transfer is proven, or it already paid for something else. */
+      /** Nobody knows yet whether a refund follows, because no transfer is proven. */
       undecided?: true;
       refundDue: boolean;
     }
@@ -196,22 +192,18 @@ export function usdtRefundSurface(
     ((order.state === 'cancelled' || order.state === 'closed') &&
       (!!order.receiptId || reviewAbandoned || paymentInReview)) ||
     (order.state === 'pending_payment' && paymentInReview);
-  if (!isUsdtRefundOrder(order) || !eligible || isAbandonedUsedElsewhere(order, payment)) return { kind: 'hidden' };
+  if (!isUsdtRefundOrder(order) || !eligible) return { kind: 'hidden' };
   const recorded = !!order.externalRefund;
   const refundDue = REFUND_DUE_STATES.has(order.state) || paymentInReview || reviewAbandoned;
-  const undecided = paymentInReview && payment.reviewReason === 'used_elsewhere';
   if (isBuyer) {
     return {
       kind: 'buyer',
       phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'needed',
-      refundDue: refundDue && !undecided,
-      ...(undecided && { undecided }),
+      refundDue,
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
-  if (recorded) return { kind: 'seller', phase: 'recorded' };
-  if (undecided) return { kind: 'seller', phase: 'undecided' };
-  return { kind: 'seller', phase: order.refundDestination ? 'confirmed' : 'waiting' };
+  return { kind: 'seller', phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting' };
 }
 
 /**

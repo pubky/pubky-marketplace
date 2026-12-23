@@ -166,38 +166,6 @@ describe('usdtRefundSurface', () => {
     });
   });
 
-  it('asks for no address once a review of a transfer used elsewhere ended abandoned', () => {
-    const cancelled = order({ state: 'cancelled', receiptId: null });
-    const abandoned = { state: 'expired', resolutionOutcome: 'abandoned', reviewReason: 'used_elsewhere' };
-    for (const closed of [cancelled, { ...cancelled, refundDestination: destination }]) {
-      expect(usdtRefundSurface(closed, true, abandoned)).toEqual({ kind: 'hidden' });
-      expect(usdtRefundSurface(closed, false, abandoned)).toEqual({ kind: 'hidden' });
-    }
-  });
-
-  it('promises no refund to either party while a review of a transfer used elsewhere is open', () => {
-    const inReview = { state: 'manual_review', reviewReason: 'used_elsewhere' };
-    for (const state of ['pending_payment', 'cancelled'] as const) {
-      const open = order({ state, receiptId: null });
-      expect(usdtRefundSurface(open, true, inReview)).toEqual({
-        kind: 'buyer',
-        phase: 'needed',
-        refundDue: false,
-        undecided: true,
-      });
-      expect(usdtRefundSurface({ ...open, refundDestination: destination }, true, inReview)).toMatchObject({
-        phase: 'confirmed',
-        undecided: true,
-      });
-      // The seller can still choose to refund it, and needs the address for that.
-      expect(usdtRefundSurface(open, false, inReview)).toEqual({ kind: 'seller', phase: 'undecided' });
-      expect(usdtRefundSurface({ ...open, refundDestination: destination }, false, inReview)).toEqual({
-        kind: 'seller',
-        phase: 'undecided',
-      });
-    }
-  });
-
   it('keeps the address open on a cancelled order whose review ended abandoned', () => {
     const abandoned = order({ state: 'cancelled', receiptId: null });
     expect(usdtRefundSurface(abandoned, true, { state: 'expired', resolutionOutcome: 'abandoned' })).toEqual({

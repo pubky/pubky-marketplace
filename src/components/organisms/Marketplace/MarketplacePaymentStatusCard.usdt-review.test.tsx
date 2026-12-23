@@ -84,7 +84,6 @@ function reviewFixtures(
       | 'amount_mismatch'
       | 'unpinned_legacy'
       | 'upstream_inconsistent'
-      | 'used_elsewhere'
       | 'unknown'
       | null;
     orderOverrides?: Partial<ReturnType<typeof createOrderFixture>>;
@@ -251,6 +250,26 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.getByRole('option', { name: 'Abandoned' })).toBeInTheDocument();
     expect(screen.queryByText('Resolve Bitcoin payment review')).not.toBeInTheDocument();
   });
+
+  it('says that the payment disappeared, and still offers every outcome', () => {
+    renderCard(reviewFixtures({ orderOverrides: { paykitObservation: { asset: 'USDT', disappeared: true } } }));
+
+    expect(screen.getByText('Payment disappeared').nextElementSibling).toHaveTextContent(/^Yes$/);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+  });
+
+  it.each([{ asset: 'USDT', disappeared: false }, null])(
+    'says nothing about a payment that is still there (%o)',
+    (paykitObservation) => {
+      renderCard(reviewFixtures({ orderOverrides: { paykitObservation } }));
+
+      expect(screen.queryByText('Payment disappeared')).not.toBeInTheDocument();
+    },
+  );
 
   it('keys on the order asset: a USDT order stays resolvable whatever the new-offer flag says', () => {
     renderCard(reviewFixtures({ orderOverrides: { paymentMethod: null } }));
@@ -466,88 +485,6 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
       );
     },
   );
-});
-
-describe('MarketplacePaymentStatusCard: the outcome a USDT review starts with', () => {
-  const card = ({ order, payment }: ReturnType<typeof reviewFixtures>) => (
-    <MarketplacePaymentStatusCard
-      order={order}
-      payment={payment}
-      isBuyer={false}
-      adapterMode="transaction-service"
-      advancePayment={async () => false}
-      onPaymentChanged={() => {}}
-    />
-  );
-
-  it('starts with Abandoned when the transfer already paid for something else, and still offers every outcome', () => {
-    renderCard(reviewFixtures({ reviewReason: 'used_elsewhere' }));
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Paid',
-      'Refunded',
-      'Abandoned',
-    ]);
-  });
-
-  it.each(['late_settlement', 'amount_mismatch', 'upstream_inconsistent', 'unpinned_legacy', 'unknown'] as const)(
-    'starts with Paid for %s, as before',
-    (reviewReason) => {
-      renderCard(reviewFixtures({ reviewReason }));
-
-      expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
-    },
-  );
-
-  it('changes to Abandoned when the reason arrives after the form', () => {
-    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'unknown' }));
-    expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
-
-    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
-  });
-
-  it('keeps what the seller chose when the order is loaded again', async () => {
-    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'used_elsewhere' }));
-    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
-    await chooseOutcome('paid');
-
-    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
-  });
-
-  it.each([
-    ['another outcome', ['refunded']],
-    ['Paid again after another one', ['abandoned', 'paid']],
-  ] as const)('keeps the choice when the reason arrives after the seller chose %s', async (_name, choices) => {
-    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'unknown' }));
-    for (const choice of choices) await chooseOutcome(choice);
-
-    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue(choices[choices.length - 1]);
-    rerender(card(reviewFixtures({ reviewReason: 'late_settlement' })));
-    expect(screen.getByLabelText('Outcome')).toHaveValue(choices[choices.length - 1]);
-  });
-
-  it('starts another order with its own outcome, not the choice made for the last one', async () => {
-    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'late_settlement' }));
-    await chooseOutcome('refunded');
-
-    rerender(
-      card(
-        reviewFixtures({
-          reviewReason: 'used_elsewhere',
-          orderOverrides: { id: '018f47d2-6a27-7c23-a62f-0000000000e2' },
-        }),
-      ),
-    );
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
-  });
 });
 
 describe('MarketplacePaymentStatusCard: a USDT review that ended abandoned', () => {

@@ -1650,7 +1650,6 @@ describe('MarketplaceOrderActions USDT refund recording', () => {
     'late_settlement',
     'amount_mismatch',
     'refund_required',
-    'used_elsewhere',
     'upstream_inconsistent',
     'unknown',
     null,

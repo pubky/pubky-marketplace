@@ -82,6 +82,9 @@ export function SellerUsdtResolutionReview({
           value={formatOrderInstant(enteredAt, locale) ?? paymentText('notProvided')}
         />
         <ReviewFact label={productText('orderTotal')} value={totalLine} testId="usdt-resolution-total" />
+        {order.paykitObservation?.disappeared && (
+          <ReviewFact label={paymentText('paymentDisappeared')} value={paymentText('yes')} />
+        )}
         {bothRails}
       </dl>
       <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-outcome">

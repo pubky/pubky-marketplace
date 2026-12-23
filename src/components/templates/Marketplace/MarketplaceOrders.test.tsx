@@ -633,7 +633,6 @@ describe('MarketplaceOrders tabs', () => {
     ['late_settlement', 'Payment received — the seller is reviewing it.'],
     ['amount_mismatch', 'The USDT amount does not match. The seller is reviewing it.'],
     ['refund_required', /^Your payment arrived after another buyer took this item\./],
-    ['used_elsewhere', 'This USDT payment was already used for another payment. The seller is reviewing it.'],
     ['upstream_inconsistent', /^The payment provider reported an inconsistent payment status\./],
     ['unknown', 'The seller is reviewing this payment.'],
     [null, 'Payment received — the seller is reviewing it.'],

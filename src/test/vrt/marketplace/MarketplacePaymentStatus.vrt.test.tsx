@@ -941,23 +941,6 @@ describe('Marketplace payment status card — USDT orders', () => {
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-usdt-review-desktop');
   });
 
-  it('renders a USDT payment already used elsewhere under review for the buyer at desktop viewport', async () => {
-    const screen = await renderCard('manual_review', 'transaction-service', {
-      adapter: 'paykit',
-      deployEnv: 'production',
-      currentUserPubky: 'b'.repeat(52),
-      orderOverrides: usdt(),
-      paymentOverrides: { reviewReason: 'used_elsewhere' },
-    });
-    expect(screen.getByText('Resolve USDT payment review').elements()).toHaveLength(0);
-    await expect
-      .element(screen.getByText('This USDT payment was already used for another payment. The seller is reviewing it.'))
-      .toBeInTheDocument();
-    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
-      'payment-status-usdt-used-elsewhere-buyer-desktop',
-    );
-  });
-
   const paykit = (overrides: Record<string, unknown> = {}) => ({
     paymentMethod: 'paykit',
     paymentAsset: null,
@@ -1107,7 +1090,7 @@ describe('Marketplace payment status card — USDT orders', () => {
         destination?: boolean;
         viewport?: object;
         refundRequired?: boolean;
-        reviewReason?: 'late_settlement' | 'used_elsewhere';
+        reviewReason?: 'late_settlement';
       } = {},
     ) {
       view.locks = { ...view.locks, enabled: false, correlation: null, delivery: null, error: null };
@@ -1136,20 +1119,12 @@ describe('Marketplace payment status card — USDT orders', () => {
       view.locks.enabled = true;
     });
 
-    it.each([
-      ['used_elsewhere', 'used-elsewhere', /already paid for something else/],
-      ['late_settlement', 'late', /could no longer be paid automatically/],
-    ] as const)(
-      'tells the seller why a %s USDT payment needs a decision at desktop viewport',
-      async (reviewReason, name, copy) => {
-        const screen = await renderSellerReview({ reviewReason });
-        await expect.element(screen.getByText(copy)).toBeInTheDocument();
-        await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
-          `payment-status-usdt-${name}-seller-desktop`,
-        );
-        view.locks.enabled = true;
-      },
-    );
+    it('tells the seller why a late USDT payment needs a decision at desktop viewport', async () => {
+      const screen = await renderSellerReview({ reviewReason: 'late_settlement' });
+      await expect.element(screen.getByText(/could no longer be paid automatically/)).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-usdt-late-seller-desktop');
+      view.locks.enabled = true;
+    });
 
     it('renders a USDT refund with the buyer address and its transaction hash at desktop viewport', async () => {
       const screen = await renderSellerReview();
