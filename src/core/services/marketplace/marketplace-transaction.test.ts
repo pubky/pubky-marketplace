@@ -1149,8 +1149,7 @@ describe('MarketplaceTransactionService read projections', () => {
             ...paymentWire(),
             order_id: badOrderId,
             adapter: 'paykit',
-            state: 'manual_review',
-            review_reason: 'unrecognized_future_reason',
+            state: 'unrecognized_future_state',
           },
         }),
       ],
@@ -1178,8 +1177,8 @@ describe('MarketplaceTransactionService read projections', () => {
         orderId: badOrderId,
         issues: [
           expect.objectContaining({
-            path: 'orders[1].payment.reviewReason',
-            message: expect.stringContaining('invalid value "unrecognized_future_reason"'),
+            path: 'orders[1].payment.state',
+            message: expect.stringContaining('invalid value "unrecognized_future_state"'),
           }),
         ],
       }),
@@ -1193,7 +1192,7 @@ describe('MarketplaceTransactionService read projections', () => {
 
   it('keeps private row details out of telemetry and deduplicates the same rejected row after an insertion', async () => {
     await establishSession();
-    const invalid = orderWire({ payment: { ...paymentWire(), review_reason: 'private rejected text' } });
+    const invalid = orderWire({ payment: { ...paymentWire(), state: 'private rejected text' } });
     const inserted = orderWire({ id: 'abcdefab-abcd-4bcd-8abc-abcdefabcdef' });
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse(200, { orders: [invalid] }))
@@ -1209,13 +1208,13 @@ describe('MarketplaceTransactionService read projections', () => {
     await MarketplaceTransactionService.getOrderList(ACTOR);
     expect(loggerError).toHaveBeenCalledTimes(2);
     for (const [, , context] of loggerError.mock.calls) {
-      expect(context).toStrictEqual({ invalidOrderCount: 1, parseIssues: ['payment.reviewReason: invalid_value'] });
+      expect(context).toStrictEqual({ invalidOrderCount: 1, parseIssues: ['payment.state: invalid_value'] });
     }
   });
 
   it('reports only schema paths and codes for invalid order, payment and order-command responses', async () => {
     await establishSession();
-    const badPayment = { ...paymentWire(), review_reason: 'private rejected text' };
+    const badPayment = { ...paymentWire(), state: 'private rejected text' };
     const badOrder = orderWire({ payment: badPayment });
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse(200, badOrder))
@@ -1233,10 +1232,32 @@ describe('MarketplaceTransactionService read projections', () => {
       code: 'INVALID_RESPONSE',
     });
     expect(loggerError.mock.calls.map(([, , context]) => context)).toStrictEqual([
-      { parseIssues: ['order.payment.reviewReason: invalid_value'] },
-      { parseIssues: ['payment.reviewReason: invalid_value'] },
-      { parseIssues: ['order.payment.reviewReason: invalid_value'] },
+      { parseIssues: ['order.payment.state: invalid_value'] },
+      { parseIssues: ['payment.state: invalid_value'] },
+      { parseIssues: ['order.payment.state: invalid_value'] },
     ]);
+  });
+
+  it('reads an order and its payment whatever the review reason', async () => {
+    await establishSession();
+    const payment = {
+      ...paymentWire(),
+      adapter: 'paykit',
+      state: 'manual_review',
+      review_reason: 'brand_new_future_reason',
+    };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, orderWire({ payment })))
+      .mockResolvedValueOnce(jsonResponse(200, payment));
+
+    await expect(MarketplaceTransactionService.getOrder(ACTOR, ORDER_ID)).resolves.toMatchObject({
+      id: ORDER_ID,
+      payment: { state: 'manual_review', reviewReason: 'unknown' },
+    });
+    await expect(MarketplaceTransactionService.getPayment(ACTOR, PAYMENT_ID)).resolves.toMatchObject({
+      state: 'manual_review',
+      reviewReason: 'unknown',
+    });
   });
 
   it('reads a single payment and returns null for foreign/absent payments', async () => {

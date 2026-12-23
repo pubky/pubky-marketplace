@@ -395,7 +395,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('payment-manual-review-copy')).not.toHaveTextContent(/verified event/);
   });
 
-  it.each(['unpinned_legacy', null] as const)(
+  it.each(['unpinned_legacy', 'unknown', null] as const)(
     'keeps the generic review line for the seller when the reason is %s',
     (reviewReason) => {
       const { order } = createUsdtOrderFixture('final');

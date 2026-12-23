@@ -157,6 +157,8 @@ A paid order shows "$137.00, paid as 137.000000 USDT" and the network on the sta
 
 When a payment has `review_reason: upstream_inconsistent`, the seller checks their wallet and records the outcome in Orders. An unpaid checkout can reach this state after its payment window expires. If the review closes as abandoned, its closure alone does not establish that the seller owes a refund.
 
+A `review_reason` the Shop does not know reads as `unknown`. The order stays readable and waits for the seller with the generic review line, and like `upstream_inconsistent` its closure alone does not establish a refund.
+
 A Locks-verified (`locked`) receipt carries no payment method, so it is never labelled Bitcoin; after locks#75 the rail that paid it may be USDT and the Shop does not know which.
 
 ### The pinned service contract

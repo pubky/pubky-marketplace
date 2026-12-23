@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MarketplacePayment } from '@/services/marketplace/marketplace';
 import {
   createOrderFixture,
   createPaymentFixture,
@@ -215,5 +216,41 @@ describe('MarketplaceOrders with the real payment card: an abandoned USDT review
     expect(screen.queryByTestId('payment-review-abandoned')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm refund address' })).not.toBeInTheDocument();
     expect(screen.queryByText(/before a verified payment arrived/)).not.toBeInTheDocument();
+  });
+});
+
+/** A USDT order whose payment window ended before a transfer the seller has to review. */
+function usdtReviewAfterTheWindow(reviewReason: MarketplacePayment['reviewReason']) {
+  const { order } = abandonedUsdtReview({ cancellationReason: 'payment window elapsed', nextActor: 'seller' });
+  const payment = createPaymentFixture('manual_review', {
+    id: order.paymentId,
+    orderId: order.id,
+    adapter: 'paykit',
+    reviewReason,
+    manualReviewEnteredAt: '2026-10-28T17:00:00.000Z',
+  });
+  return { order, payment, receipt: null };
+}
+
+describe('MarketplaceOrders with the real payment card: a USDT review whose reason the Shop does not know', () => {
+  it('waits for the seller, who can decide it', async () => {
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [usdtReviewAfterTheWindow('unknown')];
+    await openOrder();
+
+    expect(screen.getByText('Needs action')).toBeInTheDocument();
+    expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(/^A verified event arrived/);
+    expect(screen.getByTestId('seller-usdt-resolution')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+  });
+
+  it('tells the buyer that the seller decides', async () => {
+    ordersState.currentUserPubky = ORDER_FIXTURE_BUYER;
+    ordersState.orders = [usdtReviewAfterTheWindow('unknown')];
+    await openOrder();
+
+    expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(/the seller is reviewing it/i);
   });
 });

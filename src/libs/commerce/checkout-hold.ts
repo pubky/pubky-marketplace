@@ -185,6 +185,8 @@ export function isHoldExpiredNoLateMoney(
   return (
     (order.state === 'cancelled' || payment?.state === 'expired') &&
     order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON &&
+    // A payment in review waits for the seller, whatever the reason.
+    payment?.state !== 'manual_review' &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
     !isLateCompletionOrder(order)

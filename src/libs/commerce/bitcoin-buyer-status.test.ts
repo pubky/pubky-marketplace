@@ -262,7 +262,7 @@ describe('bitcoin buyer status', () => {
       },
     );
 
-    it.each([null, 'unpinned_legacy', 'upstream_inconsistent'] as const)(
+    it.each([null, 'unpinned_legacy', 'upstream_inconsistent', 'unknown'] as const)(
       'does not count a resolved review with reason %s as on-chain',
       (reviewReason) => {
         const payment = { state: 'confirmed', confirmations: 0, reviewReason, resolutionOutcome: 'paid' };

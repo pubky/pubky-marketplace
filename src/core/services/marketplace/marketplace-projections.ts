@@ -521,13 +521,21 @@ export function isMarketplaceAwardCheckoutEligible(
   );
 }
 
-const marketplacePaymentReviewReasonSchema = z.enum([
-  'late_settlement',
-  'refund_required',
-  'amount_mismatch',
-  'unpinned_legacy',
-  'upstream_inconsistent',
-]);
+/**
+ * Why a payment waits in review. A reason this version does not know reads as
+ * `unknown`: the order opens and still waits for the seller's decision, and
+ * nothing claims to know what happened to the money.
+ */
+const marketplacePaymentReviewReasonSchema = z
+  .enum([
+    'late_settlement',
+    'refund_required',
+    'amount_mismatch',
+    'unpinned_legacy',
+    'upstream_inconsistent',
+    'unknown',
+  ])
+  .catch('unknown');
 
 export const marketplacePaymentSchema = z
   .object({

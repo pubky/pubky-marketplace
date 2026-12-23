@@ -1,0 +1,1 @@
+An order stays readable when its payment is in review for a reason this version of the Shop doesn't know: the seller can still decide it, and closing it doesn't claim that a refund is owed. An order whose payment window ended while its payment waits for the seller now reads "Needs action" in the seller's orders instead of "Payment window elapsed".

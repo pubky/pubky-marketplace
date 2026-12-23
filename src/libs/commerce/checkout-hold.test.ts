@@ -205,6 +205,18 @@ describe('checkout-hold copy', () => {
     ).toBe(false);
   });
 
+  it.each(['late_settlement', 'amount_mismatch', 'unknown', null])(
+    'never reads a payment that waits for the seller as an ended hold (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'manual_review', reviewReason },
+        ),
+      ).toBe(false);
+    },
+  );
+
   it('picks seller refund instructions per rail', () => {
     expect(refundRequiredSellerCopy('paypal')).toBe(CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller);
     expect(refundRequiredSellerCopy('bitcoin')).toBe(CHECKOUT_HOLD_COPY.refundRequiredBitcoinSeller);

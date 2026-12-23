@@ -2625,10 +2625,15 @@ describe('MarketplacePaymentStatusCard', () => {
   });
 
   describe('upstream_inconsistent manual review (#581)', () => {
-    it.each([true, false])('does not promise a refund when an unverified review closes (buyer %s)', (isBuyer) => {
+    it.each([
+      ['upstream_inconsistent', true],
+      ['upstream_inconsistent', false],
+      ['unknown', true],
+      ['unknown', false],
+    ] as const)('does not promise a refund when an unverified %s review closes (buyer %s)', (reviewReason, isBuyer) => {
       const payment = createPaymentFixture('expired', {
         adapter: 'paykit',
-        reviewReason: 'upstream_inconsistent',
+        reviewReason,
         resolutionOutcome: 'abandoned',
         resolutionBasis: 'seller_unresponsive',
         confirmations: 0,
