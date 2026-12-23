@@ -158,7 +158,7 @@ describe('USDT resolve wire contract', () => {
     );
   });
 
-  it('reads both USDT refusals through the closed review-reason set', () => {
+  it('reads every USDT refusal through the closed review-reason set', () => {
     for (const wire of Object.values(USDT_RESOLVE_REFUSAL_WIRES)) {
       const reason = sellerPaymentReviewReasonSchema.parse(wire.body.error.reason);
       expect(sellerPaymentReviewReasonCopy[reason]).toBeTypeOf('string');

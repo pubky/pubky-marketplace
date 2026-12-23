@@ -60,7 +60,10 @@ describe('getMarketplaceNotificationActionText', () => {
     );
     expect(
       getMarketplaceNotificationActionText({ type: 'bitcoin_manual_review', reviewReason: 'late_settlement' }),
-    ).toBe('flagged a late Bitcoin payment for your decision');
+    ).toBe('flagged a payment for your decision');
+    expect(
+      getMarketplaceNotificationActionText({ type: 'bitcoin_manual_review', reviewReason: 'used_elsewhere' }),
+    ).toBe('flagged a USDT payment that was already used for another payment');
     expect(
       getMarketplaceNotificationActionText({ type: 'bitcoin_manual_review', reviewReason: 'seller_response_overdue' }),
     ).toBe('flagged a Bitcoin payment that has waited two business days');

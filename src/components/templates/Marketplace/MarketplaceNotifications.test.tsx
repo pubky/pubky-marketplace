@@ -531,6 +531,7 @@ describe('MarketplaceNotifications', () => {
       row('018f47d2-6a27-7c23-a62f-0000000000b4', 'bitcoin_manual_review', 'confirmation_failed'),
       row('018f47d2-6a27-7c23-a62f-0000000000b5', 'bitcoin_manual_review', 'seller_confirmation_window_elapsed'),
       row('018f47d2-6a27-7c23-a62f-0000000000b6', 'bitcoin_manual_review', 'seller_response_overdue'),
+      row('018f47d2-6a27-7c23-a62f-0000000000b7', 'bitcoin_manual_review', 'used_elsewhere'),
       { kind: 'unrecognized', id: 'future', type: 'future_bitcoin_notice', createdAt: '2026-09-28T10:56:41.000Z' },
     ];
 
@@ -539,11 +540,12 @@ describe('MarketplaceNotifications', () => {
     const orderHref = `/marketplace/orders?order=${orderId}`;
     const sentences = [
       'A Bitcoin payment is waiting for your confirmation',
-      'A Bitcoin payment settled late and needs your decision',
+      'A payment for this order needs your decision',
       'A Bitcoin payment amount does not match the invoice',
       'Review the payment status for this order',
       'The confirmation window ended before you confirmed this payment',
       'This Bitcoin payment has waited two business days for your decision',
+      'A USDT payment for this order was already used for another payment',
     ];
     for (const sentence of sentences) {
       expect(screen.getByRole('link', { name: sentence })).toHaveAttribute('href', orderHref);

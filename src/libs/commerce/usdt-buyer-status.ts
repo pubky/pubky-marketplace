@@ -161,9 +161,11 @@ export const USDT_RECHECKING_NEXT_STEP_COPY =
 /** The seller's review line for a USDT payment, keyed by why it needs a decision. */
 export const USDT_SELLER_REVIEW_COPY = {
   late_settlement:
-    'This USDT payment arrived after the payment window ended, so you decide the outcome below. No funds are held by this marketplace.',
+    'This USDT payment arrived when the order could no longer be paid automatically, so you decide the outcome below. No funds are held by this marketplace.',
   amount_mismatch:
     "This USDT payment doesn't match the order total, so you decide the outcome below. No funds are held by this marketplace.",
+  used_elsewhere:
+    "This USDT payment already paid for something else, so it doesn't count for this order. You decide the outcome below. No funds are held by this marketplace.",
   upstream_inconsistent:
     'The payment provider reported an inconsistent state for this USDT payment. Check your wallet and use the review form to record the outcome. No funds are held by this marketplace.',
 } as const;
@@ -197,6 +199,8 @@ export function usdtPhaseCopy(
         return text('ProductCopy.thePaymentProviderReportedAnInconsistentPaymentStatusThe');
       case 'amount_mismatch':
         return text('PaymentDetails.buyerMismatch');
+      case 'used_elsewhere':
+        return text('PaymentDetails.buyerUsedElsewhere');
       default:
         return text('BitcoinStatus.reviewReceived');
     }
@@ -212,6 +216,7 @@ export function usdtSellerReviewCopy(text: CommerceFlowContext['text'], payment:
   switch (payment?.reviewReason) {
     case 'late_settlement':
     case 'amount_mismatch':
+    case 'used_elsewhere':
       return text(`PaymentDetails.sellerReview_${payment.reviewReason}`);
     case 'upstream_inconsistent':
       return text('ProductCopy.thePaymentProviderReportedAnInconsistentStateForThis');
