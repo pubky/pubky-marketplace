@@ -59,10 +59,9 @@ export type RefundDestination = z.infer<typeof refundDestinationSchema>;
  * display-only payment fields: a value the Shop cannot read is dropped for
  * that order and never fails the order parse.
  *
- * `paymentAddress` is the buyer's own paying address when the service knows
- * it. The S6 slice does not send it (rc10 status exposes no payer address,
- * plan §2.6 / N2), so the "send it back to the address I paid from" choice
- * stays hidden until a service starts sending it.
+ * `paymentAddress` is the address the buyer paid from. The service sends it
+ * when Paykit names it, and the "send it back to the address I paid from"
+ * choice shows only then.
  */
 export const refundDestinationFieldsShape = {
   refundDestination: refundDestinationSchema.nullish().catch(undefined),

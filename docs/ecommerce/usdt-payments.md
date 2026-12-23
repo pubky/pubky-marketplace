@@ -90,7 +90,7 @@ A USDT payment on an order priced in satoshis or BTC (one Paykit request carries
 
 On every USDT order the amount paid is what the observed transfer carried (`payment_amount_minor`), not the quote, so a transfer for another amount (an abandoned amount-mismatch review) is refunded as it arrived. A USD order's refund form, "Refund amount" and partial-refund labels use the USDT received in whole cents, the lower cent when it falls between two (`usdtRefundCapMinor`, `orderRefundEntry`): an underpaid order cannot record more than arrived, and an overpaid one can record its excess. A buyer's return request stays within the order total, as the service caps it there.
 
-The "send it back to the address I paid from" choice appears only when the order projection carries an optional `payment_address`. The service does not send it today (paykit-server's status exposes no payer address), so the buyer enters an address.
+The "send it back to the address I paid from" choice appears only when the order projection carries the optional `payment_address`. The service sends it when Paykit names the address a payment came from; otherwise the buyer enters an address, or picks the one their Paykit wallet publishes at `/pub/paykit/v0/apps/<app>/endpoints/usdt-arbitrum-address` (`src/libs/commerce/paykit-refund-endpoint.ts`). Only a wallet on the older Paykit publishes that one, and only for a buyer who shares payment details publicly.
 
 ## Resolving a USDT payment in manual review (W5)
 
