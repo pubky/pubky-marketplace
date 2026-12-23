@@ -417,6 +417,8 @@ function isBitcoinOrder(order: BitcoinStatusOrder): boolean {
 /** A chain confirmation the buyer projection actually records. */
 export function bitcoinConfirmationExists(order: BitcoinStatusOrder, payment: BitcoinStatusPayment): boolean {
   if ((payment?.confirmations ?? 0) > 0) return true;
+  // A review resolved as Refunded ends `confirmed` too, which says nothing about the chain.
+  if (payment?.resolutionOutcome === 'refunded') return false;
   if (payment?.state === 'confirmed') return bitcoinPaidConfirmation(order, payment)?.onChain ?? true;
   return (
     order.paykitRequestState === 'confirmed' &&

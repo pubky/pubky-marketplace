@@ -377,6 +377,18 @@ describe('bitcoin buyer status', () => {
       expect(bitcoinConfirmationExists(order, { ...payment, reviewReason: 'upstream_inconsistent' })).toBe(false);
     });
 
+    it.each([
+      { confirmations: 0, expected: false },
+      { confirmations: 1, expected: true },
+    ])(
+      'counts a refunded review as on-chain by its confirmations only ($confirmations)',
+      ({ confirmations, expected }) => {
+        const { order, payment } = capturedReaperReview();
+        const refunded = { ...payment, state: 'confirmed', resolutionOutcome: 'refunded', confirmations };
+        expect(bitcoinConfirmationExists(order, refunded)).toBe(expected);
+      },
+    );
+
     it('does not count a confirmed request outside a review as on-chain', () => {
       const order = { ...seenOrder, paykitRequestState: 'confirmed' as const };
       expect(bitcoinConfirmationExists(order, { state: 'awaiting_entitlement', confirmations: 0 })).toBe(false);
