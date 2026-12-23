@@ -328,7 +328,7 @@ describe('checkout-hold copy', () => {
     },
   );
 
-  it.each(['late_settlement', 'amount_mismatch', 'used_elsewhere'])(
+  it.each(['late_settlement', 'amount_mismatch'])(
     'does not read a review that ended abandoned as an ended hold (%s)',
     (reviewReason) => {
       expect(

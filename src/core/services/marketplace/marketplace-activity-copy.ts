@@ -119,10 +119,6 @@ export const BITCOIN_REVIEW_REASON_COPY = {
     label: 'A Bitcoin payment amount does not match the invoice',
     action: 'flagged a Bitcoin payment whose amount does not match',
   },
-  used_elsewhere: {
-    label: 'A USDT payment for this order was already used for another payment',
-    action: 'flagged a USDT payment that was already used for another payment',
-  },
   confirmation_failed: {
     label: 'Review the payment status for this order',
     action: 'requested a review of the payment status for this order',

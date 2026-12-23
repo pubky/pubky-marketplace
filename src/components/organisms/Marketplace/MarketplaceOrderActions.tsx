@@ -35,7 +35,6 @@ import {
 } from '@/libs/commerce/order-reviews';
 import {
   buyerCancelOffered,
-  isAbandonedUsedElsewhere,
   isUnverifiedUpstreamPayment,
   observedPaymentRail,
   paykitCheckoutCancellable,
@@ -234,7 +233,6 @@ export function MarketplaceOrderActions({
   const canRecordRefund =
     !isBuyer &&
     !(payment?.state === 'manual_review' && payment.adapter === 'paykit') &&
-    !isAbandonedUsedElsewhere(order, payment) &&
     (['return_received', 'cancelled'].includes(order.state) ||
       (order.fulfillment === 'digital' && ['delivered', 'completed'].includes(order.state)));
   const refundedMinor = paypalRefundedMinor(order);

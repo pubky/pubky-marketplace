@@ -312,7 +312,6 @@ export type MarketplaceBidHistory = z.infer<typeof marketplaceBidHistorySchema>;
 export const marketplaceNotificationReviewReasonSchema = z.enum([
   'late_settlement',
   'amount_mismatch',
-  'used_elsewhere',
   'confirmation_failed',
   'seller_confirmation_window_elapsed',
   'seller_response_overdue',
@@ -534,7 +533,6 @@ const marketplacePaymentReviewReasonSchema = z
     'amount_mismatch',
     'unpinned_legacy',
     'upstream_inconsistent',
-    'used_elsewhere',
     'unknown',
   ])
   .catch('unknown');

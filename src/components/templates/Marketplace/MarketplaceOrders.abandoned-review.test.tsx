@@ -259,24 +259,6 @@ describe('MarketplaceOrders with the real payment card: an open USDT review', ()
     if (refundDestination) expect(refund).toHaveTextContent(CONFIRMED_ADDRESS.address);
     else expect(refund).toHaveTextContent('Ask the buyer to confirm a refund address first.');
   });
-
-  it('asks the seller for a refund of a transfer used elsewhere only after they chose "Refunded"', async () => {
-    const view = usdtReviewAfterTheWindow('used_elsewhere');
-    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
-    ordersState.orders = [{ ...view, order: { ...view.order, refundDestination: CONFIRMED_ADDRESS } }];
-    await openOrder();
-
-    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
-    expect(screen.queryByText(/Send this refund from Bitkit/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Refund amount/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Refund to send')).not.toBeInTheDocument();
-    expect(
-      within(screen.getByTestId('usdt-refund-seller')).getByRole('button', { name: 'Copy address' }),
-    ).toBeInTheDocument();
-
-    await userEvent.setup().selectOptions(screen.getByLabelText('Outcome'), 'refunded');
-    expect(screen.getByText('Refund to send')).toBeInTheDocument();
-  });
 });
 
 describe('MarketplaceOrders with the real payment card: a USDT review whose reason the Shop does not know', () => {
@@ -354,27 +336,27 @@ describe('MarketplaceOrders with the real payment card: a payment that came afte
   );
 });
 
-describe('MarketplaceOrders with the real payment card: a USDT transfer that already paid for something else', () => {
+describe('MarketplaceOrders with the real payment card: a review that ended because its transfer paid another order', () => {
   it.each([
-    { role: 'buyer', cancellationReason: 'closed after manual review', badge: 'Order cancelled' },
-    { role: 'buyer', cancellationReason: 'payment window elapsed', badge: 'Payment window expired' },
-    { role: 'seller', cancellationReason: 'closed after manual review', badge: 'Order cancelled' },
-    { role: 'seller', cancellationReason: 'payment window elapsed', badge: 'Payment window expired' },
-  ])(
-    'asks the $role for no refund once the review ended abandoned ($cancellationReason)',
-    async ({ role, cancellationReason, badge }) => {
-      const view = abandonedUsdtReview({ cancellationReason });
-      ordersState.currentUserPubky = role === 'buyer' ? ORDER_FIXTURE_BUYER : ORDER_FIXTURE_SELLER;
-      ordersState.orders = [{ ...view, payment: { ...view.payment, reviewReason: 'used_elsewhere' } }];
-      await openOrder();
+    ['buyer', ORDER_FIXTURE_BUYER, 'Checkout ended before payment.'],
+    ['seller', ORDER_FIXTURE_SELLER, null],
+  ])('reads as any other unpaid order for the %s', (_role, currentUserPubky, copy) => {
+    // The service takes the transfer and the review off the order again.
+    const { order, payment } = abandonedUsdtReview({
+      paymentAsset: null,
+      paymentNetwork: undefined,
+      paymentAmountMinor: undefined,
+      paymentExponent: undefined,
+    });
+    const unpaid = { ...payment, reviewReason: null, resolutionOutcome: null, resolutionBasis: null };
+    ordersState.currentUserPubky = currentUserPubky;
+    ordersState.orders = [{ order, payment: unpaid, receipt: null }];
+    render(<MarketplaceOrders />);
 
-      expect(screen.getByText(badge)).toBeInTheDocument();
-      expect(screen.queryByText('Refund due')).not.toBeInTheDocument();
-      expect(screen.queryByText(/refund address|owes it back|return it/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /refund/i })).not.toBeInTheDocument();
-      expect(screen.queryByText(/Waiting for (your|the buyer's) USDT payment/)).not.toBeInTheDocument();
-    },
-  );
+    if (copy) expect(screen.getByText(copy)).toBeInTheDocument();
+    else expect(screen.queryByText('Abandoned USDT boots')).not.toBeInTheDocument();
+    expect(screen.queryByText(/refund|needs action/i)).not.toBeInTheDocument();
+  });
 });
 
 /** What the service stores once a review is resolved as Refunded: a `confirmed` payment on a refunded order. */
@@ -412,7 +394,7 @@ function refundedReview(rail: 'BTC' | 'USDT', orderOverrides: Partial<Marketplac
 
 const CONFIRMATIONS = ['automatic', 'seller'] as const;
 const REFUNDED_REVIEWS = [
-  ...(['refund_required', 'used_elsewhere', 'late_settlement'] as const).flatMap((reason) =>
+  ...(['refund_required', 'late_settlement'] as const).flatMap((reason) =>
     (['final', 'pending'] as const).flatMap((paymentFinality) =>
       CONFIRMATIONS.map((paymentConfirmation) => ({
         rail: 'USDT' as const,

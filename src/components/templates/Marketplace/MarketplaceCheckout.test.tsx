@@ -3016,7 +3016,7 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     expect(within(panel).getByRole('button', { name: 'Confirm refund address' })).toBeInTheDocument();
   });
 
-  it.each(['used_elsewhere', 'late_settlement', 'amount_mismatch', 'refund_required'] as const)(
+  it.each(['late_settlement', 'amount_mismatch', 'refund_required'] as const)(
     'lets a buyer confirm the refund address the seller needs during a %s USDT review',
     async (reviewReason) => {
       const user = userEvent.setup();
@@ -3048,7 +3048,6 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     ['late_settlement', 'Payment received — the seller is reviewing it.'],
     ['amount_mismatch', 'The USDT amount does not match. The seller is reviewing it.'],
     ['refund_required', /^Your payment arrived after another buyer took this item\./],
-    ['used_elsewhere', 'This USDT payment was already used for another payment. The seller is reviewing it.'],
     ['upstream_inconsistent', /^The payment provider reported an inconsistent payment status\./],
     ['unknown', 'The seller is reviewing this payment.'],
     [null, 'Payment received — the seller is reviewing it.'],
@@ -3101,35 +3100,6 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     expect(paying.getAllByText('Under manual review')).toHaveLength(2);
     expect(paying.queryByText(/Payment received/)).not.toBeInTheDocument();
     expect(paying.queryByText(/Awaiting payment|Pay by|\d+:\d{2}/)).not.toBeInTheDocument();
-  });
-
-  it('promises no refund for a USDT transfer used elsewhere, and asks for no address once the review is abandoned', () => {
-    const order = createOrderFixture('pending_payment', {
-      paymentMethod: 'paykit',
-      paymentAsset: 'USDT',
-      receiptId: null,
-      refundDestination: null,
-    });
-    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'used_elsewhere' });
-    view.orders = [{ order, payment, receipt: null }];
-    searchParams.current = new URLSearchParams({ order: order.id });
-    const { rerender } = render(<MarketplaceCheckout />);
-
-    expect(screen.getByTestId('usdt-refund-buyer')).toHaveTextContent(/if you are ever refunded/i);
-
-    view.orders = [
-      {
-        order: { ...order, state: 'cancelled', cancellationReason: 'closed after manual review' },
-        payment: { ...payment, state: 'expired', resolutionOutcome: 'abandoned' },
-        receipt: null,
-      },
-    ];
-    rerender(<MarketplaceCheckout />);
-
-    expect(
-      within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('order-reference'),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('usdt-refund-buyer')).not.toBeInTheDocument();
   });
 
   it('asks for no refund address during a Bitcoin payment review', () => {

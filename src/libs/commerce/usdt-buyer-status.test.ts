@@ -70,22 +70,6 @@ describe('usdtSettlementPhase', () => {
     },
   );
 
-  it('owes nothing for a transfer that already paid for something else', () => {
-    const { order } = createUsdtOrderFixture('final', { state: 'cancelled', receiptId: null, paymentFinality: null });
-    const abandoned = createPaymentFixture('expired', {
-      reviewReason: 'used_elsewhere',
-      resolutionOutcome: 'abandoned',
-    });
-    const withAddress = { ...order, refundDestination: { address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045' } };
-    for (const closed of [order, withAddress]) {
-      expect(usdtSettlementPhase(closed, abandoned)).toBeNull();
-      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, true)).toBeNull();
-      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, false)).toBeNull();
-    }
-    const inReview = createPaymentFixture('manual_review', { reviewReason: 'used_elsewhere' });
-    expect(usdtSettlementPhase(order, inReview)).toBe('review');
-  });
-
   it('follows an abandoned payment to its refund: the address, then the recorded refund', () => {
     const { order } = createUsdtOrderFixture('final', { state: 'cancelled', receiptId: null, paymentFinality: null });
     const abandoned = createPaymentFixture('expired', { resolutionOutcome: 'abandoned' });
@@ -209,13 +193,7 @@ describe('USDT status copy', () => {
   it('says the buyer review states in USDT terms, reusing the existing review sentences', () => {
     const { order } = createUsdtOrderFixture('final');
     const review = (
-      reviewReason:
-        | 'amount_mismatch'
-        | 'late_settlement'
-        | 'refund_required'
-        | 'upstream_inconsistent'
-        | 'used_elsewhere'
-        | 'unknown',
+      reviewReason: 'amount_mismatch' | 'late_settlement' | 'refund_required' | 'upstream_inconsistent' | 'unknown',
     ) =>
       usdtPhaseCopy(
         englishPaymentCopy.text,
@@ -225,9 +203,6 @@ describe('USDT status copy', () => {
       );
     expect(review('amount_mismatch')).toBe('The USDT amount does not match. The seller is reviewing it.');
     expect(review('late_settlement')).toBe('Payment received — the seller is reviewing it.');
-    expect(review('used_elsewhere')).toBe(
-      'This USDT payment was already used for another payment. The seller is reviewing it.',
-    );
     expect(review('unknown')).toBe('The seller is reviewing this payment.');
     expect(review('refund_required')).toMatch(/another buyer took this item/);
     expect(review('upstream_inconsistent')).toBe(

@@ -481,7 +481,6 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
   it.each([
     ['late_settlement', USDT_SELLER_REVIEW_COPY.late_settlement],
     ['amount_mismatch', USDT_SELLER_REVIEW_COPY.amount_mismatch],
-    ['used_elsewhere', USDT_SELLER_REVIEW_COPY.used_elsewhere],
   ] as const)('gives the seller a USDT line for a %s review instead of the generic one', (reviewReason, copy) => {
     const { order } = createUsdtOrderFixture('final');
     renderCard(order, createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason }), false);
