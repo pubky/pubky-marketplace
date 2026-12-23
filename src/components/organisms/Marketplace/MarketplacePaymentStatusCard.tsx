@@ -1160,7 +1160,7 @@ function BuyerPaykitPaymentProgress({
             </Typography>
             {order.paykitDeliveryState !== 'waiting_for_buyer' && (
               <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-                {approveInBitkitCopy(order, tStatus, locale)}
+                {approveInBitkitCopy(order, getPaykitServerApi(), tStatus, locale)}
               </Typography>
             )}
           </div>
@@ -1245,7 +1245,7 @@ function BuyerUsdtPaymentProgress({
       </Typography>
       {!deliveryFailed && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-accept-by">
-          {approveInBitkitCopy(order, tStatus, locale)}
+          {approveInBitkitCopy(order, getPaykitServerApi(), tStatus, locale)}
         </Typography>
       )}
       {deliveryFailed ? (

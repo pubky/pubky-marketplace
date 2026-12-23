@@ -1,5 +1,6 @@
 /** Exact Shop copy for exclusive checkout holds (issue #50). */
 import type { BitcoinText } from '@/libs/commerce/bitcoin-buyer-status';
+import type { PaykitServerApi } from '@/libs/runtime-config/runtime-config.schema';
 import { formatDateTime } from '@/libs/utils/dateTime';
 
 export const PAYMENT_WINDOW_ELAPSED_REASON = 'payment window elapsed';
@@ -107,34 +108,52 @@ export const APPROVE_IN_BITKIT_FALLBACK_COPY =
   'Approve in Bitkit soon: Bitkit expires a request you have not approved before the payment window ends.';
 
 /**
- * Past twice the Shop's 30-minute Bitcoin window (`BITCOIN_PAYMENT_WINDOW_SECONDS`) between
- * creation and deadline, the request was bound late (a re-bind, a long hold) and the line names no time.
+ * The fork's midpoint stays at or after activation only while the buyer bound
+ * the request within one payment window of creating the order, so the span from
+ * creation to the deadline is at most two windows. Past twice the Shop's
+ * 30-minute Bitcoin window (`BITCOIN_PAYMENT_WINDOW_SECONDS`), the request was
+ * bound late (a re-bind, a long hold) and the line names no time.
  */
 const MAX_TIMED_APPROVAL_SPAN_MS = 60 * 60 * 1000;
 
-/** How long before its payment deadline paykit-server ends a request's proposal. */
+/** The margin a hold can run past its Paykit deadline (pubky-marketplace-service #150). */
+const HOLD_SKEW_MARGIN_MS = 60 * 1000;
+
+/** How long before its payment deadline upstream paykit-server ends a request's proposal. */
 const PROPOSAL_END_MARGIN_MS = 60 * 1000;
 
 /**
  * The latest instant the buyer can approve the request in Bitkit, or null when
  * the Shop names none. Bitkit expires a request the buyer has not approved at
- * its `proposal_expires_at`, which paykit-server sets to a minute before the
- * payment deadline. The order carries that deadline (`paykitExpiresAt`) once
- * the request is active. Until then it has only the hold from the bind, which
- * can end up to 15 minutes later, so it gets no time. Neither does an auction
- * order, or one that was bound long after its creation.
+ * its `proposal_expires_at` (issue #358), which the order does not carry:
+ *  - `upstream` sets it to a minute before the payment deadline. The order has
+ *    that deadline (`paykitExpiresAt`) once the request is active. Until then
+ *    it has only the hold from the bind, which can end up to 15 minutes later,
+ *    so it gets no time.
+ *  - `fork` sets it at activation to at most half the payment window. This
+ *    takes the midpoint of order creation and the payment deadline (or its
+ *    hold, less the hold's 60 s margin): activation never precedes creation,
+ *    so it is not later than the wallet's own.
+ *
+ * An auction order is created at close and may activate much later, so it gets
+ * no time, as does any order bound long after creation.
  */
-export function approveInBitkitDeadline(order: PayByOrder): string | null {
-  if (order.auctionAggregateId || !order.createdAt || !order.paykitExpiresAt) return null;
-  const created = new Date(order.createdAt).getTime();
-  const deadline = new Date(order.paykitExpiresAt).getTime();
+export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi): string | null {
+  if (order.auctionAggregateId) return null;
+  const created = order.createdAt ? new Date(order.createdAt).getTime() : NaN;
+  const deadline = order.paykitExpiresAt
+    ? new Date(order.paykitExpiresAt).getTime()
+    : api === 'fork' && order.holdExpiresAt
+      ? new Date(order.holdExpiresAt).getTime() - HOLD_SKEW_MARGIN_MS
+      : NaN;
   if (!Number.isFinite(created) || !Number.isFinite(deadline) || deadline <= created) return null;
   if (deadline - created > MAX_TIMED_APPROVAL_SPAN_MS) return null;
-  return new Date(deadline - PROPOSAL_END_MARGIN_MS).toISOString();
+  const approveBy = api === 'fork' ? created + (deadline - created) / 2 : deadline - PROPOSAL_END_MARGIN_MS;
+  return new Date(approveBy).toISOString();
 }
 
-export function approveInBitkitCopy(order: PayByOrder, t?: BitcoinText, locale?: string): string {
-  const time = formatOrderInstant(approveInBitkitDeadline(order), locale);
+export function approveInBitkitCopy(order: PayByOrder, api: PaykitServerApi, t?: BitcoinText, locale?: string): string {
+  const time = formatOrderInstant(approveInBitkitDeadline(order, api), locale);
   if (t) return time ? t('approveTimed', { time }) : t('approveSoon');
   return time ? `Approve in Bitkit by ${time}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
 }

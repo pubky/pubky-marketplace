@@ -42,9 +42,10 @@ vi.mock('qrcode.react', () => ({
   ),
 }));
 
+const runtime = vi.hoisted(() => ({ paykitServerApi: 'fork' as 'fork' | 'upstream' }));
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => 'production' };
+  return { ...actual, getDeployEnv: () => 'production', getPaykitServerApi: () => runtime.paykitServerApi };
 });
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -101,6 +102,7 @@ function renderPhase(phase: PaykitOrderPhase, isBuyer: boolean, overrides = {}) 
 }
 
 beforeEach(() => {
+  runtime.paykitServerApi = 'fork';
   clipboardMocks.copyToClipboard.mockReset();
   clipboardMocks.toast.mockReset();
   vi.mocked(useMarketplaceOrderPayment).mockImplementation(() => ({
@@ -119,30 +121,33 @@ beforeEach(() => {
 
 describe('MarketplacePaymentStatusCard — one Paykit order before payment', () => {
   it('tells the buyer to pay in Bitkit with Bitcoin or USDT, without naming a rail yet', () => {
-    const { container } = renderPhase('unpaid', true, {
-      createdAt: '2026-08-20T20:46:00.000Z',
-      paykitExpiresAt: '2026-08-20T21:14:00.000Z',
-    });
+    const { container } = renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z' });
 
     expect(screen.getByText(PAYMENT_RAIL_BADGE.paykit)).toBeInTheDocument();
     expect(screen.queryByText(PAYMENT_RAIL_BADGE.bitcoin)).not.toBeInTheDocument();
     expect(screen.queryByText(PAYMENT_RAIL_BADGE.usdt)).not.toBeInTheDocument();
     expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
     expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('choose Bitcoin or USDT');
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
     expect(container).not.toHaveTextContent(/Pay exactly/);
     expect(screen.queryByTestId('usdt-payment-awaiting')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bitcoin-payment-seen')).not.toBeInTheDocument();
   });
 
-  it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
+  it('names the later approval deadline of the upstream Paykit server', () => {
+    runtime.paykitServerApi = 'upstream';
     renderPhase('unpaid', true, {
       createdAt: '2026-08-20T20:46:00.000Z',
-      paykitExpiresAt: '2026-08-20T21:44:00.000Z',
-      holdExpiresAt: '2026-08-20T21:45:00.000Z',
+      paykitExpiresAt: '2026-08-20T21:14:00.000Z',
     });
 
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:43 PM.');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+  });
+
+  it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
+    renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', holdExpiresAt: '2026-08-20T21:45:00.000Z' });
+
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
     expect(screen.getByTestId('paykit-accept-by')).not.toHaveTextContent(/minutes/);
     expect(
       screen.getByText('Pay by Aug 20, 2026, 9:45 PM. If the window ends, the item restocks.'),
