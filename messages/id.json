@@ -4899,6 +4899,7 @@
     "amountMismatch": "Jumlahnya tidak sesuai. Penjual sedang memeriksa pembayaran.",
     "reviewChain": "Pembayaran telah dikonfirmasi di blockchain. Penjual sedang memeriksanya.",
     "reviewReceived": "Pembayaran diterima. Penjual sedang memeriksanya.",
+    "reviewUnknown": "Penjual sedang memeriksa pembayaran ini.",
     "waitSellerChain": "Pembayaran telah dikonfirmasi di blockchain. Menunggu penjual mengonfirmasi bahwa pembayaran sudah diterima.",
     "waitSeen": "Pembayaran terdeteksi dan menunggu konfirmasi. Anda tidak perlu melakukan apa pun lagi.",
     "sent": "Permintaan pembayaran terkirim. Buka Bitkit untuk menyetujui permintaan dan membayar.",

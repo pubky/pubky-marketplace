@@ -4899,6 +4899,7 @@
     "amountMismatch": "O montante não corresponde ao esperado. O vendedor está a verificar o pagamento.",
     "reviewChain": "O pagamento foi confirmado na blockchain. O vendedor está a verificar o pagamento.",
     "reviewReceived": "Pagamento recebido. O vendedor está a verificar o pagamento.",
+    "reviewUnknown": "O vendedor está a verificar este pagamento.",
     "waitSellerChain": "O pagamento foi confirmado na blockchain. A aguardar que o vendedor confirme a receção.",
     "waitSeen": "Pagamento detetado. A aguardar confirmação. Não precisa de fazer mais nada.",
     "sent": "Pedido de pagamento enviado. Abra o Bitkit para aprovar e pagar.",

@@ -214,7 +214,8 @@ describe('USDT status copy', () => {
         | 'late_settlement'
         | 'refund_required'
         | 'upstream_inconsistent'
-        | 'used_elsewhere',
+        | 'used_elsewhere'
+        | 'unknown',
     ) =>
       usdtPhaseCopy(
         englishPaymentCopy.text,
@@ -227,6 +228,7 @@ describe('USDT status copy', () => {
     expect(review('used_elsewhere')).toBe(
       'This USDT payment was already used for another payment. The seller is reviewing it.',
     );
+    expect(review('unknown')).toBe('The seller is reviewing this payment.');
     expect(review('refund_required')).toMatch(/another buyer took this item/);
     expect(review('upstream_inconsistent')).toBe(
       'The payment provider reported an inconsistent payment status. The seller will check their wallet to see whether your payment arrived.',

@@ -201,6 +201,8 @@ export function usdtPhaseCopy(
         return text('PaymentDetails.buyerMismatch');
       case 'used_elsewhere':
         return text('PaymentDetails.buyerUsedElsewhere');
+      case 'unknown':
+        return text('BitcoinStatus.reviewUnknown');
       default:
         return text('BitcoinStatus.reviewReceived');
     }

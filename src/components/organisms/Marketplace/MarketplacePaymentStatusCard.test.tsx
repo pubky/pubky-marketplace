@@ -2624,6 +2624,35 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
+  it('tells the buyer of an unconfirmed Bitcoin payment only that the seller reviews it when the reason is unknown', () => {
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      reviewReason: 'unknown',
+      confirmations: 0,
+    });
+    render(
+      <MarketplacePaymentStatusCard
+        order={createOrderFixture('pending_payment', {
+          paymentId: payment.id,
+          paymentMethod: 'paykit',
+          paymentAsset: 'BTC',
+          paykitRequestState: 'confirmed',
+          receiptId: null,
+        })}
+        payment={payment}
+        isBuyer
+        adapterMode="transaction-service"
+        advancePayment={async () => false}
+        onPaymentChanged={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+      /^The seller is reviewing this payment\.$/,
+    );
+    expect(screen.queryByText(/payment received/i)).not.toBeInTheDocument();
+  });
+
   describe('upstream_inconsistent manual review (#581)', () => {
     it.each([
       ['upstream_inconsistent', true],

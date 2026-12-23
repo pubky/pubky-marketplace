@@ -245,13 +245,15 @@ describe('MarketplaceOrders with the real payment card: a USDT review whose reas
     expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
   });
 
-  it('tells the buyer that the seller decides', async () => {
+  it('tells the buyer that the seller decides, without claiming that the payment arrived', async () => {
     ordersState.currentUserPubky = ORDER_FIXTURE_BUYER;
     ordersState.orders = [usdtReviewAfterTheWindow('unknown')];
     await openOrder();
 
     expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(/the seller is reviewing it/i);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+      /^The seller is reviewing this payment\.$/,
+    );
   });
 });
 

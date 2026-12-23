@@ -4899,6 +4899,7 @@
     "amountMismatch": "El importe no coincide. El vendedor está revisando el pago.",
     "reviewChain": "El pago se confirmó en cadena. El vendedor lo está revisando.",
     "reviewReceived": "Pago recibido. El vendedor lo está revisando.",
+    "reviewUnknown": "El vendedor está revisando este pago.",
     "waitSellerChain": "El pago se confirmó en cadena. Falta que el vendedor confirme que lo ha recibido.",
     "waitSeen": "Pago detectado. Estamos esperando la confirmación. No necesitas hacer nada más.",
     "sent": "Solicitud de pago enviada. Abre Bitkit para aprobarla y pagar.",

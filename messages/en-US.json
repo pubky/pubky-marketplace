@@ -4899,6 +4899,7 @@
     "amountMismatch": "The amount does not match. The seller is reviewing it.",
     "reviewChain": "Payment confirmed on-chain. The seller is reviewing it.",
     "reviewReceived": "Payment received — the seller is reviewing it.",
+    "reviewUnknown": "The seller is reviewing this payment.",
     "waitSellerChain": "Payment confirmed on-chain. Waiting for the seller to confirm they received it.",
     "waitSeen": "Payment seen — waiting for confirmation. You don't need to do anything else.",
     "sent": "Payment request sent. Open Bitkit to approve and pay.",

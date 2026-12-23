@@ -4899,6 +4899,7 @@
     "amountMismatch": "O valor não confere. O vendedor está verificando o pagamento.",
     "reviewChain": "O pagamento foi confirmado na blockchain. O vendedor está verificando o pagamento.",
     "reviewReceived": "Pagamento recebido. O vendedor está verificando o pagamento.",
+    "reviewUnknown": "O vendedor está verificando este pagamento.",
     "waitSellerChain": "O pagamento foi confirmado na blockchain. Aguardando o vendedor confirmar o recebimento.",
     "waitSeen": "Pagamento detectado. Aguardando confirmação. Você não precisa fazer mais nada.",
     "sent": "Solicitação de pagamento enviada. Abra o Bitkit para aprovar e pagar.",

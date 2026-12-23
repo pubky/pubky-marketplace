@@ -4899,6 +4899,7 @@
     "amountMismatch": "Tutar eşleşmiyor. Satıcı ödemeyi inceliyor.",
     "reviewChain": "Ödeme blokzincirde onaylandı. Satıcı ödemeyi inceliyor.",
     "reviewReceived": "Ödeme alındı. Satıcı ödemeyi inceliyor.",
+    "reviewUnknown": "Satıcı bu ödemeyi inceliyor.",
     "waitSellerChain": "Ödeme blokzincirde onaylandı. Satıcının ödemeyi aldığını onaylaması bekleniyor.",
     "waitSeen": "Ödeme algılandı. Onay bekleniyor. Başka bir işlem yapmanız gerekmiyor.",
     "sent": "Ödeme isteği gönderildi. Onaylayıp ödeme yapmak için Bitkit’i açın.",
