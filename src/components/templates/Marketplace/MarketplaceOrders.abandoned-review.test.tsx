@@ -232,6 +232,32 @@ function usdtReviewAfterTheWindow(reviewReason: MarketplacePayment['reviewReason
   return { order, payment, receipt: null };
 }
 
+const CONFIRMED_ADDRESS = {
+  address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045',
+  network: 'arbitrum-one',
+  asset: 'USDT',
+  source: 'buyer_entered',
+  confirmedAt: '2026-10-28T18:00:00.000Z',
+} as const;
+
+describe('MarketplaceOrders with the real payment card: an open USDT review', () => {
+  it.each([
+    { refundDestination: CONFIRMED_ADDRESS, address: 'a confirmed' },
+    { refundDestination: null, address: 'no' },
+  ])('lets the seller refund it through the resolve form only ($address address)', async ({ refundDestination }) => {
+    const view = usdtReviewAfterTheWindow('late_settlement');
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [{ ...view, order: { ...view.order, refundDestination } }];
+    await openOrder();
+
+    expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+    await userEvent.setup().selectOptions(screen.getByLabelText('Outcome'), 'refunded');
+    const refund = within(screen.getByTestId('seller-usdt-resolution')).getByTestId('usdt-resolution-refund');
+    if (refundDestination) expect(refund).toHaveTextContent(CONFIRMED_ADDRESS.address);
+    else expect(refund).toHaveTextContent('Ask the buyer to confirm a refund address first.');
+  });
+});
+
 describe('MarketplaceOrders with the real payment card: a USDT review whose reason the Shop does not know', () => {
   it('waits for the seller, who can decide it', async () => {
     ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;

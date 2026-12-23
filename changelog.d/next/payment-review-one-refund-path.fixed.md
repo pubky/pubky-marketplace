@@ -1,0 +1,1 @@
+A seller no longer sees "Record refund" on an order whose Bitcoin or USDT payment waits for their decision. Recording a refund there ended the order and left a review that nobody could close; the refund is recorded by resolving the payment as "Refunded".

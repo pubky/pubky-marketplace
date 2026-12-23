@@ -228,10 +228,12 @@ export function MarketplaceOrderActions({
   // `refund.record_external` is accepted from these states whether or not
   // PayPal already recorded partial refunds; the record must cover them.
   // Digital orders are refunded from delivered or completed too: there is no return to receive (§6 E9).
+  // A Paykit payment in review is refunded through its resolve form: a record made here would end the
+  // order and leave a review nobody can close. PayPal has no such form, so its record stays.
   const unverifiedUpstreamPayment = isUnverifiedUpstreamPayment(order, payment);
   const canRecordRefund =
     !isBuyer &&
-    !(payment?.state === 'manual_review' && unverifiedUpstreamPayment) &&
+    !(payment?.state === 'manual_review' && payment.adapter === 'paykit') &&
     !isAbandonedUsedElsewhere(order, payment) &&
     (['return_received', 'cancelled'].includes(order.state) ||
       (order.fulfillment === 'digital' && ['delivered', 'completed'].includes(order.state)));
@@ -312,15 +314,18 @@ export function MarketplaceOrderActions({
 
   // A cancel refused because a payment was seen re-reads the order; when that
   // takes the cancel away while its dialog is open, the dialog closes too
-  // (#347). Only the change closes it: another dialog on an order that was
-  // never cancellable stays open.
-  const cancelWasOffered = useRef(cancelOffered);
+  // (#347), and so does the refund dialog once the payment goes to review.
+  // Only the change closes it: another dialog on an order that was never
+  // cancellable stays open.
+  const wasOffered = useRef({ cancel: cancelOffered, refund: canRecordRefund });
   useEffect(() => {
-    if (cancelWasOffered.current && !cancelOffered && open && action.form.getValues('action') === 'cancel') {
-      setOpen(false);
-    }
-    cancelWasOffered.current = cancelOffered;
-  }, [cancelOffered, open, action.form]);
+    const dialog = action.form.getValues('action');
+    const takenAway =
+      (dialog === 'cancel' && wasOffered.current.cancel && !cancelOffered) ||
+      (dialog === 'refund' && wasOffered.current.refund && !canRecordRefund);
+    if (open && takenAway) setOpen(false);
+    wasOffered.current = { cancel: cancelOffered, refund: canRecordRefund };
+  }, [cancelOffered, canRecordRefund, open, action.form]);
 
   const confirmHandover = async () => {
     const outcome = await pickup.confirmHandover();

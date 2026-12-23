@@ -10,6 +10,7 @@ import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 import { marketplaceOrderSchema } from '@/services/marketplace/marketplace-projections';
 import {
   createOrderFixture,
+  createPaymentFixture,
   createUsdtOrderFixture,
   ORDER_FIXTURE_BUYER,
   ORDER_FIXTURE_SELLER,
@@ -1643,6 +1644,94 @@ describe('MarketplaceOrderActions USDT refund recording', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('Enter a refund up to the USDT received.')).toBeInTheDocument();
     expect(actOnOrder).not.toHaveBeenCalled();
+  });
+
+  const REVIEW_REASONS = [
+    'late_settlement',
+    'amount_mismatch',
+    'refund_required',
+    'used_elsewhere',
+    'upstream_inconsistent',
+    'unknown',
+    null,
+  ] as const;
+
+  it.each(
+    REVIEW_REASONS.flatMap((reviewReason) =>
+      [destination, null].map((refundDestination) => ({
+        reviewReason,
+        refundDestination,
+        address: refundDestination ? 'an address' : 'no address',
+      })),
+    ),
+  )(
+    'leaves a USDT payment in review to its resolve form ($reviewReason, $address)',
+    ({ reviewReason, refundDestination }) => {
+      render(
+        <MarketplaceOrderActions
+          order={createUsdtOrderFixture('cancelled', { paymentMethod: 'paykit', refundDestination })}
+          payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason })}
+          isBuyer={false}
+          canEditReview={false}
+          actOnOrder={vi.fn(async () => true)}
+        />,
+      );
+
+      expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('usdt-refund-address-hint')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(REVIEW_REASONS)('leaves a Bitcoin payment in review to its resolve form (%s)', (reviewReason) => {
+    render(
+      <MarketplaceOrderActions
+        order={createOrderFixture('cancelled', { paymentMethod: 'bitcoin' })}
+        payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason })}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Record refund for a PayPal payment in review, which has no resolve form', () => {
+    render(
+      <MarketplaceOrderActions
+        order={createOrderFixture('cancelled', { paymentMethod: 'paypal' })}
+        payment={createPaymentFixture('manual_review', { adapter: 'paypal', reviewReason: 'refund_required' })}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Record refund' })).toBeEnabled();
+  });
+
+  it('closes the refund dialog when a re-read shows the payment went to review', async () => {
+    const user = userEvent.setup();
+    const props = {
+      order: createUsdtOrderFixture('cancelled', { paymentMethod: 'paykit', refundDestination: destination }),
+      isBuyer: false,
+      canEditReview: false,
+      actOnOrder: vi.fn(async () => true),
+    };
+    const { rerender } = render(
+      <MarketplaceOrderActions {...props} payment={createPaymentFixture('expired', { adapter: 'paykit' })} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    rerender(
+      <MarketplaceOrderActions
+        {...props}
+        payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' })}
+      />,
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('does not touch a Bitcoin refund: no hold, free-form evidence', () => {
