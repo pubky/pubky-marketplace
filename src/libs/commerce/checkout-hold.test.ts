@@ -13,6 +13,7 @@ import {
   formatOrderInstant,
   holderBoundCopy,
   holderUnboundCopy,
+  isApprovalInBitkitOver,
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
   isRefundOutstanding,
@@ -144,6 +145,17 @@ describe('approveInBitkitCopy', () => {
       expect(approveInBitkitDeadline(order, 'upstream', twoMinutesLeft + 1)).toBeNull();
     });
 
+    it('keeps asking for the approval of a one-minute window that began a minute after the order was created', () => {
+      const order = activeFor(60, '2026-10-19T21:11:40.000Z');
+      // The wallet takes the approval for half of the window, which the order does not say.
+      const walletEnd = ACTIVATED + 30_000;
+      for (const now of [ACTIVATED, walletEnd - 1, walletEnd, Date.parse(order.paykitExpiresAt) - 1]) {
+        expect(isApprovalInBitkitOver(order, now)).toBe(false);
+        expect(approveInBitkitCopy(order, 'upstream', now)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+      }
+      expect(isApprovalInBitkitOver(order, Date.parse(order.paykitExpiresAt))).toBe(true);
+    });
+
     it('names no time before the request is active: the hold is still the longer one from the bind', () => {
       const preparing = {
         createdAt: CREATED,
@@ -152,6 +164,28 @@ describe('approveInBitkitCopy', () => {
       };
       expect(approveInBitkitDeadline(preparing, 'upstream', NOW)).toBeNull();
       expect(approveInBitkitCopy(preparing, 'upstream', NOW)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    });
+  });
+
+  describe('isApprovalInBitkitOver', () => {
+    const deadline = Date.parse(REQUEST);
+
+    it.each([
+      ['an ordinary order', ordinary],
+      ['an auction order', { ...ordinary, auctionAggregateId: 'listing:seller_boots' }],
+      ['an order bound a day after it was created', { ...ordinary, createdAt: '2026-10-18T12:34:58.080Z' }],
+    ])('is true from the payment deadline on, not from the later hold: %s', (_label, order) => {
+      expect(isApprovalInBitkitOver(order, deadline - 1)).toBe(false);
+      expect(isApprovalInBitkitOver(order, deadline)).toBe(true);
+    });
+
+    it.each([
+      ['no request deadline', { paykitExpiresAt: null }],
+      ['a malformed request deadline', { paykitExpiresAt: 'not a date' }],
+      ['a request deadline before creation', { createdAt: HOLD }],
+      ['a request deadline at creation', { createdAt: REQUEST }],
+    ])('is never true with %s', (_label, override) => {
+      expect(isApprovalInBitkitOver({ ...ordinary, ...override }, Date.parse(HOLD))).toBe(false);
     });
   });
 
@@ -293,6 +327,30 @@ describe('checkout-hold copy', () => {
       ).toBe(false);
     },
   );
+
+  it.each(['late_settlement', 'amount_mismatch', 'used_elsewhere'])(
+    'does not read a review that ended abandoned as an ended hold (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'expired', reviewReason, resolutionOutcome: 'abandoned' },
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    { state: 'cancelled', externalRefund: { amountMinor: 100 } },
+    { state: 'refunded_external', externalRefund: null },
+  ])('does not say that no money came once a refund is recorded ($state)', (order) => {
+    expect(
+      isHoldExpiredNoLateMoney(
+        { ...order, cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+        { state: 'expired', reviewReason: null },
+      ),
+    ).toBe(false);
+  });
 
   it('picks seller refund instructions per rail', () => {
     expect(refundRequiredSellerCopy('paypal')).toBe(CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller);

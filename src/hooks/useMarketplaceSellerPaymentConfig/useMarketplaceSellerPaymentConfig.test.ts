@@ -295,11 +295,11 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       expect(result.current.accountClaimed).toBe(true);
     });
 
-    it('adopts a definite answer from a save or a config-only refresh, and keeps it on unavailable', async () => {
+    it('adopts a definite answer from a save or a config-only refresh, and keeps it when a service omits the field', async () => {
       vi.mocked(CommerceController.getMyPaymentConfig)
         .mockReset()
         .mockResolvedValueOnce({ ...config, bitcoinSetup: 'setup_required' })
-        .mockResolvedValueOnce({ ...config, bitcoinSetup: 'unavailable' });
+        .mockResolvedValueOnce({ ...config, bitcoinSetup: undefined });
       vi.mocked(CommerceController.putMyPaymentConfig).mockReset().mockResolvedValue(config);
       const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
       await waitFor(() => expect(result.current.accountClaimed).toBe(false));
@@ -342,10 +342,14 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       expect(result.current.config?.bitcoinSetupAction).toBe('reconnect');
     });
 
-    it.each(['save', 'refreshOwnConfig'] as const)(
-      'stops calling Bitkit connected when a %s says it is not ready, without saying why',
-      async (action) => {
-        const answer = { ...config, bitcoinSetup: 'setup_required', bitcoinSetupAction: null } as const;
+    it.each(
+      (['save', 'refreshOwnConfig'] as const).flatMap((action) =>
+        (['setup_required', 'unavailable'] as const).map((bitcoinSetup) => ({ action, bitcoinSetup })),
+      ),
+    )(
+      'stops calling Bitkit connected when a $action answers $bitcoinSetup, without an action',
+      async ({ action, bitcoinSetup }) => {
+        const answer = { ...config, bitcoinSetup, bitcoinSetupAction: null } as const;
         vi.mocked(CommerceController.getMyPaymentConfig)
           .mockReset()
           .mockResolvedValueOnce(config)

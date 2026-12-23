@@ -982,6 +982,24 @@ describe('Marketplace payment status card — USDT orders', () => {
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-awaiting-desktop');
   });
 
+  it('renders a single-bind Paykit order after its payment deadline, while the item is still held, at desktop viewport', async () => {
+    const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
+      adapter: 'paykit',
+      deployEnv: 'production',
+      orderOverrides: paykit({
+        paykitRequestState: 'pending',
+        createdAt: new Date(VRT_FROZEN_NOW_MS - 30.5 * 60_000).toISOString(),
+        paykitExpiresAt: new Date(VRT_FROZEN_NOW_MS - 30_000).toISOString(),
+        holdExpiresAt: new Date(VRT_FROZEN_NOW_MS + 30_000).toISOString(),
+      }),
+    });
+    await expect.element(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting payment/);
+    await expect.element(screen.getByTestId('paykit-accept-by')).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
+    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-approval-over-desktop');
+  });
+
   it('renders a single-bind Paykit order before any payment at mobile viewport', async () => {
     const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
       adapter: 'paykit',

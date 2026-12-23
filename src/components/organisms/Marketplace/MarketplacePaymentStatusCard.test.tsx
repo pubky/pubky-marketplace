@@ -1663,6 +1663,64 @@ describe('MarketplacePaymentStatusCard', () => {
     unmount();
   });
 
+  describe('at the payment deadline of a Bitcoin request', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const renderRequest = (paykitDeliveryState: string | null) =>
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            createdAt: '2026-08-20T20:44:00.000Z',
+            holdExpiresAt: '2026-08-20T21:15:00.000Z',
+            holdSource: 'bind',
+            paymentMethod: 'bitcoin',
+            paykitRequestState: 'pending',
+            paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+            paykitDeliveryState,
+          })}
+          payment={createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' })}
+          isBuyer
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+
+    it.each(['delivered', null])(
+      'asks for the approval until then, and for none after it (delivery: %s)',
+      (paykitDeliveryState) => {
+        const { container } = renderRequest(paykitDeliveryState);
+        expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(/pay by Aug 20, 2026, 9:15 PM\.$/i);
+
+        act(() => vi.advanceTimersByTime(3_000));
+
+        expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
+          /^If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+        );
+        expect(container).toHaveTextContent('If the payment window ends, the item returns to stock.');
+        expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
+      },
+    );
+
+    it('names no time to pay by after it when the delivery failed', () => {
+      const { container } = renderRequest('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
+  });
+
   it('replaces translated Bitcoin instructions when a request arrives or delivery fails', () => {
     const card = (delivery: 'pending' | 'delivered' | 'failed') => (
       <MarketplacePaymentStatusCard
@@ -1700,6 +1758,16 @@ describe('MarketplacePaymentStatusCard', () => {
   describe('auction winner pay-by deadline', () => {
     const HOLD = '2026-08-20T21:15:00.000Z';
     const REQUEST = '2026-08-20T21:07:00.000Z';
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-08-20T21:00:00.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     const renderAuction = (overrides: Record<string, unknown>) =>
       render(
         <MarketplacePaymentStatusCard
@@ -1957,7 +2025,10 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
-  it('tells the buyer a confirmed payment in review is with the seller', () => {
+  it.each([
+    [0, 'Payment received — the seller is reviewing it.'],
+    [1, 'Payment confirmed on-chain. The seller is reviewing it.'],
+  ])('tells the buyer a late payment in review is with the seller (%i confirmations)', (confirmations, copy) => {
     render(
       <MarketplacePaymentStatusCard
         order={createOrderFixture('pending_payment', {
@@ -1965,7 +2036,11 @@ describe('MarketplacePaymentStatusCard', () => {
           paykitRequestState: 'confirmed',
           paykitDeliveryState: 'delivered',
         })}
-        payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' })}
+        payment={createPaymentFixture('manual_review', {
+          adapter: 'paykit',
+          reviewReason: 'late_settlement',
+          confirmations,
+        })}
         isBuyer
         adapterMode="transaction-service"
         advancePayment={async () => false}
@@ -1973,9 +2048,7 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
 
-    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
-      'Payment confirmed on-chain. The seller is reviewing it.',
-    );
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(copy);
     expect(screen.queryByText(/Open Bitkit to (?:approve and )?pay/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay exactly/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
@@ -2539,18 +2612,46 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 
-    it('counts a resolved late settlement as on-chain even with 0 recorded confirmations', () => {
-      renderPaid({ payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
-      expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
-      expect(screen.getByTestId('bitcoin-on-chain-badge')).toHaveTextContent('Confirmed on-chain');
-    });
+    it.each([
+      ['buyer', undefined],
+      ['seller', undefined],
+      [
+        'seller, whose own evidence has 2 confirmations',
+        {
+          txid: 'c'.repeat(64),
+          observedSats: 1_753,
+          confirmations: 2,
+          amountMatched: true,
+          disappeared: false,
+          observedAt: '2026-10-01T09:28:54.000Z',
+        },
+      ],
+    ])(
+      'does not say who was first, the seller or the chain, on a review resolved with a stored count of 0 (%s)',
+      (viewer, paykitObservation) => {
+        renderPaid({
+          isBuyer: viewer === 'buyer',
+          order: { paykitObservation },
+          payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' },
+        });
+        expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-on-chain-badge')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+      },
+    );
 
-    it('does not credit the seller for late money that completed the order on its own', () => {
-      renderPaid({ order: { cancellationReason: 'payment window elapsed' } });
-      expect(screen.getByText('Confirmed on-chain')).toBeInTheDocument();
-      expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
-      expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
-    });
+    it.each([
+      [0, 'Payment confirmed'],
+      [1, 'Confirmed on-chain'],
+    ])(
+      'does not credit the seller for late money that completed the order (%i confirmations)',
+      (confirmations, badge) => {
+        renderPaid({ order: { cancellationReason: 'payment window elapsed' }, payment: { confirmations } });
+        expect(screen.getByText(badge)).toBeInTheDocument();
+        expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
+        expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
+      },
+    );
 
     it('keeps the generic label on a paid PayPal order', () => {
       renderPaid({

@@ -171,6 +171,25 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Connect Bitkit/ }));
     expect(framePath(paykitFrame('Connect Bitkit'))).toBe('https://paykit.example/setup');
   });
+
+  it('stops saying that the wallet is connected when a save answers that the wallet state is unavailable', async () => {
+    mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('ready', null));
+    mocked.putMyPaymentConfig.mockResolvedValue({ ...ownConfig('unavailable', null), bitcoinEnabled: true });
+    await renderSettings();
+    expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Accept bitcoin' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save changes' })[0]);
+
+    expect(await screen.findByTestId('bitkit-setup-unknown')).toHaveTextContent("We can't check Bitkit right now.");
+    expect(screen.queryByText('Wallet connected.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('payment-method-status-bitcoin')).toHaveTextContent('Needs attention');
+    expect(screen.queryByRole('button', { name: /Reconnect Bitkit/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Check again/ }));
+    expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+  });
+
   describe('the service names the flow (bitcoin_setup_action)', () => {
     it('says Reconnect Bitkit to a seller Paykit knows', async () => {
       mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('setup_required', 'reconnect'));

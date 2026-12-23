@@ -10,6 +10,7 @@ import {
   USDT_SELLER_PHASE_COPY,
   USDT_WALLET_HINT,
 } from '@/libs/commerce/usdt-buyer-status';
+import { installTranslatorDomGuard, uninstallTranslatorDomGuard } from '@/libs/dom/translator-dom-guard';
 import {
   PAYKIT_AWAITING_STALL_AFTER_MS,
   PAYKIT_STALL_PROMPT_COPY,
@@ -17,6 +18,7 @@ import {
 import { createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture, type PaykitOrderPhase } from '@/test/fixtures/commerce/paykit-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
 setupFixedDateLocale('en-US');
@@ -151,6 +153,88 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(['delivered', 'waiting_for_buyer', null])(
+    'asks for the approval until the payment deadline, and for none after it (delivery: %s)',
+    (paykitDeliveryState) => {
+      vi.useFakeTimers();
+      try {
+        // A window of one minute that began a minute after the order was created.
+        vi.setSystemTime(new Date('2026-08-20T21:13:00.000Z'));
+        runtime.paykitServerApi = 'upstream';
+        const { container } = renderPhase('unpaid', true, {
+          createdAt: '2026-08-20T21:12:00.000Z',
+          paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+          paykitDeliveryState,
+        });
+        const status = screen.getByTestId('paykit-awaiting-status');
+        expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+
+        act(() => vi.advanceTimersByTime(58_000));
+        expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+        expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+        expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
+
+        act(() => vi.advanceTimersByTime(3_000));
+
+        expect(status).toHaveTextContent(
+          /^Awaiting paymentIf a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+        );
+        expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+        expect(container).toHaveTextContent('If the window ends, the item restocks.');
+        expect(container).not.toHaveTextContent(/approve|pay by/i);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  describe('at the payment deadline on an open page', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      uninstallTranslatorDomGuard();
+      vi.useRealTimers();
+    });
+
+    const renderUntilDeadline = (paykitDeliveryState: string) =>
+      renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitDeliveryState,
+      });
+
+    it('drops the time to pay by and the wallet hint when the delivery failed', () => {
+      const { container } = renderUntilDeadline('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
+
+    it('replaces the translated instructions', () => {
+      installTranslatorDomGuard();
+      const { container } = renderUntilDeadline('delivered');
+      translateTextNodes(screen.getByTestId('paykit-payment-awaiting'));
+      expect(container).toHaveTextContent('PT(Pay in Bitkit (Bitcoin or USDT))');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting paymentIf a payment/);
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay in bitkit/i);
+    });
   });
 
   it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {

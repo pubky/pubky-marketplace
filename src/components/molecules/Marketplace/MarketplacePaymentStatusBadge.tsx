@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
 import { bitcoinPaidConfirmation, bitcoinSeenBadgeLabel } from '@/libs/commerce/bitcoin-buyer-status';
-import { isCancelledNotLapsed } from '@/libs/commerce/checkout-hold';
+import { isCancelledNotLapsed, isRefundRecorded } from '@/libs/commerce/checkout-hold';
 import { type BuyerVisiblePaymentStatus, buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import { isPaykitOrder, observedPaymentRail, PAYMENT_RAIL_BADGE } from '@/libs/commerce/paykit-rail';
 import { type UsdtSettlementPhase, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
@@ -51,8 +51,12 @@ export function MarketplacePaymentStatusBadge({
       : null;
   const usdtPhase = usdtSettlementPhase(order, payment);
   const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? paymentMessage(USDT_BADGE_KEYS[usdtPhase]) : null;
-  // A review resolved as Refunded ends `confirmed` too, on every rail.
-  const refundedBadge = payment.resolutionOutcome === 'refunded' ? paymentMessage('ReviewDetails.refunded') : null;
+  // A review resolved as Refunded ends `confirmed` too, on every rail. Once a refund is recorded, nobody waits for
+  // the re-check of a reorged USDT payment.
+  const refundedBadge =
+    payment.resolutionOutcome === 'refunded' || (usdtPhase === 'rechecking' && isRefundRecorded(order))
+      ? paymentMessage('ReviewDetails.refunded')
+      : null;
   // A reorged USDT payment stays paid but is not settled, so it never wears the confirmed check.
   const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking' && refundedBadge === null;
   // A cancel expires the payment too: a stated reason other than a lapse the service

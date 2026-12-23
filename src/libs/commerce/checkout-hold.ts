@@ -159,6 +159,18 @@ export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi,
   return new Date(deadline - PROPOSAL_END_MARGIN_MS).toISOString();
 }
 
+/**
+ * The request's payment deadline has passed, so Bitkit takes no approval any
+ * more, although one given in time can still pay while the hold lasts.
+ * `upstream` ends it up to a minute earlier (see {@link approveInBitkitDeadline}),
+ * but the order carries neither that instant nor the payment window, so until
+ * the deadline the buyer is still asked to approve.
+ */
+export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolean {
+  const deadline = Date.parse(order.paykitExpiresAt ?? '');
+  return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
+}
+
 export function approveInBitkitCopy(
   order: PayByOrder,
   api: PaykitServerApi,
@@ -191,6 +203,11 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
+/** The seller, or PayPal, recorded that money went back, in full or in part. */
+export function isRefundRecorded(order: { state: string; externalRefund?: unknown }): boolean {
+  return Boolean(order.externalRefund) || order.state === 'refunded_external';
+}
+
 type RefundableOrder = {
   state: string;
   paymentMethod?: string | null;
@@ -218,14 +235,16 @@ export function isRefundOutstanding(
 }
 
 export function isHoldExpiredNoLateMoney(
-  order: { state: string; cancellationReason?: string | null },
-  payment: { state: string; reviewReason?: string | null } | null | undefined,
+  order: { state: string; cancellationReason?: string | null; externalRefund?: unknown },
+  payment: { state: string; reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
 ): boolean {
   return (
     (order.state === 'cancelled' || payment?.state === 'expired') &&
     order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON &&
-    // A payment in review waits for the seller, whatever the reason.
+    // A payment in review waits for the seller, whatever the reason, and one whose review closed has its own outcome.
     payment?.state !== 'manual_review' &&
+    payment?.resolutionOutcome !== 'abandoned' &&
+    !isRefundRecorded(order) &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
     payment?.reviewReason !== 'unknown' &&
