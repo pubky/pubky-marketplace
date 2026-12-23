@@ -81,7 +81,7 @@ describe('useMarketplaceSellerPaymentReviewForm on the USDT rail', () => {
     [undefined, 'paid'],
   ] as const)('starts a %s review with %s', async (reviewReason, outcome) => {
     const { result } = renderHook(() =>
-      useMarketplaceSellerPaymentReviewForm('order-1', () => {}, 'usdt', false, reviewReason),
+      useMarketplaceSellerPaymentReviewForm('order-1', () => {}, 'usdt', { reviewReason }),
     );
     expect(result.current.resolveForm.getValues('outcome')).toBe(outcome);
     await act(async () => {
@@ -95,7 +95,7 @@ describe('useMarketplaceSellerPaymentReviewForm on the USDT rail', () => {
   it('follows a reason that arrives after the form, before the seller chose anything', () => {
     const { result, rerender } = renderHook(
       ({ orderId, reviewReason }: ReviewProps) =>
-        useMarketplaceSellerPaymentReviewForm(orderId, () => {}, 'usdt', false, reviewReason),
+        useMarketplaceSellerPaymentReviewForm(orderId, () => {}, 'usdt', { reviewReason }),
       { initialProps: { orderId: 'order-1', reviewReason: null } as ReviewProps },
     );
     act(() => result.current.resolveForm.setValue('reason', 'Seen before'));
