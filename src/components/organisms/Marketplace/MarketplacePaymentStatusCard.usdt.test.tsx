@@ -192,6 +192,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
 
       act(() => vi.advanceTimersByTime(58_000));
       expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+      expect(screen.getByTestId('usdt-amount-due')).toHaveTextContent('Pay exactly 137.000000 USDT');
       expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
       expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
 
@@ -200,7 +201,8 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
       expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
       expect(container).toHaveTextContent('If the window ends, the item restocks.');
-      expect(container).not.toHaveTextContent(/approve|pay by/i);
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
       expect(screen.getByTestId('usdt-awaiting-status')).toHaveTextContent(USDT_BUYER_PHASE_COPY.awaiting);
       expect(screen.getByTestId('usdt-payment-awaiting')).toHaveTextContent(
         'If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again.',
