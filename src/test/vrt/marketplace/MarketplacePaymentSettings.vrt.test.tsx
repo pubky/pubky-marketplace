@@ -2,10 +2,7 @@
 /* eslint-disable simple-import-sort/imports */
 import { createMarketplaceVrtCommerceController } from '@/test/mocks/marketplace-vrt';
 import { getPaykitSetupPageUrl, waitForPaykitSetupPage } from '@/test/mocks/paykit-server';
-import {
-  VRT_PAYKIT_RECONNECT_AUTHORIZATION_URL,
-  VRT_PAYKIT_SETUP_AUTHORIZATION_URL,
-} from '@/test/fixtures/commerce/paykit-setup';
+import { VRT_PAYKIT_SETUP_AUTHORIZATION_URL } from '@/test/fixtures/commerce/paykit-setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
@@ -32,7 +29,7 @@ const view = vi.hoisted(() => ({
   touch: false,
 }));
 
-// A phone's touch screen, for the page and the Paykit frame: `(hover: none) and (pointer: coarse)`.
+// A phone's touch screen, for the page and the Paykit frame: `(pointer: coarse)`.
 async function setTouch(enabled: boolean) {
   if (view.touch === enabled) return;
   await commands.emulateVrtTouch(enabled);
@@ -59,7 +56,6 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       paypalAvailable: true,
     }),
     getPaykitSetupUrl: () => getPaykitSetupPageUrl(VRT_PAYKIT_SETUP_AUTHORIZATION_URL),
-    getPaykitReconnectUrl: () => getPaykitSetupPageUrl(VRT_PAYKIT_RECONNECT_AUTHORIZATION_URL),
     fetchUsdtPaymentsAvailable: async () => {
       if (view.usdt.unreadable) throw new TypeError('health unreachable');
       return view.usdt.available;

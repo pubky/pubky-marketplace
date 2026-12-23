@@ -8,5 +8,3 @@ const VRT_PAYKIT_AUTHORIZATION_BASE =
   '&cid=app.paykit.server&cpk=8um71us3fyw6h8wbcxb5ar3rwusy1a6u49956ikzojg3gcwd1dty&x-bitkit-claim=paykit-access-v1';
 
 export const VRT_PAYKIT_SETUP_AUTHORIZATION_URL = `${VRT_PAYKIT_AUTHORIZATION_BASE}&secret=vrt-paykit-setup-0000000000000000000000000`;
-
-export const VRT_PAYKIT_RECONNECT_AUTHORIZATION_URL = `${VRT_PAYKIT_AUTHORIZATION_BASE}&secret=vrt-paykit-reconnect-000000000000000000000`;

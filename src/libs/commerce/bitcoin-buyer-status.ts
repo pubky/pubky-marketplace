@@ -35,6 +35,9 @@ export const PAYMENT_SEEN_HOLD_COPY =
 
 export const PAYMENT_CONFIRMED_ON_CHAIN_COPY = 'Payment confirmed on-chain.';
 
+/** A confirmed payment whose order does not say who or what confirmed it. */
+export const PAYMENT_CONFIRMED_COPY = 'Payment confirmed';
+
 /** Badge once the seller has confirmed receipt. It says nothing about the chain. */
 export const PAYMENT_SELLER_CONFIRMED_LABEL = 'Seller confirmed payment';
 
@@ -86,6 +89,7 @@ type BitcoinStatusOrder = {
   cancellationReason?: string | null;
   paymentMethod?: PaymentMethodKind | null;
   paymentAsset?: string | null;
+  paymentConfirmation?: 'seller' | 'automatic' | null;
   paykitRequestState?: string | null;
   paykitDeliveryState?: string | null;
   holdExpiresAt?: string | null;
@@ -438,6 +442,9 @@ export type BitcoinPaidConfirmation = {
  * `paykitRequestState: confirmed`, so that state is not chain evidence here.
  * Late money that completes an expired order and a resolved review with a
  * chain-observation reason both start from Paykit's confirmed observation.
+ * An automatic order credits its seller only for a review they resolved. A
+ * recorded confirmation credits the chain; without one the order is just paid,
+ * because an older service stored no count when a payment settled by itself.
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
@@ -450,17 +457,33 @@ export function bitcoinPaidConfirmation(
   const resolvedPaid = payment.resolutionOutcome === 'paid';
   const lateCompleted = !resolvedPaid && order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON;
   const reviewedChainObservation = resolvedPaid && isChainObservationReviewReason(payment.reviewReason);
+  const confirmationRecorded = (payment.confirmations ?? 0) > 0;
+  const sellerUnknown = !resolvedPaid && order.paymentConfirmation === 'automatic';
   return {
-    sellerConfirmed: !lateCompleted,
-    onChain: lateCompleted || reviewedChainObservation || (payment.confirmations ?? 0) > 0,
+    sellerConfirmed: !lateCompleted && !sellerUnknown,
+    onChain: lateCompleted || reviewedChainObservation || confirmationRecorded,
   };
 }
 
 export function bitcoinPaidConfirmationCopy(paid: BitcoinPaidConfirmation, t?: BitcoinText): string {
-  if (!paid.sellerConfirmed) return t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY;
+  if (!paid.sellerConfirmed) {
+    return paid.onChain
+      ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
+      : (t?.('confirmed') ?? PAYMENT_CONFIRMED_COPY);
+  }
   return paid.onChain
     ? (t?.('sellerChain') ?? SELLER_CONFIRMED_ON_CHAIN_COPY)
     : (t?.('sellerConfirmed') ?? SELLER_CONFIRMED_PAYMENT_COPY);
+}
+
+/**
+ * A seen payment pays the order only once the seller confirms it. `awaiting_seller_confirmation` always means that, also
+ * on an automatic order whose seller chose to confirm Bitcoin payments. A payment that is only `detected` pays an
+ * automatic order by itself once it is in a block.
+ */
+export function seenPaymentWaitsForSeller(order: BitcoinStatusOrder): boolean {
+  if (order.paykitRequestState === 'awaiting_seller_confirmation') return true;
+  return order.paykitRequestState === 'detected' && order.paymentConfirmation !== 'automatic';
 }
 
 /** The service has observed the payment. The buyer must not be told to pay again. */
@@ -555,7 +578,7 @@ export function buyerCheckoutProgressCopy(
   if (isBitcoinOrder(order)) {
     const review = buyerBitcoinReviewCopy(order, payment, t);
     if (review) return review;
-    if (order.paykitRequestState === 'detected' || order.paykitRequestState === 'awaiting_seller_confirmation') {
+    if (seenPaymentWaitsForSeller(order)) {
       const deadline = sellerConfirmsByWithCountdown(
         order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt,
         nowMs,
@@ -607,7 +630,7 @@ export function buyerBitcoinWalletCopy(
       ? { kind: 'refund', text: review }
       : { kind: 'review', text: review };
   }
-  if (order.paykitRequestState === 'detected' || order.paykitRequestState === 'awaiting_seller_confirmation') {
+  if (seenPaymentWaitsForSeller(order)) {
     return {
       kind: 'seen',
       text: bitcoinConfirmationExists(order, payment)

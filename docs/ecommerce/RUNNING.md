@@ -270,7 +270,7 @@ It needs three single-use staging signup tokens (`MARKETPLACE_STAGING_SIGNUP_TOK
 
 Real payments work end to end on regtest, with the wallet's protocol role exercised by the composed environment's real tooling (`paykit-companion-auth` approves the watch-only companion claim; `paykit-reader-demo` receives the private Paykit Payment Request). The real Bitkit wallet leg (companion claim, in-app Payment Request, swipe-to-pay, on-chain confirmation) was proven on regtest on 2026-08-22; production runs the same flow against mainnet Paykit — see [`status.md`](status.md).
 
-The Paykit server the Shop talks to is a runtime choice. The default, `PUBKY_RUNTIME_PAYKIT_SERVER_API=fork`, targets the `BitcoinErrorLog/paykit-server` fork (rc55), which production runs. `upstream` targets `pubky/paykit-server` (rc11) with `pubky/locks` (rc10) and also needs `PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM=false`; the marketplace service has the matching `PAYKIT_SERVER_API`. Switch the Shop, the service and the setup URL together. See [`../environment.md`](../environment.md#marketplace-and-payments-runtime).
+The Paykit server the Shop talks to is a runtime choice. The default, `PUBKY_RUNTIME_PAYKIT_SERVER_API=fork`, targets the `BitcoinErrorLog/paykit-server` fork (rc55), which production runs. `upstream` targets `pubky/paykit-server` on Paykit v0.2 with `pubky/locks` (rc10); the marketplace service has the matching `PAYKIT_SERVER_API`. Switch the Shop, the service and the setup URL together. See [`../environment.md`](../environment.md#marketplace-and-payments-runtime).
 
 Three pieces must run:
 

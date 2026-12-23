@@ -44,11 +44,11 @@ export function MarketplacePaymentStatusBadge({
   const seenBadge =
     visibleStatus === 'awaiting_entitlement' && !isTerminal ? bitcoinSeenBadgeLabel(order, payment, tStatus) : null;
   const paidBitcoin = bitcoinPaidConfirmation(order, payment);
-  const paidBitcoinBadge = paidBitcoin
-    ? paidBitcoin.sellerConfirmed
-      ? tStatus('sellerBadge')
-      : tStatus('chainBadge')
-    : null;
+  const paidBitcoinBadge = paidBitcoin?.sellerConfirmed
+    ? tStatus('sellerBadge')
+    : paidBitcoin?.onChain
+      ? tStatus('chainBadge')
+      : null;
   const usdtPhase = usdtSettlementPhase(order, payment);
   const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? paymentMessage(USDT_BADGE_KEYS[usdtPhase]) : null;
   // A reorged USDT payment stays paid but is not settled, so it never wears the confirmed check.

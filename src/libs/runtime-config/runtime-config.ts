@@ -252,7 +252,6 @@ export const getInboxAudience = (): string | null => getRuntimeConfig().inboxAud
 /** Lock Server URL for Locks-gated digital checkout; `null` when Locks is not configured. */
 export const getLocksUrl = (): string | null => getRuntimeConfig().locksUrl ?? null;
 export const getPaykitSetupUrl = (): string => getRuntimeConfig().paykitSetupUrl;
-export const getPaykitSetupCreatorParam = (): boolean => getRuntimeConfig().paykitSetupCreatorParam;
 export const getPaykitServerApi = (): PaykitServerApi => getRuntimeConfig().paykitServerApi;
 export const getCommerceAdapterMode = (): CommerceAdapterMode => getRuntimeConfig().commerceAdapterMode;
 export const getCommercePollIntervalMs = (): number => getRuntimeConfig().commercePollIntervalMs;

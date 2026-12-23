@@ -1792,12 +1792,14 @@ describe('MarketplacePaymentStatusCard', () => {
       confirmations = 0,
       sats = 1_303,
       createdAt,
+      order = {},
     }: {
       requestState: 'pending' | 'detected' | 'awaiting_seller_confirmation';
       isBuyer?: boolean;
       confirmations?: number;
       sats?: number;
       createdAt?: string;
+      order?: Parameters<typeof createOrderFixture>[1];
     }) =>
       render(
         <MarketplacePaymentStatusCard
@@ -1813,6 +1815,7 @@ describe('MarketplacePaymentStatusCard', () => {
             bitcoinPayable: { amountMinor: sats, currency: 'SAT', exponent: 0 },
             total: { amountMinor: sats, currency: 'BTC', exponent: 8 },
             ...bitcoinAmounts,
+            ...order,
           })}
           payment={createPaymentFixture('awaiting_entitlement', { adapter: 'paykit', confirmations })}
           isBuyer={isBuyer}
@@ -1902,6 +1905,19 @@ describe('MarketplacePaymentStatusCard', () => {
         vi.advanceTimersByTime(59 * 1000);
       });
       expect(screen.getByTestId('bitcoin-hold-countdown')).toHaveTextContent('23:55:41 left');
+    });
+
+    it('promises no seller confirmation on an order that a matching payment pays by itself', () => {
+      renderBitcoin({
+        requestState: 'detected',
+        order: { paymentConfirmation: 'automatic', paykitSellerConfirmationDeadline: null },
+      });
+      expect(screen.getByText('Payment seen')).toBeInTheDocument();
+      expect(screen.getByTestId('bitcoin-payment-seen')).toHaveTextContent(
+        /^Payment seen — waiting for confirmation\. You don't need to do anything else\.$/,
+      );
+      // Nothing counts down here, so nothing ticks.
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it('keeps H:MM:SS under one hour', () => {
@@ -2501,6 +2517,25 @@ describe('MarketplacePaymentStatusCard', () => {
       renderPaid({ payment: { confirmations: 1 } });
       expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
       expect(screen.getByTestId('bitcoin-on-chain-badge')).toHaveTextContent('Confirmed on-chain');
+      expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('credits the chain, not the seller, on an automatic order (buyer: %s)', (isBuyer) => {
+      renderPaid({ isBuyer, order: { paymentConfirmation: 'automatic' }, payment: { confirmations: 1 } });
+      expect(screen.getByText('Confirmed on-chain')).toBeInTheDocument();
+      expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('names nobody on an automatic order with a stored count of 0 (buyer: %s)', (isBuyer) => {
+      renderPaid({
+        isBuyer,
+        order: { paymentMethod: 'paykit', paymentAsset: 'BTC', paymentConfirmation: 'automatic' },
+        payment: { confirmations: 0, resolutionOutcome: null },
+      });
+      expect(screen.getByText('Payment confirmed')).toBeInTheDocument();
+      expect(screen.queryByText(/seller confirmed/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/on-chain/i)).not.toBeInTheDocument();
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 

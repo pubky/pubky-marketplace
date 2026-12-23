@@ -2,7 +2,7 @@
 // loaded through the dynamic import in loadLocksSdk(), never at module scope, so this
 // file stays safe to pull into server-rendered module graphs.
 import { z } from 'zod';
-import { getLocksUrl, getPaykitSetupCreatorParam, getPaykitSetupUrl } from '@/config/commerce';
+import { getLocksUrl, getPaykitServerApi, getPaykitSetupUrl } from '@/config/commerce';
 import { LOCKS_SUBMIT_REFUSAL_CODES, type LocksSubmitRefusalCode } from '@/libs/commerce/locks-submit-refusal';
 import { isAppError } from '@/libs/error/error';
 import { ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
@@ -347,35 +347,18 @@ export class LocksGatewayService {
     return parsed.data;
   }
 
+  /**
+   * The Paykit page where a seller approves this shop in Bitkit, the first time and every time after. `creator` names
+   * the seller, so no other identity can approve. The controller passes a validated bare 52-character id: the fork takes
+   * it as it is, upstream Paykit parses only the canonical `pubky<z32>` form.
+   */
   static buildPaykitSetupUrl(returnTo: string, state: string, creator: string): string {
     const url = new URL(getPaykitSetupUrl());
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('creator', getPaykitServerApi() === 'upstream' ? `pubky${creator}` : creator);
     url.searchParams.set('return_to', returnTo);
     url.searchParams.set('state', state);
-    if (getPaykitSetupCreatorParam()) url.searchParams.set('creator', creator);
-    return url.toString();
-  }
-
-  /**
-   * Upstream paykit-server reconnect URL (`GET /setup/reconnect`). Without
-   * `asset` it also asks Bitkit for a Bitcoin account, so the approval moves
-   * Bitcoin receiving to a new account and cancels unaccepted requests on the
-   * old one (paykit-server#106). `asset: 'USDT'` asks for the USDT address
-   * alone and keeps the Bitcoin account (paykit-server#111). Unlike
-   * `/setup` (which rejects `creator`), reconnect requires it, so it is always
-   * sent regardless of `paykitSetupCreatorParam`. The configured
-   * `paykitSetupUrl` is the full setup URL (it already ends in `/setup`), so
-   * the route is built from its origin as exactly `/setup/reconnect`.
-   * Paykit parses `creator` only in its canonical `pubky<z32>` form and
-   * answers 400 invalid_request to the bare z32 id the Shop holds. The
-   * controller passes only a validated bare 52-character id, so the prefix is
-   * added unconditionally, as the service's `pubky_app_key` does.
-   */
-  static buildPaykitReconnectUrl(returnTo: string, state: string, creator: string, asset?: 'USDT'): string {
-    const url = new URL('/setup/reconnect', new URL(getPaykitSetupUrl()).origin);
-    url.searchParams.set('creator', `pubky${creator}`);
-    url.searchParams.set('return_to', returnTo);
-    url.searchParams.set('state', state);
-    if (asset) url.searchParams.set('asset', asset);
     return url.toString();
   }
 
