@@ -444,7 +444,7 @@ export type BitcoinPaidConfirmation = {
  * chain-observation reason both start from Paykit's confirmed observation.
  * An automatic order credits its seller only for a review they resolved. A
  * recorded confirmation credits the chain; without one the order is just paid,
- * because the service stores no count when a payment settles by itself.
+ * because an older service stored no count when a payment settled by itself.
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
