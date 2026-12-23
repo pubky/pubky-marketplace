@@ -205,17 +205,35 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
-/** The seller, or PayPal, recorded that money went back. */
+/** The seller, or PayPal, recorded that money went back, in full or in part. */
 export function isRefundRecorded(order: { state: string; externalRefund?: unknown }): boolean {
   return Boolean(order.externalRefund) || order.state === 'refunded_external';
 }
 
-/** The payment has to go back and no refund is recorded yet. The reason itself stays after the refund. */
+type RefundableOrder = {
+  state: string;
+  paymentMethod?: string | null;
+  total: { amountMinor: number };
+  externalRefund?: { amountMinor: number } | null;
+};
+
+/**
+ * Nothing is left to return. A refund the seller records ends the order,
+ * whatever its amount. PayPal's own notifications add up on `externalRefund`
+ * instead, and the order keeps its state until they reach the total.
+ */
+function isRefundClosed(order: RefundableOrder): boolean {
+  if (order.state === 'refunded_external') return true;
+  if (!order.externalRefund) return false;
+  return order.paymentMethod !== 'paypal' || order.externalRefund.amountMinor >= order.total.amountMinor;
+}
+
+/** The payment has to go back, in full or what a partial refund left. The reason itself stays after the refund. */
 export function isRefundOutstanding(
-  order: { state: string; externalRefund?: unknown },
+  order: RefundableOrder,
   payment: { reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
 ): boolean {
-  return isRefundRequiredPayment(payment) && payment?.resolutionOutcome !== 'refunded' && !isRefundRecorded(order);
+  return isRefundRequiredPayment(payment) && payment?.resolutionOutcome !== 'refunded' && !isRefundClosed(order);
 }
 
 export function isHoldExpiredNoLateMoney(

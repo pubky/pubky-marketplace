@@ -155,10 +155,10 @@ function abandonedUsdtReview(overrides: Partial<ReturnType<typeof createOrderFix
   return { order, payment, receipt: null };
 }
 
-async function openOrder() {
+async function openOrder(title = 'Abandoned USDT boots') {
   render(<MarketplaceOrders />);
   await userEvent.setup().click(await screen.findByRole('tab', { name: /^All/ }));
-  await waitFor(() => expect(screen.getByText('Abandoned USDT boots')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(title)).toBeInTheDocument());
 }
 
 describe('MarketplaceOrders with the real payment card: an abandoned USDT review', () => {
@@ -555,6 +555,88 @@ describe('MarketplaceOrders with the real payment card: an abandoned review that
     await openOrder();
     expect(screen.getByTestId('order-refund-record')).toBeInTheDocument();
     expectNothingLeftToDo();
+  });
+});
+
+describe('MarketplaceOrders with the real payment card: a late PayPal payment that has to go back', () => {
+  const paypalRefund = (amountMinor: number) => ({
+    amountMinor,
+    transactionId: '5GD88465XN6147422',
+    recordedAt: '2026-10-28T19:00:00.000Z',
+  });
+  const latePaypalPayment = (overrides: Partial<MarketplaceOrder>) => {
+    const base = createOrderFixture('cancelled');
+    const order = createOrderFixture('cancelled', {
+      paymentMethod: 'paypal',
+      receiptId: null,
+      cancellationReason: 'payment window elapsed',
+      buyerPubky: ORDER_FIXTURE_BUYER,
+      sellerPubky: ORDER_FIXTURE_SELLER,
+      lines: [{ ...base.lines[0], title: 'Late PayPal boots' }],
+      ...overrides,
+    });
+    const payment = createPaymentFixture('manual_review', {
+      id: order.paymentId,
+      orderId: order.id,
+      adapter: 'paypal',
+      reviewReason: 'refund_required',
+    });
+    return { order, payment, receipt: null };
+  };
+  const roles = [
+    {
+      role: 'buyer',
+      currentUserPubky: ORDER_FIXTURE_BUYER,
+      guidance:
+        'Your payment arrived after another buyer took this item. This order cannot be completed. The seller must return your funds.',
+    },
+    {
+      role: 'seller',
+      currentUserPubky: ORDER_FIXTURE_SELLER,
+      guidance:
+        'Refund this PayPal payment from your PayPal account. This marketplace cannot refund PayPal. Then record the refund.',
+    },
+  ];
+
+  it.each(
+    roles.flatMap((role) => [
+      { ...role, refund: 'no refund', externalRefund: null, label: 'Cancelled' },
+      {
+        ...role,
+        refund: 'a partial refund',
+        externalRefund: paypalRefund(2_500),
+        label: 'Refunded $25.00 of $137.00',
+      },
+    ]),
+  )('tells the $role that the money is still due after $refund', async (testCase) => {
+    ordersState.currentUserPubky = testCase.currentUserPubky;
+    ordersState.orders = [latePaypalPayment({ externalRefund: testCase.externalRefund })];
+    await openOrder('Late PayPal boots');
+
+    expect(screen.getByText(testCase.guidance)).toBeInTheDocument();
+    expect(screen.getAllByText(testCase.label)).not.toHaveLength(0);
+  });
+
+  it.each(
+    roles.flatMap((role) => [
+      { ...role, refund: 'a full refund', amountMinor: 13_700, label: 'Refunded' },
+      {
+        ...role,
+        refund: 'a partial refund the seller closed the order at',
+        amountMinor: 2_500,
+        label: 'Refunded $25.00 of $137.00',
+      },
+    ]),
+  )('asks the $role for nothing more after $refund', async (testCase) => {
+    ordersState.currentUserPubky = testCase.currentUserPubky;
+    ordersState.orders = [
+      latePaypalPayment({ state: 'refunded_external', externalRefund: paypalRefund(testCase.amountMinor) }),
+    ];
+    await openOrder('Late PayPal boots');
+
+    expect(screen.queryByText(testCase.guidance)).not.toBeInTheDocument();
+    expect(screen.getAllByText(testCase.label)).not.toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
   });
 });
 
