@@ -251,6 +251,26 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.queryByText('Resolve Bitcoin payment review')).not.toBeInTheDocument();
   });
 
+  it('says that the payment disappeared, and still offers every outcome', () => {
+    renderCard(reviewFixtures({ orderOverrides: { paykitObservation: { asset: 'USDT', disappeared: true } } }));
+
+    expect(screen.getByText('Payment disappeared').nextElementSibling).toHaveTextContent(/^Yes$/);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+  });
+
+  it.each([{ asset: 'USDT', disappeared: false }, null])(
+    'says nothing about a payment that is still there (%o)',
+    (paykitObservation) => {
+      renderCard(reviewFixtures({ orderOverrides: { paykitObservation } }));
+
+      expect(screen.queryByText('Payment disappeared')).not.toBeInTheDocument();
+    },
+  );
+
   it('keys on the order asset: a USDT order stays resolvable whatever the new-offer flag says', () => {
     renderCard(reviewFixtures({ orderOverrides: { paymentMethod: null } }));
 
