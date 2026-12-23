@@ -13,6 +13,7 @@ import {
   formatOrderInstant,
   holderBoundCopy,
   holderUnboundCopy,
+  isApprovalInBitkitOver,
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
   isRefundRequiredPayment,
@@ -142,6 +143,32 @@ describe('approveInBitkitCopy', () => {
       expect(approveInBitkitDeadline(order, 'upstream', twoMinutesLeft)).toBe('2026-10-19T21:41:40.000Z');
       expect(approveInBitkitDeadline(order, 'upstream', twoMinutesLeft + 1)).toBeNull();
     });
+
+    it.each([
+      { windowSeconds: 1_800, createdAt: '2026-10-19T21:12:30.000Z', margin: 60_000 },
+      { windowSeconds: 1_800, createdAt: '2026-10-18T21:12:30.000Z', margin: 60_000 },
+      { windowSeconds: 60, createdAt: '2026-10-19T21:12:40.000Z', margin: 30_000 },
+    ])(
+      'says that the approval is over once Bitkit refuses it (window $windowSeconds s, created $createdAt)',
+      ({ windowSeconds, createdAt, margin }) => {
+        const order = activeFor(windowSeconds, createdAt);
+        const end = Date.parse(order.paykitExpiresAt) - margin;
+        expect(isApprovalInBitkitOver(order, 'upstream', end - 1)).toBe(false);
+        expect(isApprovalInBitkitOver(order, 'upstream', end)).toBe(true);
+        expect(isApprovalInBitkitOver({ ...order, auctionAggregateId: 'listing:seller_boots' }, 'upstream', end)).toBe(
+          true,
+        );
+        // The fork takes an approval until the payment deadline.
+        expect(isApprovalInBitkitOver(order, 'fork', end)).toBe(false);
+      },
+    );
+
+    it.each([{}, { createdAt: CREATED }, { createdAt: CREATED, paykitExpiresAt: 'not a date' }])(
+      'never calls the approval over without a request deadline',
+      (order) => {
+        expect(isApprovalInBitkitOver({ ...order, holdExpiresAt: HOLD }, 'upstream', Date.parse(HOLD))).toBe(false);
+      },
+    );
 
     it('names no time before the request is active: the hold is still the longer one from the bind', () => {
       const preparing = {

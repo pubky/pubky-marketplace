@@ -177,6 +177,31 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     }
   });
 
+  it('asks for no approval any more once Bitkit refuses it', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve/i);
+      expect(screen.getByTestId('usdt-awaiting-status')).toHaveTextContent(USDT_BUYER_PHASE_COPY.awaiting);
+      expect(screen.getByTestId('usdt-payment-awaiting')).toHaveTextContent(
+        'If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again.',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('states the window the order carries, not a fixed length', () => {
     const { order, payment } = createUsdtOrderFixture('awaiting', {
       createdAt: '2026-08-20T20:46:00.000Z',
