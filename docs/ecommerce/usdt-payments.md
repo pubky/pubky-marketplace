@@ -161,6 +161,8 @@ A `review_reason` the Shop does not know reads as `unknown`. The order stays rea
 
 `used_elsewhere` means that the transfer already paid for something else. The seller still chooses the outcome; the form starts with Abandoned instead of Paid, so that one tap doesn't pay this order with that money. While the review is open the buyer can enter a refund address, in words that promise no refund, and the seller sees that address without an amount or a request to send; both appear in the form once they choose Refunded. If the review closes as abandoned, that money belongs to the other payment: the order asks for no refund address, shows no "Refund due", and offers no refund to record.
 
+A review resolved as Refunded leaves the payment `confirmed` with `resolution_outcome: refunded`, and its review reason and finality stay. The Shop reads the outcome first, on both rails: the badge says "Refunded", nothing says that the payment is confirmed or that the seller can ship, and nothing asks for the refund again. The recorded refund stays on the order.
+
 A Locks-verified (`locked`) receipt carries no payment method, so it is never labelled Bitcoin; after locks#75 the rail that paid it may be USDT and the Shop does not know which.
 
 ### The pinned service contract

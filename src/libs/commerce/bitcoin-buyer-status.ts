@@ -455,12 +455,14 @@ export type BitcoinPaidConfirmation = {
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
+ * A review resolved as Refunded also ends `confirmed`, but it didn't pay the order.
  */
 export function bitcoinPaidConfirmation(
   order: BitcoinStatusOrder,
   payment: BitcoinStatusPayment,
 ): BitcoinPaidConfirmation | null {
   if (observedPaymentRail(order) !== 'bitcoin' || payment?.state !== 'confirmed') return null;
+  if (payment.resolutionOutcome === 'refunded') return null;
   const resolvedPaid = payment.resolutionOutcome === 'paid';
   const lateCompleted = !resolvedPaid && order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON;
   const reviewedChainObservation = resolvedPaid && isChainObservationReviewReason(payment.reviewReason);

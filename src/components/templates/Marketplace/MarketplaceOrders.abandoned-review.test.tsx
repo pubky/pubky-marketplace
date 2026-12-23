@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MarketplacePayment } from '@/services/marketplace/marketplace';
+import { PAYMENT_RAIL_BADGE } from '@/libs/commerce/paykit-rail';
+import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplace/marketplace';
 import {
   createOrderFixture,
   createPaymentFixture,
@@ -15,7 +16,7 @@ import { MarketplaceOrders } from './MarketplaceOrders';
 
 // The Orders page with the real payment card: an abandoned USDT review has
 // to read as received money owed back on every surface of the order, not as
-// a payment that never came.
+// a payment that never came, and a review that ended with a refund as refunded.
 
 setupFixedDateLocale();
 
@@ -127,6 +128,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+type ReviewReason = MarketplacePayment['reviewReason'];
+
 /** A USDT order whose underpaid transfer was reviewed and then abandoned after seven days. */
 function abandonedUsdtReview(overrides: Partial<ReturnType<typeof createOrderFixture>> = {}) {
   const base = createOrderFixture('cancelled');
@@ -220,7 +223,7 @@ describe('MarketplaceOrders with the real payment card: an abandoned USDT review
 });
 
 /** A USDT order whose payment window ended before a transfer the seller has to review. */
-function usdtReviewAfterTheWindow(reviewReason: MarketplacePayment['reviewReason']) {
+function usdtReviewAfterTheWindow(reviewReason: ReviewReason) {
   const { order } = abandonedUsdtReview({ cancellationReason: 'payment window elapsed', nextActor: 'seller' });
   const payment = createPaymentFixture('manual_review', {
     id: order.paymentId,
@@ -337,4 +340,119 @@ describe('MarketplaceOrders with the real payment card: a USDT transfer that alr
       expect(screen.queryByText(/Waiting for (your|the buyer's) USDT payment/)).not.toBeInTheDocument();
     },
   );
+});
+
+/** What the service stores once a review is resolved as Refunded: a `confirmed` payment on a refunded order. */
+function refundedReview(rail: 'BTC' | 'USDT', orderOverrides: Partial<MarketplaceOrder>, reviewReason: ReviewReason) {
+  const { order, payment } = abandonedUsdtReview({
+    state: 'refunded_external',
+    refundDestination: CONFIRMED_ADDRESS,
+    externalRefund: {
+      amountMinor: 13_700,
+      transactionId: `0x${'ab'.repeat(32)}`,
+      recordedAt: '2026-10-28T19:00:00.000Z',
+    },
+    ...(rail === 'BTC' && {
+      paymentAsset: 'BTC',
+      paymentNetwork: undefined,
+      paymentAmountMinor: undefined,
+      paymentExponent: undefined,
+      refundDestination: null,
+      paykitRequestState: 'confirmed',
+      externalRefund: {
+        amountMinor: 25_000,
+        amountUnit: 'sat',
+        transactionId: 'cd'.repeat(32),
+        recordedAt: '2026-10-28T19:00:00.000Z',
+      },
+    }),
+    ...orderOverrides,
+  });
+  return {
+    order,
+    payment: { ...payment, state: 'confirmed' as const, reviewReason, resolutionOutcome: 'refunded' as const },
+    receipt: null,
+  };
+}
+
+const CONFIRMATIONS = ['automatic', 'seller'] as const;
+const REFUNDED_REVIEWS = [
+  ...(['refund_required', 'used_elsewhere', 'late_settlement'] as const).flatMap((reason) =>
+    (['final', 'pending'] as const).flatMap((paymentFinality) =>
+      CONFIRMATIONS.map((paymentConfirmation) => ({
+        rail: 'USDT' as const,
+        reason,
+        overrides: { paymentFinality, paymentConfirmation },
+        name: `${paymentFinality}, ${paymentConfirmation}`,
+      })),
+    ),
+  ),
+  ...(['refund_required', 'late_settlement'] as const).flatMap((reason) =>
+    CONFIRMATIONS.map((paymentConfirmation) => ({
+      rail: 'BTC' as const,
+      reason,
+      overrides: { paymentConfirmation },
+      name: paymentConfirmation,
+    })),
+  ),
+];
+
+/** Everything on a paid order that would make a seller ship it, or send the money back once more. */
+function expectNothingLeftToDo() {
+  const order = within(screen.getByRole('main'));
+  expect(
+    order.queryByText(/Payment (confirmed|received)|confirmed payment|Confirmed on-chain/),
+  ).not.toBeInTheDocument();
+  expect(order.queryByText(/You confirmed this payment|The seller confirmed/)).not.toBeInTheDocument();
+  expect(order.queryByText(/can ship|Don't ship|ships once/)).not.toBeInTheDocument();
+  expect(order.queryByText(/Return (it|the)|must return your funds|record the refund/i)).not.toBeInTheDocument();
+  expect(order.queryByRole('button', { name: /refund/i })).not.toBeInTheDocument();
+}
+
+describe('MarketplaceOrders with the real payment card: a review resolved as Refunded', () => {
+  it.each(REFUNDED_REVIEWS)(
+    'shows the seller the $rail refund and nothing left to do ($reason, $name)',
+    async ({ rail, reason, overrides }) => {
+      ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+      ordersState.orders = [refundedReview(rail, overrides, reason)];
+      await openOrder();
+
+      expect(screen.getByTestId('order-refund-record')).toBeInTheDocument();
+      const labels = screen.getByTestId('marketplace-order-status-labels');
+      expectNothingLeftToDo();
+      expect(labels.firstElementChild).toHaveTextContent(/^Refunded$/);
+      expect(labels.firstElementChild?.querySelector('svg')).toBeNull();
+      expect(within(labels).getByText(PAYMENT_RAIL_BADGE[rail === 'BTC' ? 'bitcoin' : 'usdt'])).toBeInTheDocument();
+    },
+  );
+
+  it.each(['BTC', 'USDT'] as const)('tells the buyer that the %s payment was refunded', async (rail) => {
+    ordersState.currentUserPubky = ORDER_FIXTURE_BUYER;
+    ordersState.orders = [refundedReview(rail, { paymentFinality: 'final' }, 'refund_required')];
+    await openOrder();
+
+    expect(screen.getByTestId('order-refund-record')).toBeInTheDocument();
+    expectNothingLeftToDo();
+    expect(screen.getByTestId('marketplace-order-status-labels').firstElementChild).toHaveTextContent(/^Refunded$/);
+  });
+});
+
+describe('MarketplaceOrders with the real payment card: an abandoned review that needed a refund', () => {
+  it.each(['BTC', 'USDT'] as const)('stops asking for the %s refund once the seller recorded it', async (rail) => {
+    const { order, payment } = refundedReview(rail, {}, 'refund_required');
+    const abandoned = { ...payment, state: 'expired' as const, resolutionOutcome: 'abandoned' as const };
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [
+      { order: { ...order, state: 'cancelled', externalRefund: null }, payment: abandoned, receipt: null },
+    ];
+    const { unmount } = render(<MarketplaceOrders />);
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /^All/ }));
+    expect(screen.getByText(/^Return the (observed bitcoin|received USDT) to the buyer/)).toBeInTheDocument();
+    unmount();
+
+    ordersState.orders = [{ order, payment: abandoned, receipt: null }];
+    await openOrder();
+    expect(screen.getByTestId('order-refund-record')).toBeInTheDocument();
+    expectNothingLeftToDo();
+  });
 });

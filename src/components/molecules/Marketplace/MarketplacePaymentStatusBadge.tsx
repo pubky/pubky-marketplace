@@ -51,13 +51,16 @@ export function MarketplacePaymentStatusBadge({
       : null;
   const usdtPhase = usdtSettlementPhase(order, payment);
   const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? paymentMessage(USDT_BADGE_KEYS[usdtPhase]) : null;
+  // A review resolved as Refunded ends `confirmed` too, on every rail.
+  const refundedBadge = payment.resolutionOutcome === 'refunded' ? paymentMessage('ReviewDetails.refunded') : null;
   // A reorged USDT payment stays paid but is not settled, so it never wears the confirmed check.
-  const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking';
+  const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking' && refundedBadge === null;
   // A cancel expires the payment too: a stated reason other than a lapse the service
   // applied (Pay by, an idle checkout) reads as cancelled; an order with no reason
   // keeps the expired window it always showed (#359).
   const buyerCancelledUnpaid = visibleStatus === 'expired' && isCancelledNotLapsed(order);
   const visibleStatusLabel =
+    refundedBadge ??
     seenBadge ??
     paidBitcoinBadge ??
     usdtBadge ??

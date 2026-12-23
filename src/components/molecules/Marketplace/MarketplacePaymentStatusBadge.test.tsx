@@ -24,4 +24,18 @@ describe('MarketplacePaymentStatusBadge', () => {
 
     expect(screen.getByText('Payment window expired')).toBeInTheDocument();
   });
+
+  it.each([
+    ['Bitcoin', { paymentMethod: 'paykit', paymentAsset: 'BTC' }],
+    ['USDT', { paymentMethod: 'paykit', paymentAsset: 'USDT', paymentFinality: 'final' }],
+    ['Paykit without a known asset', { paymentMethod: 'paykit', paymentAsset: null }],
+  ] as const)('says that a %s review was refunded, without the check of a paid order', (_rail, fields) => {
+    const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: 'refunded' });
+    const { container } = render(
+      <MarketplacePaymentStatusBadge order={createOrderFixture('refunded_external', fields)} payment={payment} />,
+    );
+
+    expect(container).toHaveTextContent(/^Refunded$/);
+    expect(container.querySelector('svg')).toBeNull();
+  });
 });

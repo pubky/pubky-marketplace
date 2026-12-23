@@ -191,6 +191,19 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
+/** The payment has to go back and no refund is recorded yet. The reason itself stays after the refund. */
+export function isRefundOutstanding(
+  order: { state: string; externalRefund?: unknown },
+  payment: { reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
+): boolean {
+  return (
+    isRefundRequiredPayment(payment) &&
+    payment?.resolutionOutcome !== 'refunded' &&
+    !order.externalRefund &&
+    order.state !== 'refunded_external'
+  );
+}
+
 export function isHoldExpiredNoLateMoney(
   order: { state: string; cancellationReason?: string | null },
   payment: { state: string; reviewReason?: string | null } | null | undefined,
