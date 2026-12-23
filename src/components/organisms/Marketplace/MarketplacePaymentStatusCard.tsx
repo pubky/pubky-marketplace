@@ -1149,7 +1149,7 @@ function BuyerPaykitPaymentProgress({
   const offersUsdt = assets.includes('USDT');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
-  const approvalOver = isApprovalInBitkitOver(order, getPaykitServerApi(), nowMs);
+  const approvalOver = isApprovalInBitkitOver(order, nowMs);
 
   return (
     <div className="grid gap-3" data-testid="paykit-payment-awaiting">
@@ -1258,7 +1258,7 @@ function BuyerUsdtPaymentProgress({
         {holderBoundCopy(buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {!deliveryFailed &&
-        (isApprovalInBitkitOver(order, getPaykitServerApi(), nowMs) ? (
+        (isApprovalInBitkitOver(order, nowMs) ? (
           <Typography as="p" className="text-xs text-muted-foreground">
             {productText('ifAPaymentIsStillPendingInBitkitAnother')}
           </Typography>

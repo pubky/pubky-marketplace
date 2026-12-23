@@ -154,18 +154,22 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
   });
 
   it.each(['delivered', 'waiting_for_buyer', null])(
-    'asks for no approval any more once Bitkit refuses it (delivery: %s)',
+    'asks for the approval until the payment deadline, and for none after it (delivery: %s)',
     (paykitDeliveryState) => {
       vi.useFakeTimers();
       try {
-        vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+        // A window of one minute that began a minute after the order was created.
+        vi.setSystemTime(new Date('2026-08-20T21:13:00.000Z'));
         runtime.paykitServerApi = 'upstream';
         const { container } = renderPhase('unpaid', true, {
-          createdAt: '2026-08-20T20:46:00.000Z',
+          createdAt: '2026-08-20T21:12:00.000Z',
           paykitExpiresAt: '2026-08-20T21:14:00.000Z',
           paykitDeliveryState,
         });
         const status = screen.getByTestId('paykit-awaiting-status');
+        expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+
+        act(() => vi.advanceTimersByTime(58_000));
         expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
 
         act(() => vi.advanceTimersByTime(3_000));

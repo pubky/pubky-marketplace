@@ -177,16 +177,20 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     }
   });
 
-  it('asks for no approval any more once Bitkit refuses it', () => {
+  it('asks for the approval until the payment deadline, and for none after it', () => {
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      // A window of one minute that began a minute after the order was created.
+      vi.setSystemTime(new Date('2026-08-20T21:13:00.000Z'));
       runtime.paykitServerApi = 'upstream';
       const { order, payment } = createUsdtOrderFixture('awaiting', {
-        createdAt: '2026-08-20T20:46:00.000Z',
+        createdAt: '2026-08-20T21:12:00.000Z',
         paykitExpiresAt: '2026-08-20T21:14:00.000Z',
       });
       const { container } = renderCard(order, payment, true);
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+
+      act(() => vi.advanceTimersByTime(58_000));
       expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
 
       act(() => vi.advanceTimersByTime(3_000));

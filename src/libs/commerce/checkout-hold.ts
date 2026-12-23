@@ -160,17 +160,15 @@ export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi,
 }
 
 /**
- * Bitkit no longer takes an approval, although the payment window is still
- * open for a payment that was approved in time. Only `upstream` has this gap
- * (see {@link approveInBitkitDeadline}): `fork` takes an approval until the
- * payment deadline. The order doesn't carry a window under two minutes, so
- * half of the time since the order was created stands in for half of it.
+ * The request's payment deadline has passed, so Bitkit takes no approval any
+ * more, although one given in time can still pay while the hold lasts.
+ * `upstream` ends it up to a minute earlier (see {@link approveInBitkitDeadline}),
+ * but the order carries neither that instant nor the payment window, so until
+ * the deadline the buyer is still asked to approve.
  */
-export function isApprovalInBitkitOver(order: PayByOrder, api: PaykitServerApi, nowMs: number): boolean {
-  if (api !== 'upstream' || !order.createdAt || !order.paykitExpiresAt) return false;
-  const deadline = Date.parse(order.paykitExpiresAt);
-  const margin = Math.min(PROPOSAL_END_MARGIN_MS, (deadline - Date.parse(order.createdAt)) / 2);
-  return nowMs >= deadline - margin;
+export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolean {
+  const deadline = Date.parse(order.paykitExpiresAt ?? '');
+  return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
 }
 
 export function approveInBitkitCopy(
