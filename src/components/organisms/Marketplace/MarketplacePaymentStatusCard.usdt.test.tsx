@@ -145,10 +145,13 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
   });
 
   it('tells the buyer of an unpaid USDT order when to approve in Bitkit and that shipping waits for finality', () => {
-    const { order, payment } = createUsdtOrderFixture('awaiting', { createdAt: '2026-08-20T20:46:00.000Z' });
+    const { order, payment } = createUsdtOrderFixture('awaiting', {
+      createdAt: '2026-08-20T20:46:00.000Z',
+      paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+    });
     renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
     expect(screen.getByTestId('usdt-finality-note')).toHaveTextContent(
       'The seller ships once Arbitrum finalizes your payment, usually in about 15–20 minutes.',
     );
@@ -158,11 +161,12 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
   it('states the window the order carries, not a fixed length', () => {
     const { order, payment } = createUsdtOrderFixture('awaiting', {
       createdAt: '2026-08-20T20:46:00.000Z',
+      paykitExpiresAt: '2026-08-20T21:44:00.000Z',
       holdExpiresAt: '2026-08-20T21:45:00.000Z',
     });
     renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:43 PM.');
     expect(screen.getByTestId('usdt-accept-by')).not.toHaveTextContent(/minutes/);
   });
 

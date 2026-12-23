@@ -107,41 +107,30 @@ export const APPROVE_IN_BITKIT_FALLBACK_COPY =
   'Approve in Bitkit soon: Bitkit expires a request you have not approved before the payment window ends.';
 
 /**
- * The midpoint stays at or after activation only while the buyer bound the
- * request within one payment window of creating the order, so the span from
- * creation to the deadline is at most two windows. Past twice the Shop's
- * 30-minute Bitcoin window (`BITCOIN_PAYMENT_WINDOW_SECONDS`), the request was
- * bound late (a re-bind, a long hold) and the line names no time.
+ * Past twice the Shop's 30-minute Bitcoin window (`BITCOIN_PAYMENT_WINDOW_SECONDS`) between
+ * creation and deadline, the request was bound late (a re-bind, a long hold) and the line names no time.
  */
 const MAX_TIMED_APPROVAL_SPAN_MS = 60 * 60 * 1000;
 
-/** The margin an upstream hold runs past its Paykit deadline (pubky-marketplace-service #150). */
-const HOLD_SKEW_MARGIN_MS = 60 * 1000;
+/** How long before its payment deadline paykit-server ends a request's proposal. */
+const PROPOSAL_END_MARGIN_MS = 60 * 1000;
 
 /**
  * The latest instant the buyer can approve the request in Bitkit, or null when
- * the Shop cannot tell. Bitkit expires a request the buyer has not approved at
- * its `proposal_expires_at`, which paykit-server sets at activation to at most
- * half the payment window, well before Pay by (issue #358). The order carries
- * only the payment deadline (or its hold, less the hold's 60 s margin), so this takes the
- * midpoint of order creation and that deadline: activation never precedes
- * creation, so it is not later than the wallet's own. An auction order is
- * created at close and may activate much later, so it gets no time, as does
- * any order bound long after creation. Replace with the request's own
- * `proposal_expires_at` once the service projects it.
+ * the Shop names none. Bitkit expires a request the buyer has not approved at
+ * its `proposal_expires_at`, which paykit-server sets to a minute before the
+ * payment deadline. The order carries that deadline (`paykitExpiresAt`) once
+ * the request is active. Until then it has only the hold from the bind, which
+ * can end up to 15 minutes later, so it gets no time. Neither does an auction
+ * order, or one that was bound long after its creation.
  */
 export function approveInBitkitDeadline(order: PayByOrder): string | null {
-  if (order.auctionAggregateId) return null;
-  const created = order.createdAt ? new Date(order.createdAt).getTime() : NaN;
-  // The service ends an upstream hold 60 s after the request's deadline.
-  const deadline = order.paykitExpiresAt
-    ? new Date(order.paykitExpiresAt).getTime()
-    : order.holdExpiresAt
-      ? new Date(order.holdExpiresAt).getTime() - HOLD_SKEW_MARGIN_MS
-      : NaN;
+  if (order.auctionAggregateId || !order.createdAt || !order.paykitExpiresAt) return null;
+  const created = new Date(order.createdAt).getTime();
+  const deadline = new Date(order.paykitExpiresAt).getTime();
   if (!Number.isFinite(created) || !Number.isFinite(deadline) || deadline <= created) return null;
   if (deadline - created > MAX_TIMED_APPROVAL_SPAN_MS) return null;
-  return new Date(created + (deadline - created) / 2).toISOString();
+  return new Date(deadline - PROPOSAL_END_MARGIN_MS).toISOString();
 }
 
 export function approveInBitkitCopy(order: PayByOrder, t?: BitcoinText, locale?: string): string {
