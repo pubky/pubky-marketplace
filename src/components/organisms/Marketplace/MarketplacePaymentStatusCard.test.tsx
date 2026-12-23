@@ -1710,18 +1710,19 @@ describe('MarketplacePaymentStatusCard', () => {
       },
     );
 
-    it('asks for no approval after the end the order names', () => {
-      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
-      const { container } = renderRequest('delivered', '2026-08-20T21:13:00.000Z');
-      expect(container).toHaveTextContent(/open bitkit to approve/i);
+    it.each(['delivered', null, 'failed'])(
+      'asks for the approval until the end the order names, and for none after it (delivery: %s)',
+      (paykitDeliveryState) => {
+        vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+        const { container } = renderRequest(paykitDeliveryState, '2026-08-20T21:13:00.000Z');
+        expect(container).toHaveTextContent(/pay by Aug 20, 2026, 9:13 PM\./i);
+        expect(container).not.toHaveTextContent('9:15 PM');
 
-      act(() => vi.advanceTimersByTime(3_000));
+        act(() => vi.advanceTimersByTime(3_000));
 
-      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
-        /^If a payment is still pending in Bitkit/,
-      );
-      expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
-    });
+        expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
+      },
+    );
 
     it('names no time to pay by after it when the delivery failed', () => {
       const { container } = renderRequest('failed');

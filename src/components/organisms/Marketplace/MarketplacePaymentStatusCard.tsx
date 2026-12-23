@@ -1062,7 +1062,8 @@ function BuyerBitcoinPaymentProgress({
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const progress = buyerBitcoinWalletCopy(order, payment, tStatus);
-  const paymentDeadline = formatOrderInstant(buyerPayByDeadline(order), locale);
+  // The buyer pays by approving, so an order that names the end of the approval is paid by then.
+  const paymentDeadline = formatOrderInstant(order.paykitApprovalExpiresAt ?? buyerPayByDeadline(order), locale);
   const requestSent = order.paykitDeliveryState === 'delivered';
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const confirmDeadline = order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt;
