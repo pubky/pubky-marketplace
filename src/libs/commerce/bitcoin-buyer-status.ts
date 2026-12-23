@@ -35,6 +35,9 @@ export const PAYMENT_SEEN_HOLD_COPY =
 
 export const PAYMENT_CONFIRMED_ON_CHAIN_COPY = 'Payment confirmed on-chain.';
 
+/** A confirmed payment whose order does not say who or what confirmed it. */
+export const PAYMENT_CONFIRMED_COPY = 'Payment confirmed';
+
 /** Badge once the seller has confirmed receipt. It says nothing about the chain. */
 export const PAYMENT_SELLER_CONFIRMED_LABEL = 'Seller confirmed payment';
 
@@ -439,8 +442,9 @@ export type BitcoinPaidConfirmation = {
  * `paykitRequestState: confirmed`, so that state is not chain evidence here.
  * Late money that completes an expired order and a resolved review with a
  * chain-observation reason both start from Paykit's confirmed observation.
- * An automatic order with a recorded confirmation is credited to the chain:
- * the order does not say whether its seller confirmed too.
+ * An automatic order credits its seller only for a review they resolved. A
+ * recorded confirmation credits the chain; without one the order is just paid,
+ * because the service stores no count when a payment settles by itself.
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
@@ -454,15 +458,19 @@ export function bitcoinPaidConfirmation(
   const lateCompleted = !resolvedPaid && order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON;
   const reviewedChainObservation = resolvedPaid && isChainObservationReviewReason(payment.reviewReason);
   const confirmationRecorded = (payment.confirmations ?? 0) > 0;
-  const paidByItself = !resolvedPaid && order.paymentConfirmation === 'automatic' && confirmationRecorded;
+  const sellerUnknown = !resolvedPaid && order.paymentConfirmation === 'automatic';
   return {
-    sellerConfirmed: !lateCompleted && !paidByItself,
+    sellerConfirmed: !lateCompleted && !sellerUnknown,
     onChain: lateCompleted || reviewedChainObservation || confirmationRecorded,
   };
 }
 
 export function bitcoinPaidConfirmationCopy(paid: BitcoinPaidConfirmation, t?: BitcoinText): string {
-  if (!paid.sellerConfirmed) return t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY;
+  if (!paid.sellerConfirmed) {
+    return paid.onChain
+      ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
+      : (t?.('confirmed') ?? PAYMENT_CONFIRMED_COPY);
+  }
   return paid.onChain
     ? (t?.('sellerChain') ?? SELLER_CONFIRMED_ON_CHAIN_COPY)
     : (t?.('sellerConfirmed') ?? SELLER_CONFIRMED_PAYMENT_COPY);

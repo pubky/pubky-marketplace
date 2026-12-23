@@ -2525,6 +2525,18 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 
+    it.each([true, false])('names nobody on an automatic order with a stored count of 0 (buyer: %s)', (isBuyer) => {
+      renderPaid({
+        isBuyer,
+        order: { paymentMethod: 'paykit', paymentAsset: 'BTC', paymentConfirmation: 'automatic' },
+        payment: { confirmations: 0, resolutionOutcome: null },
+      });
+      expect(screen.getByText('Payment confirmed')).toBeInTheDocument();
+      expect(screen.queryByText(/seller confirmed/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/on-chain/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+    });
+
     it('counts a resolved late settlement as on-chain even with 0 recorded confirmations', () => {
       renderPaid({ payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
       expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();

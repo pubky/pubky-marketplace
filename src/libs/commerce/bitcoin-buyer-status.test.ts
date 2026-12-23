@@ -18,6 +18,7 @@ import {
   buyerCheckoutBadgeLabel,
   buyerCheckoutProgressCopy,
   holdCountdownCopy,
+  PAYMENT_CONFIRMED_COPY,
   PAYMENT_CONFIRMED_ON_CHAIN_COPY,
   PAYMENT_CONFIRMED_ON_CHAIN_LABEL,
   PAYMENT_SEEN_LABEL,
@@ -287,16 +288,24 @@ describe('bitcoin buyer status', () => {
       );
     });
 
-    it('credits the seller of an automatic order for a payment without a block and for a review they resolved', () => {
+    it('credits nobody for an automatic order without a recorded confirmation', () => {
       const automatic = { ...paidOrder, paymentConfirmation: 'automatic' as const };
-      expect(bitcoinPaidConfirmation(automatic, { state: 'confirmed', confirmations: 0 })).toEqual({
-        sellerConfirmed: true,
-        onChain: false,
-      });
-      expect(
-        bitcoinPaidConfirmation(automatic, { state: 'confirmed', confirmations: 1, resolutionOutcome: 'paid' }),
-      ).toEqual({ sellerConfirmed: true, onChain: true });
+      for (const payment of [{ state: 'confirmed', confirmations: 0 }, { state: 'confirmed' }]) {
+        expect(bitcoinPaidConfirmation(automatic, payment)).toEqual({ sellerConfirmed: false, onChain: false });
+        expect(buyerCheckoutProgressCopy(automatic, payment, NOW)).toBe(PAYMENT_CONFIRMED_COPY);
+        expect(buyerBitcoinWalletCopy(automatic, payment)).toEqual({ kind: 'seen', text: PAYMENT_CONFIRMED_COPY });
+      }
     });
+
+    it.each([0, 1])(
+      'credits the seller of an automatic order for a review they resolved (count %i)',
+      (confirmations) => {
+        const automatic = { ...paidOrder, paymentConfirmation: 'automatic' as const };
+        expect(
+          bitcoinPaidConfirmation(automatic, { state: 'confirmed', confirmations, resolutionOutcome: 'paid' }),
+        ).toEqual({ sellerConfirmed: true, onChain: confirmations > 0 });
+      },
+    );
 
     it('is null before payment and on other rails', () => {
       expect(bitcoinPaidConfirmation(paidOrder, { state: 'awaiting_entitlement' })).toBeNull();
