@@ -42,9 +42,10 @@ vi.mock('qrcode.react', () => ({
   ),
 }));
 
+const runtime = vi.hoisted(() => ({ paykitServerApi: 'fork' as 'fork' | 'upstream' }));
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => 'production' };
+  return { ...actual, getDeployEnv: () => 'production', getPaykitServerApi: () => runtime.paykitServerApi };
 });
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -101,6 +102,7 @@ function renderPhase(phase: PaykitOrderPhase, isBuyer: boolean, overrides = {}) 
 }
 
 beforeEach(() => {
+  runtime.paykitServerApi = 'fork';
   clipboardMocks.copyToClipboard.mockReset();
   clipboardMocks.toast.mockReset();
   vi.mocked(useMarketplaceOrderPayment).mockImplementation(() => ({
@@ -130,6 +132,25 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(container).not.toHaveTextContent(/Pay exactly/);
     expect(screen.queryByTestId('usdt-payment-awaiting')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bitcoin-payment-seen')).not.toBeInTheDocument();
+  });
+
+  it('names the approval deadline of the upstream Paykit server until two minutes are left', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:11:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
+
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {

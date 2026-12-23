@@ -1,0 +1,1 @@
+With `PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream`, the order page names the time until which a payment request can really be approved in Bitkit, a minute before the payment window ends, instead of half of that window. In the last two minutes, and in a window shorter than that, it says to approve soon and names no time.

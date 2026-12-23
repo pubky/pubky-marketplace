@@ -2,7 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
-import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
+import { APPROVE_IN_BITKIT_FALLBACK_COPY, CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import type { PaymentMethodKind } from '@/libs/commerce/payment-methods';
 import type { PaymentAsset } from '@/libs/commerce/payment-options';
 import {
@@ -30,9 +30,10 @@ const methodPayment = vi.hoisted(() => ({
   paykitAssets: [] as PaymentAsset[],
 }));
 
+const runtime = vi.hoisted(() => ({ paykitServerApi: 'fork' as 'fork' | 'upstream' }));
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => 'production' };
+  return { ...actual, getDeployEnv: () => 'production', getPaykitServerApi: () => runtime.paykitServerApi };
 });
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -90,6 +91,7 @@ function renderPhase(phase: UsdtOrderPhase, isBuyer: boolean) {
 }
 
 beforeEach(() => {
+  runtime.paykitServerApi = 'fork';
   methodPayment.bind.mockReset();
   methodPayment.availableMethods = null;
   methodPayment.paykitAssets = [];
@@ -153,6 +155,26 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       'The seller ships once Arbitrum finalizes your payment, usually in about 15–20 minutes.',
     );
     expect(screen.getByTestId('usdt-finality-note')).toHaveTextContent(USDT_FINALITY_EXPECTATION_COPY);
+  });
+
+  it('names the approval deadline of the upstream Paykit server until two minutes are left', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:11:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
+      renderCard(order, payment, true);
+
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('states the window the order carries, not a fixed length', () => {

@@ -65,64 +65,127 @@ describe('approveInBitkitCopy', () => {
   const REQUEST = '2026-10-19T13:04:58.080Z';
   const HOLD = '2026-10-19T13:05:58.080Z';
   const ordinary = { createdAt: CREATED, holdExpiresAt: HOLD, paykitExpiresAt: REQUEST, paykitRequestState: 'pending' };
-
-  it('names an approval deadline before Pay by, as Bitkit expires an unapproved request first (#358)', () => {
-    expect(approveInBitkitCopy(ordinary)).toBe('Approve in Bitkit by 19 Oct 2026, 12:49.');
-    expect(holderBoundCopy(buyerPayByDeadline(ordinary))).toContain('Pay by 19 Oct 2026, 13:05.');
-  });
-
-  it('is never later than the wallet deadline paykit-server sets at activation', () => {
-    // paykit-server: proposal_expires_at = activated_at + min(acceptance window, payment window / 2).
-    const activatedAt = new Date('2026-10-19T12:36:58.080Z').getTime();
-    const wallet = activatedAt + (new Date(REQUEST).getTime() - activatedAt) / 2;
-    expect(new Date(approveInBitkitDeadline(ordinary)!).getTime()).toBeLessThanOrEqual(wallet);
-  });
-
-  it('matches the 20 Oct mainnet order Bitkit expired at 21:35 CEST', () => {
-    const order = {
-      createdAt: '2026-10-20T19:17:00.000Z',
-      paykitExpiresAt: '2026-10-20T19:47:00.000Z',
-      holdExpiresAt: '2026-10-20T19:48:00.000Z',
-    };
-    expect(approveInBitkitDeadline(order)).toBe('2026-10-20T19:32:00.000Z');
-  });
-
-  it('falls back to the hold, less its 60 s margin, when the request deadline is not projected', () => {
-    expect(approveInBitkitDeadline({ createdAt: CREATED, holdExpiresAt: HOLD })).toBe(
-      approveInBitkitDeadline({ createdAt: CREATED, paykitExpiresAt: REQUEST }),
-    );
-    expect(approveInBitkitDeadline({ createdAt: CREATED, holdExpiresAt: HOLD })).toBe('2026-10-19T12:49:58.080Z');
-  });
-
-  it('names no time when the request was bound long after the order was created', () => {
-    // Created at 12:00, re-bound at 13:30 with a 30-minute window: a midpoint of 12:30 would already be past.
-    const order = {
-      createdAt: '2026-10-19T12:00:00.000Z',
-      paykitExpiresAt: '2026-10-19T14:00:00.000Z',
-      holdExpiresAt: '2026-10-19T14:01:00.000Z',
-    };
-    expect(approveInBitkitCopy(order)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
-  });
-
-  it('names no time on an auction order, which activates long after it is created', () => {
-    expect(approveInBitkitCopy({ ...ordinary, auctionAggregateId: 'listing:seller_boots' })).toBe(
-      APPROVE_IN_BITKIT_FALLBACK_COPY,
-    );
-  });
+  const NOW = Date.parse('2026-10-19T12:36:58.080Z');
 
   it.each([
-    ['no deadline at all', {}],
-    ['a null hold', { createdAt: CREATED, holdExpiresAt: null }],
-    ['a malformed hold', { createdAt: CREATED, holdExpiresAt: 'not a date' }],
-    ['no creation time', { holdExpiresAt: HOLD, paykitExpiresAt: REQUEST }],
-    ['a deadline before creation', { createdAt: HOLD, paykitExpiresAt: CREATED }],
-  ])('names no time for %s', (_label, order) => {
-    expect(approveInBitkitCopy(order)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    ['fork', '12:49'],
+    ['upstream', '13:03'],
+  ] as const)(
+    'names an approval deadline before Pay by, as Bitkit expires an unapproved request first (#358): %s',
+    (api, time) => {
+      expect(approveInBitkitCopy(ordinary, api, NOW)).toBe(`Approve in Bitkit by 19 Oct 2026, ${time}.`);
+      expect(holderBoundCopy(buyerPayByDeadline(ordinary))).toContain('Pay by 19 Oct 2026, 13:05.');
+    },
+  );
+
+  describe('on the fork Paykit server', () => {
+    it('is never later than half of the payment window', () => {
+      // The safe side: the fork sets proposal_expires_at to the payment deadline itself, and
+      // pubky/paykit-server before v0.2 to activated_at + min(acceptance window, payment window / 2).
+      const activatedAt = new Date('2026-10-19T12:36:58.080Z').getTime();
+      const half = activatedAt + (new Date(REQUEST).getTime() - activatedAt) / 2;
+      expect(new Date(approveInBitkitDeadline(ordinary, 'fork', NOW)!).getTime()).toBeLessThanOrEqual(half);
+    });
+
+    it('matches the 20 Oct mainnet order Bitkit expired at 21:35 CEST', () => {
+      const order = {
+        createdAt: '2026-10-20T19:17:00.000Z',
+        paykitExpiresAt: '2026-10-20T19:47:00.000Z',
+        holdExpiresAt: '2026-10-20T19:48:00.000Z',
+      };
+      expect(approveInBitkitDeadline(order, 'fork', NOW)).toBe('2026-10-20T19:32:00.000Z');
+    });
+
+    it('falls back to the hold, less its 60 s margin, when the request deadline is not projected', () => {
+      const held = approveInBitkitDeadline({ createdAt: CREATED, holdExpiresAt: HOLD }, 'fork', NOW);
+      expect(held).toBe(approveInBitkitDeadline({ createdAt: CREATED, paykitExpiresAt: REQUEST }, 'fork', NOW));
+      expect(held).toBe('2026-10-19T12:49:58.080Z');
+    });
   });
 
-  it('never states a length of time', () => {
-    expect(APPROVE_IN_BITKIT_FALLBACK_COPY).not.toMatch(/\d|minute|hour/i);
-    expect(approveInBitkitCopy(ordinary)).not.toMatch(/minute|hour/i);
+  describe('on the upstream Paykit server', () => {
+    // paykit-server v0.2: proposal_expires_at = payment deadline - min(60 s, payment window / 2).
+    const ACTIVATED = Date.parse('2026-10-19T21:12:40.000Z');
+    const activeFor = (windowSeconds: number, createdAt = '2026-10-19T21:12:30.000Z') => ({
+      createdAt,
+      paykitExpiresAt: new Date(ACTIVATED + windowSeconds * 1000).toISOString(),
+      paykitRequestState: 'pending',
+    });
+
+    it.each([
+      [120, '2026-10-19T21:13:40.000Z'],
+      [1_800, '2026-10-19T21:41:40.000Z'],
+    ])("is the wallet's own deadline, a minute before the end of a window of %i seconds", (windowSeconds, wallet) => {
+      expect(approveInBitkitDeadline(activeFor(windowSeconds), 'upstream', ACTIVATED)).toBe(wallet);
+    });
+
+    it.each([60, 90])(
+      'names no time in a window of %i seconds, where paykit-server keeps less than a minute',
+      (windowSeconds) => {
+        for (let elapsed = 0; elapsed <= windowSeconds; elapsed += 5) {
+          expect(approveInBitkitDeadline(activeFor(windowSeconds), 'upstream', ACTIVATED + elapsed * 1000)).toBeNull();
+        }
+      },
+    );
+
+    it('names no time for a short window that began long after the order was created', () => {
+      // The wallet takes the approval until 21:13:10; a minute before the deadline would read 21:12.
+      const late = activeFor(60, '2026-10-19T21:00:00.000Z');
+      expect(late.paykitExpiresAt).toBe('2026-10-19T21:13:40.000Z');
+      expect(approveInBitkitDeadline(late, 'upstream', ACTIVATED)).toBeNull();
+      expect(approveInBitkitCopy(late, 'upstream', ACTIVATED)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    });
+
+    it('names the time until two minutes are left, when the window could also have been a short one', () => {
+      const order = activeFor(1_800);
+      const twoMinutesLeft = Date.parse(order.paykitExpiresAt) - 120_000;
+      expect(approveInBitkitDeadline(order, 'upstream', twoMinutesLeft)).toBe('2026-10-19T21:41:40.000Z');
+      expect(approveInBitkitDeadline(order, 'upstream', twoMinutesLeft + 1)).toBeNull();
+    });
+
+    it('names no time before the request is active: the hold is still the longer one from the bind', () => {
+      const preparing = {
+        createdAt: CREATED,
+        holdExpiresAt: '2026-10-19T13:20:58.080Z',
+        paykitRequestState: 'preparing',
+      };
+      expect(approveInBitkitDeadline(preparing, 'upstream', NOW)).toBeNull();
+      expect(approveInBitkitCopy(preparing, 'upstream', NOW)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    });
+  });
+
+  describe.each(['fork', 'upstream'] as const)('on either Paykit server: %s', (api) => {
+    it('names no time when the request was bound long after the order was created', () => {
+      // Created at 12:00, re-bound at 13:30 with a 30-minute window: a midpoint of 12:30 would already be past.
+      const order = {
+        createdAt: '2026-10-19T12:00:00.000Z',
+        paykitExpiresAt: '2026-10-19T14:00:00.000Z',
+        holdExpiresAt: '2026-10-19T14:01:00.000Z',
+      };
+      expect(approveInBitkitCopy(order, api, NOW)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    });
+
+    it('names no time on an auction order, which activates long after it is created', () => {
+      expect(approveInBitkitCopy({ ...ordinary, auctionAggregateId: 'listing:seller_boots' }, api, NOW)).toBe(
+        APPROVE_IN_BITKIT_FALLBACK_COPY,
+      );
+    });
+
+    it.each([
+      ['no deadline at all', {}],
+      ['a null hold', { createdAt: CREATED, holdExpiresAt: null }],
+      ['a malformed hold', { createdAt: CREATED, holdExpiresAt: 'not a date' }],
+      ['a malformed request deadline', { createdAt: CREATED, paykitExpiresAt: 'not a date' }],
+      ['no creation time', { holdExpiresAt: HOLD, paykitExpiresAt: REQUEST }],
+      ['a deadline before creation', { createdAt: HOLD, paykitExpiresAt: CREATED }],
+    ])('names no time for %s', (_label, order) => {
+      expect(approveInBitkitCopy(order, api, NOW)).toBe(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    });
+
+    it('never states a length of time', () => {
+      expect(APPROVE_IN_BITKIT_FALLBACK_COPY).not.toMatch(/\d|minute|hour/i);
+      expect(approveInBitkitCopy(ordinary, api, NOW)).not.toMatch(/minute|hour/i);
+    });
   });
 });
 
