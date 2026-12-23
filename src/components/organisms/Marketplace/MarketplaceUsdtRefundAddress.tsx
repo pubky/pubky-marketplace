@@ -274,7 +274,7 @@ function SellerRefundAddress({
   paymentInReview,
 }: {
   order: MarketplaceOrder;
-  phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified';
+  phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided';
   paymentInReview: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
@@ -289,7 +289,7 @@ function SellerRefundAddress({
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   const copy =
-    phase === 'unverified'
+    phase === 'undecided'
       ? destination
         ? ui('sellerUnverifiedWithAddress')
         : ui('sellerUnverifiedWithoutAddress')
@@ -318,7 +318,7 @@ function SellerRefundAddress({
       {destination && (
         <>
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
-          {dueUsdt && phase !== 'recorded' && phase !== 'unverified' && (
+          {dueUsdt && phase !== 'recorded' && phase !== 'undecided' && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
               {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>

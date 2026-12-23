@@ -170,7 +170,8 @@ export type UsdtRefundSurface =
       undecided?: true;
       refundDue: boolean;
     }
-  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified' };
+  /** `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. */
+  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided' };
 
 /** Preserve the buyer's ability to register a destination while the seller verifies the transfer. */
 export function usdtRefundSurface(
@@ -187,7 +188,7 @@ export function usdtRefundSurface(
     if (observedPaymentRail(order) !== 'usdt') return { kind: 'hidden' };
     return isBuyer
       ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, undecided: true }
-      : { kind: 'seller', phase: 'unverified' };
+      : { kind: 'seller', phase: 'undecided' };
   }
   const paymentInReview = payment?.state === 'manual_review';
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
@@ -199,8 +200,8 @@ export function usdtRefundSurface(
   if (!isUsdtRefundOrder(order) || !eligible || isAbandonedUsedElsewhere(order, payment)) return { kind: 'hidden' };
   const recorded = !!order.externalRefund;
   const refundDue = REFUND_DUE_STATES.has(order.state) || paymentInReview || reviewAbandoned;
+  const undecided = paymentInReview && payment.reviewReason === 'used_elsewhere';
   if (isBuyer) {
-    const undecided = paymentInReview && payment.reviewReason === 'used_elsewhere';
     return {
       kind: 'buyer',
       phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'needed',
@@ -209,7 +210,9 @@ export function usdtRefundSurface(
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
-  return { kind: 'seller', phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting' };
+  if (recorded) return { kind: 'seller', phase: 'recorded' };
+  if (undecided) return { kind: 'seller', phase: 'undecided' };
+  return { kind: 'seller', phase: order.refundDestination ? 'confirmed' : 'waiting' };
 }
 
 /**

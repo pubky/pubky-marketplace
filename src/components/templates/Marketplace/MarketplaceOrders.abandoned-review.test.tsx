@@ -256,6 +256,24 @@ describe('MarketplaceOrders with the real payment card: an open USDT review', ()
     if (refundDestination) expect(refund).toHaveTextContent(CONFIRMED_ADDRESS.address);
     else expect(refund).toHaveTextContent('Ask the buyer to confirm a refund address first.');
   });
+
+  it('asks the seller for a refund of a transfer used elsewhere only after they chose "Refunded"', async () => {
+    const view = usdtReviewAfterTheWindow('used_elsewhere');
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [{ ...view, order: { ...view.order, refundDestination: CONFIRMED_ADDRESS } }];
+    await openOrder();
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+    expect(screen.queryByText(/Send this refund from Bitkit/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Refund amount/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Refund to send')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('usdt-refund-seller')).getByRole('button', { name: 'Copy address' }),
+    ).toBeInTheDocument();
+
+    await userEvent.setup().selectOptions(screen.getByLabelText('Outcome'), 'refunded');
+    expect(screen.getByText('Refund to send')).toBeInTheDocument();
+  });
 });
 
 describe('MarketplaceOrders with the real payment card: a USDT review whose reason the Shop does not know', () => {

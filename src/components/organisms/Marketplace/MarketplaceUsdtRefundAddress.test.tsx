@@ -253,6 +253,39 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
   });
 
   it.each([
+    [
+      'with',
+      destination,
+      'If you verify a transfer in your wallet and need to return it, use the address the buyer confirmed.',
+    ],
+    [
+      'without',
+      null,
+      'If you verify a transfer in your wallet and need to return it, ask the buyer to confirm their refund address.',
+    ],
+  ] as const)(
+    'tells the seller of a transfer used elsewhere to send nothing while they decide (%s an address)',
+    (_case, refundDestination, copy) => {
+      render(
+        <MarketplaceUsdtRefundAddress
+          order={createUsdtOrderFixture('cancelled', { paymentMethod: 'paykit', refundDestination })}
+          payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'used_elsewhere' })}
+          isBuyer={false}
+          actOnOrder={vi.fn(async () => true)}
+        />,
+      );
+
+      const panel = screen.getByTestId('usdt-refund-seller');
+      expect(panel).toHaveTextContent(copy);
+      expect(panel).not.toHaveTextContent(/Send this refund|record the refund/);
+      expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+      if (!refundDestination) return;
+      expect(panel).toHaveTextContent(REFUND_FIXTURE_ADDRESS);
+      expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+    },
+  );
+
+  it.each([
     ['underpaid', 136_000_000, '136.000000 USDT'],
     ['overpaid', 138_000_000, '138.000000 USDT'],
   ])('asks the seller to return what an %s transfer carried, not the quote', (_case, received, amount) => {

@@ -175,7 +175,7 @@ describe('usdtRefundSurface', () => {
     }
   });
 
-  it('promises the buyer no refund while a review of a transfer used elsewhere is open', () => {
+  it('promises no refund to either party while a review of a transfer used elsewhere is open', () => {
     const inReview = { state: 'manual_review', reviewReason: 'used_elsewhere' };
     for (const state of ['pending_payment', 'cancelled'] as const) {
       const open = order({ state, receiptId: null });
@@ -190,7 +190,11 @@ describe('usdtRefundSurface', () => {
         undecided: true,
       });
       // The seller can still choose to refund it, and needs the address for that.
-      expect(usdtRefundSurface(open, false, inReview)).toEqual({ kind: 'seller', phase: 'waiting' });
+      expect(usdtRefundSurface(open, false, inReview)).toEqual({ kind: 'seller', phase: 'undecided' });
+      expect(usdtRefundSurface({ ...open, refundDestination: destination }, false, inReview)).toEqual({
+        kind: 'seller',
+        phase: 'undecided',
+      });
     }
   });
 
