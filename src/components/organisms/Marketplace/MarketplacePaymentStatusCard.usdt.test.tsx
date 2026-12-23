@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
 import { APPROVE_IN_BITKIT_FALLBACK_COPY, CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import type { PaymentMethodKind } from '@/libs/commerce/payment-methods';
@@ -208,6 +208,40 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('at the payment deadline on an open page', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const renderUntilDeadline = (paykitDeliveryState: string) => {
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitDeliveryState,
+      });
+      return renderCard(order, payment, true);
+    };
+
+    it('drops the time to pay by and the wallet hint when the delivery failed', () => {
+      const { container } = renderUntilDeadline('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
   });
 
   it('states the window the order carries, not a fixed length', () => {

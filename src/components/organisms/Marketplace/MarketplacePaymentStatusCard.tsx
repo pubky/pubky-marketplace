@@ -1031,11 +1031,8 @@ export function MarketplacePaymentStatusCard({
   );
 }
 
-function usePaykitAwaiting(order: MarketplaceOrder, enabled: boolean): { isStalled: boolean; nowMs: number } {
-  const createdMs = Date.parse(order.createdAt);
-  const trackStall = enabled && Number.isFinite(createdMs);
-  const nowMs = useNowMs(trackStall);
-  return { isStalled: trackStall && nowMs - createdMs >= PAYKIT_AWAITING_STALL_AFTER_MS, nowMs };
+function isPaykitAwaitingStalled(order: MarketplaceOrder, nowMs: number): boolean {
+  return nowMs - Date.parse(order.createdAt) >= PAYKIT_AWAITING_STALL_AFTER_MS;
 }
 
 function PaykitDeliveryFailed({ sellerPubky, checkoutActions }: { sellerPubky: string; checkoutActions?: ReactNode }) {
@@ -1070,11 +1067,8 @@ function BuyerBitcoinPaymentProgress({
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const confirmDeadline = order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt;
   const awaitingPayment = progress.kind !== 'refund' && progress.kind !== 'review' && progress.kind !== 'seen';
-  const createdMs = Date.parse(order.createdAt);
-  const trackStall = awaitingPayment && !deliveryFailed && Number.isFinite(createdMs);
   const waitsForSeller = progress.kind === 'seen' && seenPaymentWaitsForSeller(order);
-  const nowMs = useNowMs(waitsForSeller || trackStall);
-  const isStalled = trackStall && nowMs - createdMs >= PAYKIT_AWAITING_STALL_AFTER_MS;
+  const nowMs = useNowMs(waitsForSeller || awaitingPayment);
   const countdown = holdCountdownCopy(confirmDeadline, nowMs, tStatus);
   // Manual review and refund copy are rendered by the card paragraphs above.
   if (progress.kind === 'refund' || progress.kind === 'review') return null;
@@ -1125,7 +1119,9 @@ function BuyerBitcoinPaymentProgress({
           {deliveryMessage}
         </div>
       )}
-      {!deliveryFailed && <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />}
+      {!deliveryFailed && (
+        <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isPaykitAwaitingStalled(order, nowMs)} />
+      )}
       {!deliveryFailed && checkoutActions}
       {paymentDeadline && (
         <Typography as="p" className="text-xs text-muted-foreground">
@@ -1154,7 +1150,7 @@ function BuyerPaykitPaymentProgress({
   const assets = orderOfferedAssets(order);
   const offersUsdt = assets.includes('USDT');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
-  const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
+  const nowMs = useNowMs(true);
   const approvalOver = isApprovalInBitkitOver(order, nowMs);
 
   return (
@@ -1184,7 +1180,7 @@ function BuyerPaykitPaymentProgress({
               </Typography>
             )}
           </div>
-          <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />
+          <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isPaykitAwaitingStalled(order, nowMs)} />
           {checkoutActions}
         </>
       )}
@@ -1257,7 +1253,7 @@ function BuyerUsdtPaymentProgress({
   const paymentDetails = useTranslations('PaymentDetails');
   const productText = useTranslations('ProductCopy');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
-  const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
+  const nowMs = useNowMs(true);
   const approvalOver = isApprovalInBitkitOver(order, nowMs);
   return (
     <div className="grid gap-2" data-testid="usdt-payment-awaiting">
@@ -1282,7 +1278,7 @@ function BuyerUsdtPaymentProgress({
             <LoaderCircle className="size-4 animate-spin" />
             {paymentDetails('buyer_awaiting')}
           </div>
-          <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isStalled} />
+          <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isPaykitAwaitingStalled(order, nowMs)} />
           {checkoutActions}
         </>
       )}

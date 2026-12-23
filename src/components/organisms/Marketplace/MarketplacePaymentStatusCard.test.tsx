@@ -1710,13 +1710,13 @@ describe('MarketplacePaymentStatusCard', () => {
     );
 
     it('names no time to pay by after it when the delivery failed', () => {
-      const before = renderRequest('failed');
-      expect(before.container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM.');
-      before.unmount();
-
-      vi.setSystemTime(new Date('2026-08-20T21:14:00.000Z'));
       const { container } = renderRequest('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
       expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
       expect(container).not.toHaveTextContent(/pay by/i);
     });
   });
