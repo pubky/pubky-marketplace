@@ -1057,7 +1057,8 @@ function BuyerBitcoinPaymentProgress({
   const awaitingPayment = progress.kind !== 'refund' && progress.kind !== 'review' && progress.kind !== 'seen';
   const createdMs = Date.parse(order.createdAt);
   const trackStall = awaitingPayment && !deliveryFailed && Number.isFinite(createdMs);
-  const nowMs = useNowMs(progress.kind === 'seen' || trackStall);
+  const waitsForSeller = progress.kind === 'seen' && seenPaymentWaitsForSeller(order);
+  const nowMs = useNowMs(waitsForSeller || trackStall);
   const isStalled = trackStall && nowMs - createdMs >= PAYKIT_AWAITING_STALL_AFTER_MS;
   const countdown = holdCountdownCopy(confirmDeadline, nowMs, tStatus);
   // Manual review and refund copy are rendered by the card paragraphs above.
@@ -1065,7 +1066,7 @@ function BuyerBitcoinPaymentProgress({
   if (progress.kind === 'seen') {
     return (
       <div className="grid gap-2" data-testid="bitcoin-payment-seen">
-        {seenPaymentWaitsForSeller(order) && (
+        {waitsForSeller && (
           <>
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="bitcoin-seller-confirms-by">
               {sellerConfirmsByCopy(confirmDeadline, tStatus, locale)}

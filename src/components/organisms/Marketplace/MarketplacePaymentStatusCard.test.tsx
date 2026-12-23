@@ -1916,6 +1916,8 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByTestId('bitcoin-payment-seen')).toHaveTextContent(
         /^Payment seen — waiting for confirmation\. You don't need to do anything else\.$/,
       );
+      // Nothing counts down here, so nothing ticks.
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it('keeps H:MM:SS under one hour', () => {
