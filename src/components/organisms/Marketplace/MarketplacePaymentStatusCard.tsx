@@ -1152,6 +1152,7 @@ function BuyerPaykitPaymentProgress({
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const nowMs = useNowMs(true);
   const approvalOver = isApprovalInBitkitOver(order, nowMs);
+  const title = approvalOver ? tStatus('awaiting') : paykitAwaitingTitle(assets, tStatus, locale);
 
   return (
     <div className="grid gap-3" data-testid="paykit-payment-awaiting">
@@ -1163,9 +1164,9 @@ function BuyerPaykitPaymentProgress({
       ) : (
         <>
           <div className="grid gap-1" data-testid="paykit-awaiting-status">
-            <div className="flex items-center gap-2 text-sm font-medium">
+            <div key={title} className="flex items-center gap-2 text-sm font-medium">
               <LoaderCircle className="size-4 animate-spin" />
-              {approvalOver ? tStatus('awaiting') : paykitAwaitingTitle(assets, tStatus, locale)}
+              {title}
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
               {approvalOver

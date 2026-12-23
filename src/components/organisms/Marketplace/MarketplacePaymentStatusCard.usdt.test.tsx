@@ -219,6 +219,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     });
 
     afterEach(() => {
+      uninstallTranslatorDomGuard();
       vi.useRealTimers();
     });
 
@@ -243,6 +244,21 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
       expect(container).toHaveTextContent('If the window ends, the item restocks.');
       expect(container).not.toHaveTextContent(/pay by/i);
+    });
+
+    it('replaces the translated instructions', () => {
+      installTranslatorDomGuard();
+      const { container } = renderUntilDeadline('delivered');
+      translateTextNodes(screen.getByTestId('usdt-payment-summary'));
+      translateTextNodes(screen.getByTestId('usdt-payment-awaiting'));
+      expect(container).toHaveTextContent('PT(Approve in Bitkit by');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).toHaveTextContent('If a payment is still pending in Bitkit');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
     });
   });
 

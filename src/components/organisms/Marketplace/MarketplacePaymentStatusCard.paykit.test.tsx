@@ -10,6 +10,7 @@ import {
   USDT_SELLER_PHASE_COPY,
   USDT_WALLET_HINT,
 } from '@/libs/commerce/usdt-buyer-status';
+import { installTranslatorDomGuard, uninstallTranslatorDomGuard } from '@/libs/dom/translator-dom-guard';
 import {
   PAYKIT_AWAITING_STALL_AFTER_MS,
   PAYKIT_STALL_PROMPT_COPY,
@@ -17,6 +18,7 @@ import {
 import { createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture, type PaykitOrderPhase } from '@/test/fixtures/commerce/paykit-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
 setupFixedDateLocale('en-US');
@@ -196,6 +198,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     });
 
     afterEach(() => {
+      uninstallTranslatorDomGuard();
       vi.useRealTimers();
     });
 
@@ -218,6 +221,19 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
       expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
       expect(container).toHaveTextContent('If the window ends, the item restocks.');
       expect(container).not.toHaveTextContent(/pay by/i);
+    });
+
+    it('replaces the translated instructions', () => {
+      installTranslatorDomGuard();
+      const { container } = renderUntilDeadline('delivered');
+      translateTextNodes(screen.getByTestId('paykit-payment-awaiting'));
+      expect(container).toHaveTextContent('PT(Pay in Bitkit (Bitcoin or USDT))');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting paymentIf a payment/);
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay in bitkit/i);
     });
   });
 
