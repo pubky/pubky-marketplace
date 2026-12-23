@@ -19,10 +19,10 @@ const currentSession = () => useCommerceStore.getState().marketplaceSession;
 
 /**
  * Shows the configuration of a later read or save. Its definite Bitcoin answer
- * replaces the claim and supersedes an older full load. A `setup_required` that
- * can't say what the seller has to do does that too, but only ends a shown
- * connection: a known missing setup and its action stay. Without an answer
- * (`unavailable`) the claim and the action stay as shown.
+ * replaces the claim and supersedes an older full load. An `unavailable`, or a
+ * `setup_required` that can't say what the seller has to do, does that too, but
+ * only ends a shown connection: a known missing setup and its action stay. From
+ * a service that omits the field, the claim and the action stay as shown.
  */
 function adoptConfig(
   next: SellerPaymentConfigOwnView | null,
@@ -33,7 +33,7 @@ function adoptConfig(
   const claimed = bitcoinSetupClaim(next);
   if (claimed === null) {
     setConfig((shown) => next && { ...next, bitcoinSetupAction: shown?.bitcoinSetupAction });
-    if (next?.bitcoinSetup !== 'setup_required') return;
+    if (!next?.bitcoinSetup) return;
   } else {
     setConfig(next);
   }
