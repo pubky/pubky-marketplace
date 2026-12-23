@@ -505,6 +505,25 @@ describe('MarketplaceOrders with the real payment card: a paid order that was re
     },
   );
 
+  it.each(
+    VIEWERS.flatMap((viewer) => [
+      { ...viewer, paymentFinality: 'final' as const, badge: 'Payment confirmed', isChecked: true },
+      { ...viewer, paymentFinality: 'reverted' as const, badge: 'Refunded', isChecked: false },
+    ]),
+  )(
+    'shows the $role the badge "$badge" on the refunded USDT order ($paymentFinality)',
+    async ({ pubky, paymentFinality, badge, isChecked }) => {
+      ordersState.currentUserPubky = pubky;
+      ordersState.orders = [paidThenRefunded('USDT', { paymentFinality })];
+      await openOrder();
+
+      const status = screen.getByTestId('marketplace-order-status-labels').firstElementChild;
+      expect(status).toHaveTextContent(new RegExp(`^${badge}$`));
+      expect(status?.querySelector('svg') !== null).toBe(isChecked);
+      expect(screen.queryByText('Payment being re-checked')).not.toBeInTheDocument();
+    },
+  );
+
   it.each(VIEWERS.flatMap((viewer) => CONFIRMATIONS.map((confirmation) => ({ ...viewer, confirmation }))))(
     'tells the $role nothing about shipping of the BTC payment ($confirmation)',
     async ({ pubky, confirmation }) => {

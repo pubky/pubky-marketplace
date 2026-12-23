@@ -1,5 +1,6 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
+import { isRefundRecorded } from '@/libs/commerce/checkout-hold';
 import {
   usdtAmountLabel,
   usdtPaidAsLine,
@@ -42,8 +43,7 @@ export function MarketplaceUsdtPaymentSummary({
   const copy = usdtPhaseCopy(paymentCopy.text, order, payment, isBuyer);
   const awaiting = phase === 'awaiting';
   // A recorded refund ends the order, so where the paid money stands no longer decides anything for either party.
-  const isPaidThenRefunded =
-    phase !== 'refunded' && (Boolean(order.externalRefund) || order.state === 'refunded_external');
+  const isPaidThenRefunded = phase !== 'refunded' && isRefundRecorded(order);
   // The buyer's awaiting sentence rides the status card's progress line; review copy rides its review paragraph.
   const showCopy = phase !== 'review' && !isPaidThenRefunded && (!awaiting || !isBuyer);
 
