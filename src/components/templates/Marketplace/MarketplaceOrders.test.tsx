@@ -629,6 +629,38 @@ describe('MarketplaceOrders tabs', () => {
     expect(screen.queryByText(/confirmed on-chain/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['late_settlement', 'Payment received — the seller is reviewing it.'],
+    ['amount_mismatch', 'The USDT amount does not match. The seller is reviewing it.'],
+    ['refund_required', /^Your payment arrived after another buyer took this item\./],
+    ['used_elsewhere', 'This USDT payment was already used for another payment. The seller is reviewing it.'],
+    ['upstream_inconsistent', /^The payment provider reported an inconsistent payment status\./],
+    ['unknown', 'The seller is reviewing this payment.'],
+    [null, 'Payment received — the seller is reviewing it.'],
+  ] as const)('does not list a USDT payment in review as unpaid (%s)', (reviewReason, copy) => {
+    ordersState.orders = [
+      orderView(
+        'pending_payment',
+        'Bought USDT review boots',
+        'buyer',
+        {
+          paymentMethod: 'paykit',
+          paymentAsset: 'USDT',
+          paykitRequestState: 'pending',
+          holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        },
+        'manual_review',
+        createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason }),
+      ),
+    ];
+    render(<MarketplaceOrders />);
+
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Continue checkout' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
   it('prompts the seller to confirm a seen Bitcoin payment', () => {
     ordersState.adapterMode = 'transaction-service';
     const money = {

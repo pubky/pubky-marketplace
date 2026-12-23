@@ -72,7 +72,12 @@ import {
 import { availablePaymentMethods, type PaymentMethodKind, sellerPaykitAssets } from '@/libs/commerce/payment-methods';
 import { formatUsdt, type PaymentAsset } from '@/libs/commerce/payment-options';
 import { sumMoneyByAsset } from '@/libs/commerce/pricing';
-import { usdtFulfilmentWaitsForFinality, usdtParityMillionths } from '@/libs/commerce/usdt-buyer-status';
+import {
+  usdtFulfilmentWaitsForFinality,
+  usdtParityMillionths,
+  usdtPhaseCopy,
+  usdtSettlementPhase,
+} from '@/libs/commerce/usdt-buyer-status';
 import { usdtMissingOptionExplanation } from '@/libs/commerce/usdt-missing-option';
 import { navigateTop } from '@/libs/navigation/navigate-top';
 import { getDeployEnv } from '@/libs/runtime-config/runtime-config';
@@ -154,6 +159,7 @@ export function MarketplaceCheckout() {
 }
 
 function MarketplaceCartCheckout() {
+  const text = useTranslations();
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceCheckout');
@@ -513,9 +519,11 @@ function MarketplaceCartCheckout() {
     focusedPaying.every(({ payment }) => payment?.state === 'confirmed');
   const headerView = focusedPaying.find(({ order }) => isPendingPaymentState(order.state));
   const headerOrder = headerView?.order;
-  const holdCopy = headerOrder
-    ? buyerCheckoutProgressCopy(headerOrder, headerView.payment, nowMs, bitcoin, displayLocale)
-    : null;
+  const holdCopy = !headerOrder
+    ? null
+    : usdtSettlementPhase(headerOrder, headerView.payment) === 'review'
+      ? usdtPhaseCopy(text, headerOrder, headerView.payment, true)
+      : buyerCheckoutProgressCopy(headerOrder, headerView.payment, nowMs, bitcoin, displayLocale);
 
   useEffect(() => {
     if (!showPaying) return;

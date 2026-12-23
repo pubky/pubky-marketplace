@@ -3044,6 +3044,31 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     },
   );
 
+  it.each([
+    ['late_settlement', 'Payment received — the seller is reviewing it.'],
+    ['amount_mismatch', 'The USDT amount does not match. The seller is reviewing it.'],
+    ['refund_required', /^Your payment arrived after another buyer took this item\./],
+    ['used_elsewhere', 'This USDT payment was already used for another payment. The seller is reviewing it.'],
+    ['upstream_inconsistent', /^The payment provider reported an inconsistent payment status\./],
+    ['unknown', 'The seller is reviewing this payment.'],
+    [null, 'Payment received — the seller is reviewing it.'],
+  ] as const)('counts down no payment time over a USDT payment in review (%s)', (reviewReason, copy) => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paykit',
+      paymentAsset: 'USDT',
+      receiptId: null,
+      holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByText(copy)).toBeInTheDocument();
+    expect(paying.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
   it('promises no refund for a USDT transfer used elsewhere, and asks for no address once the review is abandoned', () => {
     const order = createOrderFixture('pending_payment', {
       paymentMethod: 'paykit',

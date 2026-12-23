@@ -57,7 +57,7 @@ import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { refundOrderNotices, refundRecordLine, refundStateLabel } from '@/libs/commerce/refund-copy';
 import { awaitsSellerConfirmation } from '@/libs/commerce/seller-auto-confirm';
-import { usdtPaidAsLine } from '@/libs/commerce/usdt-buyer-status';
+import { usdtPaidAsLine, usdtPhaseCopy, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
 import { isUsdtRefundOrder } from '@/libs/commerce/usdt-refund';
 import { takeDocumentFragment } from '@/libs/navigation/document-fragment';
 import { ArbiscanLookupLink } from '@/molecules/Marketplace/ArbiscanLookupLink';
@@ -361,12 +361,17 @@ export function MarketplaceOrders() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         {order.paymentMethod && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            {buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
+                            {usdtSettlementPhase(order, payment) === 'review'
+                              ? usdtPhaseCopy(paymentCopy.text, order, payment, true)
+                              : buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
                           </Typography>
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
                           <Link href={getMarketplaceCheckoutRoute(order.id)} overrideDefaults>
-                            {bitcoinPaymentHasBeenSeen(order, payment) ? ui('viewPayment') : ui('continueCheckout')}
+                            {usdtSettlementPhase(order, payment) === 'review' ||
+                            bitcoinPaymentHasBeenSeen(order, payment)
+                              ? ui('viewPayment')
+                              : ui('continueCheckout')}
                           </Link>
                         </Button>
                       </div>

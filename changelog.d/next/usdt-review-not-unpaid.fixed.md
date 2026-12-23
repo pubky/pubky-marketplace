@@ -1,0 +1,1 @@
+A buyer whose USDT payment is in review no longer sees "Awaiting payment · Item reserved" with a countdown at checkout and in their orders. Both show why the payment waits, and the button in the orders reads "View payment" instead of "Continue checkout".
