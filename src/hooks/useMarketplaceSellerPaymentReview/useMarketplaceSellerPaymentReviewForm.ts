@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import type { z } from 'zod';
 import { useLocalizedFormResolver } from '@/i18n/useLocalizedFormResolver';
@@ -9,6 +9,7 @@ import {
   sellerPaymentResolutionInputSchema,
 } from '@/libs/commerce/marketplace-payment-review';
 import { type PaymentReviewRail, usdtPaymentResolutionInputSchema } from '@/libs/commerce/usdt-payment-review';
+import type { MarketplacePayment } from '@/services/marketplace/marketplace';
 import { useMarketplaceSellerPaymentReview } from './useMarketplaceSellerPaymentReview';
 
 export type SellerPaymentConfirmationForm = z.input<typeof sellerPaymentConfirmationInputSchema>;
@@ -22,6 +23,7 @@ export function useMarketplaceSellerPaymentReviewForm(
   rail: PaymentReviewRail = 'bitcoin',
   /** Release the order's instant digital lines in the same step as the confirmation. */
   releaseDigital = false,
+  reviewReason?: MarketplacePayment['reviewReason'],
 ): {
   confirmForm: UseFormReturn<SellerPaymentConfirmationForm, unknown, SellerPaymentConfirmationSubmission>;
   resolveForm: UseFormReturn<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>;
@@ -35,20 +37,40 @@ export function useMarketplaceSellerPaymentReviewForm(
     resolver: useLocalizedFormResolver(sellerPaymentConfirmationInputSchema),
     defaultValues: { reason: '' },
   });
+  // Money that already counted for another payment must not pay this order by default.
+  const defaultOutcome = reviewReason === 'used_elsewhere' ? 'abandoned' : 'paid';
+  const outcomeChosen = useRef(false);
   const resolveForm = useForm<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>({
     resolver: useLocalizedFormResolver(
       rail === 'usdt' ? usdtPaymentResolutionInputSchema : sellerPaymentResolutionInputSchema,
     ),
-    defaultValues: { outcome: 'paid', reason: '', externalRefundReference: '' },
+    defaultValues: { outcome: defaultOutcome, reason: '', externalRefundReference: '' },
   });
   const { reset } = mutation;
   useEffect(() => {
     return () => {
       confirmForm.reset();
       resolveForm.reset();
+      outcomeChosen.current = false;
       reset();
     };
   }, [orderId, rail, confirmForm, resolveForm, reset]);
+  useEffect(
+    () =>
+      resolveForm.subscribe({
+        name: 'outcome',
+        formState: { values: true },
+        // Only the seller's own choice carries a type; a value set here does not.
+        callback: ({ type }) => {
+          if (type === 'change') outcomeChosen.current = true;
+        },
+      }),
+    [resolveForm],
+  );
+  // The reason can arrive or change after the form; a choice the seller made stays.
+  useEffect(() => {
+    if (!outcomeChosen.current) resolveForm.setValue('outcome', defaultOutcome);
+  }, [orderId, rail, defaultOutcome, resolveForm]);
 
   const submitConfirm = async (): Promise<boolean> => {
     let submitted = false;
@@ -71,7 +93,10 @@ export function useMarketplaceSellerPaymentReviewForm(
         input.reason,
         input.outcome === 'refunded' ? input.externalRefundReference : undefined,
       );
-      if (succeeded) resolveForm.reset();
+      if (succeeded) {
+        resolveForm.reset({ outcome: defaultOutcome, reason: '', externalRefundReference: '' });
+        outcomeChosen.current = false;
+      }
     })();
     return submitted && succeeded;
   };

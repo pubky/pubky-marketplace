@@ -19,6 +19,8 @@ vi.mock('./useMarketplaceSellerPaymentReview', () => ({
   },
 }));
 
+type ReviewProps = { orderId: string; reviewReason: 'used_elsewhere' | null };
+
 describe('useMarketplaceSellerPaymentReviewForm on the USDT rail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -66,5 +68,42 @@ describe('useMarketplaceSellerPaymentReviewForm on the USDT rail', () => {
     });
 
     expect(mutation.resolve).toHaveBeenCalledWith('order-1', 'paid', '', undefined);
+  });
+
+  it.each([
+    ['used_elsewhere', 'abandoned'],
+    ['late_settlement', 'paid'],
+    ['amount_mismatch', 'paid'],
+    ['upstream_inconsistent', 'paid'],
+    ['unpinned_legacy', 'paid'],
+    ['unknown', 'paid'],
+    [null, 'paid'],
+    [undefined, 'paid'],
+  ] as const)('starts a %s review with %s', async (reviewReason, outcome) => {
+    const { result } = renderHook(() =>
+      useMarketplaceSellerPaymentReviewForm('order-1', () => {}, 'usdt', false, reviewReason),
+    );
+    expect(result.current.resolveForm.getValues('outcome')).toBe(outcome);
+    await act(async () => {
+      await result.current.submitResolve();
+    });
+
+    expect(mutation.resolve).toHaveBeenCalledWith('order-1', outcome, '', undefined);
+    expect(result.current.resolveForm.getValues('outcome')).toBe(outcome);
+  });
+
+  it('follows a reason that arrives after the form, before the seller chose anything', () => {
+    const { result, rerender } = renderHook(
+      ({ orderId, reviewReason }: ReviewProps) =>
+        useMarketplaceSellerPaymentReviewForm(orderId, () => {}, 'usdt', false, reviewReason),
+      { initialProps: { orderId: 'order-1', reviewReason: null } as ReviewProps },
+    );
+    act(() => result.current.resolveForm.setValue('reason', 'Seen before'));
+
+    rerender({ orderId: 'order-1', reviewReason: 'used_elsewhere' });
+    expect(result.current.resolveForm.getValues()).toMatchObject({ outcome: 'abandoned', reason: 'Seen before' });
+
+    rerender({ orderId: 'order-2', reviewReason: null });
+    expect(result.current.resolveForm.getValues()).toMatchObject({ outcome: 'paid', reason: '' });
   });
 });

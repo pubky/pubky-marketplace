@@ -286,7 +286,13 @@ export function MarketplacePaymentStatusCard({
   const reviewRail = paymentReviewRail(order);
   // A digital order's instant lines are released in the same step as the seller's confirmation.
   const releasesOnConfirm = hasInstantDigitalLines(order);
-  const sellerReview = useMarketplaceSellerPaymentReviewForm(order.id, onPaymentChanged, reviewRail, releasesOnConfirm);
+  const sellerReview = useMarketplaceSellerPaymentReviewForm(
+    order.id,
+    onPaymentChanged,
+    reviewRail,
+    releasesOnConfirm,
+    payment?.reviewReason,
+  );
   const [paypalTransactionRef, setPaypalTransactionRef] = useState('');
   const [isReleasingHold, setIsReleasingHold] = useState(false);
   const [releaseHoldError, setReleaseHoldError] = useState<string | null>(null);
