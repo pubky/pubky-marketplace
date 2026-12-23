@@ -394,7 +394,13 @@ export function MarketplaceOrders() {
                         <MarketplaceOrderReference order={order} isBuyer={false} showPlacedAt />
                         <div className="flex flex-wrap gap-2">
                           <Badge variant="outline">{ui('reservation')}</Badge>
-                          <Badge variant="outline">{decision ? productText('paymentSeen') : ui('held')}</Badge>
+                          <Badge variant="outline">
+                            {decision === 'resolve'
+                              ? bitcoin('manual')
+                              : decision
+                                ? productText('paymentSeen')
+                                : ui('held')}
+                          </Badge>
                         </div>
                         {order.lines.map((line, index) => (
                           <MarketplaceCheckoutItem
@@ -403,9 +409,11 @@ export function MarketplaceOrders() {
                             showEstimate={showsLineEstimate(order)}
                           />
                         ))}
-                        <Typography as="p" className="text-sm text-muted-foreground">
-                          {decision ? productText('paymentSeen') : sellerReservationCopy(copy, order.holdExpiresAt)}
-                        </Typography>
+                        {decision !== 'resolve' && (
+                          <Typography as="p" className="text-sm text-muted-foreground">
+                            {decision ? productText('paymentSeen') : sellerReservationCopy(copy, order.holdExpiresAt)}
+                          </Typography>
+                        )}
                         {!decision && <MarketplaceUsdtPaymentSummary order={order} payment={payment} isBuyer={false} />}
                         {decision && (
                           <MarketplacePaymentStatusCard

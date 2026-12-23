@@ -456,3 +456,32 @@ describe('MarketplaceOrders with the real payment card: an abandoned review that
     expectNothingLeftToDo();
   });
 });
+
+describe('MarketplaceOrders with the real payment card: a reservation whose payment is in review', () => {
+  it.each(['unknown', 'upstream_inconsistent', 'amount_mismatch'] as const)(
+    'says that it is under review, not that a payment was seen (%s)',
+    async (reviewReason) => {
+      const view = usdtReviewAfterTheWindow(reviewReason);
+      ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+      ordersState.orders = [
+        {
+          ...view,
+          order: {
+            ...view.order,
+            state: 'pending_payment',
+            cancellationReason: null,
+            paymentAsset: null,
+            paymentFinality: undefined,
+            paykitRequestState: 'pending',
+          },
+        },
+      ];
+      render(<MarketplaceOrders />);
+      const reservations = within(await screen.findByTestId('marketplace-reservations'));
+
+      expect(reservations.queryByText('Payment seen')).not.toBeInTheDocument();
+      expect(reservations.getAllByText('Under manual review')).not.toHaveLength(0);
+      expect(reservations.getByLabelText('Outcome')).toBeInTheDocument();
+    },
+  );
+});
