@@ -442,6 +442,72 @@ describe('MarketplaceGetPaidSettings Bitkit setup and reconnect', () => {
     });
   });
 
+  describe('the session is replaced while an answer for the old one is on its way', () => {
+    const session = () => useCommerceStore.getState().marketplaceSession!;
+
+    /** Replaces the session; its own read stays open until the returned function answers it. */
+    function replaceSession(pubky: string) {
+      let answer!: (config: ReturnType<typeof ownConfig>) => void;
+      mocked.getMyPaymentConfig.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      act(() => {
+        useAuthStore.setState({ currentUserPubky: pubky });
+        useCommerceStore.setState({
+          marketplaceSession: { ...session(), pubky, issuedAt: '2026-10-09T13:00:00.000Z' },
+        });
+      });
+      return async (config: ReturnType<typeof ownConfig>) => {
+        await act(async () => answer(config));
+      };
+    }
+
+    function expectBitcoinNeedsCheck() {
+      expect(screen.queryByText('Wallet connected.')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Check again/ })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Accept bitcoin' })).toBeDisabled();
+      expect(screen.queryByText('Loading payment settings…')).not.toBeInTheDocument();
+    }
+
+    it.each([
+      ['the same seller', PUBKY],
+      ['another seller', 'o'.repeat(52)],
+    ])('offers to check again when the save returns ready first, for %s', async (_, pubky) => {
+      let returnSave!: (config: ReturnType<typeof ownConfig>) => void;
+      const onSaved = vi.fn();
+      mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('ready'));
+      mocked.putMyPaymentConfig.mockReturnValueOnce(new Promise((resolve) => (returnSave = resolve)));
+      render(<MarketplaceGetPaidSettings onSaved={onSaved} />);
+      expect(await screen.findByText('Wallet connected.')).toBeInTheDocument();
+      await userEvent.click(screen.getAllByRole('button', { name: 'Save changes' })[0]);
+
+      const answerNewSession = replaceSession(pubky);
+      await act(async () => returnSave(ownConfig('ready')));
+      expect(screen.getByRole('switch', { name: 'Accept bitcoin' })).toBeDisabled();
+      await answerNewSession(ownConfig('setup_required', null));
+
+      expectBitcoinNeedsCheck();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(mockedToast).not.toHaveBeenCalled();
+    });
+
+    it('does not confirm a finished setup with the old answer', async () => {
+      await renderSettings();
+      await userEvent.click(await screen.findByRole('button', { name: /Connect Bitkit/ }));
+      let returnCheck!: (config: ReturnType<typeof ownConfig>) => void;
+      mocked.getMyPaymentConfig.mockReturnValueOnce(new Promise((resolve) => (returnCheck = resolve)));
+      sendCallback(paykitFrame('Connect Bitkit'));
+
+      const answerNewSession = replaceSession(PUBKY);
+      await act(async () => returnCheck(ownConfig('ready')));
+      await answerNewSession(ownConfig('setup_required', null));
+
+      const dialog = screen.getByRole('dialog', { name: 'Connect Bitkit' });
+      expect(within(dialog).getByRole('button', { name: /Check again/ })).toBeInTheDocument();
+      expect(mockedToast).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expectBitcoinNeedsCheck();
+    });
+  });
+
   it('keeps the fork Paykit on its first setup', async () => {
     runtime.api = 'fork';
     mocked.getMyPaymentConfig.mockResolvedValue(ownConfig('ready'));
