@@ -15,6 +15,8 @@ import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
+const currentSession = () => useCommerceStore.getState().marketplaceSession;
+
 /**
  * Shows the configuration of a later read or save. Its definite Bitcoin answer
  * replaces the claim and supersedes an older full load. A `setup_required` that
@@ -43,7 +45,9 @@ function adoptConfig(
  * The seller's "Get paid" configuration: stored rails (loaded from the
  * durable service) and the save action. Watch-only registration is the
  * Bitkit setup grant; `accountClaimed` is the service's uncached
- * `bitcoin_setup` from the same own-config read and save.
+ * `bitcoin_setup` from the same own-config read and save. A new marketplace
+ * session, of this seller or another, loads its own configuration, so an
+ * answer to a request of the session before counts for nothing.
  */
 export function useMarketplaceSellerPaymentConfig() {
   const ui = useTranslations('useMarketplaceSellerPaymentConfig');
@@ -59,13 +63,16 @@ export function useMarketplaceSellerPaymentConfig() {
   const latestLoad = useRef(0);
   const ownConfigGeneration = useRef(0);
 
+  /** Resolves whether Bitkit is connected, or null without an answer for the current session. */
   const load = useCallback(async (): Promise<boolean | null> => {
+    const startedSession = currentSession();
     const generation = ++loadGeneration.current;
     latestLoad.current = generation;
     setIsLoading(true);
     setLoadError(null);
     try {
       const loaded = await CommerceController.getMyPaymentConfig();
+      if (startedSession !== currentSession()) return null;
       const claimed = bitcoinSetupClaim(loaded);
       if (generation === loadGeneration.current) {
         setConfig(loaded);
@@ -90,17 +97,18 @@ export function useMarketplaceSellerPaymentConfig() {
   /**
    * Re-reads only the stored configuration (no loading state), so a USDT
    * reconnect or a "can't be checked" retry can see the service's fresh
-   * readiness without blanking the page. Resolves null when the read fails or
-   * a newer config-only read superseded it. When a full load, a save or a
-   * Bitkit confirmation started after it, it resolves its read without
-   * applying it, so an older answer never replaces a newer one.
+   * readiness without blanking the page. Resolves null when the read fails, a
+   * newer config-only read superseded it or its session ended. When a full
+   * load, a save or a Bitkit confirmation started after it, it resolves its
+   * read without applying it, so an older answer never replaces a newer one.
    */
   const refreshOwnConfig = useCallback(async (): Promise<SellerPaymentConfigOwnView | null> => {
+    const startedSession = currentSession();
     const generation = ++ownConfigGeneration.current;
     const loadAtStart = loadGeneration.current;
     try {
       const next = await CommerceController.getMyPaymentConfig();
-      if (generation !== ownConfigGeneration.current) return null;
+      if (generation !== ownConfigGeneration.current || startedSession !== currentSession()) return null;
       if (loadAtStart !== loadGeneration.current) return next;
       adoptConfig(next, loadGeneration, setConfig, setAccountClaimed);
       return next;
@@ -132,6 +140,7 @@ export function useMarketplaceSellerPaymentConfig() {
       /** Sent only when the service reports USDT; omitted keeps the request unchanged. */
       usdtEnabled?: boolean;
     }): Promise<SellerPaymentConfigOwnView | false> => {
+      const startedSession = currentSession();
       const paypalMerchantEmail = input.paypalMerchantEmail.trim();
       setIsSaving(true);
       try {
@@ -140,6 +149,7 @@ export function useMarketplaceSellerPaymentConfig() {
           paypalMerchantEmail: paypalMerchantEmail || null,
           ...(input.usdtEnabled === undefined ? {} : { usdtEnabled: input.usdtEnabled }),
         });
+        if (startedSession !== currentSession()) return false;
         loadGeneration.current += 1;
         adoptConfig(saved, loadGeneration, setConfig, setAccountClaimed);
         toast({ title: ui('paymentSettingsSaved') });
