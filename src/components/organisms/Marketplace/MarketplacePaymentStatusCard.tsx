@@ -1101,8 +1101,10 @@ function BuyerBitcoinPaymentProgress({
       </div>
     );
   }
-  const deliveryMessage =
-    requestSent && paymentDeadline
+  const approvalOver = isApprovalInBitkitOver(order, nowMs);
+  const deliveryMessage = approvalOver
+    ? productText('ifAPaymentIsStillPendingInBitkitAnother')
+    : requestSent && paymentDeadline
       ? ui('paymentRequestSentOpenBitkitToApproveAnd', { paymentDeadline: String(paymentDeadline) })
       : `${progress.text}${paymentDeadline ? ` ${tStatus('payDeadline', { time: paymentDeadline })}` : ''}`;
   return (
@@ -1126,7 +1128,7 @@ function BuyerBitcoinPaymentProgress({
           {productText('ifThePaymentWindowEndsTheItemReturnsTo')}
         </Typography>
       )}
-      {deliveryFailed && paymentDeadline && (
+      {deliveryFailed && paymentDeadline && !approvalOver && (
         <Typography as="p" className="text-xs text-muted-foreground">
           {ui('payBy')} {paymentDeadline}.
         </Typography>
@@ -1154,7 +1156,7 @@ function BuyerPaykitPaymentProgress({
   return (
     <div className="grid gap-3" data-testid="paykit-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(buyerPayByDeadline(order), tStatus, locale)}
+        {holderBoundCopy(approvalOver ? null : buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {deliveryFailed ? (
         <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
@@ -1182,7 +1184,7 @@ function BuyerPaykitPaymentProgress({
           {checkoutActions}
         </>
       )}
-      {offersUsdt && (
+      {offersUsdt && !approvalOver && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-usdt-wallet-hint">
           {productText('payWithABitkitVersionThatSupportsUsdt')} {productText('ifYourWalletCanTCoverTheAmountPlus')}
         </Typography>
@@ -1252,13 +1254,14 @@ function BuyerUsdtPaymentProgress({
   const productText = useTranslations('ProductCopy');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
+  const approvalOver = isApprovalInBitkitOver(order, nowMs);
   return (
     <div className="grid gap-2" data-testid="usdt-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(buyerPayByDeadline(order), tStatus, locale)}
+        {holderBoundCopy(approvalOver ? null : buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {!deliveryFailed &&
-        (isApprovalInBitkitOver(order, nowMs) ? (
+        (approvalOver ? (
           <Typography as="p" className="text-xs text-muted-foreground">
             {productText('ifAPaymentIsStillPendingInBitkitAnother')}
           </Typography>
@@ -1279,9 +1282,11 @@ function BuyerUsdtPaymentProgress({
           {checkoutActions}
         </>
       )}
-      <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-wallet-hint">
-        {productText('payWithABitkitVersionThatSupportsUsdt')} {productText('ifYourWalletCanTCoverTheAmountPlus')}
-      </Typography>
+      {!approvalOver && (
+        <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-wallet-hint">
+          {productText('payWithABitkitVersionThatSupportsUsdt')} {productText('ifYourWalletCanTCoverTheAmountPlus')}
+        </Typography>
+      )}
       {usdtFulfilmentWaitsForFinality([order.fulfillment]) && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-finality-note">
           {productText('theSellerShipsOnceArbitrumFinalizesYourPaymentUsually')}

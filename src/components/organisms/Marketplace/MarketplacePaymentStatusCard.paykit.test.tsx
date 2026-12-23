@@ -171,6 +171,8 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
 
         act(() => vi.advanceTimersByTime(58_000));
         expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+        expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+        expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
 
         act(() => vi.advanceTimersByTime(3_000));
 
@@ -178,7 +180,9 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
           /^Awaiting paymentIf a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
         );
         expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
-        expect(container).not.toHaveTextContent(/approve/i);
+        expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+        expect(container).toHaveTextContent('If the window ends, the item restocks.');
+        expect(container).not.toHaveTextContent(/approve|pay by/i);
       } finally {
         vi.useRealTimers();
       }

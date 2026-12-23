@@ -995,6 +995,7 @@ describe('Marketplace payment status card — USDT orders', () => {
     });
     await expect.element(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting payment/);
     await expect.element(screen.getByTestId('paykit-accept-by')).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
     await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-approval-over-desktop');
   });
