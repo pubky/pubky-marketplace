@@ -262,6 +262,24 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     });
   });
 
+  it('asks for approval only once the request can be in Bitkit', () => {
+    const renderDelivery = (paykitDeliveryState: string) => {
+      const { order, payment } = createUsdtOrderFixture('awaiting', { paykitDeliveryState });
+      return renderCard(order, payment, true);
+    };
+    const { unmount } = renderDelivery('waiting_for_buyer');
+
+    const panel = screen.getByTestId('usdt-payment-awaiting');
+    expect(panel).toHaveTextContent('Waiting for Bitkit. Keep Bitkit open to receive the payment request.');
+    expect(panel).toHaveTextContent('Pay by');
+    expect(panel).not.toHaveTextContent(/approve/i);
+
+    unmount();
+    renderDelivery('delivered');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit');
+    expect(screen.getByTestId('usdt-payment-awaiting')).not.toHaveTextContent('Waiting for Bitkit');
+  });
+
   it('states the window the order carries, not a fixed length', () => {
     const { order, payment } = createUsdtOrderFixture('awaiting', {
       createdAt: '2026-08-20T20:46:00.000Z',

@@ -1259,9 +1259,9 @@ function BuyerUsdtPaymentProgress({
         {holderBoundCopy(approvalOver ? null : buyerPayByDeadline(order), tStatus, locale)}
       </Typography>
       {!deliveryFailed &&
-        (approvalOver ? (
+        (approvalOver || order.paykitDeliveryState === 'waiting_for_buyer' ? (
           <Typography as="p" className="text-xs text-muted-foreground">
-            {productText('ifAPaymentIsStillPendingInBitkitAnother')}
+            {approvalOver ? productText('ifAPaymentIsStillPendingInBitkitAnother') : tStatus('walletWait')}
           </Typography>
         ) : (
           <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-accept-by">
