@@ -42,7 +42,7 @@ export function MarketplaceUsdtPaymentSummary({
   if (phase === null) return null;
   const amount = usdtAmountLabel(order, paymentCopy.locale);
   const unpaidAmount = awaiting && isBuyer ? amount : null;
-  const deadlinePassed = isApprovalInBitkitOver(order, nowMs);
+  const approvalOver = isApprovalInBitkitOver(order, nowMs);
   // Money never applied to the order is shown as what arrived, never as the quote.
   const unapplied = phase === 'review' || phase === 'abandoned' || phase === 'refunded';
   const paidAs = unapplied ? usdtReceivedLine(paymentCopy, order) : usdtPaidAsLine(paymentCopy, order);
@@ -54,12 +54,12 @@ export function MarketplaceUsdtPaymentSummary({
 
   return (
     <div className={cn('grid gap-1', className)} data-testid="usdt-payment-summary">
-      {unpaidAmount && !deadlinePassed ? (
+      {unpaidAmount && !approvalOver ? (
         <Typography as="p" className="text-lg font-semibold text-brand" data-testid="usdt-amount-due">
           {ui('payExactly')} {unpaidAmount}
         </Typography>
       ) : null}
-      {unpaidAmount && deadlinePassed ? (
+      {unpaidAmount && approvalOver ? (
         <Typography as="p" className="text-sm font-medium" data-testid="usdt-order-total">
           {productText('orderTotal')} {unpaidAmount}
         </Typography>

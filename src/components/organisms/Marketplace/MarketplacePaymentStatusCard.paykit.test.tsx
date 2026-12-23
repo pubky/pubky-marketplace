@@ -191,6 +191,27 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     },
   );
 
+  it('stops asking for the approval at the end the order names', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitApprovalExpiresAt: '2026-08-20T21:13:00.000Z',
+      });
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting paymentIf a payment/);
+      expect(container).not.toHaveTextContent(/approve|pay by/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('at the payment deadline on an open page', () => {
     beforeEach(() => {
       vi.useFakeTimers();

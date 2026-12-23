@@ -1673,7 +1673,7 @@ describe('MarketplacePaymentStatusCard', () => {
       vi.useRealTimers();
     });
 
-    const renderRequest = (paykitDeliveryState: string | null) =>
+    const renderRequest = (paykitDeliveryState: string | null, paykitApprovalExpiresAt?: string) =>
       render(
         <MarketplacePaymentStatusCard
           order={createOrderFixture('pending_payment', {
@@ -1683,6 +1683,7 @@ describe('MarketplacePaymentStatusCard', () => {
             paymentMethod: 'bitcoin',
             paykitRequestState: 'pending',
             paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+            paykitApprovalExpiresAt,
             paykitDeliveryState,
           })}
           payment={createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' })}
@@ -1708,6 +1709,19 @@ describe('MarketplacePaymentStatusCard', () => {
         expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
       },
     );
+
+    it('asks for no approval after the end the order names', () => {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      const { container } = renderRequest('delivered', '2026-08-20T21:13:00.000Z');
+      expect(container).toHaveTextContent(/open bitkit to approve/i);
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
+        /^If a payment is still pending in Bitkit/,
+      );
+      expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
+    });
 
     it('names no time to pay by after it when the delivery failed', () => {
       const { container } = renderRequest('failed');
