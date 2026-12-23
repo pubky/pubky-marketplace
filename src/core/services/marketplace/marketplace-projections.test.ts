@@ -989,28 +989,30 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
     id: '06cc87e9-60f8-4942-b1f2-1ca6c24b4535',
     paymentMethod: 'paykit',
   });
-  const upstreamInconsistentOrder = toCamelCaseWire({
-    ...createOrderFixture('cancelled', {
-      id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
-      cancellationReason: 'payment window elapsed',
-      receiptId: null,
-      paymentMethod: 'bitcoin',
-    }),
-    payment: {
-      id: '018f47d2-6a27-7c23-a49d-000000000801',
-      order_id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
-      buyer_pubky: validPendingOrder.buyerPubky,
-      seller_pubky: validPendingOrder.sellerPubky,
-      revision: 2,
-      adapter: 'paykit',
-      state: 'manual_review',
-      confirmations: 0,
-      review_reason: 'upstream_inconsistent',
-      amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
-      created_at: '2026-11-26T16:00:00.000Z',
-      updated_at: '2026-11-26T16:10:00.000Z',
-    },
-  });
+  const orderReviewedFor = (reviewReason: unknown) =>
+    toCamelCaseWire({
+      ...createOrderFixture('cancelled', {
+        id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
+        cancellationReason: 'payment window elapsed',
+        receiptId: null,
+        paymentMethod: 'bitcoin',
+      }),
+      payment: {
+        id: '018f47d2-6a27-7c23-a49d-000000000801',
+        order_id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
+        buyer_pubky: validPendingOrder.buyerPubky,
+        seller_pubky: validPendingOrder.sellerPubky,
+        revision: 2,
+        adapter: 'paykit',
+        state: 'manual_review',
+        confirmations: 0,
+        review_reason: reviewReason,
+        amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
+        created_at: '2026-11-26T16:00:00.000Z',
+        updated_at: '2026-11-26T16:10:00.000Z',
+      },
+    });
+  const upstreamInconsistentOrder = orderReviewedFor('upstream_inconsistent');
   const malformedOrder = toCamelCaseWire({
     ...createOrderFixture('cancelled', {
       id: '999c02d8-9326-4d89-98f6-199df5a2ffcb',
@@ -1023,9 +1025,9 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
       seller_pubky: validPendingOrder.sellerPubky,
       revision: 2,
       adapter: 'paykit',
-      state: 'manual_review',
+      state: 'brand_new_future_state',
       confirmations: 0,
-      review_reason: 'brand_new_future_reason',
+      review_reason: null,
       amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
       created_at: '2026-11-26T16:00:00.000Z',
       updated_at: '2026-11-26T16:10:00.000Z',
@@ -1050,11 +1052,20 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
       index: 1,
       orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb',
     });
-    expect(result.parseErrors[0]?.issues[0]?.path).toBe('orders[1].payment.reviewReason');
-    expect(result.parseErrors[0]?.issues[0]?.message).toContain('invalid value "brand_new_future_reason"');
+    expect(result.parseErrors[0]?.issues[0]?.path).toBe('orders[1].payment.state');
+    expect(result.parseErrors[0]?.issues[0]?.message).toContain('invalid value "brand_new_future_state"');
     expect(reported).toEqual([
-      { orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb', issues: ['payment.reviewReason: invalid_value'] },
+      { orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb', issues: ['payment.state: invalid_value'] },
     ]);
+  });
+
+  it('keeps an order whose review reason it does not know, and reads the reason as unknown', () => {
+    const reasons = ['used_elsewhere', 'brand_new_future_reason', 7, null, undefined].map((reviewReason) => {
+      const result = parseMarketplaceOrderList({ orders: [orderReviewedFor(reviewReason)] });
+      expect(result.parseErrors).toEqual([]);
+      return result.orders[0]?.payment?.reviewReason;
+    });
+    expect(reasons).toEqual(['used_elsewhere', 'unknown', 'unknown', null, undefined]);
   });
 
   it('handles non-object malformed order rows with null orderId', () => {

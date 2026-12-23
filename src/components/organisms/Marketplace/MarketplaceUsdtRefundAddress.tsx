@@ -55,7 +55,7 @@ export function MarketplaceUsdtRefundAddress({
       order={order}
       phase={surface.phase}
       refundDue={surface.refundDue}
-      unverified={surface.unverified}
+      undecided={surface.undecided}
       actOnOrder={actOnOrder}
     />
   ) : (
@@ -84,13 +84,13 @@ function BuyerRefundAddress({
   order,
   phase,
   refundDue,
-  unverified,
+  undecided,
   actOnOrder,
 }: {
   order: MarketplaceOrder;
   phase: 'needed' | 'confirmed' | 'recorded';
   refundDue: boolean;
-  unverified?: boolean;
+  undecided?: boolean;
   actOnOrder: ActOnOrder;
 }) {
   const productText = useTranslations('ProductCopy');
@@ -134,7 +134,7 @@ function BuyerRefundAddress({
     phase === 'recorded'
       ? ui('buyerRecorded')
       : phase === 'confirmed'
-        ? unverified
+        ? undecided
           ? ui('buyerConfirmedUnverified')
           : ui('buyerConfirmed')
         : refundDue
@@ -274,7 +274,7 @@ function SellerRefundAddress({
   paymentInReview,
 }: {
   order: MarketplaceOrder;
-  phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified';
+  phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided';
   paymentInReview: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
@@ -289,7 +289,7 @@ function SellerRefundAddress({
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   const copy =
-    phase === 'unverified'
+    phase === 'undecided'
       ? destination
         ? ui('sellerUnverifiedWithAddress')
         : ui('sellerUnverifiedWithoutAddress')
@@ -318,7 +318,7 @@ function SellerRefundAddress({
       {destination && (
         <>
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
-          {dueUsdt && phase !== 'recorded' && phase !== 'unverified' && (
+          {dueUsdt && phase !== 'recorded' && phase !== 'undecided' && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
               {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>

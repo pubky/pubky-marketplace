@@ -55,6 +55,12 @@ export const PAYMENT_CONFIRMED_REVIEW_COPY = 'Payment confirmed on-chain. The se
 
 export const PAYMENT_RECEIVED_REVIEW_COPY = 'Payment received — the seller is reviewing it.';
 
+/** For a review reason this version does not know: it proves no receipt. */
+export const PAYMENT_UNKNOWN_REVIEW_COPY = 'The seller is reviewing this payment.';
+
+/** For a Locks payment in review: the service can't tell whether it paid for this order. */
+export const PAYMENT_LOCKS_REVIEW_COPY = 'Under manual review';
+
 export const PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY =
   'Payment confirmed on-chain. The amount does not match, so the seller is reviewing it.';
 
@@ -106,6 +112,7 @@ type BitcoinStatusOrder = {
 };
 
 type BitcoinStatusPayment = {
+  adapter?: string | null;
   state?: string | null;
   reviewReason?: string | null;
   confirmations?: number | null;
@@ -448,12 +455,14 @@ export type BitcoinPaidConfirmation = {
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
+ * A review resolved as Refunded also ends `confirmed`, but it didn't pay the order.
  */
 export function bitcoinPaidConfirmation(
   order: BitcoinStatusOrder,
   payment: BitcoinStatusPayment,
 ): BitcoinPaidConfirmation | null {
   if (observedPaymentRail(order) !== 'bitcoin' || payment?.state !== 'confirmed') return null;
+  if (payment.resolutionOutcome === 'refunded') return null;
   const resolvedPaid = payment.resolutionOutcome === 'paid';
   const lateCompleted = !resolvedPaid && order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON;
   const reviewedChainObservation = resolvedPaid && isChainObservationReviewReason(payment.reviewReason);
@@ -556,14 +565,16 @@ export function buyerBitcoinReviewCopy(
       ? (t?.('amountMismatchChain') ?? PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY)
       : (t?.('amountMismatch') ?? PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY);
   }
-  return confirmed
-    ? (t?.('reviewChain') ?? PAYMENT_CONFIRMED_REVIEW_COPY)
-    : (t?.('reviewReceived') ?? PAYMENT_RECEIVED_REVIEW_COPY);
+  if (confirmed) return t?.('reviewChain') ?? PAYMENT_CONFIRMED_REVIEW_COPY;
+  if (payment.adapter === 'locks') return t?.('manual') ?? PAYMENT_LOCKS_REVIEW_COPY;
+  if (payment.reviewReason === 'unknown') return t?.('reviewUnknown') ?? PAYMENT_UNKNOWN_REVIEW_COPY;
+  return t?.('reviewReceived') ?? PAYMENT_RECEIVED_REVIEW_COPY;
 }
 
 /**
  * Checkout and order-list line for a buyer still in pending payment.
- * A seen payment never uses the pay-by countdown.
+ * A seen payment, or one in review on any rail, never uses the pay-by countdown.
+ * USDT has its own review sentences (`usdtPhaseCopy`).
  */
 export function buyerCheckoutProgressCopy(
   order: BitcoinStatusOrder,
@@ -572,12 +583,9 @@ export function buyerCheckoutProgressCopy(
   t?: BitcoinText,
   locale?: string,
 ): string {
-  if (payment?.state === 'manual_review' && payment.reviewReason === 'upstream_inconsistent') {
-    return t?.('inconsistent') ?? PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
-  }
+  const review = buyerBitcoinReviewCopy(order, payment, t);
+  if (review) return review;
   if (isBitcoinOrder(order)) {
-    const review = buyerBitcoinReviewCopy(order, payment, t);
-    if (review) return review;
     if (seenPaymentWaitsForSeller(order)) {
       const deadline = sellerConfirmsByWithCountdown(
         order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt,

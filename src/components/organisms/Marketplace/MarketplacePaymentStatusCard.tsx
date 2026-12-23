@@ -60,6 +60,7 @@ import {
   isBuyerCancelledUnpaid,
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
+  isRefundOutstanding,
   isRefundRequiredPayment,
   refundRequiredCopyForRole,
   UNBOUND_BACK_CANCEL_REASON,
@@ -74,6 +75,7 @@ import { buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
 import {
   followsBitcoinFlow,
+  isAbandonedUsedElsewhere,
   isPaykitOrder,
   isUnobservedPaykitOrder,
   isUnverifiedUpstreamPayment,
@@ -285,7 +287,10 @@ export function MarketplacePaymentStatusCard({
   const reviewRail = paymentReviewRail(order);
   // A digital order's instant lines are released in the same step as the seller's confirmation.
   const releasesOnConfirm = hasInstantDigitalLines(order);
-  const sellerReview = useMarketplaceSellerPaymentReviewForm(order.id, onPaymentChanged, reviewRail, releasesOnConfirm);
+  const sellerReview = useMarketplaceSellerPaymentReviewForm(order.id, onPaymentChanged, reviewRail, {
+    releaseDigital: releasesOnConfirm,
+    reviewReason: payment?.reviewReason,
+  });
   const [paypalTransactionRef, setPaypalTransactionRef] = useState('');
   const [isReleasingHold, setIsReleasingHold] = useState(false);
   const [releaseHoldError, setReleaseHoldError] = useState<string | null>(null);
@@ -294,7 +299,8 @@ export function MarketplacePaymentStatusCard({
   const expiredNoLateMoney = isHoldExpiredNoLateMoney(order, payment);
   // A closed review has its own outcome, even when payment was never verified.
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
-  const abandonedReview = isAbandonedReviewOrder(order, payment) && !order.externalRefund;
+  const abandonedReview =
+    isAbandonedReviewOrder(order, payment) && !order.externalRefund && !isAbandonedUsedElsewhere(order, payment);
   const locksTerminalReason =
     isLocksPaykit && isBuyer && payment?.adapter === 'locks' && locks.admission?.kind === 'expired'
       ? locks.admission.reason
@@ -333,6 +339,9 @@ export function MarketplacePaymentStatusCard({
   const rail = observedPaymentRail(order);
   const hasBuyerBitcoinProgress = usesMethodFlow && isBuyer && (rail === 'bitcoin' || followsBitcoinFlow(order));
   const paypalCheckoutUrl = trustedFiatCheckoutUrl(order.fiatCheckoutUrl);
+  // Nothing proves a transfer and the reason is not known, so the seller reads only the resolve form.
+  const isUnexplainedSellerReview =
+    !isBuyer && isPaykitRail && payment?.reviewReason === 'unknown' && isUnverifiedUpstreamPayment(order, payment);
 
   const statusInLabels = confirmedStatusInOrderLabels && visibleStatus === 'confirmed';
 
@@ -402,7 +411,7 @@ export function MarketplacePaymentStatusCard({
             : productText('aLatePaymentCompletedThisOrderTheItemIs')}
         </Typography>
       )}
-      {refundRequired && (
+      {isRefundOutstanding(order, payment) && (
         <Typography as="p" className="text-sm text-muted-foreground">
           {refundRequiredCopyForRole(isBuyer, rail ?? order.paymentMethod, tStatus)}
         </Typography>
@@ -459,7 +468,7 @@ export function MarketplacePaymentStatusCard({
             {productText('weCouldnTConfirmYourWalletGotThePayment')}
           </Typography>
         )}
-      {visibleStatus === 'manual_review' && !refundRequired && (
+      {visibleStatus === 'manual_review' && !refundRequired && !isUnexplainedSellerReview && (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="payment-manual-review-copy">
           {payment.reviewReason === 'upstream_inconsistent'
             ? isBuyer
@@ -467,7 +476,7 @@ export function MarketplacePaymentStatusCard({
               : rail === 'usdt'
                 ? productText('thePaymentProviderReportedAnInconsistentStateForThis')
                 : productText('thePaymentProviderReportedAnInconsistentPaymentStatusCheck')
-            : isBuyer && rail === 'bitcoin'
+            : isBuyer && (rail === 'bitcoin' || (rail === null && payment.reviewReason === 'unknown'))
               ? buyerBitcoinReviewCopy(order, payment, tStatus)
               : isBuyer && rail === 'usdt'
                 ? usdtPhaseCopy(paymentMessage, order, payment, true)

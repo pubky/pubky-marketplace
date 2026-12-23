@@ -9,8 +9,11 @@ describe('USDT seller review and re-check copy', () => {
   it('keys the seller review line to why the payment needs a decision', () => {
     expect(review('late_settlement')).toBe(USDT_SELLER_REVIEW_COPY.late_settlement);
     expect(review('amount_mismatch')).toBe(USDT_SELLER_REVIEW_COPY.amount_mismatch);
+    expect(review('used_elsewhere')).toBe(USDT_SELLER_REVIEW_COPY.used_elsewhere);
     expect(review('upstream_inconsistent')).toBe(USDT_SELLER_REVIEW_COPY.upstream_inconsistent);
-    expect(USDT_SELLER_REVIEW_COPY.late_settlement).toMatch(/arrived after the payment window ended/);
+    // Also true for a payment that came in time after the request ended or the seller disconnected.
+    expect(USDT_SELLER_REVIEW_COPY.late_settlement).toMatch(/could no longer be paid automatically/);
+    expect(USDT_SELLER_REVIEW_COPY.used_elsewhere).toMatch(/already paid for something else/);
     expect(USDT_SELLER_REVIEW_COPY.amount_mismatch).toMatch(/doesn't match the order total/);
     expect(USDT_SELLER_REVIEW_COPY.upstream_inconsistent).toMatch(/inconsistent state/i);
   });
@@ -19,7 +22,7 @@ describe('USDT seller review and re-check copy', () => {
     expect(review('refund_required')).toBeNull();
     expect(review('unpinned_legacy')).toBeNull();
     expect(review(null)).toBeNull();
-    expect(review('something_new')).toBeNull();
+    expect(review('unknown')).toBeNull();
     expect(usdtSellerReviewCopy(englishPaymentCopy.text, null)).toBeNull();
   });
 

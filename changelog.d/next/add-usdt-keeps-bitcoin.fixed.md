@@ -1,1 +1,1 @@
-"Add USDT in Bitkit" asks Bitkit for a USDT address only, so it no longer moves the seller to a new Bitcoin account or cancels a buyer's pending Bitcoin request. It needs a paykit-server release newer than 0.1.0 that includes [pubky/paykit-server#111](https://github.com/pubky/paykit-server/pull/111); upgrade paykit-server first, since 0.1.0 rejects this reconnect.
+With "Add USDT in Bitkit", Bitkit asks for the account and a USDT address together. A seller who chooses the account they used before keeps it and a buyer's pending Bitcoin request.

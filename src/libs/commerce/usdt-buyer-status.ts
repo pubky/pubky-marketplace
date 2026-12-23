@@ -1,6 +1,6 @@
 import type { CommerceFlowContext } from './flow-copy';
 import { formatCommerceMoney } from './format';
-import { isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
+import { isAbandonedUsedElsewhere, isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from './payment-options';
 import type { CommerceMoney } from './transaction-contracts';
 import type { PaymentFinality } from './usdt-settlement-contract';
@@ -90,14 +90,18 @@ export function isUsdtOrder(order: { paymentMethod?: string | null; paymentAsset
  * `pending`); `rechecking` is a reorged payment that stays paid but not final;
  * `abandoned` is a payment that arrived but whose review ended `abandoned`, so
  * it was never applied and is owed back, and `refunded` is that payment once
- * the seller recorded its refund. No USDT phase is shown for another rail or
- * when an abandoned provider review has no evidence of a transfer.
+ * the seller recorded its refund, or one whose review the seller resolved as
+ * Refunded. The service keeps the latter `confirmed`, with its finality, so
+ * the outcome is read first. No USDT phase is shown for another rail,
+ * when an abandoned provider review has no evidence of a transfer, or when the
+ * transfer had already paid for something else.
  */
 export function usdtSettlementPhase(order: UsdtStatusOrder, payment: UsdtStatusPayment): UsdtSettlementPhase | null {
   if (!isUsdtOrder(order)) return null;
   if (payment?.state === 'manual_review') return 'review';
+  if (payment?.resolutionOutcome === 'refunded') return 'refunded';
   if (payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned') {
-    if (isUnverifiedUpstreamPayment(order, payment)) return null;
+    if (isUnverifiedUpstreamPayment(order, payment) || isAbandonedUsedElsewhere(order, payment)) return null;
     return order.externalRefund || order.state === 'refunded_external' ? 'refunded' : 'abandoned';
   }
   if (payment?.state !== 'confirmed') {
@@ -160,9 +164,11 @@ export const USDT_RECHECKING_NEXT_STEP_COPY =
 /** The seller's review line for a USDT payment, keyed by why it needs a decision. */
 export const USDT_SELLER_REVIEW_COPY = {
   late_settlement:
-    'This USDT payment arrived after the payment window ended, so you decide the outcome below. No funds are held by this marketplace.',
+    'This USDT payment arrived when the order could no longer be paid automatically, so you decide the outcome below. No funds are held by this marketplace.',
   amount_mismatch:
     "This USDT payment doesn't match the order total, so you decide the outcome below. No funds are held by this marketplace.",
+  used_elsewhere:
+    "This USDT payment already paid for something else, so it doesn't count for this order. You decide the outcome below. No funds are held by this marketplace.",
   upstream_inconsistent:
     'The payment provider reported an inconsistent state for this USDT payment. Check your wallet and use the review form to record the outcome. No funds are held by this marketplace.',
 } as const;
@@ -196,6 +202,10 @@ export function usdtPhaseCopy(
         return text('ProductCopy.thePaymentProviderReportedAnInconsistentPaymentStatusThe');
       case 'amount_mismatch':
         return text('PaymentDetails.buyerMismatch');
+      case 'used_elsewhere':
+        return text('PaymentDetails.buyerUsedElsewhere');
+      case 'unknown':
+        return text('BitcoinStatus.reviewUnknown');
       default:
         return text('BitcoinStatus.reviewReceived');
     }
@@ -211,6 +221,7 @@ export function usdtSellerReviewCopy(text: CommerceFlowContext['text'], payment:
   switch (payment?.reviewReason) {
     case 'late_settlement':
     case 'amount_mismatch':
+    case 'used_elsewhere':
       return text(`PaymentDetails.sellerReview_${payment.reviewReason}`);
     case 'upstream_inconsistent':
       return text('ProductCopy.thePaymentProviderReportedAnInconsistentStateForThis');

@@ -15,6 +15,7 @@ import {
   holderUnboundCopy,
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
+  isRefundOutstanding,
   isRefundRequiredPayment,
   PAYMENT_WINDOW_ELAPSED_REASON,
   refundRequiredCopyForRole,
@@ -241,6 +242,57 @@ describe('checkout-hold copy', () => {
       ),
     ).toBe(false);
   });
+
+  it.each([
+    { method: 'paypal', state: 'cancelled', refunded: null, outstanding: true },
+    { method: 'paypal', state: 'cancelled', refunded: 2_500, outstanding: true },
+    { method: 'paypal', state: 'pending_payment', refunded: 2_500, outstanding: true },
+    { method: 'paypal', state: 'pending_payment', refunded: 13_700, outstanding: false },
+    { method: 'paypal', state: 'refunded_external', refunded: 2_500, outstanding: false },
+    { method: 'paypal', state: 'refunded_external', refunded: 13_700, outstanding: false },
+    { method: 'paykit', state: 'cancelled', refunded: null, outstanding: true },
+    { method: 'paykit', state: 'cancelled', refunded: 2_500, outstanding: false },
+    { method: 'paykit', state: 'refunded_external', refunded: 2_500, outstanding: false },
+  ])(
+    'reads $refunded refunded on a $state $method order of 13700 as outstanding: $outstanding',
+    ({ method, state, refunded, outstanding }) => {
+      const order = {
+        state,
+        paymentMethod: method,
+        total: { amountMinor: 13_700 },
+        externalRefund: refunded === null ? null : { amountMinor: refunded },
+      };
+      expect(isRefundOutstanding(order, { reviewReason: 'refund_required' })).toBe(outstanding);
+      expect(isRefundOutstanding(order, { reviewReason: 'refund_required', resolutionOutcome: 'refunded' })).toBe(
+        false,
+      );
+      expect(isRefundOutstanding(order, { reviewReason: 'late_settlement' })).toBe(false);
+    },
+  );
+
+  it.each(['late_settlement', 'amount_mismatch', 'unknown', null])(
+    'never reads a payment that waits for the seller as an ended hold (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'manual_review', reviewReason },
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each(['upstream_inconsistent', 'unknown'])(
+    'does not say that no money came once a review that proved nothing is closed (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'expired', reviewReason },
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('picks seller refund instructions per rail', () => {
     expect(refundRequiredSellerCopy('paypal')).toBe(CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller);

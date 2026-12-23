@@ -1,0 +1,1 @@
+A USDT order that was paid and later refunded no longer tells the seller "Payment final. You can ship.", or that shipping waits for Arbitrum. The buyer no longer reads there that the seller ships once the payment is final.

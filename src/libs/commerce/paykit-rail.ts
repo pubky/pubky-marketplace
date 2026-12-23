@@ -43,7 +43,8 @@ export function observedPaymentRail(order: RailOrder): PaymentRail | null {
 /**
  * A provider lifecycle error can enter review and time out without a transfer.
  * Its request state can already be "confirmed". Only use independent payment
- * evidence when deciding whether to show refund instructions for that review.
+ * evidence when deciding whether to show refund instructions for that review,
+ * and for one whose reason this version does not know.
  */
 export function isUnverifiedUpstreamPayment(
   order: {
@@ -64,7 +65,7 @@ export function isUnverifiedUpstreamPayment(
     | null
     | undefined,
 ): boolean {
-  if (payment?.reviewReason !== 'upstream_inconsistent') return false;
+  if (payment?.reviewReason !== 'upstream_inconsistent' && payment?.reviewReason !== 'unknown') return false;
   const closedWithoutPayment = payment.state === 'expired' && payment.resolutionOutcome === 'abandoned';
   if (payment.state !== 'manual_review' && !closedWithoutPayment) return false;
   if (order.receiptId || order.externalRefund) return false;
@@ -73,6 +74,26 @@ export function isUnverifiedUpstreamPayment(
     return order.paymentFinality !== 'final' || (order.paymentAmountMinor ?? 0) <= 0;
   }
   return (payment.confirmations ?? 0) === 0;
+}
+
+/**
+ * The transfer had already paid for something else, and its review ended
+ * `abandoned`. That money belongs to the other payment, so this order owes no
+ * refund and asks for none.
+ */
+export function isAbandonedUsedElsewhere(
+  order: { externalRefund?: unknown },
+  payment:
+    | { state?: string | null; reviewReason?: string | null; resolutionOutcome?: string | null }
+    | null
+    | undefined,
+): boolean {
+  return (
+    payment?.reviewReason === 'used_elsewhere' &&
+    payment.state === 'expired' &&
+    payment.resolutionOutcome === 'abandoned' &&
+    !order.externalRefund
+  );
 }
 
 /** Any Paykit order, single-bind or legacy. */

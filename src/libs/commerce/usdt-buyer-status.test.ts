@@ -55,19 +55,35 @@ describe('usdtSettlementPhase', () => {
     expect(usdtSettlementPhase(order, createPaymentFixture('expired'))).toBe('awaiting');
   });
 
-  it('does not display a USDT settlement or refund for a closed review without a recorded transfer', () => {
-    const order = { paymentMethod: 'usdt', state: 'cancelled', paykitRequestState: 'confirmed' };
-    const payment = createPaymentFixture('expired', {
-      reviewReason: 'upstream_inconsistent',
+  it.each(['upstream_inconsistent', 'unknown'] as const)(
+    'does not display a USDT settlement or refund for a closed %s review without a recorded transfer',
+    (reviewReason) => {
+      const order = { paymentMethod: 'usdt', state: 'cancelled', paykitRequestState: 'confirmed' };
+      const payment = createPaymentFixture('expired', { reviewReason, resolutionOutcome: 'abandoned' });
+      expect(usdtSettlementPhase(order, payment)).toBeNull();
+      expect(usdtPhaseCopy(englishPaymentCopy.text, order, payment, true)).toBeNull();
+      const observed = { ...order, paymentAsset: 'USDT', paymentAmountMinor: 1000000 };
+      for (const paymentFinality of [null, 'pending', 'reverted'] as const) {
+        expect(usdtSettlementPhase({ ...observed, paymentFinality }, payment)).toBeNull();
+      }
+      expect(usdtSettlementPhase({ ...observed, paymentFinality: 'final' }, payment)).toBe('abandoned');
+    },
+  );
+
+  it('owes nothing for a transfer that already paid for something else', () => {
+    const { order } = createUsdtOrderFixture('final', { state: 'cancelled', receiptId: null, paymentFinality: null });
+    const abandoned = createPaymentFixture('expired', {
+      reviewReason: 'used_elsewhere',
       resolutionOutcome: 'abandoned',
     });
-    expect(usdtSettlementPhase(order, payment)).toBeNull();
-    expect(usdtPhaseCopy(englishPaymentCopy.text, order, payment, true)).toBeNull();
-    const observed = { ...order, paymentAsset: 'USDT', paymentAmountMinor: 1000000 };
-    for (const paymentFinality of [null, 'pending', 'reverted'] as const) {
-      expect(usdtSettlementPhase({ ...observed, paymentFinality }, payment)).toBeNull();
+    const withAddress = { ...order, refundDestination: { address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045' } };
+    for (const closed of [order, withAddress]) {
+      expect(usdtSettlementPhase(closed, abandoned)).toBeNull();
+      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, true)).toBeNull();
+      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, false)).toBeNull();
     }
-    expect(usdtSettlementPhase({ ...observed, paymentFinality: 'final' }, payment)).toBe('abandoned');
+    const inReview = createPaymentFixture('manual_review', { reviewReason: 'used_elsewhere' });
+    expect(usdtSettlementPhase(order, inReview)).toBe('review');
   });
 
   it('follows an abandoned payment to its refund: the address, then the recorded refund', () => {
@@ -193,7 +209,13 @@ describe('USDT status copy', () => {
   it('says the buyer review states in USDT terms, reusing the existing review sentences', () => {
     const { order } = createUsdtOrderFixture('final');
     const review = (
-      reviewReason: 'amount_mismatch' | 'late_settlement' | 'refund_required' | 'upstream_inconsistent',
+      reviewReason:
+        | 'amount_mismatch'
+        | 'late_settlement'
+        | 'refund_required'
+        | 'upstream_inconsistent'
+        | 'used_elsewhere'
+        | 'unknown',
     ) =>
       usdtPhaseCopy(
         englishPaymentCopy.text,
@@ -203,6 +225,10 @@ describe('USDT status copy', () => {
       );
     expect(review('amount_mismatch')).toBe('The USDT amount does not match. The seller is reviewing it.');
     expect(review('late_settlement')).toBe('Payment received — the seller is reviewing it.');
+    expect(review('used_elsewhere')).toBe(
+      'This USDT payment was already used for another payment. The seller is reviewing it.',
+    );
+    expect(review('unknown')).toBe('The seller is reviewing this payment.');
     expect(review('refund_required')).toMatch(/another buyer took this item/);
     expect(review('upstream_inconsistent')).toBe(
       'The payment provider reported an inconsistent payment status. The seller will check their wallet to see whether your payment arrived.',

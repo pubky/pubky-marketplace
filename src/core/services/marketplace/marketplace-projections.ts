@@ -312,6 +312,7 @@ export type MarketplaceBidHistory = z.infer<typeof marketplaceBidHistorySchema>;
 export const marketplaceNotificationReviewReasonSchema = z.enum([
   'late_settlement',
   'amount_mismatch',
+  'used_elsewhere',
   'confirmation_failed',
   'seller_confirmation_window_elapsed',
   'seller_response_overdue',
@@ -521,13 +522,22 @@ export function isMarketplaceAwardCheckoutEligible(
   );
 }
 
-const marketplacePaymentReviewReasonSchema = z.enum([
-  'late_settlement',
-  'refund_required',
-  'amount_mismatch',
-  'unpinned_legacy',
-  'upstream_inconsistent',
-]);
+/**
+ * Why a payment waits in review. A reason this version does not know reads as
+ * `unknown`: the order opens and still waits for the seller's decision, and
+ * nothing claims to know what happened to the money.
+ */
+const marketplacePaymentReviewReasonSchema = z
+  .enum([
+    'late_settlement',
+    'refund_required',
+    'amount_mismatch',
+    'unpinned_legacy',
+    'upstream_inconsistent',
+    'used_elsewhere',
+    'unknown',
+  ])
+  .catch('unknown');
 
 export const marketplacePaymentSchema = z
   .object({

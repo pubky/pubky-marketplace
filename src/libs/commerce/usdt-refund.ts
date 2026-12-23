@@ -3,7 +3,11 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
 import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
-import { isUnverifiedUpstreamPayment, observedPaymentRail } from '@/libs/commerce/paykit-rail';
+import {
+  isAbandonedUsedElsewhere,
+  isUnverifiedUpstreamPayment,
+  observedPaymentRail,
+} from '@/libs/commerce/paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from '@/libs/commerce/payment-options';
 
 /**
@@ -55,10 +59,9 @@ export type RefundDestination = z.infer<typeof refundDestinationSchema>;
  * display-only payment fields: a value the Shop cannot read is dropped for
  * that order and never fails the order parse.
  *
- * `paymentAddress` is the buyer's own paying address when the service knows
- * it. The S6 slice does not send it (rc10 status exposes no payer address,
- * plan §2.6 / N2), so the "send it back to the address I paid from" choice
- * stays hidden until a service starts sending it.
+ * `paymentAddress` is the address the buyer paid from. The service sends it
+ * when Paykit names it, and the "send it back to the address I paid from"
+ * choice shows only then.
  */
 export const refundDestinationFieldsShape = {
   refundDestination: refundDestinationSchema.nullish().catch(undefined),
@@ -162,10 +165,12 @@ export type UsdtRefundSurface =
       kind: 'buyer';
       /** `recorded` once the seller recorded the refund; the address can no longer change. */
       phase: 'needed' | 'confirmed' | 'recorded';
-      unverified?: true;
+      /** Nobody knows yet whether a refund follows: no transfer is proven, or it already paid for something else. */
+      undecided?: true;
       refundDue: boolean;
     }
-  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified' };
+  /** `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. */
+  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided' };
 
 /** Preserve the buyer's ability to register a destination while the seller verifies the transfer. */
 export function usdtRefundSurface(
@@ -181,8 +186,8 @@ export function usdtRefundSurface(
   if (isUnverifiedUpstreamPayment(order, payment)) {
     if (observedPaymentRail(order) !== 'usdt') return { kind: 'hidden' };
     return isBuyer
-      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, unverified: true }
-      : { kind: 'seller', phase: 'unverified' };
+      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, undecided: true }
+      : { kind: 'seller', phase: 'undecided' };
   }
   const paymentInReview = payment?.state === 'manual_review';
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
@@ -191,18 +196,22 @@ export function usdtRefundSurface(
     ((order.state === 'cancelled' || order.state === 'closed') &&
       (!!order.receiptId || reviewAbandoned || paymentInReview)) ||
     (order.state === 'pending_payment' && paymentInReview);
-  if (!isUsdtRefundOrder(order) || !eligible) return { kind: 'hidden' };
+  if (!isUsdtRefundOrder(order) || !eligible || isAbandonedUsedElsewhere(order, payment)) return { kind: 'hidden' };
   const recorded = !!order.externalRefund;
   const refundDue = REFUND_DUE_STATES.has(order.state) || paymentInReview || reviewAbandoned;
+  const undecided = paymentInReview && payment.reviewReason === 'used_elsewhere';
   if (isBuyer) {
     return {
       kind: 'buyer',
       phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'needed',
-      refundDue,
+      refundDue: refundDue && !undecided,
+      ...(undecided && { undecided }),
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
-  return { kind: 'seller', phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting' };
+  if (recorded) return { kind: 'seller', phase: 'recorded' };
+  if (undecided) return { kind: 'seller', phase: 'undecided' };
+  return { kind: 'seller', phase: order.refundDestination ? 'confirmed' : 'waiting' };
 }
 
 /**

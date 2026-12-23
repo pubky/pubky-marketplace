@@ -13,10 +13,11 @@ import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplac
 /**
  * What a USDT order is worth and where it stands, for the viewing party: the
  * exact USDT due while unpaid, "$25.00, paid as 25.000000 USDT" once paid, the
- * network, and the received / final / re-checking sentence. Renders nothing
- * for an order that is not a USDT order, so Bitcoin and PayPal surfaces are
- * unchanged. It reads the order as the service sent it and is never gated on
- * the flag: an existing USDT order always displays.
+ * network, and the received / final / re-checking sentence, which goes once a
+ * refund is recorded. Renders nothing for an order that is not a USDT order,
+ * so Bitcoin and PayPal surfaces are unchanged. It reads the order as the
+ * service sent it and is never gated on the flag: an existing USDT order
+ * always displays.
  */
 export function MarketplaceUsdtPaymentSummary({
   order,
@@ -40,8 +41,11 @@ export function MarketplaceUsdtPaymentSummary({
   const paidAs = unapplied ? usdtReceivedLine(paymentCopy, order) : usdtPaidAsLine(paymentCopy, order);
   const copy = usdtPhaseCopy(paymentCopy.text, order, payment, isBuyer);
   const awaiting = phase === 'awaiting';
+  // A recorded refund ends the order, so where the paid money stands no longer decides anything for either party.
+  const isPaidThenRefunded =
+    phase !== 'refunded' && (Boolean(order.externalRefund) || order.state === 'refunded_external');
   // The buyer's awaiting sentence rides the status card's progress line; review copy rides its review paragraph.
-  const showCopy = phase !== 'review' && (!awaiting || !isBuyer);
+  const showCopy = phase !== 'review' && !isPaidThenRefunded && (!awaiting || !isBuyer);
 
   return (
     <div className={cn('grid gap-1', className)} data-testid="usdt-payment-summary">
@@ -65,7 +69,7 @@ export function MarketplaceUsdtPaymentSummary({
           {copy}
         </Typography>
       ) : null}
-      {phase === 'rechecking' && !isBuyer ? (
+      {phase === 'rechecking' && !isPaidThenRefunded && !isBuyer ? (
         <Typography as="p" className="text-sm text-muted-foreground" data-testid="usdt-recheck-next-step">
           {productText('ifThePaymentDoesnTComeBackCheckBitkit')}
         </Typography>

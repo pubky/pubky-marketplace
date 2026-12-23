@@ -191,6 +191,32 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
+type RefundableOrder = {
+  state: string;
+  paymentMethod?: string | null;
+  total: { amountMinor: number };
+  externalRefund?: { amountMinor: number } | null;
+};
+
+/**
+ * Nothing is left to return. A refund the seller records ends the order,
+ * whatever its amount. PayPal's own notifications add up on `externalRefund`
+ * instead, and the order keeps its state until they reach the total.
+ */
+function isRefundClosed(order: RefundableOrder): boolean {
+  if (order.state === 'refunded_external') return true;
+  if (!order.externalRefund) return false;
+  return order.paymentMethod !== 'paypal' || order.externalRefund.amountMinor >= order.total.amountMinor;
+}
+
+/** The payment has to go back, in full or what a partial refund left. The reason itself stays after the refund. */
+export function isRefundOutstanding(
+  order: RefundableOrder,
+  payment: { reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
+): boolean {
+  return isRefundRequiredPayment(payment) && payment?.resolutionOutcome !== 'refunded' && !isRefundClosed(order);
+}
+
 export function isHoldExpiredNoLateMoney(
   order: { state: string; cancellationReason?: string | null },
   payment: { state: string; reviewReason?: string | null } | null | undefined,
@@ -198,8 +224,11 @@ export function isHoldExpiredNoLateMoney(
   return (
     (order.state === 'cancelled' || payment?.state === 'expired') &&
     order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON &&
+    // A payment in review waits for the seller, whatever the reason.
+    payment?.state !== 'manual_review' &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
+    payment?.reviewReason !== 'unknown' &&
     !isLateCompletionOrder(order)
   );
 }

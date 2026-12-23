@@ -112,12 +112,16 @@ export const MARKETPLACE_ACTIVITY_LABELS = {
 /** One plain sentence per `review_reason` on `bitcoin_manual_review`, plus the feed's "<actor> <action>". */
 export const BITCOIN_REVIEW_REASON_COPY = {
   late_settlement: {
-    label: 'A Bitcoin payment settled late and needs your decision',
-    action: 'flagged a late Bitcoin payment for your decision',
+    label: 'A payment for this order needs your decision',
+    action: 'flagged a payment for your decision',
   },
   amount_mismatch: {
     label: 'A Bitcoin payment amount does not match the invoice',
     action: 'flagged a Bitcoin payment whose amount does not match',
+  },
+  used_elsewhere: {
+    label: 'A USDT payment for this order was already used for another payment',
+    action: 'flagged a USDT payment that was already used for another payment',
   },
   confirmation_failed: {
     label: 'Review the payment status for this order',

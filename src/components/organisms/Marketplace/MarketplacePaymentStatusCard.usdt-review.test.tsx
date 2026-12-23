@@ -84,6 +84,8 @@ function reviewFixtures(
       | 'amount_mismatch'
       | 'unpinned_legacy'
       | 'upstream_inconsistent'
+      | 'used_elsewhere'
+      | 'unknown'
       | null;
     orderOverrides?: Partial<ReturnType<typeof createOrderFixture>>;
   } = {},
@@ -419,6 +421,132 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
 
     expect(await screen.findByText(NO_ADDRESS_COPY, { selector: '#usdt-resolution-error' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['USDT', {}, /Arbitrum transaction hash/, USDT_RESOLVE_TX_HASH],
+    [
+      'Paykit without a known asset',
+      { paymentAsset: null, paymentMethod: 'paykit' },
+      /External refund reference/,
+      'tx-1',
+    ],
+  ] as const)(
+    'takes Abandoned right after a refused refund of a payment the Shop has no record of (%s)',
+    async (_name, orderOverrides, referenceLabel, reference) => {
+      vi.mocked(CommerceController.resolveBitcoinPayment)
+        .mockResolvedValue({} as never)
+        .mockRejectedValueOnce(
+          Err.client(ClientErrorCode.CONFLICT, 'static', {
+            service: ErrorService.Marketplace,
+            operation: 'resolveBitcoinPayment',
+            context: { statusCode: 409, reason: 'refund_payment_unknown' },
+          }),
+        );
+      const user = userEvent.setup();
+      renderCard(reviewFixtures({ orderOverrides }));
+      await chooseOutcome('refunded');
+      await user.type(screen.getByLabelText(referenceLabel), reference);
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      expect(
+        await screen.findByText(
+          "The Shop has no record of this payment, so it can't record a refund. If you received it and haven't returned it yet, return it from your own wallet and choose Abandoned.",
+        ),
+      ).toBeInTheDocument();
+
+      await chooseOutcome('abandoned');
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      await waitFor(() => expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledTimes(2));
+      expect(CommerceController.resolveBitcoinPayment).toHaveBeenLastCalledWith(
+        expect.any(String),
+        { outcome: 'abandoned', reason: '', externalRefundReference: undefined },
+        expect.any(String),
+      );
+    },
+  );
+});
+
+describe('MarketplacePaymentStatusCard: the outcome a USDT review starts with', () => {
+  const card = ({ order, payment }: ReturnType<typeof reviewFixtures>) => (
+    <MarketplacePaymentStatusCard
+      order={order}
+      payment={payment}
+      isBuyer={false}
+      adapterMode="transaction-service"
+      advancePayment={async () => false}
+      onPaymentChanged={() => {}}
+    />
+  );
+
+  it('starts with Abandoned when the transfer already paid for something else, and still offers every outcome', () => {
+    renderCard(reviewFixtures({ reviewReason: 'used_elsewhere' }));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+  });
+
+  it.each(['late_settlement', 'amount_mismatch', 'upstream_inconsistent', 'unpinned_legacy', 'unknown'] as const)(
+    'starts with Paid for %s, as before',
+    (reviewReason) => {
+      renderCard(reviewFixtures({ reviewReason }));
+
+      expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
+    },
+  );
+
+  it('changes to Abandoned when the reason arrives after the form', () => {
+    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'unknown' }));
+    expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
+
+    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+  });
+
+  it('keeps what the seller chose when the order is loaded again', async () => {
+    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'used_elsewhere' }));
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+    await chooseOutcome('paid');
+
+    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('paid');
+  });
+
+  it.each([
+    ['another outcome', ['refunded']],
+    ['Paid again after another one', ['abandoned', 'paid']],
+  ] as const)('keeps the choice when the reason arrives after the seller chose %s', async (_name, choices) => {
+    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'unknown' }));
+    for (const choice of choices) await chooseOutcome(choice);
+
+    rerender(card(reviewFixtures({ reviewReason: 'used_elsewhere' })));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue(choices[choices.length - 1]);
+    rerender(card(reviewFixtures({ reviewReason: 'late_settlement' })));
+    expect(screen.getByLabelText('Outcome')).toHaveValue(choices[choices.length - 1]);
+  });
+
+  it('starts another order with its own outcome, not the choice made for the last one', async () => {
+    const { rerender } = renderCard(reviewFixtures({ reviewReason: 'late_settlement' }));
+    await chooseOutcome('refunded');
+
+    rerender(
+      card(
+        reviewFixtures({
+          reviewReason: 'used_elsewhere',
+          orderOverrides: { id: '018f47d2-6a27-7c23-a62f-0000000000e2' },
+        }),
+      ),
+    );
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
   });
 });
 

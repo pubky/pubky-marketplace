@@ -57,7 +57,7 @@ import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import { formatBitcoinAmount } from '@/libs/commerce/pricing';
 import { refundOrderNotices, refundRecordLine, refundStateLabel } from '@/libs/commerce/refund-copy';
 import { awaitsSellerConfirmation } from '@/libs/commerce/seller-auto-confirm';
-import { usdtPaidAsLine } from '@/libs/commerce/usdt-buyer-status';
+import { usdtPaidAsLine, usdtPhaseCopy, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
 import { isUsdtRefundOrder } from '@/libs/commerce/usdt-refund';
 import { takeDocumentFragment } from '@/libs/navigation/document-fragment';
 import { ArbiscanLookupLink } from '@/molecules/Marketplace/ArbiscanLookupLink';
@@ -361,12 +361,16 @@ export function MarketplaceOrders() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         {order.paymentMethod && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            {buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
+                            {usdtSettlementPhase(order, payment) === 'review'
+                              ? usdtPhaseCopy(paymentCopy.text, order, payment, true)
+                              : buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
                           </Typography>
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
                           <Link href={getMarketplaceCheckoutRoute(order.id)} overrideDefaults>
-                            {bitcoinPaymentHasBeenSeen(order, payment) ? ui('viewPayment') : ui('continueCheckout')}
+                            {payment?.state === 'manual_review' || bitcoinPaymentHasBeenSeen(order, payment)
+                              ? ui('viewPayment')
+                              : ui('continueCheckout')}
                           </Link>
                         </Button>
                       </div>
@@ -390,7 +394,13 @@ export function MarketplaceOrders() {
                         <MarketplaceOrderReference order={order} isBuyer={false} showPlacedAt />
                         <div className="flex flex-wrap gap-2">
                           <Badge variant="outline">{ui('reservation')}</Badge>
-                          <Badge variant="outline">{decision ? productText('paymentSeen') : ui('held')}</Badge>
+                          <Badge variant="outline">
+                            {decision === 'resolve'
+                              ? bitcoin('manual')
+                              : decision
+                                ? productText('paymentSeen')
+                                : ui('held')}
+                          </Badge>
                         </div>
                         {order.lines.map((line, index) => (
                           <MarketplaceCheckoutItem
@@ -399,9 +409,11 @@ export function MarketplaceOrders() {
                             showEstimate={showsLineEstimate(order)}
                           />
                         ))}
-                        <Typography as="p" className="text-sm text-muted-foreground">
-                          {decision ? productText('paymentSeen') : sellerReservationCopy(copy, order.holdExpiresAt)}
-                        </Typography>
+                        {decision !== 'resolve' && (
+                          <Typography as="p" className="text-sm text-muted-foreground">
+                            {decision ? productText('paymentSeen') : sellerReservationCopy(copy, order.holdExpiresAt)}
+                          </Typography>
+                        )}
                         {!decision && <MarketplaceUsdtPaymentSummary order={order} payment={payment} isBuyer={false} />}
                         {decision && (
                           <MarketplacePaymentStatusCard

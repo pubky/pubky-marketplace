@@ -262,7 +262,7 @@ describe('bitcoin buyer status', () => {
       },
     );
 
-    it.each([null, 'unpinned_legacy', 'upstream_inconsistent'] as const)(
+    it.each([null, 'unpinned_legacy', 'upstream_inconsistent', 'unknown'] as const)(
       'does not count a resolved review with reason %s as on-chain',
       (reviewReason) => {
         const payment = { state: 'confirmed', confirmations: 0, reviewReason, resolutionOutcome: 'paid' };
@@ -340,6 +340,19 @@ describe('bitcoin buyer status', () => {
       expect(bitcoinConfirmationExists(order, payment)).toBe(false);
       expect(buyerCheckoutProgressCopy(order, payment, NOW)).toBe('Payment received — the seller is reviewing it.');
       expect(buyerBitcoinWalletCopy(order, payment).text).not.toMatch(/on-chain/);
+    });
+
+    it('claims no receipt for an unknown review reason without a confirmation', () => {
+      const { order, payment } = capturedReaperReview();
+      const unknown = { ...payment, reviewReason: 'unknown' };
+      expect(buyerCheckoutProgressCopy(order, unknown, NOW)).toBe('The seller is reviewing this payment.');
+      expect(buyerBitcoinWalletCopy(order, unknown)).toEqual({
+        kind: 'review',
+        text: 'The seller is reviewing this payment.',
+      });
+      expect(buyerCheckoutProgressCopy(order, { ...unknown, confirmations: 1 }, NOW)).toBe(
+        'Payment confirmed on-chain. The seller is reviewing it.',
+      );
     });
 
     it('says confirmed on-chain once the window had recorded a confirmation', () => {

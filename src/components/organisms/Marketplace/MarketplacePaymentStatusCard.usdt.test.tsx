@@ -396,6 +396,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
   it.each([
     ['late_settlement', USDT_SELLER_REVIEW_COPY.late_settlement],
     ['amount_mismatch', USDT_SELLER_REVIEW_COPY.amount_mismatch],
+    ['used_elsewhere', USDT_SELLER_REVIEW_COPY.used_elsewhere],
   ] as const)('gives the seller a USDT line for a %s review instead of the generic one', (reviewReason, copy) => {
     const { order } = createUsdtOrderFixture('final');
     renderCard(order, createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason }), false);
@@ -404,7 +405,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('payment-manual-review-copy')).not.toHaveTextContent(/verified event/);
   });
 
-  it.each(['unpinned_legacy', null] as const)(
+  it.each(['unpinned_legacy', 'unknown', null] as const)(
     'keeps the generic review line for the seller when the reason is %s',
     (reviewReason) => {
       const { order } = createUsdtOrderFixture('final');

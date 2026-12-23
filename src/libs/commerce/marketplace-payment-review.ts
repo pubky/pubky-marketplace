@@ -18,6 +18,7 @@ export const sellerPaymentReviewReasonSchema = z.enum([
   'not_in_manual_review',
   'refund_amount_unrecordable',
   'refund_destination_required',
+  'refund_payment_unknown',
   'refund_rail_unknown',
   'resolution_not_applicable',
   'stock_unavailable',
@@ -130,6 +131,8 @@ export const sellerPaymentReviewReasonCopy: Readonly<Record<SellerPaymentReviewR
   refund_amount_unrecordable:
     "This USDT amount cannot be recorded as a refund in this order's currency. Contact the marketplace operator.",
   refund_destination_required: "Ask the buyer to confirm a refund address first. It's on their order page.",
+  refund_payment_unknown:
+    "The Shop has no record of this payment, so it can't record a refund. If you received it and haven't returned it yet, return it from your own wallet and choose Abandoned.",
   refund_rail_unknown:
     'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
   resolution_not_applicable: 'This payment cannot be resolved from its current state.',
