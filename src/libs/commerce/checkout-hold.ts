@@ -202,6 +202,7 @@ export function isHoldExpiredNoLateMoney(
     payment?.state !== 'manual_review' &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
+    payment?.reviewReason !== 'unknown' &&
     !isLateCompletionOrder(order)
   );
 }

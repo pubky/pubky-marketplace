@@ -2653,6 +2653,50 @@ describe('MarketplacePaymentStatusCard', () => {
     expect(screen.queryByText(/payment received/i)).not.toBeInTheDocument();
   });
 
+  describe('a review for a reason the Shop does not know, before any asset was seen', () => {
+    const renderReview = (isBuyer: boolean) => {
+      const payment = createPaymentFixture('manual_review', {
+        adapter: 'paykit',
+        reviewReason: 'unknown',
+        confirmations: 0,
+      });
+      auth.currentUserPubky = isBuyer ? payment.buyerPubky : payment.sellerPubky;
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            paymentId: payment.id,
+            paymentMethod: 'paykit',
+            paymentAsset: null,
+            paykitRequestState: 'confirmed',
+            receiptId: null,
+          })}
+          payment={payment}
+          isBuyer={isBuyer}
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+    };
+
+    it('tells the buyer only that the seller reviews the payment', () => {
+      renderReview(true);
+
+      expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+        /^The seller is reviewing this payment\.$/,
+      );
+      expect(screen.queryByText(/verified event/)).not.toBeInTheDocument();
+    });
+
+    it('leaves the seller to the resolve form, without claiming a verified payment', () => {
+      renderReview(false);
+
+      expect(screen.queryByText(/verified event/)).not.toBeInTheDocument();
+      expect(screen.getByText('Resolve payment review')).toBeInTheDocument();
+      expect(screen.getByText(/^This payment is held for manual review\./)).toBeInTheDocument();
+    });
+  });
+
   describe('upstream_inconsistent manual review (#581)', () => {
     it.each([
       ['upstream_inconsistent', true],

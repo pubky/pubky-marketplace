@@ -254,6 +254,18 @@ describe('checkout-hold copy', () => {
     },
   );
 
+  it.each(['upstream_inconsistent', 'unknown'])(
+    'does not say that no money came once a review that proved nothing is closed (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'expired', reviewReason },
+        ),
+      ).toBe(false);
+    },
+  );
+
   it('picks seller refund instructions per rail', () => {
     expect(refundRequiredSellerCopy('paypal')).toBe(CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller);
     expect(refundRequiredSellerCopy('bitcoin')).toBe(CHECKOUT_HOLD_COPY.refundRequiredBitcoinSeller);

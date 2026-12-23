@@ -284,8 +284,8 @@ describe('MarketplaceOrders with the real payment card: a USDT review whose reas
 
     expect(screen.getByText('Needs action')).toBeInTheDocument();
     expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(/^A verified event arrived/);
-    expect(screen.getByTestId('seller-usdt-resolution')).toBeInTheDocument();
+    expect(screen.queryByText(/verified event/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('seller-usdt-resolution')).toHaveTextContent('This payment is held for manual review.');
     expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
   });
 
@@ -298,6 +298,21 @@ describe('MarketplaceOrders with the real payment card: a USDT review whose reas
     expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
       /^The seller is reviewing this payment\.$/,
     );
+  });
+});
+
+describe('MarketplaceOrders with the real payment card: a closed review whose reason the Shop does not know', () => {
+  it.each([
+    ['buyer', ORDER_FIXTURE_BUYER],
+    ['seller', ORDER_FIXTURE_SELLER],
+  ])('does not tell the %s that the window ended without a payment', async (_role, currentUserPubky) => {
+    const view = abandonedUsdtReview({ cancellationReason: 'payment window elapsed' });
+    ordersState.currentUserPubky = currentUserPubky;
+    ordersState.orders = [{ ...view, payment: { ...view.payment, reviewReason: 'unknown' } }];
+    await openOrder();
+
+    expect(screen.getByTestId('payment-review-abandoned')).toBeInTheDocument();
+    expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
   });
 });
 
