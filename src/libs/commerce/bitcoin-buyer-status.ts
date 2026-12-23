@@ -58,6 +58,9 @@ export const PAYMENT_RECEIVED_REVIEW_COPY = 'Payment received — the seller is 
 /** For a review reason this version does not know: it proves no receipt. */
 export const PAYMENT_UNKNOWN_REVIEW_COPY = 'The seller is reviewing this payment.';
 
+/** For a Locks payment in review: the service can't tell whether it paid for this order. */
+export const PAYMENT_LOCKS_REVIEW_COPY = 'Under manual review';
+
 export const PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY =
   'Payment confirmed on-chain. The amount does not match, so the seller is reviewing it.';
 
@@ -109,6 +112,7 @@ type BitcoinStatusOrder = {
 };
 
 type BitcoinStatusPayment = {
+  adapter?: string | null;
   state?: string | null;
   reviewReason?: string | null;
   confirmations?: number | null;
@@ -560,6 +564,7 @@ export function buyerBitcoinReviewCopy(
       : (t?.('amountMismatch') ?? PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY);
   }
   if (confirmed) return t?.('reviewChain') ?? PAYMENT_CONFIRMED_REVIEW_COPY;
+  if (payment.adapter === 'locks') return t?.('manual') ?? PAYMENT_LOCKS_REVIEW_COPY;
   if (payment.reviewReason === 'unknown') return t?.('reviewUnknown') ?? PAYMENT_UNKNOWN_REVIEW_COPY;
   return t?.('reviewReceived') ?? PAYMENT_RECEIVED_REVIEW_COPY;
 }
