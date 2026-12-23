@@ -266,6 +266,30 @@ describe('checkout-hold copy', () => {
     },
   );
 
+  it.each(['late_settlement', 'amount_mismatch', 'used_elsewhere'])(
+    'does not read a review that ended abandoned as an ended hold (%s)',
+    (reviewReason) => {
+      expect(
+        isHoldExpiredNoLateMoney(
+          { state: 'cancelled', cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+          { state: 'expired', reviewReason, resolutionOutcome: 'abandoned' },
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    { state: 'cancelled', externalRefund: { amountMinor: 100 } },
+    { state: 'refunded_external', externalRefund: null },
+  ])('does not say that no money came once a refund is recorded ($state)', (order) => {
+    expect(
+      isHoldExpiredNoLateMoney(
+        { ...order, cancellationReason: PAYMENT_WINDOW_ELAPSED_REASON },
+        { state: 'expired', reviewReason: null },
+      ),
+    ).toBe(false);
+  });
+
   it('picks seller refund instructions per rail', () => {
     expect(refundRequiredSellerCopy('paypal')).toBe(CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller);
     expect(refundRequiredSellerCopy('bitcoin')).toBe(CHECKOUT_HOLD_COPY.refundRequiredBitcoinSeller);

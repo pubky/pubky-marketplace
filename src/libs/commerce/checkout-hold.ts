@@ -191,28 +191,30 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
+/** The seller, or PayPal, recorded that money went back. */
+export function isRefundRecorded(order: { state: string; externalRefund?: unknown }): boolean {
+  return Boolean(order.externalRefund) || order.state === 'refunded_external';
+}
+
 /** The payment has to go back and no refund is recorded yet. The reason itself stays after the refund. */
 export function isRefundOutstanding(
   order: { state: string; externalRefund?: unknown },
   payment: { reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
 ): boolean {
-  return (
-    isRefundRequiredPayment(payment) &&
-    payment?.resolutionOutcome !== 'refunded' &&
-    !order.externalRefund &&
-    order.state !== 'refunded_external'
-  );
+  return isRefundRequiredPayment(payment) && payment?.resolutionOutcome !== 'refunded' && !isRefundRecorded(order);
 }
 
 export function isHoldExpiredNoLateMoney(
-  order: { state: string; cancellationReason?: string | null },
-  payment: { state: string; reviewReason?: string | null } | null | undefined,
+  order: { state: string; cancellationReason?: string | null; externalRefund?: unknown },
+  payment: { state: string; reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
 ): boolean {
   return (
     (order.state === 'cancelled' || payment?.state === 'expired') &&
     order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON &&
-    // A payment in review waits for the seller, whatever the reason.
+    // A payment in review waits for the seller, whatever the reason, and one whose review closed has its own outcome.
     payment?.state !== 'manual_review' &&
+    payment?.resolutionOutcome !== 'abandoned' &&
+    !isRefundRecorded(order) &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
     payment?.reviewReason !== 'unknown' &&

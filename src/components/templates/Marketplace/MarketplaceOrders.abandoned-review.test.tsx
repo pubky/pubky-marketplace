@@ -319,6 +319,41 @@ describe('MarketplaceOrders with the real payment card: a closed review whose re
   });
 });
 
+const RECORDED_USDT_REFUND = {
+  state: 'refunded_external',
+  refundDestination: CONFIRMED_ADDRESS,
+  externalRefund: {
+    amountMinor: 13_600,
+    transactionId: `0x${'ab'.repeat(32)}`,
+    recordedAt: '2026-10-28T19:00:00.000Z',
+  },
+} as const;
+
+describe('MarketplaceOrders with the real payment card: a payment that came after the window', () => {
+  it.each(
+    [
+      { role: 'buyer', pubky: ORDER_FIXTURE_BUYER },
+      { role: 'seller', pubky: ORDER_FIXTURE_SELLER },
+    ].flatMap((viewer) =>
+      (['late_settlement', 'amount_mismatch'] as const).flatMap((reviewReason) => [
+        { ...viewer, reviewReason, badge: 'Refund due', overrides: {} },
+        { ...viewer, reviewReason, badge: 'Refunded', overrides: RECORDED_USDT_REFUND },
+      ]),
+    ),
+  )(
+    'does not tell the $role that the window ended without it once the review closed ($reviewReason, $badge)',
+    async ({ pubky, reviewReason, badge, overrides }) => {
+      const view = abandonedUsdtReview({ cancellationReason: 'payment window elapsed', ...overrides });
+      ordersState.currentUserPubky = pubky;
+      ordersState.orders = [{ ...view, payment: { ...view.payment, reviewReason } }];
+      await openOrder();
+
+      expect(screen.getAllByText(badge)).not.toHaveLength(0);
+      expect(screen.queryByText(/The item is available again/)).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('MarketplaceOrders with the real payment card: a USDT transfer that already paid for something else', () => {
   it.each([
     { role: 'buyer', cancellationReason: 'closed after manual review', badge: 'Order cancelled' },
