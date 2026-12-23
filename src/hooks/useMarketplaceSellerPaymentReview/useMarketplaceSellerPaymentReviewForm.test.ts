@@ -56,4 +56,20 @@ describe('useMarketplaceSellerPaymentReviewForm', () => {
 
     expect(mutation.resolve).toHaveBeenCalledWith('order-1', 'paid', '', undefined);
   });
+
+  it.each([
+    ['bitcoin', 'paid', 'tx-1'],
+    ['bitcoin', 'abandoned', 'é'],
+    ['usdt', 'abandoned', `0x${'ab'.repeat(32)}`],
+  ] as const)('drops the hidden reference of a refused refund (%s, %s)', async (rail, outcome, reference) => {
+    const { result } = renderHook(() => useMarketplaceSellerPaymentReviewForm('order-1', () => {}, rail));
+    await act(async () => {
+      result.current.resolveForm.setValue('outcome', 'refunded');
+      result.current.resolveForm.setValue('externalRefundReference', reference);
+      result.current.resolveForm.setValue('outcome', outcome);
+      await result.current.submitResolve();
+    });
+
+    expect(mutation.resolve).toHaveBeenCalledWith('order-1', outcome, '', undefined);
+  });
 });

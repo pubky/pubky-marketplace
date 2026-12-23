@@ -288,11 +288,12 @@ describe('MarketplaceOrders: the seller resolves a payment on both rails', () =>
       ],
     });
 
-  it('keeps the order in view and says why a refund is refused', async () => {
+  it.each(['paid', 'abandoned'])('says why a refund is refused and then takes the outcome %s', async (outcome) => {
     const { orders, parseErrors } = paidOnBothRails();
     expect(parseErrors).toEqual([]);
     ordersState.orders = orders.map((order) => ({ order, payment: order.payment, receipt: null }));
-    const resolve = vi.spyOn(CommerceController, 'resolveBitcoinPayment').mockRejectedValue(
+    const resolve = vi.spyOn(CommerceController, 'resolveBitcoinPayment').mockResolvedValue(undefined as never);
+    resolve.mockRejectedValueOnce(
       Err.client(ClientErrorCode.CONFLICT, 'The refund has no rail to follow.', {
         service: ErrorService.Marketplace,
         operation: 'resolveBitcoinPayment',
@@ -314,5 +315,15 @@ describe('MarketplaceOrders: the seller resolves a payment on both rails', () =>
     expect(await within(review).findByRole('alert')).toHaveTextContent(
       'The buyer paid on both rails and the Shop cannot tell which one this refund returns. Resolve the order as paid or abandoned first.',
     );
+
+    await user.selectOptions(within(review).getByLabelText('Outcome'), outcome);
+    await user.click(within(review).getByRole('button', { name: 'Resolve payment' }));
+
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    const [orderId, input] = resolve.mock.lastCall ?? [];
+    expect(orderId).toBe(ORDER_ID);
+    expect(input?.outcome).toBe(outcome);
+    expect(input?.externalRefundReference).toBeUndefined();
+    await waitFor(() => expect(within(review).queryByRole('alert')).not.toBeInTheDocument());
   });
 });
