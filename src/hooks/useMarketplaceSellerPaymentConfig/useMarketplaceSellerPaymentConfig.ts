@@ -17,9 +17,10 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 /**
  * Shows the configuration of a later read or save. Its definite Bitcoin answer
- * replaces the claim and supersedes an older full load; without one, the claim
- * and what the seller does in Bitkit stay as shown. A `setup_required` that
- * can't say what is missing still ends a shown connection.
+ * replaces the claim and supersedes an older full load. A `setup_required` that
+ * can't say what the seller has to do does that too, but only ends a shown
+ * connection: a known missing setup and its action stay. Without an answer
+ * (`unavailable`) the claim and the action stay as shown.
  */
 function adoptConfig(
   next: SellerPaymentConfigOwnView | null,
@@ -30,12 +31,12 @@ function adoptConfig(
   const claimed = bitcoinSetupClaim(next);
   if (claimed === null) {
     setConfig((shown) => next && { ...next, bitcoinSetupAction: shown?.bitcoinSetupAction });
-    if (next?.bitcoinSetup === 'setup_required') setAccountClaimed((shown) => (shown ? null : shown));
-    return;
+    if (next?.bitcoinSetup !== 'setup_required') return;
+  } else {
+    setConfig(next);
   }
-  setConfig(next);
   loadGeneration.current += 1;
-  setAccountClaimed(claimed);
+  setAccountClaimed((shown) => claimed ?? (shown === false ? false : null));
 }
 
 /**
@@ -55,31 +56,35 @@ export function useMarketplaceSellerPaymentConfig() {
   // Reads overlap: a session refresh can still be in flight when the Bitkit
   // step's read returns. The older read must not put the claim back.
   const loadGeneration = useRef(0);
+  const latestLoad = useRef(0);
   const ownConfigGeneration = useRef(0);
 
   const load = useCallback(async (): Promise<boolean | null> => {
     const generation = ++loadGeneration.current;
+    latestLoad.current = generation;
     setIsLoading(true);
     setLoadError(null);
-    let loaded: SellerPaymentConfigOwnView | null;
     try {
-      loaded = await CommerceController.getMyPaymentConfig();
+      const loaded = await CommerceController.getMyPaymentConfig();
+      const claimed = bitcoinSetupClaim(loaded);
+      if (generation === loadGeneration.current) {
+        setConfig(loaded);
+        setAccountClaimed(claimed);
+      }
+      return claimed;
     } catch (error) {
-      if (generation !== loadGeneration.current) return null;
-      Logger.error('Failed to load the payment configuration', { error });
-      setLoadError(
-        marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettings, error),
-      );
-      setAccountClaimed(null);
-      setIsLoading(false);
+      if (generation === loadGeneration.current) {
+        Logger.error('Failed to load the payment configuration', { error });
+        setLoadError(
+          marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettings, error),
+        );
+        setAccountClaimed(null);
+      }
       return null;
+    } finally {
+      // A save or a refresh can supersede this load's answer, but only a newer load keeps loading.
+      if (generation === latestLoad.current) setIsLoading(false);
     }
-    const claimed = bitcoinSetupClaim(loaded);
-    if (generation !== loadGeneration.current) return claimed;
-    setConfig(loaded);
-    setAccountClaimed(claimed);
-    setIsLoading(false);
-    return claimed;
   }, []);
 
   /**

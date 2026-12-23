@@ -362,6 +362,39 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       },
     );
 
+    it.each([
+      ['an answer that Bitkit is not ready', { bitcoinSetup: 'setup_required', bitcoinSetupAction: null }, null],
+      ['a definite answer', { bitcoinSetup: 'setup_required', bitcoinSetupAction: 'reconnect' }, false],
+    ] as const)(
+      'ignores an older full load after %s, and stops loading once it returns',
+      async (_, answer, expected) => {
+        let returnOlder!: (value: typeof config) => void;
+        vi.mocked(CommerceController.getMyPaymentConfig)
+          .mockReset()
+          .mockResolvedValueOnce(config)
+          .mockReturnValueOnce(new Promise((resolve) => (returnOlder = resolve)))
+          .mockResolvedValueOnce({ ...config, ...answer });
+        const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+        await waitFor(() => expect(result.current.accountClaimed).toBe(true));
+
+        let older!: Promise<unknown>;
+        act(() => {
+          older = result.current.refresh();
+        });
+        // The refresh starts after the load, so only the load's answer is the older one.
+        await act(async () => {
+          await result.current.refreshOwnConfig();
+        });
+        await act(async () => {
+          returnOlder(config);
+          await older;
+        });
+        expect(result.current.accountClaimed).toBe(expected);
+        expect(result.current.config?.bitcoinSetup).toBe('setup_required');
+        expect(result.current.isLoading).toBe(false);
+      },
+    );
+
     it('never lets an older config refresh replace a newer Bitkit confirmation', async () => {
       let releaseStale: (value: SellerPaymentConfigOwnView) => void = () => {};
       vi.mocked(CommerceController.getMyPaymentConfig)
