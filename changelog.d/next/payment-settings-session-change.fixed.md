@@ -1,0 +1,1 @@
+An answer that belongs to an ended marketplace session no longer changes the payment settings. Bitcoin could stay "Connected" and be switched on from it, although the new session's own check said that Bitkit isn't ready.

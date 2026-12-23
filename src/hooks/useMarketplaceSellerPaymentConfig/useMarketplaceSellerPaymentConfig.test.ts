@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { REGION_UNAVAILABLE_MESSAGE } from '@/libs/commerce/eu-region';
 import { MARKETPLACE_FAILURE_MESSAGES } from '@/libs/commerce/failure-messages';
@@ -395,6 +395,32 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       },
     );
 
+    it('lets a save supersede an older full load of the same session', async () => {
+      let returnOlder!: (value: SellerPaymentConfigOwnView) => void;
+      vi.mocked(CommerceController.getMyPaymentConfig)
+        .mockReset()
+        .mockResolvedValueOnce({ ...config, bitcoinSetup: 'setup_required' })
+        .mockReturnValueOnce(new Promise((resolve) => (returnOlder = resolve)));
+      vi.mocked(CommerceController.putMyPaymentConfig).mockReset().mockResolvedValue(config);
+      const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+      await waitFor(() => expect(result.current.accountClaimed).toBe(false));
+
+      let older!: Promise<unknown>;
+      act(() => {
+        older = result.current.refresh();
+      });
+      await act(async () => {
+        await result.current.save({ bitcoinEnabled: true, paypalMerchantEmail: '' });
+      });
+      await act(async () => {
+        returnOlder({ ...config, bitcoinSetup: 'setup_required' });
+        await older;
+      });
+      expect(result.current.accountClaimed).toBe(true);
+      expect(result.current.config).toEqual(config);
+      expect(result.current.isLoading).toBe(false);
+    });
+
     it('never lets an older config refresh replace a newer Bitkit confirmation', async () => {
       let releaseStale: (value: SellerPaymentConfigOwnView) => void = () => {};
       vi.mocked(CommerceController.getMyPaymentConfig)
@@ -423,5 +449,100 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       expect(result.current.accountClaimed).toBe(true);
       expect(result.current.config).toEqual(config);
     });
+  });
+
+  describe('an answer to a session that has ended', () => {
+    const session = {
+      pubky: 'y'.repeat(52),
+      capabilities: '/pub/pubky.app/:rw',
+      expiresAt: '2026-09-21T12:00:00.000Z',
+      issuedAt: '2026-09-13T12:00:00.000Z',
+    };
+    const newSessions = [
+      ['the same seller renewed it', { ...session, issuedAt: '2026-09-13T13:00:00.000Z' }],
+      ['another seller signed in', { ...session, pubky: 'o'.repeat(52) }],
+    ] as const;
+    const notReady = {
+      ...config,
+      bitcoinEnabled: false,
+      bitcoinSetup: 'setup_required',
+      bitcoinSetupAction: null,
+    } as const;
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((settle) => (resolve = settle));
+      return { promise, resolve };
+    }
+
+    beforeEach(() => {
+      vi.mocked(toast).mockClear();
+      vi.mocked(CommerceController.getMyPaymentConfig)
+        .mockReset()
+        .mockResolvedValueOnce({ ...config, bitcoinEnabled: false });
+      useCommerceStore.setState({ marketplaceSession: session });
+    });
+    afterEach(() => {
+      useCommerceStore.getState().reset();
+    });
+
+    /** Starts ready with Bitcoin off; `start` runs in that session, and its answer comes back only after the next one loads. */
+    async function answerAfterNewSession<T>(
+      newSession: typeof session,
+      oldAnswer: ReturnType<typeof deferred<SellerPaymentConfigOwnView>>,
+      start: (hook: ReturnType<typeof useMarketplaceSellerPaymentConfig>) => Promise<T>,
+    ) {
+      const newLoad = deferred<SellerPaymentConfigOwnView>();
+      const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+      await waitFor(() => expect(result.current.accountClaimed).toBe(true));
+      let started!: Promise<T>;
+      act(() => {
+        started = start(result.current);
+      });
+      vi.mocked(CommerceController.getMyPaymentConfig).mockReturnValueOnce(newLoad.promise);
+      act(() => useCommerceStore.setState({ marketplaceSession: newSession }));
+
+      let answer!: T;
+      await act(async () => {
+        oldAnswer.resolve({ ...config, bitcoinEnabled: false });
+        answer = await started;
+      });
+      const whileLoading = { ...result.current };
+      await act(async () => {
+        newLoad.resolve(notReady);
+        await newLoad.promise;
+      });
+      return { answer, whileLoading, result };
+    }
+
+    it.each(newSessions)('ignores a save when %s, and leaves the loading to the new load', async (_, newSession) => {
+      const put = deferred<SellerPaymentConfigOwnView>();
+      vi.mocked(CommerceController.putMyPaymentConfig).mockReset().mockReturnValueOnce(put.promise);
+
+      const { answer, whileLoading, result } = await answerAfterNewSession(newSession, put, (hook) =>
+        hook.save({ bitcoinEnabled: false, paypalMerchantEmail: '' }),
+      );
+
+      expect(answer).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+      expect(whileLoading).toMatchObject({ isLoading: true, isSaving: false });
+      expect(result.current).toMatchObject({ isLoading: false, accountClaimed: null, config: notReady });
+    });
+
+    it.each(['refresh', 'refreshOwnConfig'] as const)(
+      'reads no connection from a %s, so a finished setup is not confirmed with it',
+      async (action) => {
+        const read = deferred<SellerPaymentConfigOwnView>();
+        vi.mocked(CommerceController.getMyPaymentConfig).mockReturnValueOnce(read.promise);
+
+        const { answer, whileLoading, result } = await answerAfterNewSession<unknown>(newSessions[0][1], read, (hook) =>
+          hook[action](),
+        );
+
+        expect(answer).toBeNull();
+        expect(whileLoading.isLoading).toBe(true);
+        expect(result.current).toMatchObject({ isLoading: false, accountClaimed: null, config: notReady });
+      },
+    );
   });
 });
