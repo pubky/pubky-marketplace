@@ -34,6 +34,7 @@ import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
  */
 export function SellerUsdtResolutionReview({
   order,
+  bothRails,
   enteredAt,
   form,
   isSubmitting,
@@ -42,6 +43,8 @@ export function SellerUsdtResolutionReview({
   allowPaid = true,
 }: {
   order: MarketplaceOrder;
+  /** Names both payments when the buyer paid on both rails. */
+  bothRails?: ReactNode;
   enteredAt?: string | null;
   form: UseFormReturn<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>;
   isSubmitting: boolean;
@@ -79,6 +82,7 @@ export function SellerUsdtResolutionReview({
           value={formatOrderInstant(enteredAt, locale) ?? paymentText('notProvided')}
         />
         <ReviewFact label={productText('orderTotal')} value={totalLine} testId="usdt-resolution-total" />
+        {bothRails}
       </dl>
       <label className="grid gap-1 text-sm" htmlFor="usdt-resolution-outcome">
         {ui('outcome')}

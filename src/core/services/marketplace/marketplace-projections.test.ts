@@ -974,6 +974,31 @@ describe('marketplace order projection — the single Paykit bind', () => {
     });
   });
 
+  it('keeps the order when the service cannot name the rail that paid first', () => {
+    const parsed = marketplaceOrderSchema.parse(
+      wire({
+        payment_method: 'paykit',
+        paykit_observation: {
+          txid: 'ab'.repeat(32),
+          observed_sats: 6173,
+          confirmations: 3,
+          amount_matched: false,
+          observed_at: '2026-12-22T09:00:00.000Z',
+          disappeared: false,
+          other_rail_asset: 'USDT',
+          other_rail_amount: 5_000_000,
+          other_rail_reference: `0x${'ab'.repeat(32)}`,
+          paid_rail_unknown: true,
+        },
+      }),
+    );
+    expect(parsed.paykitObservation).toMatchObject({
+      observedSats: 6173,
+      otherRailAsset: 'USDT',
+      paidRailUnknown: true,
+    });
+  });
+
   it('drops a malformed observation scalar but keeps the observation', () => {
     const parsed = marketplaceOrderSchema.parse(
       wire({ payment_method: 'paykit', paykit_observation: { asset: 7, other_rail_asset: {}, txid: 'abc' } }),
