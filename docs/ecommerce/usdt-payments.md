@@ -159,7 +159,7 @@ When a payment has `review_reason: upstream_inconsistent`, the seller checks the
 
 A `review_reason` the Shop does not know reads as `unknown`. The order stays readable and waits for the seller with the generic review line, and like `upstream_inconsistent` its closure alone does not establish a refund.
 
-`used_elsewhere` means that the transfer already paid for something else. The seller still chooses the outcome; the form starts with Abandoned instead of Paid, so that one tap doesn't pay this order with that money. If the review closes as abandoned, that money belongs to the other payment: the order asks for no refund address, shows no "Refund due", and offers no refund to record.
+`used_elsewhere` means that the transfer already paid for something else. The seller still chooses the outcome; the form starts with Abandoned instead of Paid, so that one tap doesn't pay this order with that money. While the review is open the buyer can enter a refund address, in words that promise no refund. If the review closes as abandoned, that money belongs to the other payment: the order asks for no refund address, shows no "Refund due", and offers no refund to record.
 
 A Locks-verified (`locked`) receipt carries no payment method, so it is never labelled Bitcoin; after locks#75 the rail that paid it may be USDT and the Shop does not know which.
 

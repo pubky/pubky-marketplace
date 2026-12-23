@@ -3044,6 +3044,35 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     },
   );
 
+  it('promises no refund for a USDT transfer used elsewhere, and asks for no address once the review is abandoned', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paykit',
+      paymentAsset: 'USDT',
+      receiptId: null,
+      refundDestination: null,
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'used_elsewhere' });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    const { rerender } = render(<MarketplaceCheckout />);
+
+    expect(screen.getByTestId('usdt-refund-buyer')).toHaveTextContent(/if you are ever refunded/i);
+
+    view.orders = [
+      {
+        order: { ...order, state: 'cancelled', cancellationReason: 'closed after manual review' },
+        payment: { ...payment, state: 'expired', resolutionOutcome: 'abandoned' },
+        receipt: null,
+      },
+    ];
+    rerender(<MarketplaceCheckout />);
+
+    expect(
+      within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('order-reference'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('usdt-refund-buyer')).not.toBeInTheDocument();
+  });
+
   it('asks for no refund address during a Bitcoin payment review', () => {
     const order = createOrderFixture('pending_payment', {
       paymentMethod: 'paykit',

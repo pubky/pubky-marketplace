@@ -55,7 +55,7 @@ export function MarketplaceUsdtRefundAddress({
       order={order}
       phase={surface.phase}
       refundDue={surface.refundDue}
-      unverified={surface.unverified}
+      undecided={surface.undecided}
       actOnOrder={actOnOrder}
     />
   ) : (
@@ -84,13 +84,13 @@ function BuyerRefundAddress({
   order,
   phase,
   refundDue,
-  unverified,
+  undecided,
   actOnOrder,
 }: {
   order: MarketplaceOrder;
   phase: 'needed' | 'confirmed' | 'recorded';
   refundDue: boolean;
-  unverified?: boolean;
+  undecided?: boolean;
   actOnOrder: ActOnOrder;
 }) {
   const productText = useTranslations('ProductCopy');
@@ -134,7 +134,7 @@ function BuyerRefundAddress({
     phase === 'recorded'
       ? ui('buyerRecorded')
       : phase === 'confirmed'
-        ? unverified
+        ? undecided
           ? ui('buyerConfirmedUnverified')
           : ui('buyerConfirmed')
         : refundDue

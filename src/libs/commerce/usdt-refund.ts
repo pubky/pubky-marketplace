@@ -166,7 +166,8 @@ export type UsdtRefundSurface =
       kind: 'buyer';
       /** `recorded` once the seller recorded the refund; the address can no longer change. */
       phase: 'needed' | 'confirmed' | 'recorded';
-      unverified?: true;
+      /** Nobody knows yet whether a refund follows: no transfer is proven, or it already paid for something else. */
+      undecided?: true;
       refundDue: boolean;
     }
   | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified' };
@@ -185,7 +186,7 @@ export function usdtRefundSurface(
   if (isUnverifiedUpstreamPayment(order, payment)) {
     if (observedPaymentRail(order) !== 'usdt') return { kind: 'hidden' };
     return isBuyer
-      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, unverified: true }
+      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, undecided: true }
       : { kind: 'seller', phase: 'unverified' };
   }
   const paymentInReview = payment?.state === 'manual_review';
@@ -199,10 +200,12 @@ export function usdtRefundSurface(
   const recorded = !!order.externalRefund;
   const refundDue = REFUND_DUE_STATES.has(order.state) || paymentInReview || reviewAbandoned;
   if (isBuyer) {
+    const undecided = paymentInReview && payment.reviewReason === 'used_elsewhere';
     return {
       kind: 'buyer',
       phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'needed',
-      refundDue,
+      refundDue: refundDue && !undecided,
+      ...(undecided && { undecided }),
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
