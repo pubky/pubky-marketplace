@@ -144,12 +144,10 @@ const SELLER_CONFIRMS_BY = 'Seller confirms by Sep 29, 2026, 10:56 AM UTC.';
 const CONFIRMED_SELLER_DEADLINE = `${PAYMENT_CONFIRMED_ON_CHAIN_COPY} ${SELLER_CONFIRMS_BY}`;
 
 /**
- * Buyer-visible Bitcoin states. A confirmation exists when the payment records
- * at least one confirmation, or when a manual review on a `confirmed` request
- * carries a reason the service stamps only from Paykit's confirmed
- * observation (the canary whose `payment.confirmations` stayed 0 was
- * `late_settlement`). A paid order follows {@link bitcoinPaidConfirmation}.
- * A manual review that has none of those says the payment was received, not
+ * Buyer-visible Bitcoin states. A confirmation exists only when the payment
+ * records at least one. A `confirmed` request says nothing about a block: the
+ * service also sets it on a review of a payment that is in none yet.
+ * A manual review without a confirmation says the payment was received, not
  * confirmed.
  */
 export const BITCOIN_BUYER_STATUS_TABLE: readonly BitcoinBuyerStatusRow[] = [
@@ -239,11 +237,23 @@ export const BITCOIN_BUYER_STATUS_TABLE: readonly BitcoinBuyerStatusRow[] = [
   },
   {
     id: 'review-late-settlement',
-    enteredFrom: 'Paykit Confirmed with late_settlement (canary 131a7457)',
+    enteredFrom: 'first seen after the deadline, before its block; request marked confirmed',
     paykitRequestState: 'confirmed',
     paymentState: 'manual_review',
     reviewReason: 'late_settlement',
     confirmations: 0,
+    confirmationExists: false,
+    progress: PAYMENT_RECEIVED_REVIEW_COPY,
+    wallet: PAYMENT_RECEIVED_REVIEW_COPY,
+    forbidsPayLabels: true,
+  },
+  {
+    id: 'review-late-settlement-on-chain',
+    enteredFrom: 'first seen after the deadline, in a block',
+    paykitRequestState: 'confirmed',
+    paymentState: 'manual_review',
+    reviewReason: 'late_settlement',
+    confirmations: 1,
     confirmationExists: true,
     progress: PAYMENT_CONFIRMED_REVIEW_COPY,
     wallet: PAYMENT_CONFIRMED_REVIEW_COPY,
@@ -251,11 +261,23 @@ export const BITCOIN_BUYER_STATUS_TABLE: readonly BitcoinBuyerStatusRow[] = [
   },
   {
     id: 'review-amount-mismatch',
-    enteredFrom: 'Paykit Confirmed whose amount did not match',
+    enteredFrom: 'wrong amount before its block; request marked confirmed',
     paykitRequestState: 'confirmed',
     paymentState: 'manual_review',
     reviewReason: 'amount_mismatch',
     confirmations: 0,
+    confirmationExists: false,
+    progress: PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY,
+    wallet: PAYMENT_AMOUNT_MISMATCH_UNCONFIRMED_COPY,
+    forbidsPayLabels: true,
+  },
+  {
+    id: 'review-amount-mismatch-on-chain',
+    enteredFrom: 'wrong amount in a block',
+    paykitRequestState: 'confirmed',
+    paymentState: 'manual_review',
+    reviewReason: 'amount_mismatch',
+    confirmations: 1,
     confirmationExists: true,
     progress: PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY,
     wallet: PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY,
@@ -263,12 +285,12 @@ export const BITCOIN_BUYER_STATUS_TABLE: readonly BitcoinBuyerStatusRow[] = [
   },
   {
     id: 'review-refund-required',
-    enteredFrom: 'confirmed payment the order can no longer accept',
+    enteredFrom: 'payment the order can no longer accept',
     paykitRequestState: 'confirmed',
     paymentState: 'manual_review',
     reviewReason: 'refund_required',
     confirmations: 0,
-    confirmationExists: true,
+    confirmationExists: false,
     progress: CHECKOUT_HOLD_COPY.refundRequiredBuyer,
     wallet: CHECKOUT_HOLD_COPY.refundRequiredBuyer,
     forbidsPayLabels: true,
@@ -415,28 +437,8 @@ function isBitcoinOrder(order: BitcoinStatusOrder): boolean {
 }
 
 /** A chain confirmation the buyer projection actually records. */
-export function bitcoinConfirmationExists(order: BitcoinStatusOrder, payment: BitcoinStatusPayment): boolean {
-  if ((payment?.confirmations ?? 0) > 0) return true;
-  // A review resolved as Refunded ends `confirmed` too, which says nothing about the chain.
-  if (payment?.resolutionOutcome === 'refunded') return false;
-  if (payment?.state === 'confirmed') return bitcoinPaidConfirmation(order, payment)?.onChain ?? true;
-  return (
-    order.paykitRequestState === 'confirmed' &&
-    payment?.state === 'manual_review' &&
-    isChainObservationReviewReason(payment.reviewReason)
-  );
-}
-
-/**
- * Review reasons the service stamps only from Paykit's confirmed (on-chain)
- * observation. A review with no reason can come from the 24-hour
- * seller-window reaper, which marks the request `confirmed` with no chain
- * fact; `unpinned_legacy` has no writer; and `upstream_inconsistent` comes
- * from an inconsistent provider status with no settlement assumed — so none
- * of those count.
- */
-function isChainObservationReviewReason(reason: string | null | undefined): boolean {
-  return reason === 'late_settlement' || reason === 'amount_mismatch' || reason === 'refund_required';
+export function bitcoinConfirmationExists(payment: BitcoinStatusPayment): boolean {
+  return (payment?.confirmations ?? 0) > 0;
 }
 
 export type BitcoinPaidConfirmation = {
@@ -449,11 +451,9 @@ export type BitcoinPaidConfirmation = {
 /**
  * How a paid Bitcoin order was settled. A seller confirm also sets
  * `paykitRequestState: confirmed`, so that state is not chain evidence here.
- * Late money that completes an expired order and a resolved review with a
- * chain-observation reason both start from Paykit's confirmed observation.
- * An automatic order credits its seller only for a review they resolved. A
- * recorded confirmation credits the chain; without one the order is just paid,
- * because an older service stored no count when a payment settled by itself.
+ * No seller confirmed late money that completes an expired order. An automatic
+ * order credits its seller only for a review they resolved. Only a recorded
+ * confirmation credits the chain; without one the order is just paid.
  * Any other paid order was confirmed by its seller: a creator
  * is `shared_manual` unless it claims through `bitkit_watch_only_v1`, which
  * no Shop or service path sends.
@@ -467,12 +467,10 @@ export function bitcoinPaidConfirmation(
   if (payment.resolutionOutcome === 'refunded') return null;
   const resolvedPaid = payment.resolutionOutcome === 'paid';
   const lateCompleted = !resolvedPaid && order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON;
-  const reviewedChainObservation = resolvedPaid && isChainObservationReviewReason(payment.reviewReason);
-  const confirmationRecorded = (payment.confirmations ?? 0) > 0;
   const sellerUnknown = !resolvedPaid && order.paymentConfirmation === 'automatic';
   return {
     sellerConfirmed: !lateCompleted && !sellerUnknown,
-    onChain: lateCompleted || reviewedChainObservation || confirmationRecorded,
+    onChain: bitcoinConfirmationExists(payment),
   };
 }
 
@@ -504,7 +502,7 @@ export function bitcoinPaymentHasBeenSeen(order: BitcoinStatusOrder, payment: Bi
   if (payment?.state === 'detected' || payment?.state === 'confirmed' || payment?.state === 'manual_review') {
     return true;
   }
-  return (payment?.confirmations ?? 0) > 0;
+  return bitcoinConfirmationExists(payment);
 }
 
 export function sellerConfirmsByCopy(deadline: string | null | undefined, t?: BitcoinText, locale?: string): string {
@@ -546,7 +544,7 @@ export function bitcoinSeenBadgeLabel(
   t?: BitcoinText,
 ): string | null {
   if (!bitcoinPaymentHasBeenSeen(order, payment)) return null;
-  return bitcoinConfirmationExists(order, payment)
+  return bitcoinConfirmationExists(payment)
     ? (t?.('chainBadge') ?? PAYMENT_CONFIRMED_ON_CHAIN_LABEL)
     : (t?.('seen') ?? PAYMENT_SEEN_LABEL);
 }
@@ -561,7 +559,7 @@ export function buyerBitcoinReviewCopy(
   if (payment.reviewReason === 'refund_required') return t?.('refundBuyer') ?? CHECKOUT_HOLD_COPY.refundRequiredBuyer;
   if (payment.reviewReason === 'upstream_inconsistent')
     return t?.('inconsistent') ?? PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
-  const confirmed = bitcoinConfirmationExists(order, payment);
+  const confirmed = bitcoinConfirmationExists(payment);
   if (payment.reviewReason === 'amount_mismatch') {
     return confirmed
       ? (t?.('amountMismatchChain') ?? PAYMENT_AMOUNT_MISMATCH_REVIEW_COPY)
@@ -595,7 +593,7 @@ export function buyerCheckoutProgressCopy(
         t,
         locale,
       );
-      if (bitcoinConfirmationExists(order, payment)) {
+      if (bitcoinConfirmationExists(payment)) {
         return !formatHoldDeadline(order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt, locale)
           ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
           : `${t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY} ${deadline}`;
@@ -605,7 +603,7 @@ export function buyerCheckoutProgressCopy(
     if (bitcoinPaymentHasBeenSeen(order, payment)) {
       const paid = bitcoinPaidConfirmation(order, payment);
       if (paid) return bitcoinPaidConfirmationCopy(paid, t);
-      return bitcoinConfirmationExists(order, payment)
+      return bitcoinConfirmationExists(payment)
         ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
         : (t?.('seen') ?? PAYMENT_SEEN_LABEL);
     }
@@ -643,7 +641,7 @@ export function buyerBitcoinWalletCopy(
   if (seenPaymentWaitsForSeller(order)) {
     return {
       kind: 'seen',
-      text: bitcoinConfirmationExists(order, payment)
+      text: bitcoinConfirmationExists(payment)
         ? (t?.('waitSellerChain') ?? PAYMENT_CONFIRMED_WAITING_SELLER_COPY)
         : (t?.('waitSeen') ?? PAYMENT_SEEN_WAITING_COPY),
     };
@@ -653,7 +651,7 @@ export function buyerBitcoinWalletCopy(
     if (paid) return { kind: 'seen', text: bitcoinPaidConfirmationCopy(paid, t) };
     return {
       kind: 'seen',
-      text: bitcoinConfirmationExists(order, payment)
+      text: bitcoinConfirmationExists(payment)
         ? (t?.('confirmedChain') ?? PAYMENT_CONFIRMED_ON_CHAIN_COPY)
         : (t?.('waitSeen') ?? PAYMENT_SEEN_WAITING_COPY),
     };

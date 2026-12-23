@@ -1957,7 +1957,10 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
-  it('tells the buyer a confirmed payment in review is with the seller', () => {
+  it.each([
+    [0, 'Payment received — the seller is reviewing it.'],
+    [1, 'Payment confirmed on-chain. The seller is reviewing it.'],
+  ])('tells the buyer a late payment in review is with the seller (%i confirmations)', (confirmations, copy) => {
     render(
       <MarketplacePaymentStatusCard
         order={createOrderFixture('pending_payment', {
@@ -1965,7 +1968,11 @@ describe('MarketplacePaymentStatusCard', () => {
           paykitRequestState: 'confirmed',
           paykitDeliveryState: 'delivered',
         })}
-        payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' })}
+        payment={createPaymentFixture('manual_review', {
+          adapter: 'paykit',
+          reviewReason: 'late_settlement',
+          confirmations,
+        })}
         isBuyer
         adapterMode="transaction-service"
         advancePayment={async () => false}
@@ -1973,9 +1980,7 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
 
-    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
-      'Payment confirmed on-chain. The seller is reviewing it.',
-    );
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(copy);
     expect(screen.queryByText(/Open Bitkit to (?:approve and )?pay/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay exactly/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
@@ -2539,18 +2544,28 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 
-    it('counts a resolved late settlement as on-chain even with 0 recorded confirmations', () => {
-      renderPaid({ payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
-      expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
-      expect(screen.getByTestId('bitcoin-on-chain-badge')).toHaveTextContent('Confirmed on-chain');
-    });
+    it.each([true, false])(
+      'does not call a late payment the seller accepted before its block on-chain (buyer: %s)',
+      (isBuyer) => {
+        renderPaid({ isBuyer, payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
+        expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-on-chain-badge')).not.toBeInTheDocument();
+        expect(screen.getByTestId('bitcoin-seller-confirmed-before-chain')).toBeInTheDocument();
+      },
+    );
 
-    it('does not credit the seller for late money that completed the order on its own', () => {
-      renderPaid({ order: { cancellationReason: 'payment window elapsed' } });
-      expect(screen.getByText('Confirmed on-chain')).toBeInTheDocument();
-      expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
-      expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
-    });
+    it.each([
+      [0, 'Payment confirmed'],
+      [1, 'Confirmed on-chain'],
+    ])(
+      'does not credit the seller for late money that completed the order (%i confirmations)',
+      (confirmations, badge) => {
+        renderPaid({ order: { cancellationReason: 'payment window elapsed' }, payment: { confirmations } });
+        expect(screen.getByText(badge)).toBeInTheDocument();
+        expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
+        expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
+      },
+    );
 
     it('keeps the generic label on a paid PayPal order', () => {
       renderPaid({

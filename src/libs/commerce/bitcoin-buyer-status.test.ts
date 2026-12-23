@@ -85,7 +85,7 @@ describe('bitcoin buyer status', () => {
       reviewReason: row.reviewReason,
       confirmations: row.confirmations,
     };
-    expect(bitcoinConfirmationExists(order, payment)).toBe(row.confirmationExists);
+    expect(bitcoinConfirmationExists(payment)).toBe(row.confirmationExists);
     const progress = buyerCheckoutProgressCopy(order, payment, NOW);
     const wallet = buyerBitcoinWalletCopy(order, payment);
     const expectedProgress = row.progress.replace('Sep 29, 2026, 10:56 AM UTC', '29 Sept 2026, 10:56');
@@ -240,7 +240,7 @@ describe('bitcoin buyer status', () => {
     it('names the seller and records no chain confirmation for a seller confirm at 0 confirmations', () => {
       const payment = { state: 'confirmed', confirmations: 0 };
       expect(bitcoinPaidConfirmation(paidOrder, payment)).toEqual({ sellerConfirmed: true, onChain: false });
-      expect(bitcoinConfirmationExists(paidOrder, payment)).toBe(false);
+      expect(bitcoinConfirmationExists(payment)).toBe(false);
       const copy = bitcoinPaidConfirmationCopy(bitcoinPaidConfirmation(paidOrder, payment)!);
       expect(copy).toBe(SELLER_CONFIRMED_PAYMENT_COPY);
       expect(copy).not.toMatch(/on-chain/);
@@ -254,30 +254,38 @@ describe('bitcoin buyer status', () => {
       );
     });
 
-    it.each(['late_settlement', 'amount_mismatch', 'refund_required'] as const)(
-      'treats a resolved %s review as a chain observation the seller accepted',
-      (reviewReason) => {
-        const payment = { state: 'confirmed', confirmations: 0, reviewReason, resolutionOutcome: 'paid' };
-        expect(bitcoinPaidConfirmation(paidOrder, payment)).toEqual({ sellerConfirmed: true, onChain: true });
-      },
-    );
-
-    it.each([null, 'unpinned_legacy', 'upstream_inconsistent', 'unknown'] as const)(
-      'does not count a resolved review with reason %s as on-chain',
-      (reviewReason) => {
-        const payment = { state: 'confirmed', confirmations: 0, reviewReason, resolutionOutcome: 'paid' };
-        expect(bitcoinPaidConfirmation(paidOrder, payment)).toEqual({ sellerConfirmed: true, onChain: false });
-      },
-    );
-
-    it('credits the chain, not the seller, for late money that completed the order', () => {
-      const late = { ...paidOrder, cancellationReason: 'payment window elapsed' };
-      const payment = { state: 'confirmed', confirmations: 0 };
-      expect(bitcoinPaidConfirmation(late, payment)).toEqual({ sellerConfirmed: false, onChain: true });
-      expect(bitcoinPaidConfirmationCopy(bitcoinPaidConfirmation(late, payment)!)).toBe(
-        PAYMENT_CONFIRMED_ON_CHAIN_COPY,
-      );
+    it.each([
+      'late_settlement',
+      'amount_mismatch',
+      'refund_required',
+      null,
+      'unpinned_legacy',
+      'upstream_inconsistent',
+      'unknown',
+    ] as const)('counts a review the seller resolved as paid as on-chain by its confirmations only (%s)', (reason) => {
+      const payment = { state: 'confirmed', reviewReason: reason, resolutionOutcome: 'paid' };
+      expect(bitcoinPaidConfirmation(paidOrder, { ...payment, confirmations: 0 })).toEqual({
+        sellerConfirmed: true,
+        onChain: false,
+      });
+      expect(bitcoinPaidConfirmation(paidOrder, { ...payment, confirmations: 1 })).toEqual({
+        sellerConfirmed: true,
+        onChain: true,
+      });
     });
+
+    it.each([
+      { confirmations: 0, copy: PAYMENT_CONFIRMED_COPY },
+      { confirmations: 1, copy: PAYMENT_CONFIRMED_ON_CHAIN_COPY },
+    ])(
+      'does not credit the seller for late money that completed the order ($confirmations)',
+      ({ confirmations, copy }) => {
+        const late = { ...paidOrder, cancellationReason: 'payment window elapsed' };
+        const paid = bitcoinPaidConfirmation(late, { state: 'confirmed', confirmations });
+        expect(paid).toEqual({ sellerConfirmed: false, onChain: confirmations > 0 });
+        expect(bitcoinPaidConfirmationCopy(paid!)).toBe(copy);
+      },
+    );
 
     it('credits the chain, not the seller, for an automatic order with a recorded confirmation', () => {
       const automatic = { ...paidOrder, paymentConfirmation: 'automatic' as const };
@@ -337,7 +345,7 @@ describe('bitcoin buyer status', () => {
       expect(order.paykitRequestState).toBe('confirmed');
       expect(payment).toMatchObject({ state: 'manual_review', confirmations: 0 });
       expect(payment.reviewReason ?? null).toBeNull();
-      expect(bitcoinConfirmationExists(order, payment)).toBe(false);
+      expect(bitcoinConfirmationExists(payment)).toBe(false);
       expect(buyerCheckoutProgressCopy(order, payment, NOW)).toBe('Payment received — the seller is reviewing it.');
       expect(buyerBitcoinWalletCopy(order, payment).text).not.toMatch(/on-chain/);
     });
@@ -358,24 +366,20 @@ describe('bitcoin buyer status', () => {
     it('says confirmed on-chain once the window had recorded a confirmation', () => {
       const { order, payment } = capturedReaperReview();
       const confirmed = { ...payment, confirmations: 1 };
-      expect(bitcoinConfirmationExists(order, confirmed)).toBe(true);
+      expect(bitcoinConfirmationExists(confirmed)).toBe(true);
       expect(buyerCheckoutProgressCopy(order, confirmed, NOW)).toBe(
         'Payment confirmed on-chain. The seller is reviewing it.',
       );
     });
 
-    it.each(['late_settlement', 'amount_mismatch', 'refund_required'] as const)(
-      'still counts a %s review on a confirmed request as on-chain',
+    it.each(['late_settlement', 'amount_mismatch', 'refund_required', 'upstream_inconsistent'] as const)(
+      'counts a %s review on a confirmed request as on-chain by its confirmations only',
       (reviewReason) => {
-        const { order, payment } = capturedReaperReview();
-        expect(bitcoinConfirmationExists(order, { ...payment, reviewReason })).toBe(true);
+        const { payment } = capturedReaperReview();
+        expect(bitcoinConfirmationExists({ ...payment, reviewReason, confirmations: 0 })).toBe(false);
+        expect(bitcoinConfirmationExists({ ...payment, reviewReason, confirmations: 1 })).toBe(true);
       },
     );
-
-    it('does not count an upstream_inconsistent review on a confirmed request as on-chain', () => {
-      const { order, payment } = capturedReaperReview();
-      expect(bitcoinConfirmationExists(order, { ...payment, reviewReason: 'upstream_inconsistent' })).toBe(false);
-    });
 
     it.each([
       { confirmations: 0, expected: false },
@@ -383,17 +387,11 @@ describe('bitcoin buyer status', () => {
     ])(
       'counts a refunded review as on-chain by its confirmations only ($confirmations)',
       ({ confirmations, expected }) => {
-        const { order, payment } = capturedReaperReview();
+        const { payment } = capturedReaperReview();
         const refunded = { ...payment, state: 'confirmed', resolutionOutcome: 'refunded', confirmations };
-        expect(bitcoinConfirmationExists(order, refunded)).toBe(expected);
+        expect(bitcoinConfirmationExists(refunded)).toBe(expected);
       },
     );
-
-    it('does not count a confirmed request outside a review as on-chain', () => {
-      const order = { ...seenOrder, paykitRequestState: 'confirmed' as const };
-      expect(bitcoinConfirmationExists(order, { state: 'awaiting_entitlement', confirmations: 0 })).toBe(false);
-      expect(bitcoinConfirmationExists(order, { state: 'expired', confirmations: 0 })).toBe(false);
-    });
   });
 });
 
