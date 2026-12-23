@@ -437,6 +437,53 @@ describe('MarketplaceOrders with the real payment card: a review resolved as Ref
   });
 });
 
+/** An order that was paid without a review and that the seller refunded later with "Record refund". */
+function paidThenRefunded(rail: 'BTC' | 'USDT', orderOverrides: Partial<MarketplaceOrder>) {
+  const { order, payment } = refundedReview(rail, { cancellationReason: null, ...orderOverrides }, null);
+  return { order, payment: { ...payment, resolutionOutcome: null, resolutionBasis: null }, receipt: null };
+}
+
+const VIEWERS = [
+  { role: 'seller', pubky: ORDER_FIXTURE_SELLER },
+  { role: 'buyer', pubky: ORDER_FIXTURE_BUYER },
+];
+
+describe('MarketplaceOrders with the real payment card: a paid order that was refunded later', () => {
+  it.each(
+    VIEWERS.flatMap((viewer) =>
+      (['final', 'pending', 'reverted'] as const).flatMap((paymentFinality) =>
+        (['refunded_external', 'return_received'] as const).map((state) => ({ ...viewer, paymentFinality, state })),
+      ),
+    ),
+  )(
+    'tells the $role nothing about shipping or settlement of the USDT payment ($paymentFinality, $state)',
+    async ({ pubky, paymentFinality, state }) => {
+      ordersState.currentUserPubky = pubky;
+      ordersState.orders = [paidThenRefunded('USDT', { paymentFinality, state })];
+      await openOrder();
+
+      const summary = within(screen.getByTestId('usdt-payment-summary'));
+      expect(summary.getByTestId('usdt-paid-as')).toBeInTheDocument();
+      expect(summary.queryByTestId('usdt-phase-copy')).not.toBeInTheDocument();
+      expect(summary.queryByTestId('usdt-recheck-next-step')).not.toBeInTheDocument();
+      expect(screen.getByRole('main')).not.toHaveTextContent(/can ship|Don't ship|ships once|Shipping unlocks/);
+    },
+  );
+
+  it.each(VIEWERS.flatMap((viewer) => CONFIRMATIONS.map((confirmation) => ({ ...viewer, confirmation }))))(
+    'tells the $role nothing about shipping of the BTC payment ($confirmation)',
+    async ({ pubky, confirmation }) => {
+      ordersState.currentUserPubky = pubky;
+      ordersState.orders = [paidThenRefunded('BTC', { paymentConfirmation: confirmation })];
+      await openOrder();
+
+      expect(screen.getByTestId('order-refund-record')).toBeInTheDocument();
+      expect(screen.getByRole('main')).not.toHaveTextContent(/can ship|Don't ship|ships once|Shipping unlocks/);
+      expect(screen.queryByRole('button', { name: /ship/i })).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('MarketplaceOrders with the real payment card: an abandoned review that needed a refund', () => {
   it.each(['BTC', 'USDT'] as const)('stops asking for the %s refund once the seller recorded it', async (rail) => {
     const { order, payment } = refundedReview(rail, {}, 'refund_required');
