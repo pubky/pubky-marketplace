@@ -76,6 +76,26 @@ export function isUnverifiedUpstreamPayment(
   return (payment.confirmations ?? 0) === 0;
 }
 
+/**
+ * The transfer had already paid for something else, and its review ended
+ * `abandoned`. That money belongs to the other payment, so this order owes no
+ * refund and asks for none.
+ */
+export function isAbandonedUsedElsewhere(
+  order: { externalRefund?: unknown },
+  payment:
+    | { state?: string | null; reviewReason?: string | null; resolutionOutcome?: string | null }
+    | null
+    | undefined,
+): boolean {
+  return (
+    payment?.reviewReason === 'used_elsewhere' &&
+    payment.state === 'expired' &&
+    payment.resolutionOutcome === 'abandoned' &&
+    !order.externalRefund
+  );
+}
+
 /** Any Paykit order, single-bind or legacy. */
 export function isPaykitOrder(order: RailOrder): boolean {
   return order.paymentMethod === PAYKIT_PAYMENT_METHOD || observedPaymentRail(order) !== null;

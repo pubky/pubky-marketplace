@@ -70,6 +70,22 @@ describe('usdtSettlementPhase', () => {
     },
   );
 
+  it('owes nothing for a transfer that already paid for something else', () => {
+    const { order } = createUsdtOrderFixture('final', { state: 'cancelled', receiptId: null, paymentFinality: null });
+    const abandoned = createPaymentFixture('expired', {
+      reviewReason: 'used_elsewhere',
+      resolutionOutcome: 'abandoned',
+    });
+    const withAddress = { ...order, refundDestination: { address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045' } };
+    for (const closed of [order, withAddress]) {
+      expect(usdtSettlementPhase(closed, abandoned)).toBeNull();
+      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, true)).toBeNull();
+      expect(usdtPhaseCopy(englishPaymentCopy.text, closed, abandoned, false)).toBeNull();
+    }
+    const inReview = createPaymentFixture('manual_review', { reviewReason: 'used_elsewhere' });
+    expect(usdtSettlementPhase(order, inReview)).toBe('review');
+  });
+
   it('follows an abandoned payment to its refund: the address, then the recorded refund', () => {
     const { order } = createUsdtOrderFixture('final', { state: 'cancelled', receiptId: null, paymentFinality: null });
     const abandoned = createPaymentFixture('expired', { resolutionOutcome: 'abandoned' });

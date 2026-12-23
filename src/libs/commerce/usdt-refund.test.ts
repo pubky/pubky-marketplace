@@ -166,6 +166,18 @@ describe('usdtRefundSurface', () => {
     });
   });
 
+  it('asks for no address once a review of a transfer used elsewhere ended abandoned', () => {
+    const cancelled = order({ state: 'cancelled', receiptId: null });
+    const abandoned = { state: 'expired', resolutionOutcome: 'abandoned', reviewReason: 'used_elsewhere' };
+    for (const closed of [cancelled, { ...cancelled, refundDestination: destination }]) {
+      expect(usdtRefundSurface(closed, true, abandoned)).toEqual({ kind: 'hidden' });
+      expect(usdtRefundSurface(closed, false, abandoned)).toEqual({ kind: 'hidden' });
+    }
+    // The seller can still choose to refund it while it is in review.
+    const inReview = { state: 'manual_review', reviewReason: 'used_elsewhere' };
+    expect(usdtRefundSurface(cancelled, true, inReview)).toMatchObject({ kind: 'buyer', phase: 'needed' });
+  });
+
   it('keeps the address open on a cancelled order whose review ended abandoned', () => {
     const abandoned = order({ state: 'cancelled', receiptId: null });
     expect(usdtRefundSurface(abandoned, true, { state: 'expired', resolutionOutcome: 'abandoned' })).toEqual({

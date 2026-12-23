@@ -1060,12 +1060,12 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
   });
 
   it('keeps an order whose review reason it does not know, and reads the reason as unknown', () => {
-    const reasons = ['brand_new_future_reason', 7, null, undefined].map((reviewReason) => {
+    const reasons = ['used_elsewhere', 'brand_new_future_reason', 7, null, undefined].map((reviewReason) => {
       const result = parseMarketplaceOrderList({ orders: [orderReviewedFor(reviewReason)] });
       expect(result.parseErrors).toEqual([]);
       return result.orders[0]?.payment?.reviewReason;
     });
-    expect(reasons).toEqual(['unknown', 'unknown', null, undefined]);
+    expect(reasons).toEqual(['used_elsewhere', 'unknown', 'unknown', null, undefined]);
   });
 
   it('handles non-object malformed order rows with null orderId', () => {

@@ -533,6 +533,7 @@ const marketplacePaymentReviewReasonSchema = z
     'amount_mismatch',
     'unpinned_legacy',
     'upstream_inconsistent',
+    'used_elsewhere',
     'unknown',
   ])
   .catch('unknown');

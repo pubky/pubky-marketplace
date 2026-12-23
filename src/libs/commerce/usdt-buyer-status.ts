@@ -1,6 +1,6 @@
 import type { CommerceFlowContext } from './flow-copy';
 import { formatCommerceMoney } from './format';
-import { isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
+import { isAbandonedUsedElsewhere, isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from './payment-options';
 import type { CommerceMoney } from './transaction-contracts';
 import type { PaymentFinality } from './usdt-settlement-contract';
@@ -90,14 +90,15 @@ export function isUsdtOrder(order: { paymentMethod?: string | null; paymentAsset
  * `pending`); `rechecking` is a reorged payment that stays paid but not final;
  * `abandoned` is a payment that arrived but whose review ended `abandoned`, so
  * it was never applied and is owed back, and `refunded` is that payment once
- * the seller recorded its refund. No USDT phase is shown for another rail or
- * when an abandoned provider review has no evidence of a transfer.
+ * the seller recorded its refund. No USDT phase is shown for another rail,
+ * when an abandoned provider review has no evidence of a transfer, or when the
+ * transfer had already paid for something else.
  */
 export function usdtSettlementPhase(order: UsdtStatusOrder, payment: UsdtStatusPayment): UsdtSettlementPhase | null {
   if (!isUsdtOrder(order)) return null;
   if (payment?.state === 'manual_review') return 'review';
   if (payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned') {
-    if (isUnverifiedUpstreamPayment(order, payment)) return null;
+    if (isUnverifiedUpstreamPayment(order, payment) || isAbandonedUsedElsewhere(order, payment)) return null;
     return order.externalRefund || order.state === 'refunded_external' ? 'refunded' : 'abandoned';
   }
   if (payment?.state !== 'confirmed') {

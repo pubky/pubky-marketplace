@@ -1,0 +1,1 @@
+When a USDT transfer already paid for something else, its order waits for the seller's decision and stays readable. Closing that review as abandoned doesn't ask the buyer for a refund address or the seller for a refund, because the money belongs to the other payment.

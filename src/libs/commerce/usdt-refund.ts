@@ -3,7 +3,11 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
 import type { CommerceFlowContext } from '@/libs/commerce/flow-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
-import { isUnverifiedUpstreamPayment, observedPaymentRail } from '@/libs/commerce/paykit-rail';
+import {
+  isAbandonedUsedElsewhere,
+  isUnverifiedUpstreamPayment,
+  observedPaymentRail,
+} from '@/libs/commerce/paykit-rail';
 import { formatUsdt, USDT_EXPONENT } from '@/libs/commerce/payment-options';
 
 /**
@@ -191,7 +195,7 @@ export function usdtRefundSurface(
     ((order.state === 'cancelled' || order.state === 'closed') &&
       (!!order.receiptId || reviewAbandoned || paymentInReview)) ||
     (order.state === 'pending_payment' && paymentInReview);
-  if (!isUsdtRefundOrder(order) || !eligible) return { kind: 'hidden' };
+  if (!isUsdtRefundOrder(order) || !eligible || isAbandonedUsedElsewhere(order, payment)) return { kind: 'hidden' };
   const recorded = !!order.externalRefund;
   const refundDue = REFUND_DUE_STATES.has(order.state) || paymentInReview || reviewAbandoned;
   if (isBuyer) {

@@ -74,6 +74,7 @@ import { buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
 import {
   followsBitcoinFlow,
+  isAbandonedUsedElsewhere,
   isPaykitOrder,
   isUnobservedPaykitOrder,
   isUnverifiedUpstreamPayment,
@@ -294,7 +295,8 @@ export function MarketplacePaymentStatusCard({
   const expiredNoLateMoney = isHoldExpiredNoLateMoney(order, payment);
   // A closed review has its own outcome, even when payment was never verified.
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
-  const abandonedReview = isAbandonedReviewOrder(order, payment) && !order.externalRefund;
+  const abandonedReview =
+    isAbandonedReviewOrder(order, payment) && !order.externalRefund && !isAbandonedUsedElsewhere(order, payment);
   const locksTerminalReason =
     isLocksPaykit && isBuyer && payment?.adapter === 'locks' && locks.admission?.kind === 'expired'
       ? locks.admission.reason

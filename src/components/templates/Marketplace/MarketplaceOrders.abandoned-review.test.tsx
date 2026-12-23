@@ -254,3 +254,26 @@ describe('MarketplaceOrders with the real payment card: a USDT review whose reas
     expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(/the seller is reviewing it/i);
   });
 });
+
+describe('MarketplaceOrders with the real payment card: a USDT transfer that already paid for something else', () => {
+  it.each([
+    { role: 'buyer', cancellationReason: 'closed after manual review', badge: 'Order cancelled' },
+    { role: 'buyer', cancellationReason: 'payment window elapsed', badge: 'Payment window expired' },
+    { role: 'seller', cancellationReason: 'closed after manual review', badge: 'Order cancelled' },
+    { role: 'seller', cancellationReason: 'payment window elapsed', badge: 'Payment window expired' },
+  ])(
+    'asks the $role for no refund once the review ended abandoned ($cancellationReason)',
+    async ({ role, cancellationReason, badge }) => {
+      const view = abandonedUsdtReview({ cancellationReason });
+      ordersState.currentUserPubky = role === 'buyer' ? ORDER_FIXTURE_BUYER : ORDER_FIXTURE_SELLER;
+      ordersState.orders = [{ ...view, payment: { ...view.payment, reviewReason: 'used_elsewhere' } }];
+      await openOrder();
+
+      expect(screen.getByText(badge)).toBeInTheDocument();
+      expect(screen.queryByText('Refund due')).not.toBeInTheDocument();
+      expect(screen.queryByText(/refund address|owes it back|return it/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /refund/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Waiting for (your|the buyer's) USDT payment/)).not.toBeInTheDocument();
+    },
+  );
+});
