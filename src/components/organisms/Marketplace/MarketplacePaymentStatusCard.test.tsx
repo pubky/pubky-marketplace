@@ -1710,19 +1710,32 @@ describe('MarketplacePaymentStatusCard', () => {
       },
     );
 
-    it.each(['delivered', null, 'failed'])(
-      'asks for the approval until the end the order names, and for none after it (delivery: %s)',
-      (paykitDeliveryState) => {
+    it.each([
+      [
+        'delivered',
+        /Payment request sent\. Open Bitkit to approve and pay\. Approve in Bitkit by Aug 20, 2026, 9:13 PM\. Pay by Aug 20, 2026, 9:15 PM\./,
+      ],
+      [null, /Keep Bitkit open to receive the payment request\. Pay by Aug 20, 2026, 9:15 PM\./],
+      ['failed', /Pay by Aug 20, 2026, 9:15 PM\./],
+    ])(
+      'keeps the end of the approval that the order names apart from the time to pay by (delivery: %s)',
+      (paykitDeliveryState, copy) => {
         vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
         const { container } = renderRequest(paykitDeliveryState, '2026-08-20T21:13:00.000Z');
-        expect(container).toHaveTextContent(/pay by Aug 20, 2026, 9:13 PM\./i);
-        expect(container).not.toHaveTextContent('9:15 PM');
+        expect(container).toHaveTextContent(copy);
 
         act(() => vi.advanceTimersByTime(3_000));
 
-        expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
+        expect(container).not.toHaveTextContent(/approve|pay by/i);
       },
     );
+
+    it('keeps the old sentence when the end of the approval is not a date', () => {
+      renderRequest('delivered', 'not a date');
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
+        'Payment request sent. Open Bitkit to approve and pay by Aug 20, 2026, 9:15 PM.',
+      );
+    });
 
     it('names no time to pay by after it when the delivery failed', () => {
       const { container } = renderRequest('failed');
