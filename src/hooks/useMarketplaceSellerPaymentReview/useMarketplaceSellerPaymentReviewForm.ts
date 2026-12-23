@@ -90,6 +90,8 @@ export function useMarketplaceSellerPaymentReviewForm(
   const submitResolve = async (): Promise<boolean> => {
     let submitted = false;
     let succeeded = false;
+    // A reference typed for a refund stays in the form while its field is hidden, and the schema refuses it there.
+    if (resolveForm.getValues('outcome') !== 'refunded') resolveForm.setValue('externalRefundReference', '');
     await resolveForm.handleSubmit(async (input) => {
       submitted = true;
       succeeded = await mutation.resolve(

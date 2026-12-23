@@ -422,6 +422,46 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
 
     expect(await screen.findByText(NO_ADDRESS_COPY, { selector: '#usdt-resolution-error' })).toBeInTheDocument();
   });
+
+  it.each([
+    ['USDT', {}, /Arbitrum transaction hash/, USDT_RESOLVE_TX_HASH],
+    [
+      'Paykit without a known asset',
+      { paymentAsset: null, paymentMethod: 'paykit' },
+      /External refund reference/,
+      'tx-1',
+    ],
+  ] as const)(
+    'takes Abandoned right after a refused refund of a payment the Shop has no record of (%s)',
+    async (_name, orderOverrides, referenceLabel, reference) => {
+      vi.mocked(CommerceController.resolveBitcoinPayment)
+        .mockResolvedValue({} as never)
+        .mockRejectedValueOnce(
+          Err.client(ClientErrorCode.CONFLICT, 'static', {
+            service: ErrorService.Marketplace,
+            operation: 'resolveBitcoinPayment',
+            context: { statusCode: 409, reason: 'refund_payment_unknown' },
+          }),
+        );
+      const user = userEvent.setup();
+      renderCard(reviewFixtures({ orderOverrides }));
+      await chooseOutcome('refunded');
+      await user.type(screen.getByLabelText(referenceLabel), reference);
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      expect(await screen.findByText(/return it from your own wallet and choose Abandoned/)).toBeInTheDocument();
+
+      await chooseOutcome('abandoned');
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      await waitFor(() => expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledTimes(2));
+      expect(CommerceController.resolveBitcoinPayment).toHaveBeenLastCalledWith(
+        expect.any(String),
+        { outcome: 'abandoned', reason: '', externalRefundReference: undefined },
+        expect.any(String),
+      );
+    },
+  );
 });
 
 describe('MarketplacePaymentStatusCard: the outcome a USDT review starts with', () => {
