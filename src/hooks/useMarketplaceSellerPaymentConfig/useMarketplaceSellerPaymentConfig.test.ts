@@ -342,6 +342,26 @@ describe('useMarketplaceSellerPaymentConfig', () => {
       expect(result.current.config?.bitcoinSetupAction).toBe('reconnect');
     });
 
+    it.each(['save', 'refreshOwnConfig'] as const)(
+      'stops calling Bitkit connected when a %s says it is not ready, without saying why',
+      async (action) => {
+        const answer = { ...config, bitcoinSetup: 'setup_required', bitcoinSetupAction: null } as const;
+        vi.mocked(CommerceController.getMyPaymentConfig)
+          .mockReset()
+          .mockResolvedValueOnce(config)
+          .mockResolvedValueOnce(answer);
+        vi.mocked(CommerceController.putMyPaymentConfig).mockReset().mockResolvedValue(answer);
+        const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+        await waitFor(() => expect(result.current.accountClaimed).toBe(true));
+
+        await act(async () => {
+          if (action === 'save') await result.current.save({ bitcoinEnabled: true, paypalMerchantEmail: '' });
+          else await result.current.refreshOwnConfig();
+        });
+        expect(result.current.accountClaimed).toBeNull();
+      },
+    );
+
     it('never lets an older config refresh replace a newer Bitkit confirmation', async () => {
       let releaseStale: (value: SellerPaymentConfigOwnView) => void = () => {};
       vi.mocked(CommerceController.getMyPaymentConfig)

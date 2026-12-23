@@ -18,17 +18,19 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 /**
  * Shows the configuration of a later read or save. Its definite Bitcoin answer
  * replaces the claim and supersedes an older full load; without one, the claim
- * and what the seller does in Bitkit stay as shown.
+ * and what the seller does in Bitkit stay as shown. A `setup_required` that
+ * can't say what is missing still ends a shown connection.
  */
 function adoptConfig(
   next: SellerPaymentConfigOwnView | null,
   loadGeneration: RefObject<number>,
   setConfig: Dispatch<SetStateAction<SellerPaymentConfigOwnView | null>>,
-  setAccountClaimed: (claimed: boolean) => void,
+  setAccountClaimed: Dispatch<SetStateAction<boolean | null>>,
 ) {
   const claimed = bitcoinSetupClaim(next);
   if (claimed === null) {
     setConfig((shown) => next && { ...next, bitcoinSetupAction: shown?.bitcoinSetupAction });
+    if (next?.bitcoinSetup === 'setup_required') setAccountClaimed((shown) => (shown ? null : shown));
     return;
   }
   setConfig(next);
