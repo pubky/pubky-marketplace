@@ -1016,11 +1016,11 @@ export function MarketplacePaymentStatusCard({
   );
 }
 
-function usePaykitAwaitingStalled(order: MarketplaceOrder, enabled: boolean): boolean {
+function usePaykitAwaiting(order: MarketplaceOrder, enabled: boolean): { isStalled: boolean; nowMs: number } {
   const createdMs = Date.parse(order.createdAt);
   const trackStall = enabled && Number.isFinite(createdMs);
   const nowMs = useNowMs(trackStall);
-  return trackStall && nowMs - createdMs >= PAYKIT_AWAITING_STALL_AFTER_MS;
+  return { isStalled: trackStall && nowMs - createdMs >= PAYKIT_AWAITING_STALL_AFTER_MS, nowMs };
 }
 
 function PaykitDeliveryFailed({ sellerPubky, checkoutActions }: { sellerPubky: string; checkoutActions?: ReactNode }) {
@@ -1137,7 +1137,7 @@ function BuyerPaykitPaymentProgress({
   const assets = orderOfferedAssets(order);
   const offersUsdt = assets.includes('USDT');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
-  const isStalled = usePaykitAwaitingStalled(order, !deliveryFailed);
+  const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
 
   return (
     <div className="grid gap-3" data-testid="paykit-payment-awaiting">
@@ -1160,7 +1160,7 @@ function BuyerPaykitPaymentProgress({
             </Typography>
             {order.paykitDeliveryState !== 'waiting_for_buyer' && (
               <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-                {approveInBitkitCopy(order, getPaykitServerApi(), tStatus, locale)}
+                {approveInBitkitCopy(order, getPaykitServerApi(), nowMs, tStatus, locale)}
               </Typography>
             )}
           </div>
@@ -1237,7 +1237,7 @@ function BuyerUsdtPaymentProgress({
   const paymentDetails = useTranslations('PaymentDetails');
   const productText = useTranslations('ProductCopy');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
-  const isStalled = usePaykitAwaitingStalled(order, !deliveryFailed);
+  const { isStalled, nowMs } = usePaykitAwaiting(order, !deliveryFailed);
   return (
     <div className="grid gap-2" data-testid="usdt-payment-awaiting">
       <Typography as="p" className="text-sm text-muted-foreground">
@@ -1245,7 +1245,7 @@ function BuyerUsdtPaymentProgress({
       </Typography>
       {!deliveryFailed && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-accept-by">
-          {approveInBitkitCopy(order, getPaykitServerApi(), tStatus, locale)}
+          {approveInBitkitCopy(order, getPaykitServerApi(), nowMs, tStatus, locale)}
         </Typography>
       )}
       {deliveryFailed ? (

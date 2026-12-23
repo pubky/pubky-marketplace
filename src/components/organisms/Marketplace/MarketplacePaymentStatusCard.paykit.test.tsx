@@ -134,14 +134,23 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(screen.queryByTestId('bitcoin-payment-seen')).not.toBeInTheDocument();
   });
 
-  it('names the later approval deadline of the upstream Paykit server', () => {
-    runtime.paykitServerApi = 'upstream';
-    renderPhase('unpaid', true, {
-      createdAt: '2026-08-20T20:46:00.000Z',
-      paykitExpiresAt: '2026-08-20T21:14:00.000Z',
-    });
+  it('names the approval deadline of the upstream Paykit server until two minutes are left', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:11:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
 
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
