@@ -3069,6 +3069,22 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     expect(paying.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
   });
 
+  it('counts down no payment time over a PayPal payment in review', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paypal',
+      receiptId: null,
+      holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paypal' });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByText('Payment received — the seller is reviewing it.')).toBeInTheDocument();
+    expect(paying.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
   it('promises no refund for a USDT transfer used elsewhere, and asks for no address once the review is abandoned', () => {
     const order = createOrderFixture('pending_payment', {
       paymentMethod: 'paykit',

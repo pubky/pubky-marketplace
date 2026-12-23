@@ -566,7 +566,8 @@ export function buyerBitcoinReviewCopy(
 
 /**
  * Checkout and order-list line for a buyer still in pending payment.
- * A seen payment never uses the pay-by countdown.
+ * A seen payment, or one in review on any rail, never uses the pay-by countdown.
+ * USDT has its own review sentences (`usdtPhaseCopy`).
  */
 export function buyerCheckoutProgressCopy(
   order: BitcoinStatusOrder,
@@ -575,12 +576,9 @@ export function buyerCheckoutProgressCopy(
   t?: BitcoinText,
   locale?: string,
 ): string {
-  if (payment?.state === 'manual_review' && payment.reviewReason === 'upstream_inconsistent') {
-    return t?.('inconsistent') ?? PAYMENT_UPSTREAM_INCONSISTENT_BUYER_COPY;
-  }
+  const review = buyerBitcoinReviewCopy(order, payment, t);
+  if (review) return review;
   if (isBitcoinOrder(order)) {
-    const review = buyerBitcoinReviewCopy(order, payment, t);
-    if (review) return review;
     if (seenPaymentWaitsForSeller(order)) {
       const deadline = sellerConfirmsByWithCountdown(
         order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt,

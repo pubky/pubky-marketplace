@@ -661,6 +661,27 @@ describe('MarketplaceOrders tabs', () => {
     expect(screen.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['PayPal', 'paypal', 'paypal'],
+    ['Paykit without a known asset', 'paykit', 'paykit'],
+  ] as const)('does not list a payment in review as unpaid (%s)', (name, paymentMethod, adapter) => {
+    ordersState.orders = [
+      orderView(
+        'pending_payment',
+        `Bought ${name} review boots`,
+        'buyer',
+        { paymentMethod, holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString() },
+        'manual_review',
+        createPaymentFixture('manual_review', { adapter }),
+      ),
+    ];
+    render(<MarketplaceOrders />);
+
+    expect(screen.getByText('Payment received — the seller is reviewing it.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View payment' })).toBeInTheDocument();
+    expect(screen.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
   it('prompts the seller to confirm a seen Bitcoin payment', () => {
     ordersState.adapterMode = 'transaction-service';
     const money = {

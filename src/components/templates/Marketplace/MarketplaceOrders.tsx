@@ -368,8 +368,7 @@ export function MarketplaceOrders() {
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
                           <Link href={getMarketplaceCheckoutRoute(order.id)} overrideDefaults>
-                            {usdtSettlementPhase(order, payment) === 'review' ||
-                            bitcoinPaymentHasBeenSeen(order, payment)
+                            {payment?.state === 'manual_review' || bitcoinPaymentHasBeenSeen(order, payment)
                               ? ui('viewPayment')
                               : ui('continueCheckout')}
                           </Link>
