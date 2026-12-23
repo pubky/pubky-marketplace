@@ -552,6 +552,7 @@ describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
       order,
       payment: createPaymentFixture('manual_review', {
         adapter: 'paykit',
+        reviewReason: 'amount_mismatch',
         manualReviewEnteredAt: '2026-08-20T21:00:00.000Z',
       }),
     };
@@ -578,6 +579,17 @@ describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
     expect(fact('Also paid in')).toHaveTextContent('BTC');
     expect(fact('Amount paid there')).toHaveTextContent('₿6,173');
     expect(fact('Reference there')).toHaveTextContent(BITCOIN_TXID);
+  });
+
+  it('claims no wrong USDT amount for a payment on both rails, only for one on USDT alone', () => {
+    const wrongAmount = "This USDT payment doesn't match the order total";
+    const { unmount } = renderCard(heldForReview({ ...usdtSeen, ...alsoBitcoin }, 'paid-usdt'), false);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent('must resolve this order manually');
+    expect(screen.getByTestId('payment-manual-review-copy')).not.toHaveTextContent(wrongAmount);
+    unmount();
+
+    renderCard(heldForReview(usdtSeen, 'paid-usdt'), false);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(wrongAmount);
   });
 
   it.each([

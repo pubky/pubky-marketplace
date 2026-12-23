@@ -330,6 +330,8 @@ export function MarketplacePaymentStatusCard({
   const paykitOffersUsdt = isUnobservedPaykitOrder(order) && orderOfferedAssets(order).includes('USDT');
   const isPaykitRail = isPaykitOrder(order);
   const rail = observedPaymentRail(order);
+  // The service gives every such order the review reason `amount_mismatch`, also when an amount is right.
+  const paidOnBothRails = Boolean(order.paykitObservation?.otherRailAsset);
   const hasBuyerBitcoinProgress = usesMethodFlow && isBuyer && (rail === 'bitcoin' || followsBitcoinFlow(order));
   const paypalCheckoutUrl = trustedFiatCheckoutUrl(order.fiatCheckoutUrl);
 
@@ -470,8 +472,9 @@ export function MarketplacePaymentStatusCard({
               ? buyerBitcoinReviewCopy(order, payment, tStatus)
               : isBuyer && rail === 'usdt'
                 ? usdtPhaseCopy(paymentMessage, order, payment, true)
-                : ((!isBuyer && rail === 'usdt' ? usdtSellerReviewCopy(paymentMessage, payment) : null) ??
-                  productText('aVerifiedEventArrivedOutsideTheNormalFlowFor'))}
+                : ((!isBuyer && rail === 'usdt' && !paidOnBothRails
+                    ? usdtSellerReviewCopy(paymentMessage, payment)
+                    : null) ?? productText('aVerifiedEventArrivedOutsideTheNormalFlowFor'))}
         </Typography>
       )}
 
