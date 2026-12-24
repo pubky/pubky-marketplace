@@ -37,6 +37,7 @@ import { MarketplaceStarRating } from '@/molecules/MarketplaceStarRating/Marketp
 import { ProfileOnPubkyLink } from '@/molecules/ProfileOnPubkyLink/ProfileOnPubkyLink';
 import { toast } from '@/molecules/Toaster/toast';
 import { DialogReportPost } from '@/organisms/DialogReportPost/DialogReportPost';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceReviewFilterChips } from './MarketplaceReviewFilterChips';
 import { MarketplaceReviewsListSkeleton } from './MarketplaceReviewsSection.skeleton';
@@ -293,6 +294,7 @@ function MarketplaceReviewItem({
   const ui = useTranslations('MarketplaceReviewsSection');
   const details = useTranslations('ReviewDetails');
   const locale = useLocale();
+  const storeMode = useStoreState().kind !== 'off';
   const isSubject = currentUserPubky !== null && currentUserPubky === review.subjectId;
   const isReviewer = currentUserPubky !== null && currentUserPubky === review.reviewerId;
   const moderation = review.moderation ?? null;
@@ -304,13 +306,20 @@ function MarketplaceReviewItem({
       {showListing && <MarketplaceReviewListing sellerPubky={review.listingOwnerId} listingId={review.listingId} />}
       <div className="flex flex-wrap items-center gap-2">
         <MarketplaceStarRating rating={review.ratingOverall} size="sm" />
-        <Link
-          href={getMarketplaceShopRoute(review.reviewerId)}
-          overrideDefaults
-          className="text-xs font-medium text-foreground hover:underline"
-        >
-          {review.reviewerId.slice(0, 8)}…
-        </Link>
+        {/* A store serves no profile pages and only its own seller's shop. */}
+        {storeMode ? (
+          <Typography as="span" overrideDefaults className="text-xs font-medium text-foreground">
+            {review.reviewerId.slice(0, 8)}…
+          </Typography>
+        ) : (
+          <Link
+            href={getMarketplaceShopRoute(review.reviewerId)}
+            overrideDefaults
+            className="text-xs font-medium text-foreground hover:underline"
+          >
+            {review.reviewerId.slice(0, 8)}…
+          </Link>
+        )}
         <ProfileOnPubkyLink pubky={review.reviewerId} />
         <Typography as="span" overrideDefaults className="text-xs text-muted-foreground">
           {formatReviewDate(review.createdAt, locale)}
@@ -327,7 +336,8 @@ function MarketplaceReviewItem({
         )}
         <MarketplaceReviewVerificationBadge review={review} />
         <MarketplaceReviewOutcomes review={review} outcomes={outcomes} />
-        {!isReviewer && <MarketplaceReviewMenu review={review} />}
+        {/* Reports go to the hosted Market's support desk, which a store does not reach. */}
+        {!isReviewer && !storeMode && <MarketplaceReviewMenu review={review} />}
       </div>
       {moderation !== null ? (
         <Typography

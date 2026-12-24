@@ -29,6 +29,7 @@ import {
   isDurableCommerceMode,
   isLocksPaykitCommerceMode,
   isLocksPaymentAvailable,
+  sellsLocksItems,
 } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
@@ -181,12 +182,17 @@ export function MarketplacePaymentStatusCard({
   const isLocksPaykit = isLocksPaykitCommerceMode(adapterMode);
   const isLocksPayment = payment?.adapter === 'locks';
   const locksAvailable = isLocksPaymentAvailable(adapterMode);
-  // Separate Locks-flow identification from Lock Server availability: unbound orders in
-  // `locks-paykit` mode must inspect `digitalLock` on upstream OR whenever `PUBKY_RUNTIME_LOCKS_URL`
-  // is absent (including fork mode) so locked orders fail closed instead of binding PayPal/Paykit.
+  const locksSoldHere = sellsLocksItems(adapterMode);
+  // Separate Locks-flow identification from Lock Server availability:
+  // already-bound Locks orders always identify as Locks orders so `!locksAvailable`
+  // surfaces the unavailable alert in every durable mode, and unbound orders inspect
+  // `digitalLock` whenever upstream Locks, missing `PUBKY_RUNTIME_LOCKS_URL`, or a
+  // Locks-off store (`!locksSoldHere`) applies so locked orders fail closed instead
+  // of binding PayPal/Paykit.
   const locksFlowEligible =
-    isLocksPaykit &&
-    (isLocksPayment || (!order.paymentMethod && (getPaykitServerApi() === 'upstream' || !locksAvailable)));
+    isLocksPayment ||
+    (!order.paymentMethod &&
+      ((isLocksPaykit && (getPaykitServerApi() === 'upstream' || !locksAvailable)) || !locksSoldHere));
   const digitalLockCheckNeeded = locksFlowEligible && order.lines.length > 0;
   const [digitalLockState, setDigitalLockState] = useState<{
     orderId: string;
@@ -251,7 +257,7 @@ export function MarketplacePaymentStatusCard({
   const digitalLockError =
     digitalLockCheckNeeded && digitalLockState.orderId === order.id && digitalLockState.status === 'error';
   const digitalLock = locksFlowEligible && digitalLockState.orderId === order.id ? digitalLockState.lock : null;
-  const isLocksOrder = locksFlowEligible && (isLocksPayment || Boolean(digitalLock));
+  const isLocksOrder = isLocksPayment || (locksFlowEligible && Boolean(digitalLock));
 
   const retryDigitalLockLoad = () => {
     setDigitalLockState({ orderId: order.id, status: 'loading', lock: null });
@@ -262,7 +268,7 @@ export function MarketplacePaymentStatusCard({
     order,
     payment,
     digitalLock,
-    isBuyer: isBuyer && locksFlowEligible,
+    isBuyer: isBuyer && isLocksPaykit && locksFlowEligible,
     onPaymentChanged,
   });
 

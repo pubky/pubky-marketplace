@@ -1,4 +1,5 @@
 import type { StoreState } from '@/config/store-mode';
+import { stripPubkyPrefix } from '@/libs/utils/utils';
 
 /**
  * Which pages and route handlers a store-mode deployment (see `@/config/store-mode`) serves. Every `page.tsx` and every `route.ts` under `src/app`, `/api`
@@ -22,7 +23,9 @@ type StoreRouteScope =
   /** The store seller's own record, edited by the store seller: `seller-path` and `seller-viewer`. */
   | 'seller-path-and-viewer'
   /** First-boot claiming, or the claimed summary after it. */
-  | 'store-setup';
+  | 'store-setup'
+  /** A conversation in its `[pubky]` segment: a buyer's with the store seller, or any of the store seller's. */
+  | 'seller-peer-or-viewer';
 
 type StoreRoutePolicy =
   | { mode: 'both' }
@@ -36,6 +39,7 @@ const SELLER_PATH: StoreRoutePolicy = { mode: 'store-scoped', scope: 'seller-pat
 const SELLER_VIEWER: StoreRoutePolicy = { mode: 'store-scoped', scope: 'seller-viewer' };
 const SELLER_PATH_AND_VIEWER: StoreRoutePolicy = { mode: 'store-scoped', scope: 'seller-path-and-viewer' };
 const STORE_SETUP: StoreRoutePolicy = { mode: 'store-scoped', scope: 'store-setup' };
+const SELLER_PEER_OR_VIEWER: StoreRoutePolicy = { mode: 'store-scoped', scope: 'seller-peer-or-viewer' };
 
 // exported for tests
 /** The page folders under `src/app`, with route groups `(...)` and parallel slots `@...` as on disk. */
@@ -74,7 +78,7 @@ export const STORE_PAGE_POLICY: Readonly<Record<string, StoreRoutePolicy>> = {
   '/marketplace/storefront': SELLER_VIEWER,
   '/marketplace/watchlist': BOTH,
   '/messages': BOTH,
-  '/messages/[pubky]': BOTH,
+  '/messages/[pubky]': SELLER_PEER_OR_VIEWER,
   '/offline': BOTH,
   '/sentry-test': MARKETPLACE_ONLY,
   '/setup': STORE_SETUP,
@@ -327,7 +331,8 @@ function decidePage(
   if (policy.scope === 'seller-path' || policy.scope === 'seller-path-and-viewer') {
     return params.sellerPubky === state.seller ? { kind: 'allow' } : { kind: 'not-found' };
   }
-  // `seller-viewer`: the viewer is known only in the browser; the route guard checks it.
+  // `seller-viewer` and `seller-peer-or-viewer`: the viewer is known only in the browser; the route
+  // guard checks it with `isStoreRouteOpenToViewer`.
   return { kind: 'allow' };
 }
 
@@ -385,10 +390,45 @@ export function decideStoreRoute(pathname: string, state: StoreState): StoreRout
   return decidePage(page, state);
 }
 
-/** Whether a store lets only the store seller, signed in, open this path (selling tools). */
-export function isStoreSellerViewerRoute(pathname: string): boolean {
-  const policy = matchStoreRoute(pathname)?.policy;
-  return (
-    policy?.mode === 'store-scoped' && (policy.scope === 'seller-viewer' || policy.scope === 'seller-path-and-viewer')
-  );
+/**
+ * Whether this signed-in viewer (`null` while signed out) may open a path the proxy let through:
+ * selling tools are the store seller's, and a buyer's only conversation is with the store seller.
+ */
+export function isStoreRouteOpenToViewer(pathname: string, storeSeller: string, viewerPubky: string | null): boolean {
+  const route = matchStoreRoute(pathname);
+  if (route?.policy.mode !== 'store-scoped' || viewerPubky === storeSeller) return true;
+  if (route.policy.scope === 'seller-viewer' || route.policy.scope === 'seller-path-and-viewer') return false;
+  if (route.policy.scope === 'seller-peer-or-viewer') return messageThreadPeer(route.params.pubky) === storeSeller;
+  return true;
+}
+
+/** The peer a `/messages/[pubky]` page opens, read from its segment as the page reads it. */
+function messageThreadPeer(segment: string): string | null {
+  try {
+    return stripPubkyPrefix(decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a link to `href` leads somewhere in a store for this viewer, so a store can drop or retarget
+ * links to what it does not serve. Links off the site are left alone.
+ */
+export function isStoreLinkServed(
+  href: string,
+  stateOrSeller: StoreState | string,
+  viewerPubky: string | null,
+): boolean {
+  if (!href.startsWith('/') || href.startsWith('//')) return true;
+  const state: StoreState =
+    typeof stateOrSeller === 'string'
+      ? { kind: 'claimed', seller: stateOrSeller, source: 'pinned', claimMode: false }
+      : stateOrSeller;
+  if (state.kind === 'off') return true;
+  const pathname = href.split(/[?#]/, 1)[0] || '/';
+  const decision = decideStoreRoute(pathname, state);
+  if (decision.kind === 'not-found' || decision.kind === 'unavailable') return false;
+  if (state.kind === 'claimed') return isStoreRouteOpenToViewer(pathname, state.seller, viewerPubky);
+  return true;
 }

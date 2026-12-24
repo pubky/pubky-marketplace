@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { DialogTerms } from './DialogTerms';
 
 vi.mock('@/atoms/Dialog/Dialog', () => {
@@ -161,5 +162,24 @@ describe('DialogTerms - regional availability', () => {
     expect(text).not.toMatch(/Pubky\s+Shop/i);
     expect(text).not.toMatch(/Pubky Marketplace/i);
     expect(text).not.toContain('PUBKY MARKETPLACE');
+  });
+});
+
+describe('DialogTerms in store mode', () => {
+  afterEach(() => setStoreSeller(undefined));
+
+  it('links /settings/privacy-safety outside store mode', () => {
+    render(<DialogTerms />);
+
+    expect(document.querySelectorAll('a[href="/settings/privacy-safety"]').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('names the copyright and privacy pages without linking to pages the store does not serve', () => {
+    setStoreSeller('s'.repeat(52));
+    render(<DialogTerms />);
+
+    expect(screen.getByText(/Counter Notification/)).toBeInTheDocument();
+    expect(document.querySelector('a[href="/copyright"]')).toBeNull();
+    expect(document.querySelector('a[href="/settings/privacy-safety"]')).toBeNull();
   });
 });

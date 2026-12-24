@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useNotificationStore } from '@/stores/notification/notification.store';
 import { COMMERCE_FIXTURE_BUYER, COMMERCE_FIXTURE_SELLER } from '@/test/fixtures/commerce/commerce';
 import { createModerationDecisionFixture, createNotificationFixture } from '@/test/fixtures/commerce/notifications';
-import { setStoreSeller } from '@/test-utils/store-mode';
+import { setStoreSeller, setStoreState } from '@/test-utils/store-mode';
 import { CommerceController } from './commerce';
 
 const commerceConfig = vi.hoisted(() => ({ mode: 'transaction-service' as string }));
@@ -145,7 +145,12 @@ describe('CommerceController seller side in a store', () => {
 
   it('keeps moderation of a review the viewer wrote as a buyer, and nothing about its selling', async () => {
     setStoreSeller(STORE_SELLER);
-    const review = (reviewId: string, role: string) => ({ owner_id: VIEWER, review_id: reviewId, record: { role } });
+    const review = (reviewId: string, role: string) => ({
+      owner_id: VIEWER,
+      review_id: reviewId,
+      subject_id: STORE_SELLER,
+      record: { role },
+    });
     const asBuyer = '018f47d2-6a27-7c23-a62f-0000000000b1';
     const asSeller = '018f47d2-6a27-7c23-a62f-0000000000b2';
     vi.spyOn(CommerceApplication, 'getOwnReviews').mockResolvedValue([
@@ -174,26 +179,33 @@ describe('CommerceController seller side in a store', () => {
     expect(notificationIds(await CommerceController.getMarketplaceNotifications())).toEqual(['5']);
   });
 
-  it('keeps every notification for the store seller and outside store mode', async () => {
+  it('keeps the seller notifications for the store seller, scoped to their store', async () => {
     commerceConfig.mode = 'sandbox';
-    for (const storeSeller of [VIEWER, undefined]) {
-      setStoreSeller(storeSeller);
-      expect(notificationIds(await CommerceController.getMarketplaceNotifications())).toEqual(['1', '2', '3']);
-      await CommerceController.refreshMarketplaceNotificationBadge();
-      expect(useNotificationStore.getState().marketplaceUnread).toBe(3);
-    }
+    setStoreSeller(VIEWER);
+
+    expect(notificationIds(await CommerceController.getMarketplaceNotifications())).toEqual(['2', '3']);
+    await CommerceController.refreshMarketplaceNotificationBadge();
+    expect(useNotificationStore.getState().marketplaceUnread).toBe(2);
+  });
+
+  it('keeps every notification outside store mode', async () => {
+    commerceConfig.mode = 'sandbox';
+
+    expect(notificationIds(await CommerceController.getMarketplaceNotifications())).toEqual(['1', '2', '3']);
+    await CommerceController.refreshMarketplaceNotificationBadge();
+    expect(useNotificationStore.getState().marketplaceUnread).toBe(3);
     expect(CommerceApplication.getMarketplaceOrders).not.toHaveBeenCalled();
     expect(CommerceApplication.getMarketplaceNotifications).not.toHaveBeenCalledWith(VIEWER, { sellerSide: false });
   });
 
-  it('keeps the seller side for the store seller', async () => {
+  it('keeps the seller side for the store seller, scoped to their store', async () => {
     setStoreSeller(VIEWER);
 
     const list = await CommerceController.fetchMarketplaceOrderList();
-    expect(ids(list.orders)).toEqual(['order-purchase', 'order-sale']);
+    expect(ids(list.orders)).toEqual(['order-sale']);
     expect(list.parseErrors).toHaveLength(1);
-    expect(ids(await CommerceController.getMarketplaceOrders())).toEqual(['order-purchase', 'order-sale']);
-    expect(ids(await CommerceController.getMarketplaceOffers())).toEqual(['offer-made', 'offer-received']);
+    expect(ids(await CommerceController.getMarketplaceOrders())).toEqual(['order-sale']);
+    expect(ids(await CommerceController.getMarketplaceOffers())).toEqual(['offer-received']);
     expect((await CommerceController.getMarketplaceOrder('order-sale'))?.id).toBe('order-sale');
   });
 
@@ -315,16 +327,32 @@ describe('CommerceController seller side in a store', () => {
     expect(await CommerceController.getMarketplaceReceipt('receipt-sale')).toMatchObject({ id: 'receipt-sale' });
   });
 
-  it('keeps only the reviews another seller wrote as a buyer, and lets it withdraw only those', async () => {
-    const review = (orderId: string, role: string) => ({ order_id: orderId, record: { role } });
+  it('keeps only the reviews another seller wrote as a buyer for this store, and lets it withdraw only those', async () => {
+    const review = (orderId: string, role: string, listingOwnerPubky = STORE_SELLER) => ({
+      order_id: orderId,
+      record: { role, listingOwnerPubky },
+    });
+    const foreignSeller = 'f'.repeat(52);
     vi.spyOn(CommerceApplication, 'getOwnReviews').mockResolvedValue([
-      review('order-purchase', 'buyer_reviewing_seller'),
-      review('order-sale', 'seller_reviewing_buyer'),
+      review('order-purchase', 'buyer_reviewing_seller', STORE_SELLER),
+      review('order-foreign-purchase', 'buyer_reviewing_seller', foreignSeller),
+      review('order-sale', 'seller_reviewing_buyer', STORE_SELLER),
     ] as never);
     vi.spyOn(CommerceApplication, 'getAwaitingReleaseReviews').mockResolvedValue([
       { orderId: 'order-held-sale', reviewerRole: 'seller', releaseAt: null, items: [] },
-      { orderId: 'order-held-purchase', reviewerRole: 'buyer', releaseAt: null, items: [] },
-    ]);
+      {
+        orderId: 'order-held-purchase',
+        reviewerRole: 'buyer',
+        releaseAt: null,
+        items: [{ listingOwnerPubky: STORE_SELLER, listingId: 'l1' }],
+      },
+      {
+        orderId: 'order-held-foreign',
+        reviewerRole: 'buyer',
+        releaseAt: null,
+        items: [{ listingOwnerPubky: foreignSeller, listingId: 'l2' }],
+      },
+    ] as never);
     const remove = vi.spyOn(CommerceApplication, 'commitDeleteOwnReview').mockResolvedValue('removed');
     setStoreSeller(STORE_SELLER);
 
@@ -342,7 +370,7 @@ describe('CommerceController seller side in a store', () => {
     expect(remove.mock.calls.map(([, orderId]) => orderId)).toEqual(['order-purchase', 'order-held-purchase']);
 
     setStoreSeller(undefined);
-    expect(await CommerceController.getOwnMarketplaceReviews()).toHaveLength(2);
+    expect(await CommerceController.getOwnMarketplaceReviews()).toHaveLength(3);
   });
 
   it.each(['transaction-service', 'sandbox'])(
@@ -413,10 +441,11 @@ describe('CommerceController seller side in a store', () => {
 
     expect(ids(await CommerceController.getMarketplaceConversations())).toEqual(['thread-purchase']);
 
-    for (const storeSeller of [VIEWER, undefined]) {
-      setStoreSeller(storeSeller);
-      expect(ids(await CommerceController.getMarketplaceConversations())).toEqual(['thread-purchase', 'thread-sale']);
-    }
+    setStoreSeller(VIEWER);
+    expect(ids(await CommerceController.getMarketplaceConversations())).toEqual(['thread-sale']);
+
+    setStoreSeller(undefined);
+    expect(ids(await CommerceController.getMarketplaceConversations())).toEqual(['thread-purchase', 'thread-sale']);
   });
 
   it('runs only the buyer side of the orders loader for another seller in a store', async () => {
@@ -449,6 +478,30 @@ describe('CommerceController seller side in a store', () => {
       expect(publications).toHaveBeenLastCalledWith(VIEWER, { sellerSide: true });
       expect(removals).toHaveBeenLastCalledWith(VIEWER, { sellerSide: true, signal: captureAuthScope() });
       expect(receipts).toHaveBeenLastCalledWith(VIEWER, [], { sellerSide: true });
+    }
+  });
+
+  it('scopes commitClearCart to the claimed seller and leaves carts untouched when unclaimed or unavailable', async () => {
+    const clearSpy = vi.spyOn(CommerceApplication, 'commitClearCart').mockResolvedValue(undefined);
+    try {
+      setStoreSeller(STORE_SELLER);
+      await CommerceController.commitClearCart();
+      expect(clearSpy).toHaveBeenLastCalledWith(VIEWER, STORE_SELLER);
+
+      clearSpy.mockClear();
+      setStoreState({ kind: 'unclaimed', claimMode: true });
+      await CommerceController.commitClearCart();
+      setStoreState({ kind: 'unavailable', claimMode: true });
+      await CommerceController.commitClearCart();
+      expect(clearSpy).not.toHaveBeenCalled();
+
+      setStoreState(undefined);
+      setStoreSeller(undefined);
+      await CommerceController.commitClearCart();
+      expect(clearSpy).toHaveBeenLastCalledWith(VIEWER);
+    } finally {
+      setStoreState(undefined);
+      setStoreSeller(undefined);
     }
   });
 });

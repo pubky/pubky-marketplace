@@ -21,6 +21,7 @@ import { useCommerceStore } from '@/stores/commerce/commerce.store';
 import { COMMERCE_FIXTURE_BUYER } from '@/test/fixtures/commerce/commerce';
 import { createOrderFixture } from '@/test/fixtures/commerce/orders';
 import { resetRegionState, setRegionModes, stubClientRegion } from '@/test-utils/region-modes';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { useMarketplaceCheckout } from './useMarketplaceCheckout';
 
 const listing = createCommerceSandboxCatalog().listings.find(({ sale }) => sale.format === 'fixed_price')!;
@@ -191,6 +192,53 @@ describe('useMarketplaceCheckout', () => {
       eventIds: ['00000000-0000-4000-8000-000000001101'],
       result: { kind: 'checkout', orders: [{ id: '018f47d2-6a27-7c23-a49d-000000001200' }] },
     });
+  });
+
+  it('creates no checkout for a Locks item in a store that runs no Lock Server', async () => {
+    config.mode = 'locks-paykit';
+    config.locksUrl = null;
+    setStoreSeller(listing.ownerPubky);
+    const locked: MarketplaceCartItem = {
+      ...item,
+      listing: {
+        ...item.listing,
+        record: {
+          ...item.listing.record,
+          fulfillmentMethods: ['digital'],
+          digitalLock: {
+            policyUri: `pubky://${listing.ownerPubky}/pub/locks.app/premium.json`,
+            criterionId: 'criterion-1',
+            contentPath: 'premium.txt',
+            resourceHash: 'b'.repeat(64),
+            minimumConfirmations: 6,
+          },
+        },
+      },
+    };
+    try {
+      const { result } = renderHook(() =>
+        useMarketplaceCheckout(
+          [locked],
+          vi.fn(async () => {}),
+        ),
+      );
+
+      let succeeded = true;
+      await act(async () => {
+        succeeded = (await result.current.pay('bitcoin')).ok;
+      });
+
+      expect(succeeded).toBe(false);
+      expect(CommerceController.commitCreateMarketplaceCheckout).not.toHaveBeenCalled();
+      expect(vi.mocked(toast)).toHaveBeenCalledWith({
+        variant: 'error',
+        description: 'Digital items unlocked through Locks are not available in this deployment.',
+      });
+    } finally {
+      setStoreSeller(undefined);
+      config.mode = 'sandbox';
+      config.locksUrl = 'https://locks.example.com';
+    }
   });
 
   it('does not create a checkout when a shipped seller has no delivery key', async () => {

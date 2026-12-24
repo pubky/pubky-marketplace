@@ -238,6 +238,52 @@ describe('MarketplaceDashboard', () => {
     );
   });
 
+  describe('delivery key notice', () => {
+    const notice = () => screen.queryByRole('heading', { name: 'Your delivery key is stored in this browser' });
+
+    beforeEach(() => {
+      dashboardState.listings = [listing()];
+      window.localStorage.clear();
+    });
+
+    afterEach(() => {
+      setStoreSeller(undefined);
+      dashboardState.listings = [];
+    });
+
+    it("tells a store's seller that only this browser opens addresses, until they dismiss it", async () => {
+      setStoreSeller(COMMERCE_FIXTURE_SELLER);
+      const { unmount } = render(<MarketplaceDashboard />);
+
+      expect(notice()).toBeInTheDocument();
+      expect(screen.getByText(/won't be able to open the addresses on orders you already have/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Delivery privacy' })).toHaveAttribute(
+        'href',
+        MARKETPLACE_ROUTES.SETTINGS_SHIPPING,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss delivery key notice' }));
+      await waitFor(() => expect(notice()).not.toBeInTheDocument());
+      unmount();
+
+      render(<MarketplaceDashboard />);
+      expect(notice()).not.toBeInTheDocument();
+    });
+
+    it('is not shown for a store that ships nothing, or in the full Market', () => {
+      setStoreSeller(COMMERCE_FIXTURE_SELLER);
+      dashboardState.listings = [listing({ fulfillmentMethods: ['digital'] })];
+      const { unmount } = render(<MarketplaceDashboard />);
+      expect(notice()).not.toBeInTheDocument();
+      unmount();
+
+      setStoreSeller(undefined);
+      dashboardState.listings = [listing()];
+      render(<MarketplaceDashboard />);
+      expect(notice()).not.toBeInTheDocument();
+    });
+  });
+
   describe('store connections entry', () => {
     const entry = () => screen.getByRole('link', { name: /Store connections/ });
 

@@ -1,10 +1,12 @@
 import { act, StrictMode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getShopHomeRoute } from '@/app/routes';
 import { STORE_STATE_WINDOW_KEY, type StoreState } from '@/config/store-mode';
+import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCanSellHere } from '@/hooks/useCanSellHere/useCanSellHere';
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
 import { Logo } from '@/molecules/Logo/Logo';
@@ -13,7 +15,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { useStoreSetupStore } from '@/stores/storeSetup/storeSetup.store';
 import { SignInPage } from '@/templates/Auth/SignInPage/SignInPage';
 import { setStoreMode, setStoreSeller, setStoreState } from '@/test-utils/store-mode';
-import { StoreStateProvider, useStoreState } from './StoreStateProvider';
+import { StoreStateProvider, useStoreSeller, useStoreState } from './StoreStateProvider';
 
 const SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
 const BUYER = 'o'.repeat(52);
@@ -57,7 +59,7 @@ vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
 
 function Probe() {
   const state = useStoreState();
-  const seller = state.kind === 'claimed' ? state.seller : null;
+  const seller = useStoreSeller();
   return <a href={getShopHomeRoute(state)}>{`${state.kind}:${seller ?? 'none'}`}</a>;
 }
 
@@ -72,16 +74,26 @@ function enableClaimModeEnv() {
   process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl] = 'https://marketplace.example.com';
 }
 
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+    },
+  });
+}
+
 async function hydrateInClaimMode(state: StoreState, ui: React.ReactNode) {
   enableClaimModeEnv();
   // Server render has no window.__PUBKY_STORE__; without StoreStateProvider, getStoreState() falls back to unavailable.
   delete window[STORE_STATE_WINDOW_KEY];
-  const element = (
+  const ssrClient = createTestQueryClient();
+  const ssrHtml = renderToString(
     <StrictMode>
-      <StoreStateProvider state={state}>{ui}</StoreStateProvider>
-    </StrictMode>
+      <QueryClientProvider client={ssrClient}>
+        <StoreStateProvider state={state}>{ui}</StoreStateProvider>
+      </QueryClientProvider>
+    </StrictMode>,
   );
-  const ssrHtml = renderToString(element);
 
   // Browser inline script populates window.__PUBKY_STORE__ before React hydrates.
   window[STORE_STATE_WINDOW_KEY] = {
@@ -99,13 +111,22 @@ async function hydrateInClaimMode(state: StoreState, ui: React.ReactNode) {
   const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const recoverableErrors: unknown[] = [];
 
+  const clientQueryClient = createTestQueryClient();
   let root: ReturnType<typeof hydrateRoot> | null = null;
   await act(async () => {
-    root = hydrateRoot(container, element, {
-      onRecoverableError: (error) => {
-        recoverableErrors.push(error);
+    root = hydrateRoot(
+      container,
+      <StrictMode>
+        <QueryClientProvider client={clientQueryClient}>
+          <StoreStateProvider state={state}>{ui}</StoreStateProvider>
+        </QueryClientProvider>
+      </StrictMode>,
+      {
+        onRecoverableError: (error) => {
+          recoverableErrors.push(error);
+        },
       },
-    });
+    );
   });
 
   return {
@@ -118,6 +139,8 @@ async function hydrateInClaimMode(state: StoreState, ui: React.ReactNode) {
       await act(async () => {
         root?.unmount();
       });
+      ssrClient.clear();
+      clientQueryClient.clear();
       container.remove();
       consoleError.mockRestore();
       consoleWarn.mockRestore();
@@ -129,6 +152,8 @@ describe('StoreStateProvider', () => {
   beforeEach(() => {
     useAuthStore.setState({ currentUserPubky: null });
     useStoreSetupStore.getState().reset();
+    vi.spyOn(CommerceController, 'getShop').mockResolvedValue(null);
+    vi.spyOn(CommerceController, 'refreshShop').mockImplementation(() => new Promise(() => undefined));
   });
 
   afterEach(() => {
@@ -140,6 +165,7 @@ describe('StoreStateProvider', () => {
     delete window[STORE_STATE_WINDOW_KEY];
     useAuthStore.setState({ currentUserPubky: null });
     useStoreSetupStore.getState().reset();
+    vi.restoreAllMocks();
   });
 
   it('supplies request-scoped claim state during SSR without relying on window globals', () => {
@@ -162,7 +188,7 @@ describe('StoreStateProvider', () => {
     expect(html).toContain(`claimed:${SELLER}`);
   });
 
-  it('keeps Logo and guest selling gate SSR/hydration identical in a claimed claim-mode store', async () => {
+  it('keeps Logo (StoreLogo) and guest selling gate SSR/hydration identical in a claimed claim-mode store', async () => {
     const claimed: StoreState = { kind: 'claimed', seller: SELLER, source: 'claim', claimMode: true };
     const hydrated = await hydrateInClaimMode(
       claimed,
@@ -174,6 +200,7 @@ describe('StoreStateProvider', () => {
 
     try {
       expect(hydrated.ssrHtml).toContain(`href="/marketplace/shop/${SELLER}"`);
+      expect(hydrated.ssrHtml).toContain('data-testid="store-logo"');
       expect(hydrated.ssrHtml).toContain('data-testid="can-sell">false<');
       expect(hydrated.recoverableErrors).toEqual([]);
       expect(hydrated.consoleError).not.toHaveBeenCalled();
@@ -181,6 +208,7 @@ describe('StoreStateProvider', () => {
       expect(hydrated.container.querySelector('a[data-cy="header-logo"]')?.getAttribute('href')).toBe(
         `/marketplace/shop/${SELLER}`,
       );
+      expect(hydrated.container.querySelector('[data-testid="store-logo"]')).not.toBeNull();
       expect(hydrated.container.querySelector('[data-testid="can-sell"]')?.textContent).toBe('false');
     } finally {
       await hydrated.cleanup();

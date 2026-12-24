@@ -94,13 +94,13 @@ export function locksCheckoutRoute(
   mode: CommerceAdapterMode,
   paykitServerApi: PaykitServerApi,
   items: ReadonlyArray<{ listing: { record: { digitalLock?: unknown } } }>,
-  locksConfigured = true,
+  locksAvailable = true,
 ): LocksCheckoutRoute {
-  if (mode !== 'locks-paykit' || items.length === 0) return 'method';
+  if (items.length === 0) return 'method';
   const locked = items.filter((item) => item.listing.record.digitalLock !== undefined).length;
   if (locked === 0) return 'method';
-  if (!locksConfigured) return 'unavailable';
-  if (paykitServerApi !== 'upstream') return 'method';
+  if (!locksAvailable) return 'unavailable';
+  if (mode !== 'locks-paykit' || paykitServerApi !== 'upstream') return 'method';
   return locked === items.length ? 'locks' : 'mixed';
 }
 

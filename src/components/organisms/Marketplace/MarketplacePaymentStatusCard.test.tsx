@@ -21,6 +21,7 @@ import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commer
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { translateTextNodes } from '@/test-utils/page-translator';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
@@ -1122,6 +1123,94 @@ describe('MarketplacePaymentStatusCard', () => {
         expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
       } finally {
         locksView.overrides = {};
+      }
+    },
+  );
+
+  it('blocks unbound digitalLock orders from paying via PayPal/Paykit in transaction-service store mode when Locks are off', async () => {
+    setStoreSeller('s'.repeat(52));
+    runtime.paykitServerApi = 'fork';
+    runtime.locksUrl = null;
+    try {
+      vi.mocked(CommerceController.getOrFetchListingIfFound).mockResolvedValueOnce(
+        asOpaque<Awaited<ReturnType<typeof CommerceController.getOrFetchListingIfFound>>>({
+          digitalLock: { policyUri: 'pubky://lock', criterionId: 'c', contentPath: 'p', resourceHash: 'h' },
+        }),
+      );
+      vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
+        availableMethods: ['paykit', 'paypal'],
+        paykitAssets: ['BTC'],
+        bitcoinOfferUnavailable: false,
+        paykitOutage: false,
+        configError: null,
+        deliveryAddress: null,
+        pendingAction: null,
+        bind: vi.fn(),
+        markPaid: vi.fn(),
+        confirmReceived: vi.fn(),
+      });
+      const payment = createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' });
+
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            paymentId: payment.id,
+            fulfillment: 'digital',
+            paymentMethod: null,
+          })}
+          payment={payment}
+          isBuyer
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+
+      expect(await screen.findByTestId('order-payment-locks-unavailable')).toHaveTextContent(
+        'Digital items unlocked through Locks are not available in this deployment.',
+      );
+      expect(screen.queryByRole('button', { name: /PayPal|Bitkit|Request payment/i })).not.toBeInTheDocument();
+      expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.every(([args]) => args.enabled === false)).toBe(true);
+    } finally {
+      setStoreSeller(undefined);
+    }
+  });
+
+  it.each([
+    ['awaiting_entitlement', 'pending_payment'],
+    ['confirmed', 'paid'],
+  ] as const)(
+    'shows the Locks unavailable alert on already-bound adapter=locks %s orders in transaction-service store mode',
+    async (paymentState, orderState) => {
+      setStoreSeller('s'.repeat(52));
+      runtime.paykitServerApi = 'fork';
+      runtime.locksUrl = null;
+      try {
+        vi.mocked(CommerceController.getOrFetchListingIfFound).mockResolvedValueOnce(
+          asOpaque<Awaited<ReturnType<typeof CommerceController.getOrFetchListingIfFound>>>({
+            digitalLock: { policyUri: 'pubky://lock', criterionId: 'c', contentPath: 'p', resourceHash: 'h' },
+          }),
+        );
+        const payment = createPaymentFixture(paymentState, { adapter: 'locks' });
+
+        render(
+          <MarketplacePaymentStatusCard
+            order={createOrderFixture(orderState, { paymentId: payment.id, paymentMethod: null })}
+            payment={payment}
+            isBuyer
+            adapterMode="transaction-service"
+            advancePayment={async () => false}
+            onPaymentChanged={() => {}}
+          />,
+        );
+
+        expect(await screen.findByTestId('order-payment-locks-unavailable')).toHaveTextContent(
+          'Digital items unlocked through Locks are not available in this deployment.',
+        );
+        expect(screen.queryByRole('button', { name: /PayPal|Bitkit|Unlock content/i })).not.toBeInTheDocument();
+        expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.every(([args]) => args.enabled === false)).toBe(true);
+      } finally {
+        setStoreSeller(undefined);
       }
     },
   );

@@ -1,5 +1,5 @@
 import type { StoreState } from '@/config/store-mode';
-import { parseListingAggregateId } from '@/libs/commerce/listing-aggregate';
+import { aggregateSuffix, parseListingAggregateId, sellerOfDropAggregateId } from '@/libs/commerce/listing-aggregate';
 import type { ChatContext } from '@/models/chat/chat.schema';
 
 /**
@@ -48,17 +48,18 @@ function leadingPubky(aggregateId: string, prefix: string): string | null {
 export function subjectOfAggregate(aggregateId: string): MarketplaceSubject {
   const listing = parseListingAggregateId(aggregateId);
   if (listing) return { kind: 'seller', sellerPubky: listing.sellerPubky };
-  for (const prefix of ['drop:', 'conversation:']) {
-    if (!aggregateId.startsWith(prefix)) continue;
-    const sellerPubky = leadingPubky(aggregateId, prefix);
+  if (aggregateId.startsWith('drop:')) {
+    const sellerPubky = sellerOfDropAggregateId(aggregateId);
     return sellerPubky ? { kind: 'seller', sellerPubky } : { kind: 'unknown' };
   }
-  for (const kind of ['order', 'offer'] as const) {
-    const prefix = `${kind}:`;
-    if (aggregateId.startsWith(prefix) && aggregateId.length > prefix.length) {
-      return { kind, id: aggregateId.slice(prefix.length) };
-    }
+  if (aggregateId.startsWith('conversation:')) {
+    const sellerPubky = leadingPubky(aggregateId, 'conversation:');
+    return sellerPubky ? { kind: 'seller', sellerPubky } : { kind: 'unknown' };
   }
+  const orderId = aggregateSuffix(aggregateId, 'order:');
+  if (orderId !== null) return { kind: 'order', id: orderId };
+  const offerId = aggregateSuffix(aggregateId, 'offer:');
+  if (offerId !== null) return { kind: 'offer', id: offerId };
   if (SUBJECTLESS_PREFIXES.some((prefix) => aggregateId.startsWith(prefix))) return { kind: 'none' };
   return { kind: 'unknown' };
 }
@@ -98,13 +99,15 @@ type SubjectNotification = {
 
 const REVIEW_MODERATION_RESTRICTIONS: ReadonlySet<string> = new Set(['review_text_hidden', 'review_excluded']);
 
-/** The order and offer ids and the moderated own-review URIs a notification list needs resolved. */
+/** The order, payment, and offer ids and the moderated own-review URIs a notification list needs resolved. */
 export function storeNotificationSubjects(notifications: readonly SubjectNotification[]): {
   orderIds: string[];
+  paymentIds: string[];
   offerIds: string[];
   reviewUris: string[];
 } {
   const orderIds = new Set<string>();
+  const paymentIds = new Set<string>();
   const offerIds = new Set<string>();
   const reviewUris = new Set<string>();
   for (const { kind, type, aggregateId, moderationDecision } of notifications) {
@@ -115,19 +118,27 @@ export function storeNotificationSubjects(notifications: readonly SubjectNotific
       }
       continue;
     }
+    const paymentId = aggregateSuffix(aggregateId ?? '', 'payment:');
+    if (paymentId !== null) {
+      paymentIds.add(paymentId);
+      continue;
+    }
     const subject = subjectOfAggregate(aggregateId ?? '');
     if (subject.kind === 'order') orderIds.add(subject.id);
     if (subject.kind === 'offer') offerIds.add(subject.id);
   }
-  return { orderIds: [...orderIds], offerIds: [...offerIds], reviewUris: [...reviewUris] };
+  return { orderIds: [...orderIds], paymentIds: [...paymentIds], offerIds: [...offerIds], reviewUris: [...reviewUris] };
 }
 
 /** What the controller resolved for {@link storeNotificationSubjects}; a missing or null entry is unknown. */
 export type StoreNotificationRoles = {
   orderSellers: ReadonlyMap<string, string | null>;
+  paymentSellers?: ReadonlyMap<string, string | null>;
   offerSellers: ReadonlyMap<string, string | null>;
   /** The role the viewer wrote each moderated review in, by review URI. */
   reviewRoles: ReadonlyMap<string, 'buyer' | 'seller' | null>;
+  /** The subject (seller for buyer reviews) of each moderated own review, by review URI. */
+  reviewSubjects?: ReadonlyMap<string, string | null>;
 };
 
 /**

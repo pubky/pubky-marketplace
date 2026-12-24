@@ -15,6 +15,7 @@ import {
 } from '@/molecules/NotificationRowChrome/NotificationRowChrome';
 import { RelativeTimestamp } from '@/molecules/RelativeTimestamp/RelativeTimestamp';
 import type { MarketplaceFeedNotification } from '@/pipes/marketplaceNotification/marketplaceNotification.types';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { isIntegrityGapActivityType, marketplaceActivityLabel } from '@/services/marketplace/marketplace-activity-copy';
 import { getMarketplaceNotificationActionText } from './MarketplaceNotificationItem.utils';
 
@@ -45,6 +46,7 @@ export function MarketplaceNotificationItem({ notification, isMobile = false }: 
   // Marketplace actors are pubky users, so the same profile lookup the
   // social rows use resolves their display name and avatar.
   const { profile } = useUserProfile(actorPubky);
+  const storeMode = useStoreState().kind !== 'off';
 
   if ('kind' in notification) {
     const label = marketplaceActivityLabel(notification.type, labels);
@@ -87,7 +89,7 @@ export function MarketplaceNotificationItem({ notification, isMobile = false }: 
         ? 'PayPal'
         : profile?.name || action('user');
   const userProfileLink =
-    notification.actorPubky === 'system' || notification.actorPubky === 'paypal-ipn'
+    storeMode || notification.actorPubky === 'system' || notification.actorPubky === 'paypal-ipn'
       ? null
       : getSocialHostUrl(getProfileRoute(PROFILE_ROUTES.PROFILE, notification.actorPubky));
   const actionText = getMarketplaceNotificationActionText(notification, action, locale);

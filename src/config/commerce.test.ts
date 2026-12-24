@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   isDurableCommerceMode,
+  isLocksPaymentAvailable,
   MARKETPLACE_TRUSTED_ATTESTOR_DEFAULTS,
   marketplaceTrustedAttestors,
+  sellsLocksItems,
   trustedMarketplaceAttestorAt,
   trustedMarketplaceAttestorAtRecordTime,
 } from '@/config/commerce';
@@ -10,6 +12,7 @@ import { resetAttestorKeyWindows, setAttestorProfileKeyWindows } from '@/libs/co
 import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
 import { TEST_TRUSTED_ATTESTOR } from '@/test/fixtures/commerce/trusted-attestors';
+import { setStoreSeller } from '@/test-utils/store-mode';
 
 const ENV_NAME = PUBKY_RUNTIME_ENV_NAMES.marketplaceTrustedAttestors;
 const SUITE_VALUE = process.env[ENV_NAME];
@@ -190,5 +193,53 @@ describe('trustedMarketplaceAttestorAtRecordTime', () => {
     expect(trustedMarketplaceAttestorAtRecordTime('x'.repeat(52), new Date('2026-10-20T00:00:00Z'))).toBeNull();
     expect(trustedMarketplaceAttestorAtRecordTime(null, new Date('2026-10-20T00:00:00Z'))).toBeNull();
     expect(trustedMarketplaceAttestorAtRecordTime(CURRENT, new Date('not a date'))).toBeNull();
+  });
+});
+
+describe('isLocksPaymentAvailable and sellsLocksItems', () => {
+  const LOCKS_URL_ENV = PUBKY_RUNTIME_ENV_NAMES.locksUrl;
+
+  afterEach(() => {
+    delete process.env[LOCKS_URL_ENV];
+    setStoreSeller(undefined);
+  });
+
+  it('requires locks-paykit mode and an explicit Lock Server URL outside store mode', () => {
+    expect(isLocksPaymentAvailable('locks-paykit')).toBe(false);
+    expect(isLocksPaymentAvailable('transaction-service')).toBe(false);
+
+    process.env[LOCKS_URL_ENV] = 'https://locks.market.example';
+    resetRuntimeConfigForTests();
+    expect(isLocksPaymentAvailable('locks-paykit')).toBe(true);
+    expect(isLocksPaymentAvailable('transaction-service')).toBe(false);
+  });
+
+  it("needs the store's own Lock Server in a store", () => {
+    setStoreSeller('s'.repeat(52));
+    expect(isLocksPaymentAvailable('locks-paykit')).toBe(false);
+
+    process.env[LOCKS_URL_ENV] = 'https://locks.store.example';
+    setStoreSeller('s'.repeat(52));
+    expect(isLocksPaymentAvailable('locks-paykit')).toBe(true);
+    expect(isLocksPaymentAvailable('transaction-service')).toBe(false);
+  });
+
+  it('blocks Locks items in store mode whenever Locks payments are unavailable, while preserving full-Market modes', () => {
+    expect(sellsLocksItems('transaction-service')).toBe(true);
+    expect(sellsLocksItems('locks-paykit')).toBe(false);
+
+    process.env[LOCKS_URL_ENV] = 'https://locks.market.example';
+    resetRuntimeConfigForTests();
+    expect(sellsLocksItems('locks-paykit')).toBe(true);
+
+    delete process.env[LOCKS_URL_ENV];
+    setStoreSeller('s'.repeat(52));
+    expect(sellsLocksItems('locks-paykit')).toBe(false);
+    expect(sellsLocksItems('transaction-service')).toBe(false);
+
+    process.env[LOCKS_URL_ENV] = 'https://locks.store.example';
+    setStoreSeller('s'.repeat(52));
+    expect(sellsLocksItems('locks-paykit')).toBe(true);
+    expect(sellsLocksItems('transaction-service')).toBe(false);
   });
 });

@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_ROUTES, getMarketplaceShopRoute } from '@/app/routes';
 import { catalogLocales } from '@/test-utils/catalog-locales';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import english from '../../../../messages/en-US.json';
 import { MarketplaceDrop } from './MarketplaceDrop';
 
@@ -118,5 +119,25 @@ describe('MarketplaceDrop', () => {
     expect(toggleShopFollow).toHaveBeenCalledOnce();
     expect(screen.getByRole('link', { name: 'Browse similar' })).toHaveAttribute('href', APP_ROUTES.MARKETPLACE);
     expect(screen.getByRole('link', { name: /View shop/i })).toHaveAttribute('href', getMarketplaceShopRoute(SELLER));
+  });
+
+  describe('store mode', () => {
+    afterEach(() => setStoreSeller(undefined));
+
+    it('leads back to the store shop instead of the drops and market pages it does not serve', () => {
+      setStoreSeller(SELLER);
+      render(
+        <NextIntlClientProvider locale="en-US" messages={english} timeZone="UTC">
+          <MarketplaceDrop sellerPubky={SELLER} dropId="vol1" />
+        </NextIntlClientProvider>,
+      );
+
+      expect(screen.getByRole('link', { name: 'Shop' })).toHaveAttribute('href', getMarketplaceShopRoute(SELLER));
+      expect(screen.getByRole('link', { name: 'Browse the shop' })).toHaveAttribute(
+        'href',
+        getMarketplaceShopRoute(SELLER),
+      );
+      expect(document.querySelector('a[href="/marketplace/drops"]')).toBeNull();
+    });
   });
 });

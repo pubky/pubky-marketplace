@@ -3,7 +3,7 @@
 import { Store } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { APP_ROUTES } from '@/app/routes';
+import { getMarketplaceHomeRoute } from '@/app/routes';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
 import { Container } from '@/atoms/Container/Container';
@@ -13,17 +13,19 @@ import { useSellingAvailability } from '@/hooks/useSellingAvailability/useSellin
 import { InfoHint } from '@/molecules/InfoHint/InfoHint';
 import { SellingUnavailableHint } from '@/molecules/Marketplace/SellingUnavailableNotice';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 /**
  * Wraps a seller page (the studio, Sell, drops, store connections, Get paid). Where selling is
  * blocked it shows the one line, the info icon, the way out (update the shop country, when that is
- * the reason) and a way back to the Market instead of the page;
+ * the reason) and a way back to the Market (or shop in store mode) instead of the page;
  * everywhere else it renders the page untouched. While the visitor's region is still being read it
  * shows nothing rather than flashing the studio.
  */
 export function SellingUnavailableGate({ children, whileHeld }: { children: ReactNode; whileHeld?: ReactNode }) {
   const productText = useTranslations('ProductCopy');
   const selling = useSellingAvailability();
+  const storeState = useStoreState();
 
   if (!selling.held) return <>{children}</>;
 
@@ -42,8 +44,8 @@ export function SellingUnavailableGate({ children, whileHeld }: { children: Reac
               </div>
               <SellingUnavailableHint selling={selling} />
               <Button asChild variant="secondary" className="rounded-full">
-                <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                  {productText('backToTheMarket')}
+                <Link href={getMarketplaceHomeRoute(storeState)} overrideDefaults>
+                  {storeState.kind !== 'off' ? productText('backToTheShop') : productText('backToTheMarket')}
                 </Link>
               </Button>
             </CardContent>

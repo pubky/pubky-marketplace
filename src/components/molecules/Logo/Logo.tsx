@@ -6,6 +6,7 @@ import { BasePathImage as Image } from '@/atoms/BasePathImage/BasePathImage';
 import { Link } from '@/atoms/Link/Link';
 import { handleFeedNavClick } from '@/libs/utils/feedScrollTop';
 import { cn } from '@/libs/utils/utils';
+import { StoreLogo } from '@/molecules/StoreLogo/StoreLogo';
 import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 interface LogoProps {
@@ -47,6 +48,8 @@ export function Logo({
   const homeRoute = getShopHomeRoute(storeState);
   const isHome = pathname === homeRoute;
   const href = isLandingRoute ? ROOT_ROUTES : homeRoute;
+
+  if (storeState.kind !== 'off') return <StoreLogo noLink={noLink} className={className} />;
 
   return !noLink ? (
     <Link

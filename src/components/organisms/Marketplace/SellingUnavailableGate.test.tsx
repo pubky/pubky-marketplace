@@ -10,6 +10,7 @@ import {
 } from '@/libs/commerce/region-modes';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { resetRegionState, setRegionModes, stubClientRegion } from '@/test-utils/region-modes';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { SellingUnavailableGate } from './SellingUnavailableGate';
 
 vi.mock('@/controllers/commerce/commerce', () => ({
@@ -41,6 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetRegionState();
+  setStoreSeller(undefined);
   useAuthStore.setState({ currentUserPubky: null });
 });
 
@@ -176,5 +178,19 @@ describe('SellingUnavailableGate', () => {
     }
     await waitFor(() => expect(fetchStub).not.toHaveBeenCalled());
     expect(CommerceController.getShop).not.toHaveBeenCalled();
+  });
+
+  it('links back to the claimed shop instead of /marketplace in store mode', async () => {
+    setStoreSeller(SELLER);
+    setRegionModes(LAUNCH);
+    stubClientRegion('US');
+    ownShopIn('CH');
+    renderGate();
+
+    await screen.findByTestId('selling-unavailable');
+    expect(screen.getByRole('link', { name: 'Back to the shop' })).toHaveAttribute(
+      'href',
+      `/marketplace/shop/${SELLER}`,
+    );
   });
 });

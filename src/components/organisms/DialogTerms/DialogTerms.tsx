@@ -6,11 +6,18 @@ import { LinkButton } from '@/atoms/LinkButton/LinkButton';
 import { List } from '@/atoms/List/List';
 import { Typography } from '@/atoms/Typography/Typography';
 import { LEGAL_ENTITY_NAME } from '@/config/legal';
+import { useStoreLinkServed } from '@/hooks/useStoreLinkServed/useStoreLinkServed';
 
 const EMAIL_URL = 'mailto:info@synonym.to';
 const EMAIL_REPORT_URL = 'mailto:report@synonym.to';
 const COPYRIGHT_URL = '/copyright';
 const PRIVACY_URL = '/settings/privacy-safety';
+
+/** Renders internal legal links only when the active deployment serves that route. */
+function StoreScopedTermsLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const isLinkServed = useStoreLinkServed();
+  return isLinkServed(href) ? <Link href={href}>{children}</Link> : <>{children}</>;
+}
 
 interface DialogTermsProps {
   trigger?: React.ReactNode;
@@ -204,7 +211,9 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('privacyPolicy')}</Typography>
             <Typography className={baseCSSItalic}>{ui('thisSectionProvidesALinkToOurPrivacy')}</Typography>
             <Typography className={baseCSS}>
-              {ui.rich('our2Rich', { privacy: (text) => <Link href={PRIVACY_URL}>{text}</Link> })}
+              {ui.rich('our2Rich', {
+                privacy: (text) => <StoreScopedTermsLink href={PRIVACY_URL}>{text}</StoreScopedTermsLink>,
+              })}
             </Typography>
 
             {/** Section 13 */}
@@ -215,12 +224,12 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('anyInfringementOrOtherViolationOfAThird')}</Typography>
             <Typography className={baseCSS}>
               {ui.rich('ifYouBelieveYourCopyrightHasBeenInfringedRich', {
-                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+                copyright: (text) => <StoreScopedTermsLink href={COPYRIGHT_URL}>{text}</StoreScopedTermsLink>,
               })}
             </Typography>
             <Typography className={baseCSS}>
               {ui.rich('ifYouBelieveYourContentHasBeenWrongfullyRich', {
-                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+                copyright: (text) => <StoreScopedTermsLink href={COPYRIGHT_URL}>{text}</StoreScopedTermsLink>,
               })}
             </Typography>
             <Typography className={baseCSS}>{ui('synonymPoliciesProvideForTheTerminationInAppropriate')}</Typography>
@@ -409,7 +418,7 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
               <li>
                 {ui.rich('privacyPolicy2Rich', {
                   b: (text) => <strong>{text}</strong>,
-                  privacy: (text) => <Link href={PRIVACY_URL}>{text}</Link>,
+                  privacy: (text) => <StoreScopedTermsLink href={PRIVACY_URL}>{text}</StoreScopedTermsLink>,
                 })}
               </li>
               <li>{ui.rich('prohibitedJurisdictionRich', { b: (text) => <strong>{text}</strong> })}</li>

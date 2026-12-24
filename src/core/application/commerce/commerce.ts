@@ -15,7 +15,9 @@ import {
   getPaykitServerApi,
   getUsdtPaymentsEnabled,
   isDurableCommerceMode,
+  isLocksPaymentAvailable,
   isTransactionalCommerceMode,
+  sellsLocksItems,
 } from '@/config/commerce';
 import { CONNECTOR_SHARE_CONSENT_VERSION } from '@/config/commerce-copy';
 import { BASE_UNITS_PER_BITCOIN } from '@/config/currencies';
@@ -72,6 +74,7 @@ import {
   newDigitalDeliverableId,
   openDigitalDeliverable,
 } from '@/libs/commerce/digital-file';
+import { parseListingAggregateId } from '@/libs/commerce/listing-aggregate';
 import { listingPublishNeedsMarketplaceSession } from '@/libs/commerce/listing-publish-guards';
 import {
   hasNewThresholdShippingRates,
@@ -1300,8 +1303,35 @@ export class CommerceApplication {
   }
 
   static async executeMarketplaceCommand(actorPubky: string, command: MarketplaceCommand) {
+    await this.assertLocksAllowedForCommand(command);
     await this.assertSellerAuthorityRoutable(command);
     return await MarketplaceGatewayService.execute(actorPubky, command);
+  }
+
+  /**
+   * Fails closed before any checkout command leaves the client when Locks items are not sold here
+   * (e.g. a Locks-off store in `transaction-service` or `locks-paykit` mode without a Lock Server).
+   */
+  private static async assertLocksAllowedForCommand(command: MarketplaceCommand): Promise<void> {
+    if (sellsLocksItems(getCommerceAdapterMode())) return;
+    const listingAggregateIds =
+      command.kind === 'checkout.create'
+        ? command.payload.lines.map((line) => line.listingAggregateId)
+        : command.kind === 'offer.checkout'
+          ? [command.payload.listingAggregateId]
+          : [];
+    for (const aggregateId of listingAggregateIds) {
+      const parsed = parseListingAggregateId(aggregateId);
+      if (!parsed) continue;
+      const cached = await LocalCommerceService.getListing(`${parsed.sellerPubky}:${parsed.listingId}`);
+      const record = cached?.record ?? (await this.getOrFetchListingIfFound(parsed.sellerPubky, parsed.listingId));
+      if (record?.digitalLock !== undefined) {
+        throw Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'This store does not sell Locks items.', {
+          service: ErrorService.Marketplace,
+          operation: 'executeMarketplaceCommand',
+        });
+      }
+    }
   }
 
   static async commitOfferCheckout(actorPubky: string, command: MarketplaceCommand) {
@@ -2627,11 +2657,18 @@ export class CommerceApplication {
     payment: MarketplacePayment;
     digitalLock: CommerceDigitalLock;
   }): Promise<MarketplaceCommandResponse> {
-    if (getCommerceAdapterMode() !== 'locks-paykit') {
-      throw Err.client(ClientErrorCode.BAD_REQUEST, 'Real Locks/Paykit payments are not enabled in this deployment.', {
-        service: ErrorService.Locks,
-        operation: 'beginMarketplaceLocksPayment',
-      });
+    const adapterMode = getCommerceAdapterMode();
+    if (!isLocksPaymentAvailable(adapterMode)) {
+      throw Err.client(
+        ClientErrorCode.BAD_REQUEST,
+        adapterMode === 'locks-paykit'
+          ? 'This store has no Lock Server configured for Locks payments.'
+          : 'Real Locks/Paykit payments are not enabled in this deployment.',
+        {
+          service: ErrorService.Locks,
+          operation: 'beginMarketplaceLocksPayment',
+        },
+      );
     }
     const existing = await LocalCommerceService.getLocksCorrelation(buyerPubky, payment.id);
     // A saved correlation carries the lock this payment was started against,
@@ -2781,6 +2818,19 @@ export class CommerceApplication {
     buyerPubky: string,
     paymentId: string,
   ): Promise<{ bytes: Uint8Array; contentPath: string }> {
+    const adapterMode = getCommerceAdapterMode();
+    if (!isLocksPaymentAvailable(adapterMode)) {
+      throw Err.client(
+        ClientErrorCode.BAD_REQUEST,
+        adapterMode === 'locks-paykit'
+          ? 'This store has no Lock Server configured for Locks digital delivery.'
+          : 'Real Locks/Paykit payments are not enabled in this deployment.',
+        {
+          service: ErrorService.Locks,
+          operation: 'unlockMarketplaceLocksContent',
+        },
+      );
+    }
     const correlation = await LocalCommerceService.getLocksCorrelation(buyerPubky, paymentId);
     if (!correlation) {
       throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'No Locks correlation is stored for this payment.', {
@@ -2812,6 +2862,7 @@ export class CommerceApplication {
    * no correlation is stored or the Lock Server holds no task for it.
    */
   static async fetchMarketplaceLocksAdmission(buyerPubky: string, paymentId: string) {
+    if (!isLocksPaymentAvailable(getCommerceAdapterMode())) return null;
     const correlation = await LocalCommerceService.getLocksCorrelation(buyerPubky, paymentId);
     if (!correlation) return null;
     const lifecycle = await LocksGatewayService.findVerification(correlation.seller_pubky, correlation.bundle_id);
@@ -2907,8 +2958,8 @@ export class CommerceApplication {
     await LocalCommerceService.deleteCartItem(ownerPubky, listingId, variantId, awardId);
   }
 
-  static async commitClearCart(ownerPubky: string): Promise<void> {
-    await LocalCommerceService.clearCart(ownerPubky);
+  static async commitClearCart(ownerPubky: string, sellerPubky?: string): Promise<void> {
+    await LocalCommerceService.clearCart(ownerPubky, sellerPubky);
   }
 
   static async getDeliveryAddresses(ownerPubky: string) {

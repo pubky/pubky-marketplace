@@ -18,10 +18,12 @@ import { useChatUnread } from '@/hooks/useChatUnread/useChatUnread';
 import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMarketplaceCartCount';
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { useRequireAuth } from '@/hooks/useRequireAuth/useRequireAuth';
+import { useStoreLinkServed } from '@/hooks/useStoreLinkServed/useStoreLinkServed';
 import { Github2, Telegram, XTwitter } from '@/icons';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
 import { SearchInput } from '@/organisms/SearchInput/SearchInput';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 export interface HeaderContainerProps {
@@ -67,6 +69,8 @@ export const HeaderTitle = ({ currentTitle }: { currentTitle: string }) => {
   );
 };
 export function HeaderSocialLinks({ ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  // A store is the seller's site; it does not point visitors at Pubky's own channels.
+  if (useStoreState().kind !== 'off') return null;
   return (
     <Container
       data-testid="header-social-links"
@@ -152,9 +156,15 @@ const getSocialNavigationItems = (): NavigationItemConfig[] => [
     activePrefix: APP_ROUTES.SETTINGS,
   },
 ];
-const getNavigationItems = (): NavigationItemConfig[] => {
+const getNavigationItems = (isLinkServed: (href: string) => boolean, storeMode: boolean): NavigationItemConfig[] => {
+  const items = getSocialNavigationItems();
+  if (storeMode) {
+    return items
+      .filter((item) => isLinkServed(item.href))
+      .map((item) => (item.href === APP_ROUTES.MARKETPLACE ? { ...item, label: 'shop' } : item));
+  }
   const mirrorApp = usesSocialHostNavigation();
-  return getSocialNavigationItems()
+  return items
     .filter((item) => !mirrorApp || item.href !== APP_ROUTES.MESSAGES)
     .map((item) => {
       if (item.href === APP_ROUTES.MARKETPLACE) return mirrorApp ? { ...item, label: 'shop' } : item;
@@ -270,13 +280,38 @@ export function HeaderNavigationButtons({
   const unreadMessages = useChatUnread({ enabled: !usesSocialHostNavigation() });
   const marketplaceCartCount = useMarketplaceCartCount();
   const marketplaceAttention = useMarketplaceNavAttention();
+  const isLinkServed = useStoreLinkServed();
   const counterString = counter > 21 ? '21+' : counter.toString();
-  const profileHref = usesSocialHostNavigation()
-    ? getSocialHostUrl(APP_ROUTES.PROFILE)
-    : MARKETPLACE_ROUTES.NOTIFICATIONS;
+  const storeMode = useStoreState().kind !== 'off';
+  const externalProfile = !storeMode && usesSocialHostNavigation();
+  const profileHref = externalProfile ? getSocialHostUrl(APP_ROUTES.PROFILE) : MARKETPLACE_ROUTES.NOTIFICATIONS;
+  const profileLinkServed = externalProfile || isLinkServed(MARKETPLACE_ROUTES.NOTIFICATIONS);
+  const avatarContent = (
+    <>
+      <AvatarWithFallback
+        avatarUrl={avatarImage}
+        name={avatarName}
+        fallbackSeed={avatarSeed || avatarName}
+        size="lg"
+        className={profileLinkServed ? 'cursor-pointer' : undefined}
+        alt={ui('profile')}
+      />
+      {!usesSocialHostNavigation() && !storeMode && counter > 0 && (
+        <Badge
+          data-cy="header-notification-counter"
+          className="absolute right-0 bottom-0 h-5 w-5 rounded-full bg-brand shadow-sm"
+          variant="secondary"
+        >
+          <Typography className={cn('font-semibold text-brand-foreground', counter > 21 && 'text-xs')} size="xs">
+            {counterString}
+          </Typography>
+        </Badge>
+      )}
+    </>
+  );
   return (
     <Container className={cn('hidden w-auto flex-row items-center justify-start gap-3 lg:flex', className)}>
-      {getNavigationItems().map((item) => {
+      {getNavigationItems(isLinkServed, storeMode).map((item) => {
         const isMessagesItem = item.href === APP_ROUTES.MESSAGES;
         const isMarketplaceItem = item.href === APP_ROUTES.MARKETPLACE;
         return (
@@ -306,32 +341,20 @@ export function HeaderNavigationButtons({
         );
       })}
 
-      <Link
-        data-cy="header-nav-profile-btn"
-        className="relative"
-        href={profileHref}
-        target={usesSocialHostNavigation() ? '_top' : '_self'}
-      >
-        <AvatarWithFallback
-          avatarUrl={avatarImage}
-          name={avatarName}
-          fallbackSeed={avatarSeed || avatarName}
-          size="lg"
-          className="cursor-pointer"
-          alt={ui('profile')}
-        />
-        {!usesSocialHostNavigation() && counter > 0 && (
-          <Badge
-            data-cy="header-notification-counter"
-            className="absolute right-0 bottom-0 h-5 w-5 rounded-full bg-brand shadow-sm"
-            variant="secondary"
-          >
-            <Typography className={cn('font-semibold text-brand-foreground', counter > 21 && 'text-xs')} size="xs">
-              {counterString}
-            </Typography>
-          </Badge>
-        )}
-      </Link>
+      {profileLinkServed ? (
+        <Link
+          data-cy="header-nav-profile-btn"
+          className="relative"
+          href={profileHref}
+          target={externalProfile ? '_top' : '_self'}
+        >
+          {avatarContent}
+        </Link>
+      ) : (
+        <div data-cy="header-nav-profile-btn" className="relative">
+          {avatarContent}
+        </div>
+      )}
     </Container>
   );
 }
@@ -351,11 +374,13 @@ export function HeaderExploreNavigationButtons({
   const router = useRouter();
   const { requireAuth } = useRequireAuth();
   const setShowSignInDialog = useAuthStore((state) => state.setShowSignInDialog);
+  const isLinkServed = useStoreLinkServed();
+  const storeMode = useStoreState().kind !== 'off';
 
   return (
     <Container className={cn('hidden min-w-0 flex-1 flex-row items-center justify-end gap-3 lg:flex', className)}>
-      {showSearch && <SearchInput />}
-      {getNavigationItems().map((item) => {
+      {showSearch && !storeMode && <SearchInput />}
+      {getNavigationItems(isLinkServed, storeMode).map((item) => {
         // Messages need a Shop session. The social App owns access to its settings.
         const requiresAuth = item.href === APP_ROUTES.MESSAGES;
         return (

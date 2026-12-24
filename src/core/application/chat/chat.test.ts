@@ -881,5 +881,41 @@ describe('ChatApplication', () => {
         vi.useRealTimers();
       }
     });
+
+    it('restricts syncAll and rebuildFromHomeserver to peers allowed by peerAllowed', async () => {
+      const CAROL = 'c'.repeat(52);
+      await ChatApplication.ensureIdentity(ALICE);
+      await ChatApplication.ensureIdentity(BOB);
+      await ChatApplication.ensureIdentity(CAROL);
+      await ChatApplication.openConversation(ALICE, BOB);
+      await ChatApplication.openConversation(ALICE, CAROL);
+      await ChatApplication.queueMessage(ALICE, { peer: BOB, body: 'to bob' });
+      await ChatApplication.queueMessage(ALICE, { peer: CAROL, body: 'to carol' });
+      await ChatApplication.flushOutbox(ALICE);
+      await ChatApplication.seedConversations(BOB, [ALICE]);
+      await ChatApplication.seedConversations(CAROL, [ALICE]);
+
+      await ChatApplication.queueMessage(BOB, { peer: ALICE, body: 'from bob' });
+      await ChatApplication.queueMessage(CAROL, { peer: ALICE, body: 'from carol' });
+      await ChatApplication.flushOutbox(BOB);
+      await ChatApplication.flushOutbox(CAROL);
+
+      const listSpy = vi.spyOn(ChatHomeserverService, 'listMessageFiles');
+      await ChatApplication.syncAll(ALICE, 'reconcile', undefined, { peerAllowed: (peer) => peer === BOB });
+      expect(listSpy.mock.calls.every(([owner]) => owner !== CAROL)).toBe(true);
+      expect((await LocalChatService.listMessages(ALICE, BOB, { limit: 5 })).map((m) => m.body)).toContain('from bob');
+      expect((await LocalChatService.listMessages(ALICE, CAROL, { limit: 5 })).map((m) => m.body)).not.toContain(
+        'from carol',
+      );
+
+      // Clear Alice's local chat tables and rebuild with peerAllowed allowing only BOB.
+      for (const table of [ChatConversationModel.table, ChatMessageModel.table, ChatSyncStateModel.table]) {
+        await table.where('owner_id').equals(ALICE).delete();
+      }
+      listSpy.mockClear();
+      await ChatApplication.rebuildFromHomeserver(ALICE, undefined, { peerAllowed: (peer) => peer === BOB });
+      expect(listSpy.mock.calls.every(([owner]) => owner !== CAROL)).toBe(true);
+      expect((await LocalChatService.listConversations(ALICE)).map((c) => c.peer_pubky)).toEqual([BOB]);
+    });
   });
 });

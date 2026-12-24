@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
 import { TEST_TRUSTED_ATTESTOR } from '@/test/fixtures/commerce/trusted-attestors';
 import { setSocialHost } from '@/test-utils/social-host';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { MarketplaceReviewsSection } from './MarketplaceReviewsSection';
 
 const SELLER = 's'.repeat(52);
@@ -746,6 +747,19 @@ describe('MarketplaceReviewsSection Report review', () => {
 
     expect(screen.queryByRole('button', { name: 'Review actions' })).not.toBeInTheDocument();
   });
+
+  it('offers no report and no reviewer profile link in a store, which serves neither', () => {
+    setStoreSeller(SELLER);
+    try {
+      useAuthStore.setState({ currentUserPubky: 'r'.repeat(52) });
+      render(<MarketplaceReviewsSection reviews={listedState()} listingId="rangefinder_camera" />);
+
+      expect(screen.queryByRole('button', { name: 'Review actions' })).not.toBeInTheDocument();
+      expect(screen.getByText(`${REVIEWER.slice(0, 8)}…`).closest('a')).toBeNull();
+    } finally {
+      setStoreSeller(undefined);
+    }
+  });
 });
 
 describe('MarketplaceReviewsSection attestor notes', () => {
@@ -909,5 +923,19 @@ describe('MarketplaceReviewsSection attestor notes', () => {
     expect(shape()).toEqual(without);
     expect(screen.getByText('1 not counted')).toBeInTheDocument();
     expect(screen.getByText('Hidden by Pubky Market moderation · Reason: Hate speech')).toBeInTheDocument();
+  });
+
+  it('hides Profile on Pubky links on reviews in store mode', async () => {
+    const { setStoreSeller } = await import('@/test-utils/store-mode');
+    setStoreSeller('s'.repeat(52));
+    listed.reviews = [attested({ reviewId: 'r-store', text: 'Great item.' })];
+    vi.spyOn(CommerceController, 'fetchReviewOutcomes').mockResolvedValue(new Map());
+    try {
+      render(<MarketplaceReviewsSection reviews={listedState()} listingId="rangefinder_camera" />);
+      expect(await screen.findByText('Great item.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Profile on Pubky' })).not.toBeInTheDocument();
+    } finally {
+      setStoreSeller(undefined);
+    }
   });
 });

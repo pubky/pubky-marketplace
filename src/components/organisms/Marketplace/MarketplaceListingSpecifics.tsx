@@ -8,6 +8,7 @@ import { Heading } from '@/atoms/Heading/Heading';
 import { resolveCommerceCategory } from '@/config/taxonomy/taxonomy';
 import { useMarketplaceTaxonomy } from '@/i18n/useMarketplaceTaxonomy';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
 export interface MarketplaceListingSpecificsProps {
@@ -25,6 +26,7 @@ export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecif
   const ui = useTranslations('MarketplaceListingSpecifics');
   const taxonomy = useMarketplaceTaxonomy();
   const router = useRouter();
+  const storeMode = useStoreState().kind !== 'off';
   const categoryPath = resolveCommerceCategory(record.categoryId)?.path ?? [{ id: record.categoryId }];
   const browseCategory = (categoryId: string) => {
     const store = useCommerceStore.getState();
@@ -54,14 +56,18 @@ export function MarketplaceListingSpecifics({ record }: MarketplaceListingSpecif
                     ›
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => browseCategory(id)}
-                  aria-label={ui('browseLabel', { label: taxonomy.category(id) })}
-                  className="cursor-pointer rounded-sm text-left font-medium underline-offset-4 hover:text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  {taxonomy.category(id)}
-                </button>
+                {storeMode ? (
+                  <span className="font-medium">{taxonomy.category(id)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => browseCategory(id)}
+                    aria-label={ui('browseLabel', { label: taxonomy.category(id) })}
+                    className="cursor-pointer rounded-sm text-left font-medium underline-offset-4 hover:text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {taxonomy.category(id)}
+                  </button>
+                )}
               </span>
             ))}
           </dd>

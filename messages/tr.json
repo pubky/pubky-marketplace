@@ -216,7 +216,8 @@
     "payment": "Ödeme"
   },
   "MarketplaceEmptyState": {
-    "browseMarket": "Pazara göz at"
+    "browseMarket": "Pazara göz at",
+    "browseShop": "Mağazaya göz at"
   },
   "MarketplaceListingStoreFollow": {
     "theyAreReadOnlyHereSoAChange": "Bu alanlar burada salt okunurdur. Böylece mağazanızda yaptığınız değişikliklerle burada yaptıklarınız çakışmaz.",
@@ -2631,7 +2632,8 @@
     "increaseTitleQuantity": "Adedi artır: {title}",
     "optionChanged": "Seçenek değişti — yeniden seçin",
     "chooseNewOption": "Yeni bir seçenek seçin",
-    "reselectChangedItemsToCheckOut": "Ödemeye geçmek için yeni bir seçenek seçin veya değişen ürünleri sepetten kaldırın."
+    "reselectChangedItemsToCheckOut": "Ödemeye geçmek için yeni bir seçenek seçin veya değişen ürünleri sepetten kaldırın.",
+    "unavailableHere": "Burada kullanılamıyor"
   },
   "MarketplaceCheckout": {
     "checkout": "Ödeme",
@@ -2644,6 +2646,7 @@
     "checkoutUnavailable": "Ödeme yapılamıyor",
     "checkoutForThisOfferIsUnavailableRightNow": "Bu teklif için şu anda ödeme yapılamıyor.",
     "browseTheMarket": "Pazara göz at",
+    "browseTheShop": "Mağazaya göz at",
     "nothingToCheckOut": "Ödeme yapılacak ürün yok",
     "thisDropListingCouldNotBeLoaded": "Bu süreli satışın ilanı yüklenemedi.",
     "addItemsInYourCartFirst": "Önce sepetinize ürün ekleyin.",
@@ -2814,7 +2817,10 @@
     "archiveClosed": "Stok tükenmeden önce sunucu saatine göre satış süresi doldu.",
     "archiveCancelled": "Satıcı bu satışı iptal etti. Yeni sipariş alınmıyor. Ödemesi yapılmış siparişlerde normal iptal ve ücret iadesi süreci geçerlidir.",
     "archiveWindowOpenEnd": "{start} → stok tükenene veya satıcı satışı iptal edene kadar",
-    "archiveWindowDates": "{start} → {end}"
+    "archiveWindowDates": "{start} → {end}",
+    "backToShop": "Mağazaya dön",
+    "shop": "Mağaza",
+    "browseTheShop": "Mağazaya göz at"
   },
   "MarketplaceDrops": {
     "market": "Pazar",
@@ -2963,7 +2969,8 @@
     "chooseOptionPlaceholder": "Bir seçenek seçin",
     "selectedOptionNoLongerAvailableChooseAgain": "Seçtiğiniz seçenek artık kullanılamıyor. Satın almadan önce başka bir seçenek seçin.",
     "checkingReservationHold": "Bu ürün şu anda ayrılmış durumda. Ürünün sizin için mi ayrıldığı kontrol ediliyor…",
-    "reservationHoldUnresolved": "Bu ürün şu anda ayrılmış durumda. Kimin için ayrıldığını şu anda doğrulayamadık."
+    "reservationHoldUnresolved": "Bu ürün şu anda ayrılmış durumda. Kimin için ayrıldığını şu anda doğrulayamadık.",
+    "backToShop": "Mağazaya dön"
   },
   "MarketplaceMyShop": {
     "myStorefront": "Mağaza vitrinim",
@@ -3163,7 +3170,8 @@
     "noOpenListingsOnThisPage": "Bu sayfada açık ilan yok",
     "moreListingsFromThisSellerMayBeAvailable": "Bu satıcının diğer ilanları sonraki sayfada yer alabilir.",
     "loadMoreListings": "Daha fazla ilan yükle",
-    "loadingMore": "Daha fazla yükleniyor…"
+    "loadingMore": "Daha fazla yükleniyor…",
+    "checkBackLater": "Daha sonra kontrol edin."
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Mağaza bağlantıları",
@@ -3753,6 +3761,7 @@
     "auctionsStayLive": "Açık artırmalar devam ediyor",
     "auctionsCannotBeUnlistedPublishedAuctionTermsStayLive": "Açık artırma ilanları yayından kaldırılamaz. Yayımlanan koşullar açık artırma bitene kadar geçerli kalır.",
     "backToTheMarket": "Pazara dön",
+    "backToTheShop": "Mağazaya dön",
     "madeToOrder": "Sipariş üzerine üretim",
     "unlimited": "Sınırsız",
     "thisEndsTheSessionOnTheServiceAndDrops": "Hizmetteki oturumu sonlandırır ve bu cihazdaki ilgili oturum kaydını kaldırır.",
@@ -3863,7 +3872,12 @@
     "noMessageInboxIsSetUpHereSoSomeone": "Burada bir gelen kutusu ayarlanmadığı için daha önce yazışmadığınız biri bu sohbeti açana kadar mesajınızı fark etmeyebilir.",
     "storeConsentLanguageNote": "Bu onay metni İngilizcedir. Onay verirseniz metnin sürüm numarası siparişinizle birlikte kaydedilir.",
     "namedPrivateSellerNotice": "{sellerName} bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir.",
-    "privateSellerSaleTerms": "Bu satıcı bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir. Ürünü doğrudan satıcıdan satın alırsınız. Synonym yazılımı sağlar, satışın tarafı değildir ve uyuşmazlıklarda rol almaz."
+    "privateSellerSaleTerms": "Bu satıcı bireysel satıcıdır. AB ve Birleşik Krallık’ta bir işletmeden alışveriş yaparken geçerli olan tüketici hakları (örneğin 14 günlük cayma hakkı) bu satışta geçerli değildir. Ürünü doğrudan satıcıdan satın alırsınız. Synonym yazılımı sağlar, satışın tarafı değildir ve uyuşmazlıklarda rol almaz.",
+    "yourConversationWithThisShop": "Bu mağazayla yazışmanız.",
+    "messageTheSellerAboutAnItemOrAnOrder": "Bir ürün veya sipariş hakkında satıcıya mesaj gönderin.",
+    "thisShopHasNoMessageInboxSetUpSo": "Bu mağazada mesaj gelen kutusu ayarlı olmadığı için satıcıyla bir siparişiniz olana kadar mesajınızı görmeyebilir.",
+    "yourDeliveryKeyIsStoredInThisBrowser": "Teslimat anahtarınız bu tarayıcıda saklanır",
+    "buyersEncryptTheirShippingAddressToYourDeliveryKey": "Alıcılar teslimat adreslerini sizin teslimat anahtarınızla şifreler ve bunu açan anahtar yalnızca bu tarayıcıda tutulur. Bu tarayıcının site verilerini temizlerseniz veya bu cihazı kaybederseniz mevcut siparişlerin adreslerini açamazsınız."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Shippo hesap ayarlarından alabileceğiniz API belirteçleri shippo_ ile başlar.",
@@ -5402,5 +5416,27 @@
     "finishShopLink": "Mağaza bağlantısı",
     "finishShopLinkCopied": "Mağaza bağlantısı kopyalandı.",
     "finishRemoveEnv": "Artık <token>{tokenVariable}</token> ve <link>{linkVariable}</link> değişkenlerini kurulumunuzdan kaldırabilirsiniz."
+  },
+  "DeliveryKeyCustodyNotice": {
+    "deliveryPrivacy": "Teslimat gizliliği",
+    "dismissDeliveryKeyNotice": "Teslimat anahtarı bildirimini kapat"
+  },
+  "StoreFooter": {
+    "store": "Mağaza",
+    "poweredByPubkyMarket": "Pubky Market altyapısıyla",
+    "soldBy": "<seller>{name}</seller> tarafından satılır",
+    "seller": "Satıcı",
+    "copySellerPubky": "Satıcının pubky anahtarını kopyala, {pubky}",
+    "sellerPubkyCopied": "Satıcının pubky anahtarı panoya kopyalandı"
+  },
+  "StoreReportListingDialog": {
+    "title": "İlanı şikâyet et",
+    "description": "Bu mağaza kendi satıcısı tarafından işletilir. Bu ilandaki sorunu satıcıya bildirin.",
+    "messageTheSeller": "Satıcıya mesaj gönder",
+    "checkingHosting": "Bu satıcının kayıtlarının nerede barındırıldığı kontrol ediliyor…",
+    "noticeToSynonym": "Synonym bildirimi",
+    "illegalContent": "Yasa dışı içerik",
+    "synonymHostingBody": "Synonym bu satıcının kayıtlarını kendi ana sunucusunda barındırıyor. Bu ilanın yasa dışı olduğunu düşünüyorsanız Synonym'e {email} adresinden de bildirim gönderebilirsiniz.",
+    "emailSynonymNotice": "Synonym'e e-posta ile bildirim gönder"
   }
 }

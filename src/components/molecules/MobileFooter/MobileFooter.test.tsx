@@ -10,6 +10,7 @@ import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMark
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { setEmbedded } from '@/test-utils/embedded';
 import { setSocialHost } from '@/test-utils/social-host';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { MobileFooter } from './MobileFooter';
 
 const { setShowSignInDialog } = vi.hoisted(() => ({ setShowSignInDialog: vi.fn() }));
@@ -317,6 +318,33 @@ describe('MobileFooter', () => {
     expect(screen.getByRole('menuitem', { name: 'My posts' })).toBeInTheDocument();
   });
 
+  describe('store mode', () => {
+    afterEach(() => setStoreSeller(undefined));
+
+    it('keeps only the shop in the bar and store pages in the account menu', () => {
+      setStoreSeller('s'.repeat(52));
+      const adapterMode = vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+      try {
+        render(<MobileFooter />);
+
+        expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/marketplace']);
+        expect(screen.getByRole('link', { name: 'Shop' })).toBeInTheDocument();
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Account menu' }), { button: 0, ctrlKey: false });
+        expect(screen.queryByRole('menuitem', { name: 'Profile' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Activity' })).toHaveAttribute(
+          'href',
+          '/marketplace/notifications',
+        );
+        expect(screen.getByRole('menuitem', { name: 'Messages' })).toHaveAttribute('href', '/messages');
+        expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'My posts' })).not.toBeInTheDocument();
+      } finally {
+        adapterMode.mockRestore();
+      }
+    });
+  });
+
   it('contains correct icons', () => {
     render(<MobileFooter />);
 
@@ -568,5 +596,22 @@ it('does not expose account navigation for a retained legacy identity with no gr
     expect(container).toBeEmptyDOMElement();
   } finally {
     mockHasSession = true;
+  }
+});
+
+it('omits unserved account menu links and dropdown trigger when claim mode is unclaimed', async () => {
+  const { setStoreState } = await import('@/test-utils/store-mode');
+  setStoreState({ kind: 'unclaimed', claimMode: true });
+  mockCurrentUserPubky = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo';
+  mockHasSession = true;
+  try {
+    render(<MobileFooter />);
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="/marketplace/notifications"]')).toBeNull();
+    expect(document.querySelector('a[href="/messages"]')).toBeNull();
+    expect(document.querySelector('a[href="/marketplace/settings"]')).toBeNull();
+    expect(screen.getByTestId('avatar-with-fallback')).toBeInTheDocument();
+  } finally {
+    setStoreState(undefined);
   }
 });

@@ -14,9 +14,11 @@ import { useChatConversations } from '@/hooks/useChatConversations/useChatConver
 import { useChatIdentity } from '@/hooks/useChatIdentity/useChatIdentity';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
 import { ChatConversationRow } from '@/organisms/Chat/ChatConversationRow';
+import { ChatEntryButton } from '@/organisms/Chat/ChatEntryButton';
 import { ChatIdentityNotice } from '@/organisms/Chat/ChatIdentityNotice';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
 import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectionNav';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 /** `/messages`: every conversation of the signed-in account, newest activity first. */
@@ -30,6 +32,11 @@ export function Chat() {
   // Without commerce the Market pages lead nowhere: no tab bar, no Browse market link. The header and the
   // mobile footer leave Market out then too.
   const commerceAvailable = getCommerceAdapterMode() !== 'unavailable';
+  // A store's buyer has one conversation, with the store seller, and no market to browse.
+  const storeState = useStoreState();
+  const storeSeller = storeState.kind === 'claimed' ? storeState.seller : null;
+  const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
+  const storeBuyerPeer = storeSeller !== null && currentUserPubky !== storeSeller ? storeSeller : null;
 
   return (
     <MarketplaceContentLayout
@@ -46,7 +53,9 @@ export function Chat() {
             {productText('messages')}
           </Heading>
           <Typography as="p" className="text-muted-foreground">
-            {productText('yourConversationsWithBuyersAndSellers')}
+            {storeBuyerPeer
+              ? productText('yourConversationWithThisShop')
+              : productText('yourConversationsWithBuyersAndSellers')}
           </Typography>
         </div>
 
@@ -81,9 +90,19 @@ export function Chat() {
                   {productText('noMessagesYet')}
                 </Heading>
                 <Typography as="p" className="max-w-sm text-muted-foreground">
-                  {productText('openAListingOrAnOrderAndMessageThe')}
+                  {storeBuyerPeer
+                    ? productText('messageTheSellerAboutAnItemOrAnOrder')
+                    : productText('openAListingOrAnOrderAndMessageThe')}
                 </Typography>
-                {commerceAvailable ? (
+                {storeBuyerPeer ? (
+                  <ChatEntryButton
+                    peerPubky={storeBuyerPeer}
+                    label={productText('messageSeller')}
+                    size="default"
+                    className="mt-2 rounded-full"
+                    dataTestId="chat-inbox-message-seller"
+                  />
+                ) : commerceAvailable && storeState.kind === 'off' ? (
                   <Button asChild variant="secondary" className="mt-2 rounded-full">
                     <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
                       {ui('browseMarket')}
