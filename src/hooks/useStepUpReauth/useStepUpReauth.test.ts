@@ -2,10 +2,14 @@ import type { Session } from '@synonymdev/pubky';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthController } from '@/controllers/auth/auth';
+import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
+import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
 import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { copyToClipboard } from '@/libs/utils/utils';
 import { AUTH_FLOW_CANCELED_ERROR_NAME } from '@/services/homeserver/error.utils';
 import type { TGenerateAuthUrlResult } from '@/services/homeserver/homeserver.types';
+import { useAuthStore } from '@/stores/auth/auth.store';
+import { setStoreMode, setStoreSeller } from '@/test-utils/store-mode';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { navigatesWithinGesture } from '@/test-utils/user-gesture';
 import { useStepUpReauth } from './useStepUpReauth';
@@ -368,5 +372,46 @@ describe('useStepUpReauth', () => {
     await waitFor(() => expect(result.current.status).toBe('awaiting'));
     await act(() => result.current.copyAuthUrl());
     expect(copyToClipboard).toHaveBeenCalledWith({ text: 'pubkyauth:///?caps=first' });
+  });
+
+  it('refuses Passport step-up in a store without an explicit Passport URL even for a restored Passport grant', () => {
+    const previousPassportUrl = process.env[PUBKY_RUNTIME_ENV_NAMES.passportUrl];
+    const previousGrantEnabled = process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled];
+    const previousMarketplaceUrl = process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl];
+    delete process.env[PUBKY_RUNTIME_ENV_NAMES.passportUrl];
+    process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled] = 'true';
+    process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl] = 'https://market.example';
+    setStoreMode('single_seller');
+    useAuthStore.setState({ session: asOpaque<Session>({ grant: {} }), grantSigner: 'passport' });
+    const open = vi.spyOn(window, 'open');
+
+    try {
+      const { result: fromRestoredGrant } = renderHook(() => useStepUpReauth());
+      expect(fromRestoredGrant.current.requestsPassport).toBe(false);
+      expect(fromRestoredGrant.current.requiresSignerChoice).toBe(true);
+      act(() => fromRestoredGrant.current.start());
+      act(() => fromRestoredGrant.current.startPassport());
+
+      const { result: fromExplicitOption } = renderHook(() => useStepUpReauth({ signer: 'passport' }));
+      expect(fromExplicitOption.current.requestsPassport).toBe(false);
+      expect(fromExplicitOption.current.requiresSignerChoice).toBe(true);
+      act(() => fromExplicitOption.current.start());
+      act(() => fromExplicitOption.current.startPassport());
+
+      expect(AuthController.getStepUpAuthUrl).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      useAuthStore.setState({ session: null, grantSigner: null });
+      setStoreMode(undefined);
+      setStoreSeller(undefined);
+      if (previousPassportUrl === undefined) delete process.env[PUBKY_RUNTIME_ENV_NAMES.passportUrl];
+      else process.env[PUBKY_RUNTIME_ENV_NAMES.passportUrl] = previousPassportUrl;
+      if (previousGrantEnabled === undefined)
+        delete process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled];
+      else process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled] = previousGrantEnabled;
+      if (previousMarketplaceUrl === undefined) delete process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl];
+      else process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl] = previousMarketplaceUrl;
+      resetRuntimeConfigForTests();
+    }
   });
 });

@@ -43,10 +43,7 @@ const STORE_ENV = {
   PUBKY_RUNTIME_TESTNET: 'false',
   PUBKY_RUNTIME_HOMESERVER: 'ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy',
   PUBKY_RUNTIME_HOMESERVER_URL: CLOSED,
-  PUBKY_RUNTIME_NEXUS_URL: CLOSED,
-  PUBKY_RUNTIME_CDN_URL: `${CLOSED}/static`,
   PUBKY_RUNTIME_MARKETPLACE_URL: CLOSED,
-  PUBKY_RUNTIME_MARKETPLACE_NEXUS_URL: CLOSED,
   PUBKY_RUNTIME_HOMEGATE_URL: CLOSED,
   PUBKY_RUNTIME_PKARR_RELAYS: JSON.stringify([CLOSED]),
   PUBKY_RUNTIME_DEFAULT_HTTP_RELAY: `${CLOSED}/inbox`,
@@ -190,9 +187,12 @@ async function stopServer(server) {
 }
 
 async function withNext(env, failureId, run) {
+  const inheritedEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('PUBKY_RUNTIME_')),
+  );
   const server = spawn(process.execPath, [join(ROOT, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORT)], {
     cwd: ROOT,
-    env: { ...process.env, ...env, NODE_ENV: 'production' },
+    env: { ...inheritedEnv, ...env, NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (chunk) => output.push(chunk));

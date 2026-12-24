@@ -1,4 +1,6 @@
 import { NEXUS_LISTINGS_PER_PAGE } from '@/config/nexus';
+import { getMarketplaceNexusUrl } from '@/config/nexus';
+import { isStoreMode } from '@/config/store-mode';
 import {
   catalogItemFromCatalogEntry,
   type MarketplaceCatalogItem,
@@ -6,7 +8,7 @@ import {
 import type { CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import { NEXUS_STREAM_LISTINGS_ROUTE } from '@/libs/commerce/nexus-routes';
 import { Logger } from '@/libs/logger/logger';
-import { getCommerceAdapterMode, getMarketplaceNexusUrl } from '@/libs/runtime-config/runtime-config';
+import { getCommerceAdapterMode } from '@/libs/runtime-config/runtime-config';
 import { CommerceRecordNormalizer } from '@/pipes/commerce/commerce.normalizer';
 import {
   fetchShopForMetadata,
@@ -151,7 +153,7 @@ async function fetchCatalogListings(cacheKey: string, nexusUrl: string): Promise
  */
 export async function fetchMarketplaceCatalogForSsr(): Promise<MarketplaceCatalogSsrPayload> {
   const adapterMode = getCommerceAdapterMode();
-  if (adapterMode === 'sandbox') return { listings: [], shops: [] };
+  if (adapterMode === 'sandbox' || isStoreMode()) return { listings: [], shops: [] };
 
   const nexusUrl = getMarketplaceNexusUrl();
   const cacheKey = `${adapterMode}:${nexusUrl}`;
