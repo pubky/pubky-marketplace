@@ -78,7 +78,6 @@ import {
   getResponseOrNullWhenMissing,
   isHttpUrl,
   parseBoundedResponseOrUndefined,
-  parseResponseOrUndefined,
   PUBKY_PREFIX,
   readResponseBytes,
   resolveOwnedSessionPath,
@@ -114,12 +113,14 @@ const OWNED_PATH_PREFIXES = [PUB_PATH_PREFIX, PRIV_PATH_PREFIX] as const;
 export const PRIVATE_APP_DATA_PATH = '/priv/pubky.app/' as const;
 /** Default limit for list operations */
 const LIST_DEFAULT_LIMIT = 500;
+/** Hard page bound for exhaustive directory walks (100 * 500 = 50,000 entries). */
+const LIST_ALL_MAX_PAGES = 100;
 /** Attempts to hydrate the session right after a direct homeserver signup. */
 const SIGNUP_SESSION_RESTORE_ATTEMPTS = 3;
 /** Base delay between signup session restore attempts (multiplied by attempt number). */
 const SIGNUP_SESSION_RESTORE_DELAY_MS = 1500;
 
-function boundedHomeserverIo<T>(work: () => Promise<T>, operation: string): Promise<T> {
+function boundedHomeserverIo<T>(work: (signal: AbortSignal) => Promise<T>, operation: string): Promise<T> {
   return withIoDeadline(work, { service: ErrorService.Homeserver, operation, timeoutMs: AUTH_IO_TIMEOUT_MS });
 }
 
@@ -1062,13 +1063,9 @@ export class HomeserverService {
 
       switch (method) {
         case HttpMethod.GET: {
-          return await boundedHomeserverIo(async () => {
-            const response = await getOwnedResponse({ session, path, url: contextUrl });
-            return (
-              maxBytes === undefined
-                ? await parseResponseOrUndefined<T>({ response })
-                : await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl })
-            ) as T;
+          return await boundedHomeserverIo(async (signal) => {
+            const response = await getOwnedResponse({ session, path, url: contextUrl, signal });
+            return (await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl, signal })) as T;
           }, 'request');
         }
         case HttpMethod.PUT:
@@ -1110,15 +1107,18 @@ export class HomeserverService {
     // Handle public requests
     const pubkySdk = this.getPubkySdk();
     const fetchRequest = () =>
-      boundedHomeserverIo(
-        () =>
-          method === HttpMethod.GET
-            ? isHttpUrl(url)
-              ? pubkySdk.client.fetch(url)
-              : pubkySdk.publicStorage.get(url as Address)
-            : this.fetch({ url, logUrl, options: { method, body: serializedBody } }),
-        'request',
-      );
+      boundedHomeserverIo(async (signal) => {
+        const res = await (method === HttpMethod.GET
+          ? isHttpUrl(url)
+            ? pubkySdk.client.fetch(url, { signal })
+            : pubkySdk.publicStorage.get(url as Address)
+          : this.fetch({ url, logUrl, options: { method, body: serializedBody } }));
+        if (signal.aborted) {
+          await res.body?.cancel().catch(() => undefined);
+          throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+        }
+        return res;
+      }, 'request');
 
     const response =
       method === HttpMethod.PUT || method === HttpMethod.DELETE
@@ -1127,14 +1127,14 @@ export class HomeserverService {
           )
         : await fetchRequest().catch((error) => handleError({ error, additionalContext: { url: contextUrl, method } }));
 
-    await boundedHomeserverIo(() => assertOk({ response, url: contextUrl, operation: 'request' }), 'requestBody');
+    await boundedHomeserverIo(
+      (signal) => assertOk({ response, url: contextUrl, operation: 'request', signal }),
+      'requestBody',
+    );
 
     return method === HttpMethod.GET
       ? ((await boundedHomeserverIo(
-          () =>
-            maxBytes === undefined
-              ? parseResponseOrUndefined<T>({ response })
-              : parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl }),
+          (signal) => parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl, signal }),
           'requestBody',
         )) as T)
       : (undefined as T);
@@ -1150,22 +1150,28 @@ export class HomeserverService {
     logUrl,
     tolerateUnreachable = false,
     maxBytes,
+    rejectTooLarge = false,
     publicRead = false,
   }: THomeserverGetJsonIfFoundParams): Promise<THomeserverJsonIfFound<T>> {
     const contextUrl = logUrl ?? url;
     const owned = publicRead ? null : this.resolveOwnedSessionPath(url);
-    const load = owned
-      ? () => owned.session.storage.get(toSdkPath(owned.path))
-      : () => {
-          const pubkySdk = this.getPubkySdk();
-          return isHttpUrl(url) ? pubkySdk.client.fetch(url) : pubkySdk.publicStorage.get(url as Address);
-        };
     let loaded = false;
-    const read = async (): Promise<THomeserverJsonIfFound<T>> => {
-      const response = await getResponseOrNullWhenMissing(load, contextUrl, 'getJsonIfFound');
+    const read = async (signal: AbortSignal): Promise<THomeserverJsonIfFound<T>> => {
+      const load = owned
+        ? () => owned.session.storage.get(toSdkPath(owned.path))
+        : () => {
+            const pubkySdk = this.getPubkySdk();
+            return isHttpUrl(url) ? pubkySdk.client.fetch(url, { signal }) : pubkySdk.publicStorage.get(url as Address);
+          };
+      const response = await getResponseOrNullWhenMissing(load, contextUrl, 'getJsonIfFound', signal);
       loaded = true;
       if (response === null) return { found: false };
-      if (maxBytes === undefined) return { found: true, json: await parseResponseOrUndefined<T>({ response }) };
+      if (maxBytes === undefined) {
+        return {
+          found: true,
+          json: await parseBoundedResponseOrUndefined<T>({ response, url: contextUrl, signal }),
+        };
+      }
       // Another user's file: refuse anything over the cap before parsing it, so a
       // peer cannot make this browser download and parse an arbitrarily large body.
       try {
@@ -1173,11 +1179,12 @@ export class HomeserverService {
           response,
           maxBytes,
           url: contextUrl,
-          reportTooLarge: false,
+          reportTooLarge: rejectTooLarge,
+          signal,
         });
         return { found: true, json };
       } catch (error) {
-        if (isAppError(error) && error.code === ClientErrorCode.PAYLOAD_TOO_LARGE) {
+        if (!rejectTooLarge && isAppError(error) && error.code === ClientErrorCode.PAYLOAD_TOO_LARGE) {
           Logger.warn('Homeserver record larger than the cap; skipped', { url: contextUrl, maxBytes });
           return { found: false, tooLarge: true };
         }
@@ -1251,19 +1258,28 @@ export class HomeserverService {
    * session, any other `pubky://` path as a public read. Throws if the
    * response is not OK; error context carries `logUrl` when given.
    */
-  static async getBlob({ url, logUrl, maxBytes }: TGetBlobParams): Promise<Uint8Array<ArrayBuffer>> {
+  static async getBlob({ url, logUrl, maxBytes, signal }: TGetBlobParams): Promise<Uint8Array<ArrayBuffer>> {
     const contextUrl = logUrl ?? url;
     const owned = this.resolveOwnedSessionPath(url);
     if (owned) {
-      const response = await getOwnedResponse({ session: owned.session, path: owned.path, url: contextUrl });
-      return await readResponseBytes(response, maxBytes, contextUrl);
+      const response = await getOwnedResponse({ session: owned.session, path: owned.path, url: contextUrl, signal });
+      return await readResponseBytes(response, maxBytes, contextUrl, { signal });
     }
     const pubkySdk = this.getPubkySdk();
     const response = await (
-      isHttpUrl(url) ? pubkySdk.client.fetch(url) : pubkySdk.publicStorage.get(url as Address)
-    ).catch((error) => handleError({ error, additionalContext: { url: contextUrl, method: HttpMethod.GET } }));
-    await assertOk({ response, url: contextUrl, operation: 'getBlob' });
-    return await readResponseBytes(response, maxBytes, contextUrl);
+      isHttpUrl(url)
+        ? pubkySdk.client.fetch(url, signal ? { signal } : undefined)
+        : pubkySdk.publicStorage.get(url as Address)
+    ).catch((error) => {
+      if (signal?.aborted) throw signal.reason ?? error;
+      return handleError({ error, additionalContext: { url: contextUrl, method: HttpMethod.GET } });
+    });
+    if (signal?.aborted) {
+      await response.body?.cancel().catch(() => undefined);
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+    await assertOk({ response, url: contextUrl, operation: 'getBlob', signal });
+    return await readResponseBytes(response, maxBytes, contextUrl, { signal });
   }
 
   /**
@@ -1331,7 +1347,7 @@ export class HomeserverService {
     const seen = new Set<string>();
     let cursor: string | undefined;
 
-    for (;;) {
+    for (let page = 0; page < LIST_ALL_MAX_PAGES; page += 1) {
       const batch = await this.list({ baseDirectory, cursor, limit: LIST_DEFAULT_LIMIT });
       let added = 0;
       for (const entry of batch) {
@@ -1342,17 +1358,27 @@ export class HomeserverService {
         }
       }
 
+      const nextCursor = batch[batch.length - 1];
+      if (batch.length > 0 && (!nextCursor || nextCursor === cursor || (page > 0 && added === 0))) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Homeserver directory pagination did not advance.', {
+          service: ErrorService.Homeserver,
+          operation: 'listAll',
+          context: { baseDirectory, page },
+        });
+      }
+
       if (batch.length < LIST_DEFAULT_LIMIT) {
         return files;
       }
 
-      const nextCursor = batch[batch.length - 1];
-      if (!nextCursor || nextCursor === cursor || added === 0) {
-        Logger.warn('Homeserver listAll stopped on stagnant cursor', { baseDirectory });
-        return files;
-      }
       cursor = nextCursor;
     }
+
+    throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Homeserver directory listing exceeded its page bound.', {
+      service: ErrorService.Homeserver,
+      operation: 'listAll',
+      context: { baseDirectory, maxPages: LIST_ALL_MAX_PAGES },
+    });
   }
 
   /**

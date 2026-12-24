@@ -6,17 +6,22 @@ import * as commerceConfig from '@/config/commerce';
 import { NEXUS_LISTINGS_PER_PAGE } from '@/config/nexus';
 import { setStoreStateForTests } from '@/config/store-mode';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
-import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { ClientErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
 import { Logger } from '@/libs/logger/logger';
-import { CommerceCatalogEntryModel, CommerceListingModel } from '@/models/commerce/commerce.models';
+import { CommerceCatalogEntryModel, CommerceListingModel, CommerceShopModel } from '@/models/commerce/commerce.models';
 import { CommerceRecordNormalizer } from '@/pipes/commerce/commerce.normalizer';
 import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
+import { HomeserverService } from '@/services/homeserver/homeserver';
 import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { NexusMarketplaceService } from '@/services/nexus/marketplace/marketplace';
 import type { NexusListingDetails } from '@/services/nexus/marketplace/marketplace.types';
-import { COMMERCE_FIXTURE_SELLER, createCommerceListingFixture } from '@/test/fixtures/commerce/commerce';
+import {
+  COMMERCE_FIXTURE_SELLER,
+  createCommerceListingFixture,
+  createCommerceShopFixture,
+} from '@/test/fixtures/commerce/commerce';
 import { setStoreSeller } from '@/test-utils/store-mode';
 import { CommerceApplication } from './commerce';
 
@@ -225,7 +230,7 @@ describe('CommerceApplication store catalog', () => {
     expect(await LocalCommerceService.getCatalogEntry(cached.id)).toEqual(cached);
   });
 
-  it('drops and writes nothing when a directory page or a record read fails', async () => {
+  it('tolerates a single failed listing read on storefront sweep while rejecting directory or total-read failures', async () => {
     const cached = entryOf('gone_01');
     const unavailable = Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'Unavailable', {
       service: ErrorService.Homeserver,
@@ -235,6 +240,7 @@ describe('CommerceApplication store catalog', () => {
       listing(`item_${String(i).padStart(3, '0')}`),
     );
 
+    // 1. Directory page failure rejects and writes nothing.
     await LocalCommerceService.bulkUpsertCatalogEntries([cached]);
     const { listPage } = serveHomeserver(records);
     listPage.mockImplementationOnce(async (_directory, limit) =>
@@ -244,10 +250,24 @@ describe('CommerceApplication store catalog', () => {
     await expect(CommerceApplication.fetchSellerCatalogListings(SELLER)).rejects.toBe(unavailable);
     expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([cached]);
 
+    // 2. One record read failing caches the healthy listing and withholds destructive pruning.
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
     const { fetchJsonIfFound } = serveHomeserver([listing('boots_01'), listing('hat_01')]);
     fetchJsonIfFound.mockRejectedValueOnce(unavailable);
-    await expect(CommerceApplication.fetchSellerCatalogListings(SELLER)).rejects.toBe(unavailable);
+    await expect(CommerceApplication.fetchSellerCatalogListings(SELLER)).resolves.toBeUndefined();
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual(['gone_01', 'hat_01']);
+    expect(warn).toHaveBeenCalled();
+
+    // 3. When every record read fails, reject and write nothing.
+    await CommerceCatalogEntryModel.table.clear();
+    await LocalCommerceService.bulkUpsertCatalogEntries([cached]);
+    const { fetchJsonIfFound: failAll } = serveHomeserver([listing('boots_01')]);
+    failAll.mockRejectedValue(unavailable);
+    await expect(CommerceApplication.fetchSellerCatalogListings(SELLER)).rejects.toMatchObject({
+      code: ServerErrorCode.SERVICE_UNAVAILABLE,
+    });
     expect(await CommerceCatalogEntryModel.table.toArray()).toEqual([cached]);
+    warn.mockRestore();
   });
 
   it("counts a directory the homeserver answers with 404 as an empty shop, dropping the seller's cards", async () => {
@@ -559,17 +579,21 @@ describe('CommerceApplication store catalog', () => {
     ];
     serveHomeserver(remoteRecords);
 
-    // Stage an unsynced edit to raced_01 AFTER the refresh reads the local snapshot but BEFORE commit.
+    // Stage an unsynced edit to raced_01 AFTER the post-walk snapshot (2nd call) but BEFORE commit.
     const originalGetListings = LocalCommerceService.getListingsBySeller.bind(LocalCommerceService);
-    vi.spyOn(LocalCommerceService, 'getListingsBySeller').mockImplementationOnce(async (seller) => {
+    let getCalls = 0;
+    vi.spyOn(LocalCommerceService, 'getListingsBySeller').mockImplementation(async (seller) => {
+      getCalls += 1;
       const snapshot = await originalGetListings(seller);
-      await LocalCommerceService.upsertListing(
-        listing('raced_01', { revision: 1, title: 'Staged after snapshot' }),
-        'pending',
-      );
-      await LocalCommerceService.bulkUpsertCatalogEntries([
-        entryOf('raced_01', { revision: 1, title: 'Staged after snapshot' }),
-      ]);
+      if (getCalls === 2) {
+        await LocalCommerceService.upsertListing(
+          listing('raced_01', { revision: 1, title: 'Staged after snapshot' }),
+          'pending',
+        );
+        await LocalCommerceService.bulkUpsertCatalogEntries([
+          entryOf('raced_01', { revision: 1, title: 'Staged after snapshot' }),
+        ]);
+      }
       return snapshot;
     });
 
@@ -581,5 +605,152 @@ describe('CommerceApplication store catalog', () => {
     expect((await LocalCommerceService.getListing(`${SELLER}:raced_01`))?.record.title).toBe('Staged after snapshot');
     expect((await LocalCommerceService.getCatalogEntry(`${SELLER}:raced_01`))?.title).toBe('Staged after snapshot');
     expect((await LocalCommerceService.getListing(`${SELLER}:synced_01`))?.record.title).toBe('Synced remote v2');
+  });
+
+  it('protects read-back-pending rows (with auction registration) and mid-walk publishes from pruning', async () => {
+    // 1. Seed a synced listing still inside the read-back lag window with auction registration metadata.
+    const readBackId = `${SELLER}:auction_lag_01`;
+    await LocalCommerceService.upsertListing(listing('auction_lag_01', { revision: 1 }), 'synced');
+    await CommerceListingModel.table.update(readBackId, {
+      write_id: 'write-lag',
+      read_back_pending_since: Date.now(),
+      auction_registration: {
+        command_id: 'cmd-1',
+        issued_at: '2026-01-01T00:00:00.000Z',
+        listing_revision: 1,
+        reserve_price: { amountMinor: 5000, currency: 'USD', exponent: 2 },
+        expected_service_revision: 0,
+        expected_record_revision: 0,
+        record_revision: 1,
+      },
+    });
+    await LocalCommerceService.upsertListing(listing('old_gone_01', { revision: 1 }), 'synced');
+    await CommerceListingModel.table.update(`${SELLER}:old_gone_01`, { write_id: 'write-old' });
+    await LocalCommerceService.bulkUpsertCatalogEntries([entryOf('auction_lag_01'), entryOf('old_gone_01')]);
+
+    // 2. Directory walk lists only boots_01 (missing auction_lag_01 & old_gone_01), and a brand-new
+    // listing midwalk_01 finishes publishing BETWEEN listPage and fetchJsonIfFound.
+    const { listPage, fetchJsonIfFound } = serveHomeserver([listing('boots_01', { revision: 1 })]);
+    listPage.mockResolvedValueOnce([`${LISTINGS_DIR}boots_01`]);
+    fetchJsonIfFound.mockImplementationOnce(async () => {
+      await LocalCommerceService.upsertListing(
+        listing('midwalk_01', { revision: 1, title: 'Mid-walk publish' }),
+        'synced',
+      );
+      await CommerceListingModel.table.update(`${SELLER}:midwalk_01`, { write_id: 'write-midwalk' });
+      await LocalCommerceService.bulkUpsertCatalogEntries([
+        entryOf('midwalk_01', { revision: 1, title: 'Mid-walk publish' }),
+      ]);
+      return { found: true, json: listing('boots_01', { revision: 1 }) };
+    });
+
+    await CommerceApplication.refreshListingsBySeller(SELLER);
+
+    // old_gone_01 is pruned, while auction_lag_01 (with its reserve state!) and midwalk_01 survive in both tables.
+    expect(idsOf(await LocalCommerceService.getListingsBySeller(SELLER))).toEqual([
+      'auction_lag_01',
+      'boots_01',
+      'midwalk_01',
+    ]);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual([
+      'auction_lag_01',
+      'boots_01',
+      'midwalk_01',
+    ]);
+    expect((await LocalCommerceService.getListing(readBackId))?.auction_registration?.reserve_price?.amountMinor).toBe(
+      5000,
+    );
+
+    // Same protection holds on the buyer storefront sweep (`fetchSellerCatalogListings`).
+    const { listPage: sweepList, fetchJsonIfFound: sweepGet } = serveHomeserver([listing('boots_01', { revision: 1 })]);
+    sweepList.mockResolvedValueOnce([`${LISTINGS_DIR}boots_01`]);
+    sweepGet.mockImplementationOnce(async () => {
+      await LocalCommerceService.upsertListing(listing('midwalk_02', { revision: 1 }), 'synced');
+      await CommerceListingModel.table.update(`${SELLER}:midwalk_02`, { write_id: 'write-midwalk-2' });
+      await LocalCommerceService.bulkUpsertCatalogEntries([entryOf('midwalk_02', { revision: 1 })]);
+      return { found: true, json: listing('boots_01', { revision: 1 }) };
+    });
+    await CommerceApplication.fetchSellerCatalogListings(SELLER);
+    expect(idsOf(await LocalCommerceService.getListingsBySeller(SELLER))).toEqual([
+      'auction_lag_01',
+      'boots_01',
+      'midwalk_02',
+    ]);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual([
+      'auction_lag_01',
+      'boots_01',
+      'midwalk_02',
+    ]);
+  });
+
+  it('withholds all absence-based pruning (including missingIds) when pagination terminates on a stagnant short page', async () => {
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const page0Records = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, index) =>
+      listing(`item_${String(index).padStart(3, '0')}`),
+    );
+    const lastUrl = `${LISTINGS_DIR}item_${String(NEXUS_LISTINGS_PER_PAGE - 1).padStart(3, '0')}`;
+    await LocalCommerceService.upsertListing(listing('unseen_01', { revision: 1 }), 'synced');
+    await CommerceListingModel.table.update(`${SELLER}:unseen_01`, { write_id: 'w-unseen' });
+    await LocalCommerceService.upsertListing(listing('item_000', { revision: 1 }), 'synced');
+    await CommerceListingModel.table.update(`${SELLER}:item_000`, { write_id: 'w-0' });
+    await LocalCommerceService.bulkUpsertCatalogEntries([entryOf('unseen_01'), entryOf('item_000')]);
+
+    // Page 0 returns a full page; page 1 returns a short terminal page repeating the cursor (`[lastUrl]`).
+    // Meanwhile item_000 404s during GET. Because the walk is NOT complete, NEITHER unseen_01 NOR item_000 may be pruned.
+    vi.spyOn(CommerceHomeserverService, 'listPage')
+      .mockResolvedValueOnce(page0Records.map(({ listingId }) => `${LISTINGS_DIR}${listingId}`))
+      .mockResolvedValueOnce([lastUrl]);
+    vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockImplementation(async (url) => {
+      if (url.endsWith('/item_000')) return { found: false };
+      const id = url.slice(LISTINGS_DIR.length);
+      const record = page0Records.find((item) => item.listingId === id);
+      return record ? { found: true, json: record } : { found: false };
+    });
+
+    await CommerceApplication.refreshListingsBySeller(SELLER);
+
+    expect(await LocalCommerceService.getListing(`${SELLER}:unseen_01`)).not.toBeNull();
+    expect(await LocalCommerceService.getCatalogEntry(`${SELLER}:unseen_01`)).not.toBeNull();
+    expect(await LocalCommerceService.getListing(`${SELLER}:item_000`)).not.toBeNull();
+    expect(await LocalCommerceService.getCatalogEntry(`${SELLER}:item_000`)).not.toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('rejects a shop whose payload ownerPubky does not match the requested seller without poisoning either cache', async () => {
+    await CommerceShopModel.table.clear();
+    const validOtherShop = createCommerceShopFixture({ ownerPubky: OTHER_SELLER, name: 'Foreign Shop' });
+    vi.spyOn(CommerceHomeserverService, 'fetchJsonIfFound').mockResolvedValue({
+      found: true,
+      json: validOtherShop,
+    });
+
+    await expect(CommerceApplication.refreshShopOrGetCached(SELLER)).rejects.toMatchObject({
+      code: ValidationErrorCode.INVALID_INPUT,
+    });
+    expect(await LocalCommerceService.getShop(SELLER)).toBeNull();
+    expect(await LocalCommerceService.getShop(OTHER_SELLER)).toBeNull();
+  });
+
+  it('rejects oversized shop and listing existence probes instead of treating them as 404', async () => {
+    const tooLarge = Err.client(
+      ClientErrorCode.PAYLOAD_TOO_LARGE,
+      'The homeserver returned more bytes than expected.',
+      {
+        service: ErrorService.Homeserver,
+        operation: 'readResponseBytes',
+      },
+    );
+    vi.spyOn(HomeserverService, 'getJsonIfFound').mockImplementation(async ({ rejectTooLarge }) => {
+      if (rejectTooLarge) throw tooLarge;
+      return { found: false, tooLarge: true };
+    });
+
+    await expect(CommerceApplication.fetchShop(SELLER)).rejects.toMatchObject({
+      code: ClientErrorCode.PAYLOAD_TOO_LARGE,
+    });
+    await expect(CommerceApplication['hasPublishedListingRecord'](listing('boots_01'))).rejects.toMatchObject({
+      code: ClientErrorCode.PAYLOAD_TOO_LARGE,
+    });
   });
 });

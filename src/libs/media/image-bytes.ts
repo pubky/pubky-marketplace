@@ -48,6 +48,7 @@ export async function readBodyWithin(
   response: Response,
   maxBytes: number,
   signal?: AbortSignal,
+  onProgress?: () => void,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   if (signal?.aborted) {
     await response.body?.cancel().catch(() => undefined);
@@ -75,6 +76,7 @@ export async function readBodyWithin(
       const { done, value } = await reader.read();
       if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
       if (done) break;
+      if (value.byteLength > 0) onProgress?.();
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
@@ -100,8 +102,9 @@ export async function readRasterImage(
   response: Response,
   maxBytes: number,
   signal?: AbortSignal,
+  onProgress?: () => void,
 ): Promise<TRasterImageResult> {
-  const bytes = await readBodyWithin(response, maxBytes, signal);
+  const bytes = await readBodyWithin(response, maxBytes, signal, onProgress);
   if (!bytes) return { ok: false, reason: 'too_large' };
   const type = rasterImageMimeType(bytes);
   if (!type) return { ok: false, reason: 'not_image' };

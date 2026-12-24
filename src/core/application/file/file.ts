@@ -1,4 +1,4 @@
-import { getProfileImageFileOwner } from '@/libs/commerce/media-url';
+import { getProfileImageBlobOwner, getProfileImageFileOwner } from '@/libs/commerce/media-url';
 import { Logger } from '@/libs/logger/logger';
 import { CompositeIdDomain, type Pubky } from '@/models/models.types';
 import { buildCompositeIdFromPubkyUri } from '@/models/models.utils';
@@ -20,13 +20,15 @@ export class FileApplication {
   }
 
   /**
-   * A store's avatar source: the image blob a profile's file record (`profile.json` `image`) points
-   * at, read from the owner's homeserver instead of the Nexus CDN. Null when the record is missing
-   * or is not an image blob of the same user.
+   * A store's avatar source: the image blob a profile's `image` URI points at, read from the
+   * owner's homeserver instead of the Nexus CDN. Social v1 image files are already direct blobs;
+   * legacy Pubky App file records are dereferenced to their blob URI. Null when the record is
+   * missing or is not an image blob of the same user.
    */
   static async fetchProfileImageBlobUri(fileUri: string): Promise<string | null> {
     const owner = getProfileImageFileOwner(fileUri);
     if (!owner) return null;
+    if (getProfileImageBlobOwner(fileUri) === owner) return fileUri;
     const stored = await HomeserverService.getJsonIfFound<unknown>({
       url: fileUri,
       maxBytes: FILE_RECORD_MAX_BYTES,

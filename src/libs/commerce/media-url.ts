@@ -66,18 +66,28 @@ const PROFILE_FILE_URI_PATTERN =
   /^pubky:\/\/([ybndrfg8ejkmcpqxot1uwisza345h769]{52})\/pub\/pubky\.app\/files\/[0-9A-Za-z]{1,64}$/;
 const PROFILE_BLOB_URI_PATTERN =
   /^pubky:\/\/([ybndrfg8ejkmcpqxot1uwisza345h769]{52})\/pub\/pubky\.app\/blobs\/[0-9A-Za-z]{1,64}$/;
+const SOCIAL_V1_PROFILE_IMAGE_URI_PATTERN =
+  /^pubky:\/\/([ybndrfg8ejkmcpqxot1uwisza345h769]{52})\/pub\/social\/v1\/files\/[0-9A-Za-z_-]{1,64}\.(?:jpe?g|png|gif|webp|avif)$/i;
 
-/** The owner of a Pubky App file record URI (`pubky://<owner>/pub/pubky.app/files/<id>`), or null. */
+/**
+ * The owner of a supported profile image reference URI — either a legacy Pubky App file record
+ * (`pubky://<owner>/pub/pubky.app/files/<id>`) or a Social v1 raster image file
+ * (`pubky://<owner>/pub/social/v1/files/<id>.<ext>`) — or null.
+ */
 export function getProfileImageFileOwner(uri: string): string | null {
-  return PROFILE_FILE_URI_PATTERN.exec(uri)?.[1] ?? null;
+  return PROFILE_FILE_URI_PATTERN.exec(uri)?.[1] ?? SOCIAL_V1_PROFILE_IMAGE_URI_PATTERN.exec(uri)?.[1] ?? null;
 }
 
-/** The owner of a Pubky App blob URI (`pubky://<owner>/pub/pubky.app/blobs/<id>`), or null. */
+/**
+ * The owner of a directly fetchable profile image blob URI — either a legacy Pubky App blob
+ * (`pubky://<owner>/pub/pubky.app/blobs/<id>`) or a Social v1 raster image file
+ * (`pubky://<owner>/pub/social/v1/files/<id>.<ext>`) — or null.
+ */
 export function getProfileImageBlobOwner(uri: string): string | null {
-  return PROFILE_BLOB_URI_PATTERN.exec(uri)?.[1] ?? null;
+  return PROFILE_BLOB_URI_PATTERN.exec(uri)?.[1] ?? SOCIAL_V1_PROFILE_IMAGE_URI_PATTERN.exec(uri)?.[1] ?? null;
 }
 
-/** Whether `uri` is a Pubky App blob of `owner`. */
+/** Whether `uri` is a Pubky App or Social v1 profile image blob of `owner`. */
 export function isProfileImageBlobUri(uri: string, owner: string): boolean {
   return getProfileImageBlobOwner(uri) === owner;
 }

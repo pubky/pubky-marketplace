@@ -2876,21 +2876,83 @@ describe('HomeserverService', () => {
         }
       });
 
-      it('passes shallow=true to list and stops listAll on a stagnant cursor without duplicating entries', async () => {
+      it('passes shallow=true to list and rejects listAll on stagnant cursor or exceeded page bound', async () => {
         mockState.publicStorageList.mockResolvedValueOnce([]);
         await HomeserverService.list({ baseDirectory: 'pubky://user/pub/posts/', shallow: true });
         expect(mockState.publicStorageList).toHaveBeenCalledWith('pubky://user/pub/posts/', null, false, 500, true);
 
         const fullPage = Array.from({ length: 500 }, (_, i) => `pubky://user/pub/posts/item_${i}`);
         mockState.publicStorageList.mockResolvedValue(fullPage);
-        const warnSpy = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+        await expect(HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' })).rejects.toMatchObject({
+          category: ErrorCategory.Server,
+          code: ServerErrorCode.INVALID_RESPONSE,
+        });
+
+        // A directory that keeps producing unique full pages beyond LIST_ALL_MAX_PAGES also rejects.
+        let pageNum = 0;
+        mockState.publicStorageList.mockImplementation(async () => {
+          const offset = pageNum * 500;
+          pageNum += 1;
+          return Array.from({ length: 500 }, (_, i) => `pubky://user/pub/posts/unique_${offset + i}`);
+        });
+        await expect(HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' })).rejects.toMatchObject({
+          category: ErrorCategory.Server,
+          code: ServerErrorCode.INVALID_RESPONSE,
+        });
+        expect(pageNum).toBe(100);
+      });
+
+      it('cancels stalled bounded JSON streams on timeout and disposes late responses', async () => {
+        vi.useFakeTimers();
         try {
-          const entries = await HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' });
-          expect(entries).toHaveLength(500);
-          expect(mockState.publicStorageList).toHaveBeenCalledTimes(3); // 1 shallow + 2 listAll pages (stopped on repeat)
-          expect(warnSpy).toHaveBeenCalled();
+          const url = 'pubky://user/pub/pubky.app/marketplace/v1/listings/stalled';
+          const cancel = vi.fn();
+          const stalledStream = new ReadableStream<Uint8Array>({
+            pull() {
+              return new Promise(() => {});
+            },
+            cancel,
+          });
+          mockState.publicStorageGet.mockResolvedValueOnce(new Response(stalledStream, { status: 200 }));
+
+          const pending = HomeserverService.getJsonIfFound({ url, maxBytes: 512 * 1024 }).catch(
+            (error: unknown) => error,
+          );
+          await vi.advanceTimersByTimeAsync(15_001);
+          await expect(pending).resolves.toMatchObject({
+            category: ErrorCategory.Timeout,
+            code: 'REQUEST_TIMEOUT',
+          });
+          expect(cancel).toHaveBeenCalledTimes(1);
+
+          // A load that resolves after the timeout cancels its late response body cleanly.
+          const lateCancel = vi.fn();
+          const lateStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([123, 125]));
+            },
+            cancel: lateCancel,
+          });
+          let resolveLate!: (res: Response) => void;
+          mockState.publicStorageGet.mockReturnValueOnce(
+            new Promise<Response>((resolve) => {
+              resolveLate = resolve;
+            }),
+          );
+          const timedOutLoad = HomeserverService.getJsonIfFound({ url, maxBytes: 512 * 1024 }).catch(
+            (error: unknown) => error,
+          );
+          await vi.advanceTimersByTimeAsync(15_001);
+          await expect(timedOutLoad).resolves.toMatchObject({
+            category: ErrorCategory.Timeout,
+            code: 'REQUEST_TIMEOUT',
+          });
+          resolveLate(new Response(lateStream, { status: 200 }));
+          await Promise.resolve();
+          await Promise.resolve();
+          expect(lateCancel).toHaveBeenCalledTimes(1);
         } finally {
-          warnSpy.mockRestore();
+          vi.useRealTimers();
         }
       });
     });

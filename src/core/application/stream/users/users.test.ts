@@ -497,7 +497,7 @@ describe('UserStreamApplication', () => {
 });
 
 describe('UserStreamApplication.fetchMissingUsersFromNexus in store mode', () => {
-  const ALICE = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u' as Pubky;
+  const ALICE = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1y' as Pubky;
   const BOB = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo' as Pubky;
 
   beforeEach(() => setStoreSeller(ALICE));
@@ -524,7 +524,8 @@ describe('UserStreamApplication.fetchMissingUsersFromNexus in store mode', () =>
   });
 
   it('bounds concurrency and writes nothing to Dexie once signal aborts mid-flight', async () => {
-    const users = Array.from({ length: 12 }, (_, i) => `${String(i).padStart(2, '0')}${'a'.repeat(50)}` as Pubky);
+    const z32 = 'ybndrfg8ejkmcpqxot1uwisza345h769';
+    const users = Array.from({ length: 12 }, (_, i) => `${z32[i]}${'y'.repeat(51)}` as Pubky);
     let inFlight = 0;
     let maxInFlight = 0;
     const resolvers: Array<() => void> = [];

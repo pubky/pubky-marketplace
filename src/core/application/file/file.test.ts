@@ -165,4 +165,11 @@ describe('FileApplication.fetchProfileImageBlobUri', () => {
     await expect(FileApplication.fetchProfileImageBlobUri(blobUri)).resolves.toBeNull();
     expect(HomeserverService.getJsonIfFound).toHaveBeenCalledTimes(2);
   });
+
+  it('returns a Social v1 raster image file URI directly without fetching JSON', async () => {
+    const v1Image = `pubky://${owner}/pub/social/v1/files/avatar_01.webp`;
+
+    await expect(FileApplication.fetchProfileImageBlobUri(v1Image)).resolves.toBe(v1Image);
+    expect(HomeserverService.getJsonIfFound).not.toHaveBeenCalled();
+  });
 });

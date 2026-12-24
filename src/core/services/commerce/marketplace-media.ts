@@ -3,7 +3,7 @@ import { IMAGE_MAX_RAW_SIZE, IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { getPkarrRelays } from '@/config/network';
 import { getProfileImageBlobOwner, isValidMarketplaceMediaUri } from '@/libs/commerce/media-url';
 import { AppError } from '@/libs/error/error';
-import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { ClientErrorCode, ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { HttpStatusCode } from '@/libs/http/http.types';
@@ -12,6 +12,11 @@ import { readRasterImage } from '@/libs/media/image-bytes';
 
 const mediaClient = new Client({ pkarr: { relays: getPkarrRelays() } });
 const mediaSdk = Pubky.withClient(mediaClient);
+
+/** Idle gap before an unresponsive media stream is cancelled; resets on every received chunk. */
+const MEDIA_BODY_IDLE_TIMEOUT_MS = AUTH_IO_TIMEOUT_MS;
+/** Hard wall-clock ceiling for a single raster image download so trickle streams remain bounded. */
+const MEDIA_BODY_MAX_DURATION_MS = 120_000;
 
 type PublicBlobRead = { operation: string; label: string; service: ErrorService };
 
@@ -87,13 +92,51 @@ export class MarketplaceMediaService {
     maxBytes: number,
     read: PublicBlobRead,
   ): Promise<Awaited<ReturnType<typeof readRasterImage>>> {
-    return await withIoDeadline(
-      async (signal) => {
-        const response = await this.fetchPublicResponse(uri, read, signal);
-        return await readRasterImage(response, maxBytes, signal);
-      },
-      { service: read.service, operation: read.operation, timeoutMs: AUTH_IO_TIMEOUT_MS },
-    );
+    const response = await withIoDeadline((signal) => this.fetchPublicResponse(uri, read, signal), {
+      service: read.service,
+      operation: read.operation,
+      timeoutMs: AUTH_IO_TIMEOUT_MS,
+    });
+    return await this.readRasterImageWithIdleDeadline(response, maxBytes, read);
+  }
+
+  private static async readRasterImageWithIdleDeadline(
+    response: Response,
+    maxBytes: number,
+    read: PublicBlobRead,
+  ): Promise<Awaited<ReturnType<typeof readRasterImage>>> {
+    const controller = new AbortController();
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let totalTimer: ReturnType<typeof setTimeout> | undefined;
+    let timedOutError: AppError | null = null;
+
+    const triggerTimeout = (timeoutMs: number) => {
+      if (timedOutError) return;
+      timedOutError = Err.timeout(TimeoutErrorCode.REQUEST_TIMEOUT, `${read.operation} timed out`, {
+        service: read.service,
+        operation: read.operation,
+        context: { timeoutMs },
+      });
+      controller.abort(timedOutError);
+    };
+
+    const resetIdleTimer = () => {
+      if (idleTimer !== undefined) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => triggerTimeout(MEDIA_BODY_IDLE_TIMEOUT_MS), MEDIA_BODY_IDLE_TIMEOUT_MS);
+    };
+
+    resetIdleTimer();
+    totalTimer = setTimeout(() => triggerTimeout(MEDIA_BODY_MAX_DURATION_MS), MEDIA_BODY_MAX_DURATION_MS);
+
+    try {
+      return await readRasterImage(response, maxBytes, controller.signal, resetIdleTimer);
+    } catch (error) {
+      if (timedOutError) throw timedOutError;
+      throw error;
+    } finally {
+      if (idleTimer !== undefined) clearTimeout(idleTimer);
+      if (totalTimer !== undefined) clearTimeout(totalTimer);
+    }
   }
 
   private static async fetchPublicResponse(
@@ -102,6 +145,10 @@ export class MarketplaceMediaService {
     signal: AbortSignal,
   ): Promise<Response> {
     const response = await mediaClient.fetch(resolvePubky(uri), { signal });
+    if (signal.aborted) {
+      await response.body?.cancel().catch(() => undefined);
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
     // A listing or profile can name an image its owner has since deleted; the UI
     // shows no image for it, so a missing file is not a failure worth reporting.
     if (response.status === HttpStatusCode.NOT_FOUND || response.status === HttpStatusCode.GONE) {

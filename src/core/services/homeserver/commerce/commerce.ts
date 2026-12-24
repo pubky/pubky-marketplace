@@ -19,14 +19,21 @@ export class CommerceHomeserverService {
     });
   }
 
-  /** A JSON read where a missing record is an ordinary answer, not an error. */
+  /**
+   * A JSON read where a missing record is an ordinary answer, not an error.
+   * Oversized bodies reject with `PAYLOAD_TOO_LARGE` by default so callers
+   * never mistake a large record for a 404; tolerant discovery paths opt in
+   * explicitly with `{ allowOversized: true }`.
+   */
   static async fetchJsonIfFound(
     url: string,
     logUrl?: string,
+    options: { allowOversized?: boolean } = {},
   ): Promise<{ found: false; tooLarge?: boolean; unreachable?: boolean } | { found: true; json: unknown }> {
     return await HomeserverService.getJsonIfFound<unknown>({
       url,
       maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: !options.allowOversized,
       ...(logUrl === undefined ? {} : { logUrl }),
     });
   }
@@ -71,7 +78,7 @@ export class CommerceHomeserverService {
   /** The raw bytes of a public or owned record, refusing a body over `maxBytes`; rejects with a 404 when there is none. */
   static async getBytes(url: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
     // Profile and listing writers may hold a cross-tab lock for this read.
-    return await withIoDeadline(() => HomeserverService.getBlob({ url, maxBytes }), {
+    return await withIoDeadline((signal) => HomeserverService.getBlob({ url, maxBytes, signal }), {
       service: ErrorService.Homeserver,
       operation: 'getBytes',
       timeoutMs: AUTH_IO_TIMEOUT_MS,

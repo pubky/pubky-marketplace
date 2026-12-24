@@ -334,5 +334,14 @@ describe('CommerceShippingProfilesApplication', () => {
         /not an object/,
       );
     });
+
+    it('rejects when listAll hits a stagnant cursor so an in-use profile cannot be deleted on partial results', async () => {
+      const fullPage = Array.from({ length: 500 }, (_, i) => listingUrl(`item_${i}`));
+      vi.spyOn(HomeserverService, 'list').mockResolvedValue(fullPage);
+
+      await expect(CommerceShippingProfilesApplication.countListingsUsing(OWNER, 'printful')).rejects.toMatchObject({
+        code: 'INVALID_RESPONSE',
+      });
+    });
   });
 });

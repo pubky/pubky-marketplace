@@ -342,5 +342,33 @@ describe('MarketplaceMediaService', () => {
         vi.useRealTimers();
       }
     });
+
+    it('completes slow steady image downloads past 15 s while still aborting a 15 s idle stall', async () => {
+      vi.useFakeTimers();
+      try {
+        const partA = png.slice(0, 16);
+        const partB = png.slice(16, 32);
+        const partC = png.slice(32);
+        const slowStream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            setTimeout(() => controller.enqueue(partA), 5_000);
+            setTimeout(() => controller.enqueue(partB), 12_000);
+            setTimeout(() => {
+              controller.enqueue(partC);
+              controller.close();
+            }, 20_000);
+          },
+        });
+        fetchMock.mockResolvedValueOnce(new Response(slowStream, { status: 200 }));
+
+        const slowDownload = MarketplaceMediaService.fetchProfileImage(blobUri);
+        await vi.advanceTimersByTimeAsync(20_000);
+        const blob = await slowDownload;
+        expect(blob.type).toBe('image/png');
+        expect(new Uint8Array(await blob.arrayBuffer())).toEqual(png);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

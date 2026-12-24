@@ -204,22 +204,23 @@ import { hasHttpStatus, isAppError, isNotFound, toAppError } from '@/libs/error/
 import { HttpMethod, HttpStatusCode } from '@/libs/http/http.types';
 import { Logger } from '@/libs/logger/logger';
 import { getRegionPolicy } from '@/libs/runtime-config/runtime-config';
-import type {
-  CommerceAuctionRegistrationCommand,
-  CommerceCatalogEntryModelSchema,
-  CommerceIndexedReview,
-  CommerceListingModelSchema,
-  CommerceListingProjectionModelSchema,
-  CommerceReputationSnippet,
-  CommerceReputationSummary,
-  CommerceReviewMatch,
-  CommerceReviewModelSchema,
-  CommerceReviewResponseModelSchema,
-  CommerceSavedSearchModelSchema,
-  CommerceSavedSearchParams,
-  CommerceSyncJobModelSchema,
-  CommerceWatchAlertModelSchema,
-  CommerceWatchSnapshotModelSchema,
+import {
+  type CommerceAuctionRegistrationCommand,
+  type CommerceCatalogEntryModelSchema,
+  type CommerceIndexedReview,
+  type CommerceListingModelSchema,
+  type CommerceListingProjectionModelSchema,
+  type CommerceReputationSnippet,
+  type CommerceReputationSummary,
+  type CommerceReviewMatch,
+  type CommerceReviewModelSchema,
+  type CommerceReviewResponseModelSchema,
+  type CommerceSavedSearchModelSchema,
+  type CommerceSavedSearchParams,
+  type CommerceSyncJobModelSchema,
+  type CommerceWatchAlertModelSchema,
+  type CommerceWatchSnapshotModelSchema,
+  isListingReadBackPending,
 } from '@/models/commerce/commerce.schema';
 import {
   type CommerceDeliveryAddressInput,
@@ -762,6 +763,14 @@ export class CommerceApplication {
     const storeSeller = getStoreSeller();
     return storeSeller !== null && sellerPubky === storeSeller;
   }
+
+  /** Whether a composite `seller:listingId` key belongs to an allowed seller in the active mode. */
+  private static isAllowedCompositeListingInCurrentMode(compositeListingId: string): boolean {
+    if (!isStoreMode()) return true;
+    const separator = compositeListingId.indexOf(':');
+    if (separator <= 0) return false;
+    return this.isAllowedSellerInCurrentMode(compositeListingId.slice(0, separator));
+  }
   /** Tail of each seller's queued shop writes in this tab (owner → settled promise). */
   private static shopWrites = new Map<string, Promise<void>>();
   /** Listings (composite id → count) with a `commitUpsertListing` running in this tab. */
@@ -793,7 +802,19 @@ export class CommerceApplication {
         context: { statusCode: HttpStatusCode.NOT_FOUND },
       });
     }
-    return CommerceRecordNormalizer.shop(published.json);
+    const record = CommerceRecordNormalizer.shop(published.json);
+    if (record.ownerPubky !== ownerPubky) {
+      throw Err.validation(
+        ValidationErrorCode.INVALID_INPUT,
+        'Canonical shop owner does not match the requested seller.',
+        {
+          service: ErrorService.Marketplace,
+          operation: 'fetchShop',
+          context: { ownerMatches: false },
+        },
+      );
+    }
+    return record;
   }
 
   /** Refresh published settings without discarding an unpublished local edit. */
@@ -1108,9 +1129,18 @@ export class CommerceApplication {
   /**
    * Store-mode refresh: the seller's listing directory serves discovery and canonical records
    * in one pass, reconciling removed/deleted synced rows while tolerating single-listing read
-   * failures and preserving pending/local edits.
+   * failures and preserving pending/local/read-back-pending edits and mid-walk publishes.
    */
   private static async runHomeserverSellerListingsRefresh(sellerPubky: string): Promise<void> {
+    // Snapshot synced, non-read-back-pending rows before the walk starts so a listing published
+    // or updated while the directory is being walked is never pruned as missing.
+    const preWalkListings = await LocalCommerceService.getListingsBySeller(sellerPubky);
+    const prunableSyncedWriteIds = new Map<string, string | null>(
+      preWalkListings
+        .filter((row) => row.sync_status === 'synced' && !isListingReadBackPending(row))
+        .map((row) => [row.listing_id, row.write_id ?? null]),
+    );
+
     const { records, listedIds, missingIds, complete, failures } = await this.collectHomeserverSellerListings(
       sellerPubky,
       {
@@ -1140,35 +1170,59 @@ export class CommerceApplication {
     const localById = new Map(localListings.map((listing) => [listing.listing_id, listing]));
     const liveRecords: CommerceListingRecord[] = [];
     const deletedListingIds = new Set<string>();
+    const removedRevisions = new Map<string, number>();
 
     for (const record of records) {
       if (record.state === 'removed') {
         const local = localById.get(record.listingId);
-        if (!local || (local.sync_status === 'synced' && local.revision <= record.revision)) {
+        if (
+          !local ||
+          (local.sync_status === 'synced' && !isListingReadBackPending(local) && local.revision <= record.revision)
+        ) {
           deletedListingIds.add(record.listingId);
+          removedRevisions.set(record.listingId, record.revision);
         }
         continue;
       }
       liveRecords.push(record);
     }
 
-    for (const listingId of missingIds) {
-      const local = localById.get(listingId);
-      if (!local || local.sync_status === 'synced') {
-        deletedListingIds.add(listingId);
-      }
-    }
-
     if (complete && failures.length === 0) {
+      for (const listingId of missingIds) {
+        const local = localById.get(listingId);
+        if (!local) {
+          deletedListingIds.add(listingId);
+        } else if (
+          local.sync_status === 'synced' &&
+          !isListingReadBackPending(local) &&
+          prunableSyncedWriteIds.has(listingId) &&
+          prunableSyncedWriteIds.get(listingId) === (local.write_id ?? null)
+        ) {
+          deletedListingIds.add(listingId);
+        }
+      }
       for (const row of localListings) {
-        if (row.sync_status === 'synced' && !listedIds.has(row.listing_id)) {
+        if (
+          row.sync_status === 'synced' &&
+          !isListingReadBackPending(row) &&
+          !listedIds.has(row.listing_id) &&
+          prunableSyncedWriteIds.has(row.listing_id) &&
+          prunableSyncedWriteIds.get(row.listing_id) === (row.write_id ?? null)
+        ) {
           deletedListingIds.add(row.listing_id);
         }
       }
       for (const entry of localCatalogEntries) {
         if (listedIds.has(entry.listing_id)) continue;
         const local = localById.get(entry.listing_id);
-        if (!local || local.sync_status === 'synced') {
+        if (!local) {
+          deletedListingIds.add(entry.listing_id);
+        } else if (
+          local.sync_status === 'synced' &&
+          !isListingReadBackPending(local) &&
+          prunableSyncedWriteIds.has(entry.listing_id) &&
+          prunableSyncedWriteIds.get(entry.listing_id) === (local.write_id ?? null)
+        ) {
           deletedListingIds.add(entry.listing_id);
         }
       }
@@ -1182,7 +1236,15 @@ export class CommerceApplication {
     await LocalCommerceService.commitSellerCatalogRefresh(
       refreshableRecords.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
       refreshableRecords.filter((record) => (localById.get(record.listingId)?.revision ?? 0) < record.revision),
-      deletedListingIds.size > 0 ? { sellerPubky, deletedListingIds, pruneSyncedListings: true } : undefined,
+      deletedListingIds.size > 0
+        ? {
+            sellerPubky,
+            deletedListingIds,
+            pruneSyncedListings: true,
+            prunableSyncedWriteIds,
+            removedRevisions,
+          }
+        : undefined,
     );
   }
 
@@ -2792,6 +2854,7 @@ export class CommerceApplication {
   }
 
   static async isFavorite(ownerPubky: string, listingId: string): Promise<boolean> {
+    if (!this.isAllowedCompositeListingInCurrentMode(listingId)) return false;
     return await LocalCommerceService.isFavorite(ownerPubky, listingId);
   }
 
@@ -2889,15 +2952,20 @@ export class CommerceApplication {
   }
 
   static async getFavorites(ownerPubky: string) {
-    return await LocalCommerceService.getFavorites(ownerPubky);
+    const favorites = await LocalCommerceService.getFavorites(ownerPubky);
+    return isStoreMode()
+      ? favorites.filter((favorite) => this.isAllowedCompositeListingInCurrentMode(favorite.listing_id))
+      : favorites;
   }
 
   static async commitCreateFavorite(ownerPubky: string, listingId: string): Promise<void> {
+    if (!this.isAllowedCompositeListingInCurrentMode(listingId)) return;
     await LocalCommerceService.createFavorite(ownerPubky, listingId, Date.now());
     await this.stageWatchlistPush(ownerPubky);
   }
 
   static async commitDeleteFavorite(ownerPubky: string, listingId: string): Promise<void> {
+    if (!this.isAllowedCompositeListingInCurrentMode(listingId)) return;
     await LocalCommerceService.deleteFavorite(ownerPubky, listingId, Date.now());
     // The watch baseline shadows the favorite row; an unwatched item must not
     // keep producing alerts. Already-created alerts stay — they were real
@@ -3100,15 +3168,35 @@ export class CommerceApplication {
         LocalCommerceService.getWatchTombstones(ownerPubky),
       ]);
       const localState = localRowsToWatchlistState(favorites, tombstoneRows);
+      const storeScoped = isStoreMode();
+      // In store mode, merge only this store's local rows into the shared remote document so
+      // foreign sellers' watches and tombstones are preserved verbatim on the homeserver while
+      // the store's local Dexie projection keeps only this store's seller.
+      const mergeInputLocal = storeScoped
+        ? {
+            items: new Map([...localState.items].filter(([key]) => this.isAllowedCompositeListingInCurrentMode(key))),
+            tombstones: new Map(
+              [...localState.tombstones].filter(([key]) => this.isAllowedCompositeListingInCurrentMode(key)),
+            ),
+          }
+        : localState;
       const encryptedState = encrypted ? watchlistRecordToState(encrypted) : emptyWatchlistState();
       const remoteState = legacy
         ? mergeWatchlistStates(encryptedState, watchlistRecordToState(legacy))
         : encryptedState;
-      const merged = mergeWatchlistStates(localState, remoteState);
+      const merged = mergeWatchlistStates(mergeInputLocal, remoteState);
+      const localProjection = storeScoped
+        ? {
+            items: new Map([...merged.items].filter(([key]) => this.isAllowedCompositeListingInCurrentMode(key))),
+            tombstones: new Map(
+              [...merged.tombstones].filter(([key]) => this.isAllowedCompositeListingInCurrentMode(key)),
+            ),
+          }
+        : merged;
 
       signal?.throwIfAborted();
-      if (!watchlistStatesEqual(merged, localState)) {
-        await LocalCommerceService.applyWatchlistState(ownerPubky, merged.items, merged.tombstones);
+      if (!watchlistStatesEqual(localProjection, localState)) {
+        await LocalCommerceService.applyWatchlistState(ownerPubky, localProjection.items, localProjection.tombstones);
       }
 
       const isEmptyAndUnpublished = !encrypted && !legacy && merged.items.size === 0 && merged.tombstones.size === 0;
@@ -3695,15 +3783,25 @@ export class CommerceApplication {
   }
 
   static async getWatchAlerts(ownerPubky: string): Promise<CommerceWatchAlertModelSchema[]> {
-    return await LocalCommerceService.getWatchAlerts(ownerPubky);
+    const alerts = await LocalCommerceService.getWatchAlerts(ownerPubky);
+    return isStoreMode()
+      ? alerts.filter((alert) => this.isAllowedCompositeListingInCurrentMode(alert.listing_id))
+      : alerts;
   }
 
   static async getWatchSnapshots(ownerPubky: string): Promise<CommerceWatchSnapshotModelSchema[]> {
-    return await LocalCommerceService.getWatchSnapshots(ownerPubky);
+    const snapshots = await LocalCommerceService.getWatchSnapshots(ownerPubky);
+    return isStoreMode()
+      ? snapshots.filter((snapshot) => this.isAllowedCompositeListingInCurrentMode(snapshot.listing_id))
+      : snapshots;
   }
 
   static async markWatchAlertsSeen(ownerPubky: string): Promise<void> {
-    await LocalCommerceService.markWatchAlertsSeen(ownerPubky, Date.now());
+    await LocalCommerceService.markWatchAlertsSeen(
+      ownerPubky,
+      Date.now(),
+      isStoreMode() ? getStoreSeller() : undefined,
+    );
   }
 
   static async getActivityReadCheckpoint(ownerPubky: string): Promise<number> {
@@ -4195,17 +4293,39 @@ export class CommerceApplication {
     sellerPubky: string,
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
   ): Promise<CommerceCatalogEntryModelSchema[]> {
-    const { records, listedIds, missingIds, complete } = await this.collectHomeserverSellerListings(sellerPubky, {
-      ...options,
-      states: STORE_DISCOVERY_LISTING_STATES,
-    });
+    const preWalkListings = await LocalCommerceService.getListingsBySeller(sellerPubky);
+    const prunableSyncedWriteIds = new Map<string, string | null>(
+      preWalkListings
+        .filter((row) => row.sync_status === 'synced' && !isListingReadBackPending(row))
+        .map((row) => [row.listing_id, row.write_id ?? null]),
+    );
+
+    const { records, listedIds, missingIds, complete, failures } = await this.collectHomeserverSellerListings(
+      sellerPubky,
+      {
+        ...options,
+        states: STORE_DISCOVERY_LISTING_STATES,
+        tolerateReadErrors: true,
+      },
+    );
+    if (failures.length > 0 && records.length === 0) {
+      throw toAppError(failures[0]!.error, ErrorService.Homeserver, 'fetchSellerCatalogListings');
+    }
+    for (const failure of failures) {
+      Logger.warn('Failed to read a seller listing for the storefront; keeping other listings', {
+        sellerPubky,
+        listingId: failure.listingId,
+        error: failure.error,
+      });
+    }
+
     const entries = records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record));
-    // Only a read of the whole directory proves a listing is gone; a file that returned 404
-    // between listPage and fetchJsonIfFound is also confirmed gone.
-    if (complete) {
+    // Only a complete walk with zero per-record read errors proves a listing is gone; a file
+    // that returned 404 between listPage and fetchJsonIfFound is also confirmed gone.
+    if (complete && failures.length === 0) {
       const presentIds =
         missingIds.size === 0 ? listedIds : new Set([...listedIds].filter((id) => !missingIds.has(id)));
-      await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, presentIds);
+      await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, presentIds, prunableSyncedWriteIds);
     } else {
       await LocalCommerceService.bulkUpsertCatalogEntries(entries);
     }
@@ -4320,12 +4440,26 @@ export class CommerceApplication {
           newIds += 1;
         }
       }
+      const nextCursor = urls[urls.length - 1];
+      if (urls.length > 0 && nextCursor === cursor) {
+        Logger.warn('Seller catalog pagination stopped on stagnant homeserver cursor', {
+          sellerPubky,
+          page,
+        });
+        break;
+      }
       if (urls.length < NEXUS_LISTINGS_PER_PAGE) {
+        if (urls.length > 0 && page > 0 && newIds === 0) {
+          Logger.warn('Seller catalog pagination stopped on non-advancing terminal page', {
+            sellerPubky,
+            page,
+          });
+          break;
+        }
         complete = true;
         break;
       }
-      const nextCursor = urls[urls.length - 1];
-      if (!nextCursor || nextCursor === cursor) {
+      if (!nextCursor) {
         Logger.warn('Seller catalog pagination stopped on stagnant homeserver cursor', {
           sellerPubky,
           page,
@@ -4400,6 +4534,8 @@ export class CommerceApplication {
   ): Promise<{ kind: 'missing' } | { kind: 'skipped' } | { kind: 'record'; record: CommerceListingRecord }> {
     const stored = await CommerceHomeserverService.fetchJsonIfFound(
       CommerceRecordNormalizer.listingUri(sellerPubky, listingId),
+      undefined,
+      { allowOversized: true },
     );
     if (!stored.found) {
       return stored.tooLarge || stored.unreachable ? { kind: 'skipped' } : { kind: 'missing' };

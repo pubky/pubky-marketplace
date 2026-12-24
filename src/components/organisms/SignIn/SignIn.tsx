@@ -13,6 +13,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { isPrivKeysRequested } from '@/config/app';
 import { useGrantSignInAvailable } from '@/hooks/useGrantSignInAvailable/useGrantSignInAvailable';
 import { useMobileAuth } from '@/hooks/useMobileAuth/useMobileAuth';
+import { usePassportSignIn } from '@/hooks/usePassportSignIn/usePassportSignIn';
 import { Logger } from '@/libs/logger/logger';
 import { cn } from '@/libs/utils/utils';
 import { BalancedQrCard } from '@/molecules/BalancedQrCard/BalancedQrCard';
@@ -204,6 +205,7 @@ export const SignInContent = ({ showPassport = true }: { showPassport?: boolean 
   const { url, isLoading, isExpired, fetchUrl, copyAuthUrl, isOpeningRing, onAuthorizeClick } = auth;
   const authUrlResolved = useSignInStore((state) => state.authUrlResolved);
   const isGrantSignInAvailable = useGrantSignInAvailable();
+  const passport = usePassportSignIn();
   const handleQRClick = async () => {
     if (!url) return;
     await copyWithToast(copyAuthUrl);
@@ -264,7 +266,7 @@ export const SignInContent = ({ showPassport = true }: { showPassport?: boolean 
         auth={auth}
         withoutKeys={withoutKeys}
         onWithoutKeys={() => setWithoutKeys(true)}
-        showPassport={showPassport}
+        showPassport={showPassport && passport.isAvailable}
       />
     );
   }

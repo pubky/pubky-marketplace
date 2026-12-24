@@ -86,8 +86,10 @@ export type THomeserverRequestParams = {
 
 export type THomeserverGetJsonIfFoundParams = {
   url: string;
-  /** Refuse (as `{ found: false, tooLarge: true }`) a body larger than this, before parsing it. */
+  /** Refuse a body larger than this before parsing it. Returns `{ found: false, tooLarge: true }` unless `rejectTooLarge` is set. */
   maxBytes?: number;
+  /** Throw `PAYLOAD_TOO_LARGE` instead of returning `{ found: false, tooLarge: true }` when a record exceeds `maxBytes`. */
+  rejectTooLarge?: boolean;
   /** The URL recorded in error context and logs; defaults to `url`. Unpublished paths pass a redacted form. */
   logUrl?: string;
   /**
@@ -125,6 +127,8 @@ export type TGetBlobParams = {
   logUrl?: string;
   /** The most bytes to read; a larger body is refused before it is held in memory. */
   maxBytes?: number;
+  /** Optional signal used to cancel the response stream if the caller times out. */
+  signal?: AbortSignal;
 };
 
 export type THomeserverListParams = {
@@ -158,12 +162,6 @@ export type THomeserverInboxCredentials = {
 };
 
 // Utility function parameter types
-export type TParseResponseOrUndefinedParams = {
-  response: Response;
-  operation?: string;
-  url?: string;
-};
-
 export type TResolveOwnedSessionPathParams = {
   url: string;
   session: Session | null;
@@ -178,18 +176,21 @@ export type TOwnedSessionPath = {
 export type TCheckSessionExpirationParams = {
   response: Response;
   url: string;
+  signal?: AbortSignal;
 };
 
 export type TAssertOkParams = {
   response: Response;
   url: string;
   operation: string;
+  signal?: AbortSignal;
 };
 
 export type TGetOwnedResponseParams = {
   session: Session;
   path: OwnedPath<string>;
   url: string;
+  signal?: AbortSignal;
 };
 
 // Error utility function parameter types

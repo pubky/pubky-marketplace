@@ -400,12 +400,17 @@ export class LocalCommerceService {
     }
   }
 
-  static async markWatchAlertsSeen(ownerId: string, now: number): Promise<void> {
+  static async markWatchAlertsSeen(ownerId: string, now: number, sellerPubky?: string | null): Promise<void> {
+    if (sellerPubky === null) return;
+    const sellerPrefix = sellerPubky === undefined ? null : `${sellerPubky}:`;
     try {
       await CommerceWatchAlertModel.table
         .where('owner_id')
         .equals(ownerId)
-        .filter(({ seen_at }) => seen_at === null)
+        .filter(
+          ({ seen_at, listing_id }) =>
+            seen_at === null && (sellerPrefix === null || listing_id.startsWith(sellerPrefix)),
+        )
         .modify({ seen_at: now });
     } catch (error) {
       throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to mark watchlist alerts seen', {
@@ -618,13 +623,16 @@ export class LocalCommerceService {
   /**
    * Commits one complete seller directory read: cached catalog entries and synced
    * canonical listing rows the directory no longer names are dropped (preserving
-   * unsynced `pending`/`local`/`failed` rows and their catalog entries), and
-   * `entries` for synced/absent rows are upserted in one transaction.
+   * unsynced `pending`/`local`/`failed` rows, read-back-pending rows, rows
+   * created or updated after `prunableSyncedWriteIds` was snapshotted, and their
+   * catalog entries), and `entries` for synced/absent rows are upserted in one
+   * transaction.
    */
   static async replaceSellerCatalogEntries(
     sellerPubky: string,
     entries: CommerceCatalogEntryModelSchema[],
     listedIds: ReadonlySet<string>,
+    prunableSyncedWriteIds?: ReadonlyMap<string, string | null>,
   ): Promise<void> {
     try {
       await db.transaction(
@@ -635,12 +643,24 @@ export class LocalCommerceService {
         async () => {
           const existingListings = await CommerceListingModel.table.where('seller_id').equals(sellerPubky).toArray();
           const unsyncedListingIds = new Set<string>();
+          const protectedListingIds = new Set<string>();
           const syncedToPrune: CommerceListingModelSchema[] = [];
           for (const row of existingListings) {
             if (row.sync_status !== 'synced') {
               unsyncedListingIds.add(row.listing_id);
+              protectedListingIds.add(row.listing_id);
+            } else if (isListingReadBackPending(row)) {
+              protectedListingIds.add(row.listing_id);
             } else if (!listedIds.has(row.listing_id)) {
-              syncedToPrune.push(row);
+              const canPrune =
+                prunableSyncedWriteIds === undefined ||
+                (prunableSyncedWriteIds.has(row.listing_id) &&
+                  prunableSyncedWriteIds.get(row.listing_id) === (row.write_id ?? null));
+              if (canPrune) {
+                syncedToPrune.push(row);
+              } else {
+                protectedListingIds.add(row.listing_id);
+              }
             }
           }
           for (const row of syncedToPrune) {
@@ -652,7 +672,7 @@ export class LocalCommerceService {
           await CommerceCatalogEntryModel.table
             .where('seller_id')
             .equals(sellerPubky)
-            .filter((entry) => !listedIds.has(entry.listing_id) && !unsyncedListingIds.has(entry.listing_id))
+            .filter((entry) => !listedIds.has(entry.listing_id) && !protectedListingIds.has(entry.listing_id))
             .delete();
           const entriesToPut =
             unsyncedListingIds.size === 0
@@ -687,8 +707,16 @@ export class LocalCommerceService {
     deleted?: {
       sellerPubky: string;
       deletedListingIds: ReadonlySet<string>;
-      /** Also drop synced `CommerceListingModel` rows for `deletedListingIds`, keeping pending/local/failed rows intact. */
+      /** Also drop synced `CommerceListingModel` rows for `deletedListingIds`, keeping pending/local/failed/protected rows intact. */
       pruneSyncedListings?: boolean;
+      /**
+       * Pre-walk generation snapshot (`listing_id -> write_id ?? null`) for synced rows eligible
+       * for absence-based pruning. Rows absent from this map or whose `write_id` changed since
+       * the snapshot (e.g. published mid-walk) are kept in both tables.
+       */
+      prunableSyncedWriteIds?: ReadonlyMap<string, string | null>;
+      /** Authoritative `removed` revisions fetched from the homeserver (`listing_id -> revision`). */
+      removedRevisions?: ReadonlyMap<string, number>;
     },
   ): Promise<void> {
     try {
@@ -719,7 +747,20 @@ export class LocalCommerceService {
             const syncedToPrune: CommerceListingModelSchema[] = [];
             for (const listingId of deleted.deletedListingIds) {
               const current = currentById.get(`${deleted.sellerPubky}:${listingId}`);
-              if (current && current.sync_status !== 'synced') continue;
+              if (current) {
+                if (current.sync_status !== 'synced' || isListingReadBackPending(current)) continue;
+                const removedRevision = deleted.removedRevisions?.get(listingId);
+                if (removedRevision !== undefined) {
+                  if (current.revision > removedRevision) continue;
+                } else if (deleted.prunableSyncedWriteIds !== undefined) {
+                  if (
+                    !deleted.prunableSyncedWriteIds.has(listingId) ||
+                    deleted.prunableSyncedWriteIds.get(listingId) !== (current.write_id ?? null)
+                  ) {
+                    continue;
+                  }
+                }
+              }
               deletableIds.add(listingId);
               if (deleted.pruneSyncedListings && current?.sync_status === 'synced') {
                 syncedToPrune.push(current);

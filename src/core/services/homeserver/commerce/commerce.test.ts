@@ -25,12 +25,25 @@ describe('CommerceHomeserverService', () => {
     });
   });
 
-  it('fetches optional public JSON with the commerce byte ceiling', async () => {
+  it('fetches optional public JSON with the commerce byte ceiling and rejects oversized records by default', async () => {
     const result = { found: true as const, json: { recordType: 'shop' } };
     const getJsonIfFound = vi.spyOn(HomeserverService, 'getJsonIfFound').mockResolvedValue(result);
 
     await expect(CommerceHomeserverService.fetchJsonIfFound(URL)).resolves.toEqual(result);
-    expect(getJsonIfFound).toHaveBeenCalledWith({ url: URL, maxBytes: MAX_COMMERCE_JSON_BYTES });
+    expect(getJsonIfFound).toHaveBeenCalledWith({
+      url: URL,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: true,
+    });
+
+    await expect(CommerceHomeserverService.fetchJsonIfFound(URL, undefined, { allowOversized: true })).resolves.toEqual(
+      result,
+    );
+    expect(getJsonIfFound).toHaveBeenLastCalledWith({
+      url: URL,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: false,
+    });
   });
 
   it('bounds a stalled record read while a shipping write owns the lock', async () => {

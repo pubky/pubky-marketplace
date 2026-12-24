@@ -1179,9 +1179,9 @@ describe('Market follows after migration', () => {
 });
 
 describe('UserApplication in store mode', () => {
-  const STORE_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+  const STORE_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1y';
   const BUYER = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo' as Pubky;
-  const profileUrl = `pubky://${BUYER}/pub/pubky.app/profile.json`;
+  const profileUrl = `pubky://${BUYER}/pub/social/v1/profile.json`;
 
   beforeEach(() => setStoreSeller(STORE_SELLER));
   afterEach(() => setStoreSeller(undefined));

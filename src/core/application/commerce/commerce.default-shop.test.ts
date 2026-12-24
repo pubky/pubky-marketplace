@@ -66,6 +66,31 @@ describe('CommerceApplication default storefront', () => {
 
       await expect(CommerceApplication.needsDefaultShop(SELLER)).rejects.toThrow('homeserver down');
     });
+
+    it('rejects oversized shop records instead of treating them as missing and overwriting them', async () => {
+      published.mockRestore();
+      const { ClientErrorCode } = await import('@/libs/error/error.codes');
+      const { Err } = await import('@/libs/error/error.factories');
+      const { ErrorService } = await import('@/libs/error/error.types');
+      const { HomeserverService } = await import('@/services/homeserver/homeserver');
+      const tooLarge = Err.client(
+        ClientErrorCode.PAYLOAD_TOO_LARGE,
+        'The homeserver returned more bytes than expected.',
+        {
+          service: ErrorService.Homeserver,
+          operation: 'readResponseBytes',
+        },
+      );
+      vi.spyOn(HomeserverService, 'getJsonIfFound').mockImplementation(async ({ rejectTooLarge }) => {
+        if (rejectTooLarge) throw tooLarge;
+        return { found: false, tooLarge: true };
+      });
+
+      await expect(CommerceApplication.needsDefaultShop(SELLER)).rejects.toMatchObject({
+        code: ClientErrorCode.PAYLOAD_TOO_LARGE,
+      });
+      expect(put).not.toHaveBeenCalled();
+    });
   });
 
   describe('commitCreateDefaultShop', () => {

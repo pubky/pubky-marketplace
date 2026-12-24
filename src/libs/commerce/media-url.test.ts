@@ -90,4 +90,24 @@ describe('profile image URIs', () => {
     ).toBe(`https://hs.example/pub/pubky.app/blobs/0034A0X7NJ52G?pubky-host=${SELLER}`);
     expect(resolveProfileImageBlobUrl(`pubky://${SELLER}/pub/pubky.app/profile.json`, 'https://hs.example')).toBeNull();
   });
+
+  it('accepts Social v1 raster image files as direct profile image blobs and rejects SVG or private paths', () => {
+    const v1Png = `pubky://${SELLER}/pub/social/v1/files/avatar_01.png`;
+    expect(getProfileImageFileOwner(v1Png)).toBe(SELLER);
+    expect(getProfileImageBlobOwner(v1Png)).toBe(SELLER);
+    expect(isProfileImageBlobUri(v1Png, SELLER)).toBe(true);
+    expect(isProfileImageBlobUri(v1Png, OTHER)).toBe(false);
+    expect(resolveProfileImageBlobUrl(v1Png, 'https://hs.example/')).toBe(
+      `https://hs.example/pub/social/v1/files/avatar_01.png?pubky-host=${SELLER}`,
+    );
+
+    for (const rejected of [
+      `pubky://${SELLER}/pub/social/v1/files/avatar.svg`,
+      `pubky://${SELLER}/priv/social/v1/files/avatar.png`,
+      `pubky://${SELLER}/pub/social/v1/files/nested/avatar.png`,
+    ]) {
+      expect(getProfileImageFileOwner(rejected)).toBeNull();
+      expect(getProfileImageBlobOwner(rejected)).toBeNull();
+    }
+  });
 });
