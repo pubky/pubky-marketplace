@@ -1174,9 +1174,14 @@ export class CommerceApplication {
       }
     }
 
+    const refreshableRecords = liveRecords.filter((record) => {
+      const local = localById.get(record.listingId);
+      return !local || local.sync_status === 'synced';
+    });
+
     await LocalCommerceService.commitSellerCatalogRefresh(
-      liveRecords.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
-      liveRecords.filter((record) => (localById.get(record.listingId)?.revision ?? 0) < record.revision),
+      refreshableRecords.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
+      refreshableRecords.filter((record) => (localById.get(record.listingId)?.revision ?? 0) < record.revision),
       deletedListingIds.size > 0 ? { sellerPubky, deletedListingIds, pruneSyncedListings: true } : undefined,
     );
   }
@@ -4190,14 +4195,20 @@ export class CommerceApplication {
     sellerPubky: string,
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
   ): Promise<CommerceCatalogEntryModelSchema[]> {
-    const { records, listedIds, complete } = await this.collectHomeserverSellerListings(sellerPubky, {
+    const { records, listedIds, missingIds, complete } = await this.collectHomeserverSellerListings(sellerPubky, {
       ...options,
       states: STORE_DISCOVERY_LISTING_STATES,
     });
     const entries = records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record));
-    // Only a read of the whole directory proves a listing is gone.
-    if (complete) await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, listedIds);
-    else await LocalCommerceService.bulkUpsertCatalogEntries(entries);
+    // Only a read of the whole directory proves a listing is gone; a file that returned 404
+    // between listPage and fetchJsonIfFound is also confirmed gone.
+    if (complete) {
+      const presentIds =
+        missingIds.size === 0 ? listedIds : new Set([...listedIds].filter((id) => !missingIds.has(id)));
+      await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, presentIds);
+    } else {
+      await LocalCommerceService.bulkUpsertCatalogEntries(entries);
+    }
     return entries;
   }
 

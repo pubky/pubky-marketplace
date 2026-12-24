@@ -512,4 +512,74 @@ describe('CommerceApplication store catalog', () => {
     expect(listPage).toHaveBeenCalledTimes(1);
     expect(fetchJsonIfFound).toHaveBeenCalledTimes(1);
   });
+
+  it('prunes buyer-cached synced listing rows when a complete storefront sweep confirms homeserver deletion', async () => {
+    await LocalCommerceService.upsertListing(listing('boots_01', { revision: 1 }), 'synced');
+    await LocalCommerceService.upsertListing(listing('gone_01', { revision: 1 }), 'synced');
+    await LocalCommerceService.upsertListing(listing('vanished_01', { revision: 1 }), 'synced');
+    await LocalCommerceService.upsertListing(listing('pending_01', { revision: 1, title: 'Unsynced' }), 'pending');
+    await LocalCommerceService.bulkUpsertCatalogEntries([
+      entryOf('boots_01'),
+      entryOf('gone_01'),
+      entryOf('vanished_01'),
+      entryOf('pending_01', { title: 'Unsynced' }),
+    ]);
+
+    const { listPage, fetchJsonIfFound } = serveHomeserver([listing('boots_01', { revision: 1 })]);
+    // Directory still lists vanished_01, whose file 404s before GET; gone_01 is absent from the directory.
+    listPage.mockResolvedValueOnce([`${LISTINGS_DIR}boots_01`, `${LISTINGS_DIR}vanished_01`]);
+    fetchJsonIfFound.mockImplementation(async (url) =>
+      url.endsWith('/boots_01') ? { found: true, json: listing('boots_01', { revision: 1 }) } : { found: false },
+    );
+
+    await CommerceApplication.fetchSellerCatalogListings(SELLER);
+
+    expect(idsOf(await LocalCommerceService.getListingsBySeller(SELLER))).toEqual(['boots_01', 'pending_01']);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual(['boots_01', 'pending_01']);
+  });
+
+  it('never overwrites pending, local, failed, or mid-flight staged seller edits during a homeserver refresh', async () => {
+    await LocalCommerceService.upsertListing(listing('pending_01', { revision: 1, title: 'Local pending' }), 'pending');
+    await LocalCommerceService.upsertListing(listing('local_01', { revision: 1, title: 'Local draft' }), 'local');
+    await LocalCommerceService.upsertListing(listing('failed_01', { revision: 1, title: 'Local failed' }), 'failed');
+    await LocalCommerceService.upsertListing(listing('raced_01', { revision: 1, title: 'Synced v1' }), 'synced');
+    await LocalCommerceService.bulkUpsertCatalogEntries([
+      entryOf('pending_01', { revision: 1, title: 'Local pending' }),
+      entryOf('local_01', { revision: 1, title: 'Local draft' }),
+      entryOf('failed_01', { revision: 1, title: 'Local failed' }),
+      entryOf('raced_01', { revision: 1, title: 'Synced v1' }),
+    ]);
+
+    const remoteRecords = [
+      listing('pending_01', { revision: 2, title: 'Remote v2' }),
+      listing('local_01', { revision: 2, title: 'Remote v2' }),
+      listing('failed_01', { revision: 2, title: 'Remote v2' }),
+      listing('raced_01', { revision: 2, title: 'Remote v2' }),
+      listing('synced_01', { revision: 2, title: 'Synced remote v2' }),
+    ];
+    serveHomeserver(remoteRecords);
+
+    // Stage an unsynced edit to raced_01 AFTER the refresh reads the local snapshot but BEFORE commit.
+    const originalGetListings = LocalCommerceService.getListingsBySeller.bind(LocalCommerceService);
+    vi.spyOn(LocalCommerceService, 'getListingsBySeller').mockImplementationOnce(async (seller) => {
+      const snapshot = await originalGetListings(seller);
+      await LocalCommerceService.upsertListing(
+        listing('raced_01', { revision: 1, title: 'Staged after snapshot' }),
+        'pending',
+      );
+      await LocalCommerceService.bulkUpsertCatalogEntries([
+        entryOf('raced_01', { revision: 1, title: 'Staged after snapshot' }),
+      ]);
+      return snapshot;
+    });
+
+    await CommerceApplication.refreshListingsBySeller(SELLER);
+
+    expect((await LocalCommerceService.getListing(`${SELLER}:pending_01`))?.record.title).toBe('Local pending');
+    expect((await LocalCommerceService.getListing(`${SELLER}:local_01`))?.record.title).toBe('Local draft');
+    expect((await LocalCommerceService.getListing(`${SELLER}:failed_01`))?.record.title).toBe('Local failed');
+    expect((await LocalCommerceService.getListing(`${SELLER}:raced_01`))?.record.title).toBe('Staged after snapshot');
+    expect((await LocalCommerceService.getCatalogEntry(`${SELLER}:raced_01`))?.title).toBe('Staged after snapshot');
+    expect((await LocalCommerceService.getListing(`${SELLER}:synced_01`))?.record.title).toBe('Synced remote v2');
+  });
 });

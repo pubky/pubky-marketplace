@@ -5,7 +5,7 @@
  * SVG, HTML, XML, octet-stream and any unrecognized body has no type here.
  */
 
-export const RASTER_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'] as const;
+const RASTER_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'] as const;
 
 export type TRasterImageMimeType = (typeof RASTER_IMAGE_MIME_TYPES)[number];
 

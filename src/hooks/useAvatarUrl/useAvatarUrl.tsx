@@ -1,6 +1,5 @@
 'use client';
 
-import { useMemo } from 'react';
 import { isStoreMode } from '@/config/store-mode';
 import { FileController } from '@/controllers/file/file';
 import { useProfileImageUrl } from '@/hooks/useMarketplaceMediaUrl/useMarketplaceMediaUrl';
@@ -31,9 +30,7 @@ export function useAvatarUrl(
 ): string | undefined {
   const storeMode = isStoreMode();
   const homeserverAvatarUrl = useProfileImageUrl(storeMode ? userDetails?.image : null);
-  const cdnAvatarUrl = useMemo(() => {
-    if (storeMode || !userDetails?.image) return undefined;
-    return FileController.getAvatarUrl(userDetails.id, version);
-  }, [storeMode, userDetails, version]);
-  return storeMode ? (homeserverAvatarUrl ?? undefined) : cdnAvatarUrl;
+  if (storeMode) return homeserverAvatarUrl ?? undefined;
+  if (!userDetails?.image) return undefined;
+  return FileController.getAvatarUrl(userDetails.id, version);
 }

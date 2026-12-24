@@ -479,7 +479,7 @@ export const resolveOwnedSessionPath = ({
 };
 
 /** Byte ceiling for error message bodies read from non-OK homeserver responses (e.g. 401). */
-export const MAX_ERROR_BODY_BYTES = 16 * 1024;
+const MAX_ERROR_BODY_BYTES = 16 * 1024;
 
 /**
  * Checks if the response indicates a session expiration (401 Unauthorized).
