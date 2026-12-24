@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useTranslations } from 'next-intl';
 import { useForm, type UseFormReturn, useWatch } from 'react-hook-form';
-import { getCommerceAdapterMode, getLocksUrl, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
+import {
+  getCommerceAdapterMode,
+  getLocksUrl,
+  getPaykitServerApi,
+  isDurableCommerceMode,
+  sellsLocksItems,
+} from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useConnectorStoreShare } from '@/hooks/useConnectorStoreShare/useConnectorStoreShare';
 import { useDefaultAddressCountry } from '@/hooks/useDefaultAddressCountry/useDefaultAddressCountry';
@@ -919,7 +925,13 @@ export function useMarketplaceCheckout(
   const pay = async (method: PaymentMethodKind | null, onRetry?: () => void): Promise<MarketplacePayResult> => {
     const empty: MarketplacePayResult = { ok: false, orderIds: [], boundOrders: [] };
     if (!items.length || isPaying || checkoutInFlight.current) return empty;
-    const route = locksCheckoutRoute(getCommerceAdapterMode(), getPaykitServerApi(), items, getLocksUrl() !== null);
+    const adapterMode = getCommerceAdapterMode();
+    const route = locksCheckoutRoute(
+      adapterMode,
+      getPaykitServerApi(),
+      items,
+      sellsLocksItems(adapterMode, getLocksUrl() !== null),
+    );
     if (route === 'mixed') {
       toast({ variant: 'error', description: productText('checkOutDigitalItemsUnlockedThroughLocksOnTheir') });
       return empty;

@@ -62,6 +62,7 @@ import type {
 } from '@/models/commerce/commerce.schema';
 import { isListingReadBackPending } from '@/models/commerce/commerce.schema';
 import type { CommerceDeliveryAddressInput, CommerceShippingPresetInput } from '@/pipes/commerce/commerce.normalizer';
+import { sellerOfListingCompositeId } from '@/pipes/commerce/store-scope';
 
 /** A listing row's write id as read, or null when no row existed. */
 export type CommerceListingRowGeneration = { writeId: string | undefined } | null;
@@ -235,12 +236,16 @@ export class LocalCommerceService {
     );
   }
 
-  static async clearCart(ownerId: string): Promise<void> {
+  static async clearCart(ownerId: string, sellerPubky?: string): Promise<void> {
     try {
       await CommerceCartItemModel.table
         .where('owner_id')
         .equals(ownerId)
-        .and(({ pricing_source }) => pricing_source !== 'offer')
+        .and(
+          ({ pricing_source, listing_id }) =>
+            pricing_source !== 'offer' &&
+            (sellerPubky === undefined || sellerOfListingCompositeId(listing_id) === sellerPubky),
+        )
         .delete();
     } catch (error) {
       throw Err.database(DatabaseErrorCode.DELETE_FAILED, 'Failed to clear commerce cart', {

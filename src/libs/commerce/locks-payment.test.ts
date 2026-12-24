@@ -76,8 +76,11 @@ describe('locksCheckoutRoute', () => {
     expect(locksCheckoutRoute('locks-paykit', 'upstream', [locked, plain], false)).toBe('unavailable');
     expect(locksCheckoutRoute('locks-paykit', 'fork', [locked], false)).toBe('unavailable');
     expect(locksCheckoutRoute('locks-paykit', 'fork', [locked, plain], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('transaction-service', 'upstream', [locked], false)).toBe('unavailable');
+    expect(locksCheckoutRoute('transaction-service', 'fork', [locked, plain], false)).toBe('unavailable');
     expect(locksCheckoutRoute('locks-paykit', 'upstream', [plain], false)).toBe('method');
     expect(locksCheckoutRoute('locks-paykit', 'fork', [plain], false)).toBe('method');
+    expect(locksCheckoutRoute('transaction-service', 'upstream', [plain], false)).toBe('method');
   });
 });
 

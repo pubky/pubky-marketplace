@@ -4,6 +4,8 @@ import { preparedLockResourceHash } from '@/libs/commerce/locks-payment';
 import { LOCKS_PREPARED_TERMS_DIFFER_COPY, locksSubmitRefusalMessage } from '@/libs/commerce/locks-submit-refusal';
 import type { CommerceDigitalLock } from '@/libs/commerce/marketplace-records';
 import type { MarketplaceCommandResponse } from '@/libs/commerce/transaction-commands';
+import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
+import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
 import type { CommerceLocksCorrelationModelSchema } from '@/models/commerce/commerce.schema';
 import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { LocksGatewayService, type LocksVerificationLifecycle } from '@/services/locks/locks';
@@ -87,6 +89,8 @@ describe('CommerceApplication Locks payment start (pubky/locks#72 no-resubmit ru
 
   beforeEach(() => {
     store.clear();
+    process.env[PUBKY_RUNTIME_ENV_NAMES.locksUrl] = 'https://locks.example.com';
+    resetRuntimeConfigForTests();
     vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('locks-paykit');
     vi.spyOn(LocalCommerceService, 'getLocksCorrelation').mockImplementation(async (_owner, paymentId) =>
       asOpaque(store.get(paymentId) ?? null),
@@ -109,6 +113,8 @@ describe('CommerceApplication Locks payment start (pubky/locks#72 no-resubmit ru
   });
 
   afterEach(() => {
+    delete process.env[PUBKY_RUNTIME_ENV_NAMES.locksUrl];
+    resetRuntimeConfigForTests();
     vi.restoreAllMocks();
   });
 
@@ -535,5 +541,32 @@ describe('CommerceApplication Locks payment start (pubky/locks#72 no-resubmit ru
         reason: 'payment_request_rejected',
       },
     );
+  });
+
+  it('fails closed before local or network calls when Locks has no Lock Server configured', async () => {
+    delete process.env[PUBKY_RUNTIME_ENV_NAMES.locksUrl];
+    resetRuntimeConfigForTests();
+    const prepare = vi.spyOn(MarketplaceGatewayService, 'execute');
+    const issue = vi.spyOn(LocksGatewayService, 'issueAccessCredential');
+    const find = vi.spyOn(LocksGatewayService, 'findVerification');
+
+    await expect(begin()).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      operation: 'beginMarketplaceLocksPayment',
+    });
+    await expect(
+      CommerceApplication.unlockMarketplaceLocksContent(ORDER_FIXTURE_BUYER, 'payment-1'),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      operation: 'unlockMarketplaceLocksContent',
+    });
+    await expect(
+      CommerceApplication.fetchMarketplaceLocksAdmission(ORDER_FIXTURE_BUYER, 'payment-1'),
+    ).resolves.toBeNull();
+
+    expect(LocalCommerceService.getLocksCorrelation).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(issue).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
   });
 });

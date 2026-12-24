@@ -880,6 +880,38 @@ describe('LocalCommerceService', () => {
     expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual([]);
   });
 
+  it('clears only one seller ordinary cart lines when sellerPubky is given, keeping other sellers and offer awards', async () => {
+    const otherSeller = 'z'.repeat(52);
+    const storeListing = createCommerceListingFixture({ ownerPubky: COMMERCE_FIXTURE_SELLER, listingId: 'item_store' });
+    const otherListing = createCommerceListingFixture({ ownerPubky: otherSeller, listingId: 'item_other' });
+    otherListing.variants[0].quantity = 3;
+    await LocalCommerceService.upsertListing(storeListing, 'synced');
+    await LocalCommerceService.upsertListing(otherListing, 'synced');
+    const storeCompositeId = `${COMMERCE_FIXTURE_SELLER}:${storeListing.listingId}`;
+    const otherCompositeId = `${otherSeller}:${otherListing.listingId}`;
+
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, storeCompositeId, 'variant_01', 1, 100);
+    await LocalCommerceService.upsertCartItem(COMMERCE_FIXTURE_BUYER, otherCompositeId, 'variant_01', 2, 150);
+    await LocalCommerceService.upsertAwardCartItem(
+      COMMERCE_FIXTURE_BUYER,
+      storeCompositeId,
+      'variant_01',
+      1,
+      'award-store',
+      200,
+      200,
+    );
+
+    await LocalCommerceService.clearCart(COMMERCE_FIXTURE_BUYER, COMMERCE_FIXTURE_SELLER);
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ listing_id: otherCompositeId, quantity: 2 }),
+        expect.objectContaining({ listing_id: storeCompositeId, pricing_source: 'offer', award_id: 'award-store' }),
+      ]),
+    );
+    expect(await LocalCommerceService.getCartItems(COMMERCE_FIXTURE_BUYER)).toHaveLength(2);
+  });
+
   it('captures variant identity on cart writes and stamps legacy cart lines before listing refreshes reuse a variant ID', async () => {
     const rev1 = createCommerceListingFixture({
       listingId: 'tee_01',

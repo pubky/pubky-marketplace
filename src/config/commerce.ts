@@ -1,3 +1,4 @@
+import { isStoreMode } from '@/config/store-mode';
 import { attestorProfileKeyWindows, narrowTrustedAttestors } from '@/libs/commerce/attestor-key-windows';
 import {
   getAuctionDurationsMinutes,
@@ -70,8 +71,24 @@ export function isLocksPaykitCommerceMode(mode: CommerceAdapterMode): boolean {
 }
 
 /** True when `locks-paykit` mode is active AND a Lock Server URL is explicitly configured. */
-export function isLocksPaymentAvailable(mode: CommerceAdapterMode = getCommerceAdapterMode()): boolean {
-  return isLocksPaykitCommerceMode(mode) && getLocksUrl() !== null;
+export function isLocksPaymentAvailable(
+  mode: CommerceAdapterMode = getCommerceAdapterMode(),
+  locksConfigured: boolean = getLocksUrl() !== null,
+): boolean {
+  return isLocksPaykitCommerceMode(mode) && locksConfigured;
+}
+
+/**
+ * Whether Locks items may be bought here. In a store, Locks items are sold only while Locks
+ * payments are available; outside a store, `locks-paykit` still requires a configured Lock Server
+ * while other modes keep their existing behavior.
+ */
+export function sellsLocksItems(
+  mode: CommerceAdapterMode = getCommerceAdapterMode(),
+  locksConfigured: boolean = getLocksUrl() !== null,
+): boolean {
+  if (isStoreMode()) return isLocksPaymentAvailable(mode, locksConfigured);
+  return !isLocksPaykitCommerceMode(mode) || locksConfigured;
 }
 
 export const COMMERCE_CONTRACT_VERSION = 1 as const;

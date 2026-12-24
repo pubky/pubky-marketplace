@@ -17,3 +17,18 @@ export function listingIdFromOrder(order: {
   if (!line) return null;
   return parseListingAggregateId(line.listingAggregateId)?.listingId ?? null;
 }
+
+/** The non-empty id after `prefix` in an aggregate id such as `order:<id>` or `offer:<id>`, or `null`. */
+export function aggregateSuffix(aggregateId: string, prefix: string): string | null {
+  if (!aggregateId.startsWith(prefix)) return null;
+  const suffix = aggregateId.slice(prefix.length);
+  return suffix.length > 0 ? suffix : null;
+}
+
+/** The seller of a `drop:<seller>_<dropId>` aggregate id; pubkys never contain `_`. */
+export function sellerOfDropAggregateId(aggregateId: string): string | null {
+  const rest = aggregateSuffix(aggregateId, 'drop:');
+  if (rest === null) return null;
+  const separator = rest.indexOf('_');
+  return separator > 0 ? rest.slice(0, separator) : null;
+}

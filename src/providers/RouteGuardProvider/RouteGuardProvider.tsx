@@ -11,7 +11,7 @@ import {
   PUBLIC_ROUTES,
   ROOT_ROUTES,
 } from '@/app/routes';
-import { isStoreSellerViewerRoute } from '@/app/store-route-policy';
+import { isStoreRouteOpenToViewer } from '@/app/store-route-policy';
 import { Spinner } from '@/atoms/Spinner/Spinner';
 import { AuthController } from '@/controllers/auth/auth';
 import { CommerceController } from '@/controllers/commerce/commerce';
@@ -282,13 +282,13 @@ export function RouteGuardProvider({ children }: RouteGuardProviderProps) {
     }
   }, [status, pathname, router, isLoading, isRouteAccessible, isPublicRoute, storeState, ui]);
 
-  // A store's selling tools exist only for the store seller; the proxy cannot see who is signed in.
+  // A store's selling tools exist only for the store seller, and a buyer's only conversation is with
+  // the store seller; the proxy cannot see who is signed in.
   if (
     storeState.kind === 'claimed' &&
     status === AuthStatus.AUTHENTICATED &&
     !isLoading &&
-    currentUserPubky !== storeState.seller &&
-    isStoreSellerViewerRoute(pathname)
+    !isStoreRouteOpenToViewer(pathname, storeState.seller, currentUserPubky ?? null)
   ) {
     return <NotFound />;
   }
