@@ -6,6 +6,7 @@ import type {
 } from '@/application/user/user.types';
 import { getModerationId } from '@/config/moderation';
 import { LEGACY_SOCIAL_PATHS } from '@/config/social-paths';
+import { isStoreMode } from '@/config/store-mode';
 import type { TReadProfileParams } from '@/controllers/profile/profile.types';
 import type { TFollowParams, TPubkyListParams } from '@/controllers/user/user.type';
 import { ValidationErrorCode } from '@/libs/error/error.codes';
@@ -21,6 +22,7 @@ import type { UserRelationshipsModelSchema } from '@/models/user/relationships/u
 import { FollowNormalizer } from '@/pipes/follow/follow.normalizer';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import { SocialWriteService } from '@/services/homeserver/social-writes';
+import { UserHomeserverService } from '@/services/homeserver/user/user';
 import { LocalFollowService } from '@/services/local/follow/follow';
 import { LocalProfileService } from '@/services/local/profile/profile';
 import { LocalStreamUsersService } from '@/services/local/stream/users/users';
@@ -32,6 +34,8 @@ import { NexusUserService } from '@/services/nexus/user/user';
 import type { TUserTagsParams } from '@/services/nexus/user/user.types';
 
 export class UserApplication {
+  /** A store's in-flight profile reads, one per user. */
+  private static storeDetailsReads = new Map<Pubky, Promise<NexusUserDetails | null>>();
   /**
    * Per account and seller, settled or in-flight auto-follows of this session. Failed and cancelled
    * attempts are dropped, so the next trigger tries again.
@@ -72,8 +76,9 @@ export class UserApplication {
     return await LocalUserService.readBulkDetails(param);
   }
 
-  /** Fetch details from Nexus, persist them locally, and return the stored record. */
+  /** Fetch details from Nexus (or the owner's homeserver in a store), persist them locally, and return the stored record. */
   static async fetchDetails({ userId, ownProfile }: TReadProfileParams & { ownProfile?: boolean }) {
+    if (isStoreMode()) return await this.fetchStoreDetails(userId);
     const nexusUserDetails = ownProfile
       ? await NexusUserService.ownDetails({ user_id: userId })
       : await NexusUserService.details({ user_id: userId });
@@ -90,6 +95,14 @@ export class UserApplication {
    * @returns Promise resolving to user details or null if not found on Nexus
    */
   static async fetch({ userId }: TReadProfileParams): Promise<NexusUserDetails | null> {
+    if (isStoreMode()) {
+      try {
+        return await this.fetchStoreDetails(userId);
+      } catch (error) {
+        Logger.warn('Failed to fetch user profile from their homeserver', { userId, error });
+        return null;
+      }
+    }
     try {
       const users = await NexusUserStreamService.fetchByIds({ user_ids: [userId] });
 
@@ -105,6 +118,22 @@ export class UserApplication {
     }
 
     return await LocalUserService.readDetails({ userId });
+  }
+
+  /**
+   * A store reads profiles from each user's own homeserver, never from Nexus. Every component
+   * showing the same user shares one read.
+   */
+  private static async fetchStoreDetails(userId: Pubky): Promise<NexusUserDetails | null> {
+    const pending = this.storeDetailsReads.get(userId);
+    if (pending) return await pending;
+    const read = (async () => {
+      const details = await UserHomeserverService.fetchDetails(userId);
+      if (details) await LocalProfileService.upsertDetails(details);
+      return await LocalUserService.readDetails({ userId });
+    })().finally(() => this.storeDetailsReads.delete(userId));
+    this.storeDetailsReads.set(userId, read);
+    return await read;
   }
 
   /**
@@ -125,6 +154,8 @@ export class UserApplication {
    * @returns Promise resolving to user counts or null if fetch fails
    */
   static async fetchCounts({ userId }: TReadProfileParams): Promise<NexusUserCounts | null> {
+    // Counts are aggregates of the social index; a store has none.
+    if (isStoreMode()) return null;
     try {
       const nexusUserCounts = await NexusUserService.counts({ user_id: userId });
       await LocalProfileService.upsertCounts(userId, nexusUserCounts);
@@ -185,6 +216,8 @@ export class UserApplication {
    * @returns Promise resolving to an array of tags
    */
   static async fetchTags(params: TUserTagsParams): Promise<NexusTag[]> {
+    // Tags come from the social index; a store shows none.
+    if (isStoreMode()) return [];
     return await NexusUserService.tags(params);
   }
 
@@ -407,8 +440,8 @@ export class UserApplication {
     // 1. Find users without cached tags
     const cacheMissUserIds = await LocalUserTagService.getNotPersistedUserTagsInCache(userIds);
 
-    // 2. Fetch missing from API (parallel requests)
-    if (cacheMissUserIds.length > 0) {
+    // 2. Fetch missing from API (parallel requests). A store reads no Nexus, so it shows no tags.
+    if (cacheMissUserIds.length > 0 && !isStoreMode()) {
       await this.fetchMissingUserTagsFromNexus(cacheMissUserIds);
     }
 

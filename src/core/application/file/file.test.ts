@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompositeIdDomain, type Pubky } from '@/models/models.types';
 import { buildCompositeId, buildCompositeIdFromPubkyUri } from '@/models/models.utils';
+import { HomeserverService } from '@/services/homeserver/homeserver';
 import { LocalFileService } from '@/services/local/file/file';
 import { filesApi } from '@/services/nexus/file/file.api';
 import type { NexusFileDetails } from '@/services/nexus/nexus.types';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { FileApplication } from './file';
 
+vi.mock('@/services/homeserver/homeserver', () => ({ HomeserverService: { getJsonIfFound: vi.fn() } }));
 vi.mock('@/services/local/file/file', () => ({ LocalFileService: { createMany: vi.fn() } }));
 vi.mock('@/services/nexus/file/file.api', () => ({ filesApi: { getAvatarUrl: vi.fn() } }));
 
@@ -128,5 +130,39 @@ describe('FileApplication', () => {
         files: [{ ...fileAttachments[0], id: compositeId, urls: urlsObject }],
       });
     });
+  });
+});
+
+describe('FileApplication.fetchProfileImageBlobUri', () => {
+  const owner = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+  const fileUri = `pubky://${owner}/pub/pubky.app/files/0034A0X7NJ52G`;
+  const blobUri = `pubky://${owner}/pub/pubky.app/blobs/0034A0X7NJ52H`;
+
+  beforeEach(() => vi.mocked(HomeserverService.getJsonIfFound).mockReset());
+
+  it("reads the record from the owner's homeserver and returns its image blob", async () => {
+    vi.mocked(HomeserverService.getJsonIfFound).mockResolvedValue({
+      found: true,
+      json: { src: blobUri, content_type: 'image/webp' },
+    });
+
+    await expect(FileApplication.fetchProfileImageBlobUri(fileUri)).resolves.toBe(blobUri);
+    expect(HomeserverService.getJsonIfFound).toHaveBeenCalledWith(
+      expect.objectContaining({ url: fileUri, publicRead: true, maxBytes: expect.any(Number) }),
+    );
+  });
+
+  it('returns null for a missing record, a foreign blob or a URI that is not a file record', async () => {
+    vi.mocked(HomeserverService.getJsonIfFound).mockResolvedValueOnce({ found: false });
+    await expect(FileApplication.fetchProfileImageBlobUri(fileUri)).resolves.toBeNull();
+
+    vi.mocked(HomeserverService.getJsonIfFound).mockResolvedValueOnce({
+      found: true,
+      json: { src: `pubky://${'o'.repeat(52)}/pub/pubky.app/blobs/0034A0X7NJ52H`, content_type: 'image/png' },
+    });
+    await expect(FileApplication.fetchProfileImageBlobUri(fileUri)).resolves.toBeNull();
+
+    await expect(FileApplication.fetchProfileImageBlobUri(blobUri)).resolves.toBeNull();
+    expect(HomeserverService.getJsonIfFound).toHaveBeenCalledTimes(2);
   });
 });

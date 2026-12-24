@@ -1,9 +1,13 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BootstrapApplication } from '@/application/bootstrap/bootstrap';
 import { UserApplication } from '@/application/user/user';
+import { ServerErrorCode } from '@/libs/error/error.codes';
+import { Err } from '@/libs/error/error.factories';
+import { ErrorService } from '@/libs/error/error.types';
 import { Logger } from '@/libs/logger/logger';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import * as nexus from '@/services/nexus/nexus.utils';
+import { setStoreSeller } from '@/test-utils/store-mode';
 
 const pubky = '8kkppkmiubfq4pxn6f73nqrhhhgkb5xyfprntc9si3np9ydbotto';
 
@@ -67,4 +71,48 @@ it('reports an unexpected follow error without rejecting sign-in', async () => {
   const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
   await expect(BootstrapApplication.initialize({ pubky })).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledWith('Unexpected moderation-follow bootstrap failure', { error });
+});
+
+describe('BootstrapApplication in store mode', () => {
+  const STORE_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+
+  beforeEach(() => setStoreSeller(STORE_SELLER));
+  afterEach(() => setStoreSeller(undefined));
+
+  it('signs in by caching the profile from the homeserver without Nexus or moderation follow', async () => {
+    const fetchDetails = vi.spyOn(UserApplication, 'fetchDetails').mockResolvedValue(null);
+    const follow = vi.spyOn(UserApplication, 'ensureModerationFollow').mockResolvedValue(undefined);
+    const query = vi.spyOn(nexus, 'queryNexus');
+    const write = vi.spyOn(HomeserverService, 'request');
+
+    await expect(BootstrapApplication.initialize({ pubky })).resolves.toBeUndefined();
+
+    expect(fetchDetails).toHaveBeenCalledWith({ userId: pubky });
+    expect(follow).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('still signs in when the profile read fails', async () => {
+    vi.spyOn(UserApplication, 'fetchDetails').mockRejectedValue(
+      Err.server(ServerErrorCode.INVALID_RESPONSE, 'homeserver down', {
+        service: ErrorService.Homeserver,
+        operation: 'getJsonIfFound',
+      }),
+    );
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+
+    await expect(BootstrapApplication.initialize({ pubky })).resolves.toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('stops when the sign-in scope ends during the profile read', async () => {
+    const controller = new AbortController();
+    vi.spyOn(UserApplication, 'fetchDetails').mockImplementation(async () => {
+      controller.abort();
+      throw new Error('aborted read');
+    });
+
+    await expect(BootstrapApplication.initialize({ pubky, signal: controller.signal })).rejects.toThrow('aborted read');
+  });
 });

@@ -1,5 +1,6 @@
 import { UserApplication } from '@/application/user/user';
 import { getModerationId } from '@/config/moderation';
+import { isStoreMode } from '@/config/store-mode';
 import { isAppError } from '@/libs/error/error.utils';
 import { Logger } from '@/libs/logger/logger';
 import type { Pubky } from '@/models/models.types';
@@ -19,11 +20,28 @@ export class BootstrapApplication {
   static async initialize({ pubky, signal }: { pubky: Pubky; signal?: AbortSignal }): Promise<void> {
     this.cancelModerationFollow();
     if (signal?.aborted) return;
+    if (isStoreMode()) return await this.initializeStore({ pubky, signal });
     const controller = new AbortController();
     this.moderationFollowAbortController = controller;
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
     void this.ensureModerationFollow(pubky, controller).finally(() => signal?.removeEventListener('abort', abort));
+  }
+
+  /**
+   * A store's sign-in reads no Nexus and creates no moderation follow. It caches the user's own
+   * profile from their homeserver so the header can name them; a failed read leaves the name out
+   * and never fails sign-in.
+   */
+  private static async initializeStore({ pubky, signal }: { pubky: Pubky; signal?: AbortSignal }): Promise<void> {
+    try {
+      await UserApplication.fetchDetails({ userId: pubky });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // AppError factories already report at their origin. Only unexpected raw failures need a warning.
+      if (!isAppError(error)) Logger.warn('Unexpected profile read failure during store sign-in', { error });
+    }
+    signal?.throwIfAborted();
   }
 
   /** Keep the one-time default follow off the authentication critical path. */

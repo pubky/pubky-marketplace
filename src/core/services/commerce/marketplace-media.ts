@@ -1,7 +1,7 @@
 import { Client, Pubky, PublicKey, resolvePubky } from '@synonymdev/pubky';
-import { IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
+import { IMAGE_MAX_RAW_SIZE, IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { getPkarrRelays } from '@/config/network';
-import { isValidMarketplaceMediaUri } from '@/libs/commerce/media-url';
+import { getProfileImageBlobOwner, isValidMarketplaceMediaUri } from '@/libs/commerce/media-url';
 import { AppError } from '@/libs/error/error';
 import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -11,6 +11,8 @@ import { readRasterImage } from '@/libs/media/image-bytes';
 
 const mediaClient = new Client({ pkarr: { relays: getPkarrRelays() } });
 const mediaSdk = Pubky.withClient(mediaClient);
+
+type PublicBlobRead = { operation: string; label: string; service: ErrorService };
 
 export class MarketplaceMediaService {
   private constructor() {}
@@ -27,26 +29,11 @@ export class MarketplaceMediaService {
         operation: 'fetchMedia',
       });
     }
-    const response = await mediaClient.fetch(resolvePubky(uri));
-    // A listing can name an image its owner has since deleted; the UI shows no
-    // image for it, so a missing file is not a failure worth reporting.
-    if (response.status === HttpStatusCode.NOT_FOUND || response.status === HttpStatusCode.GONE) {
-      throw new AppError({
-        category: ErrorCategory.Client,
-        code: response.status === HttpStatusCode.NOT_FOUND ? ClientErrorCode.NOT_FOUND : ClientErrorCode.GONE,
-        message: 'Marketplace media was not found.',
-        service: ErrorService.Marketplace,
-        operation: 'fetchMedia',
-        context: { statusCode: response.status },
-      });
-    }
-    if (!response.ok) {
-      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Marketplace media request failed.', {
-        service: ErrorService.Marketplace,
-        operation: 'fetchMedia',
-        context: { statusCode: response.status },
-      });
-    }
+    const response = await this.fetchPublicResponse(uri, {
+      operation: 'fetchMedia',
+      label: 'Marketplace media',
+      service: ErrorService.Marketplace,
+    });
     // The owner's homeserver chooses the declared type, so the blob is typed
     // from its bytes. Media that is not a raster image, or is larger than the
     // Shop writes, is shown as no image, like removed media.
@@ -65,5 +52,55 @@ export class MarketplaceMediaService {
       });
     }
     return image.blob;
+  }
+
+  /** A profile image blob (`/pub/pubky.app/blobs/<id>`) from its owner's homeserver. */
+  static async fetchProfileImage(uri: string): Promise<Blob> {
+    if (getProfileImageBlobOwner(uri) === null) {
+      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Profile image URI is not a Pubky App blob.', {
+        service: ErrorService.Homeserver,
+        operation: 'fetchProfileImage',
+      });
+    }
+    const read = { operation: 'fetchProfileImage', label: 'Profile image', service: ErrorService.Homeserver };
+    const response = await this.fetchPublicResponse(uri, read);
+    // Any user's homeserver chooses these bytes and their declared type, and the
+    // resulting `blob:` URL is same-origin with the app, so only the bytes type it.
+    const image = await readRasterImage(response, IMAGE_MAX_RAW_SIZE);
+    if (image.ok) return image.blob;
+    if (image.reason === 'too_large') {
+      throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Profile image is too large.', {
+        ...read,
+        context: { limitBytes: IMAGE_MAX_RAW_SIZE },
+      });
+    }
+    throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Profile image is not a supported image.', read);
+  }
+
+  private static async fetchPublicResponse(
+    uri: string,
+    { operation, label, service }: PublicBlobRead,
+  ): Promise<Response> {
+    const response = await mediaClient.fetch(resolvePubky(uri));
+    // A listing or profile can name an image its owner has since deleted; the UI
+    // shows no image for it, so a missing file is not a failure worth reporting.
+    if (response.status === HttpStatusCode.NOT_FOUND || response.status === HttpStatusCode.GONE) {
+      throw new AppError({
+        category: ErrorCategory.Client,
+        code: response.status === HttpStatusCode.NOT_FOUND ? ClientErrorCode.NOT_FOUND : ClientErrorCode.GONE,
+        message: `${label} was not found.`,
+        service,
+        operation,
+        context: { statusCode: response.status },
+      });
+    }
+    if (!response.ok) {
+      throw Err.server(ServerErrorCode.INVALID_RESPONSE, `${label} request failed.`, {
+        service,
+        operation,
+        context: { statusCode: response.status },
+      });
+    }
+    return response;
   }
 }

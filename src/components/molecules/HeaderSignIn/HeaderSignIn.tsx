@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Container } from '@/atoms/Container/Container';
-import { FileController } from '@/controllers/file/file';
+import { useAvatarUrl } from '@/hooks/useAvatarUrl/useAvatarUrl';
 import { useCurrentUserProfile } from '@/hooks/useCurrentUserProfile/useCurrentUserProfile';
 import { SearchInput } from '@/organisms/SearchInput/SearchInput';
 import { useNotificationStore } from '@/stores/notification/notification.store';
@@ -10,6 +10,7 @@ import { HeaderNavigationButtons } from '../Header/Header';
 
 export const HeaderSignIn = ({ ...props }: React.HTMLAttributes<HTMLDivElement>) => {
   const { userDetails, currentUserPubky } = useCurrentUserProfile();
+  const avatarImage = useAvatarUrl(currentUserPubky ? userDetails : null, userDetails?.indexed_at);
   const unreadNotifications = useNotificationStore((state) => state.selectMarketplaceUnread());
 
   return (
@@ -17,11 +18,7 @@ export const HeaderSignIn = ({ ...props }: React.HTMLAttributes<HTMLDivElement>)
       {/* Social search (posts, people, tags) lives on the social host. */}
       <SearchInput />
       <HeaderNavigationButtons
-        avatarImage={
-          currentUserPubky && userDetails?.image
-            ? FileController.getAvatarUrl(currentUserPubky, userDetails.indexed_at)
-            : undefined
-        }
+        avatarImage={avatarImage}
         avatarName={userDetails?.name}
         avatarSeed={currentUserPubky || userDetails?.name || 'user'}
         counter={unreadNotifications}
