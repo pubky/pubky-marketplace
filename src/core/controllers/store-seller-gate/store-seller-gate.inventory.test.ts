@@ -496,6 +496,10 @@ const SELLING_SERVICE_IMPORT_ALLOWLIST: Record<string, { names: string[]; reason
       names: ['MarketplaceSessionService'],
       reason: 'Maintains the existing buyer session connection lifecycle.',
     },
+  'server/marketplace-grant/homeserver-proof.ts -> core/services/nextjs/import-image/import-image.ts': {
+    names: ['importImageSafeLookup'],
+    reason: 'Reuses the SSRF-safe DNS lookup when verifying homeserver proof URLs.',
+  },
 };
 
 const tsconfig = ts.readConfigFile(path.join(ROOT, 'tsconfig.json'), ts.sys.readFile);

@@ -37,6 +37,7 @@ import {
   terminalizeCliFlow,
 } from './db';
 import {
+  acceptsUserHomeserver,
   assertProofMatches,
   expectedProofDocument,
   fetchHomeserverProofDocument,
@@ -150,6 +151,7 @@ export function hashesEqual(actual: Uint8Array, expected: Uint8Array): boolean {
 }
 
 export function requiredCliConfig(): CliGrantConfig {
+  if (acceptsUserHomeserver()) throw new BffError(404, 'grant_unavailable');
   const config = getCliGrantConfig();
   if (!config) throw new BffError(404, 'grant_unavailable');
   return config;
