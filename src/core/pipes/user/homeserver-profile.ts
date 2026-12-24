@@ -8,6 +8,7 @@ import {
   USER_NAME_MIN_LENGTH,
   USER_STATUS_MAX_LENGTH,
 } from '@/config/user';
+import { codePointLength, trimmedText, truncateCodePoints } from '@/libs/commerce/code-point-text';
 import { getProfileImageFileOwner, isProfileImageBlobUri } from '@/libs/commerce/media-url';
 import { isSupportedRasterImageMimeType } from '@/libs/media/image-bytes';
 import { getSafeExternalUrl } from '@/libs/utils/safeExternalUrl';
@@ -29,14 +30,16 @@ const linksSchema = z
         const parsed = z.object({ title: text, url: text }).safeParse(entry);
         if (!parsed.success) return [];
         const { title, url } = parsed.data;
-        const safeUrl = url.length <= USER_LINK_URL_MAX_LENGTH ? getSafeExternalUrl(url) : null;
-        return title && title.length <= USER_LINK_LABEL_MAX_LENGTH && safeUrl ? [{ title, url: safeUrl }] : [];
+        const safeUrl = codePointLength(url) <= USER_LINK_URL_MAX_LENGTH ? getSafeExternalUrl(url) : null;
+        return title && codePointLength(title) <= USER_LINK_LABEL_MAX_LENGTH && safeUrl
+          ? [{ title, url: safeUrl }]
+          : [];
       })
       .slice(0, USER_MAX_LINKS);
   });
 
 const profileSchema = z.object({
-  name: z.string().trim().min(USER_NAME_MIN_LENGTH).max(USER_NAME_MAX_LENGTH),
+  name: trimmedText({ min: USER_NAME_MIN_LENGTH, max: USER_NAME_MAX_LENGTH }),
   bio: text,
   image: z.unknown().optional(),
   links: linksSchema,
@@ -44,10 +47,12 @@ const profileSchema = z.object({
 });
 
 /**
- * A Pubky App `profile.json` read from its owner's homeserver, in the shape the Nexus index serves,
- * or null when it is not a usable profile (no valid name). Optional fields that break the Pubky App
- * limits are dropped instead of failing the profile. `image` survives only as a file record of the
- * same user, and `indexed_at` is when the Shop read the record.
+ * A Pubky App or Social v1 `profile.json` read from its owner's homeserver, in the shape the Nexus
+ * index serves, or null when it is not a usable profile (no valid name). Limits count Unicode code
+ * points to match `pubky-social-specs` and `pubky-app-specs`. Optional fields that break the limits
+ * are dropped or truncated on code-point boundaries instead of failing the profile. `image`
+ * survives only as a file record of the same user, and `indexed_at` is when the Shop read the
+ * record.
  */
 export function userDetailsFromHomeserverProfile(
   json: unknown,
@@ -60,9 +65,9 @@ export function userDetailsFromHomeserverProfile(
   return {
     id: userId,
     name,
-    bio: bio.slice(0, USER_BIO_MAX_LENGTH),
+    bio: truncateCodePoints(bio, USER_BIO_MAX_LENGTH),
     links,
-    status: status && status.length <= USER_STATUS_MAX_LENGTH ? status : null,
+    status: status && codePointLength(status) <= USER_STATUS_MAX_LENGTH ? status : null,
     image: typeof image === 'string' && getProfileImageFileOwner(image) === userId ? image : null,
     indexed_at: readAt,
   };

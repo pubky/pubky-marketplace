@@ -4321,14 +4321,15 @@ export class CommerceApplication {
 
     const entries = records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record));
     // Only a complete walk with zero per-record read errors proves a listing is gone; a file
-    // that returned 404 between listPage and fetchJsonIfFound is also confirmed gone.
-    if (complete && failures.length === 0) {
-      const presentIds =
-        missingIds.size === 0 ? listedIds : new Set([...listedIds].filter((id) => !missingIds.has(id)));
-      await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, presentIds, prunableSyncedWriteIds);
-    } else {
-      await LocalCommerceService.bulkUpsertCatalogEntries(entries);
-    }
+    // that returned 404 between listPage and fetchJsonIfFound is also confirmed gone. Partial
+    // sweeps still go through replaceSellerCatalogEntries with pruning disabled so unsynced
+    // local edits keep their optimistic catalog cards atomically.
+    const shouldPrune = complete && failures.length === 0;
+    const presentIds =
+      shouldPrune && missingIds.size > 0 ? new Set([...listedIds].filter((id) => !missingIds.has(id))) : listedIds;
+    await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, presentIds, prunableSyncedWriteIds, {
+      prune: shouldPrune,
+    });
     return entries;
   }
 

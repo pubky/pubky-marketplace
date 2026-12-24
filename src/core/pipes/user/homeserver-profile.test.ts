@@ -1,5 +1,13 @@
+import { buildUser } from 'pubky-social-specs';
 import { describe, expect, it } from 'vitest';
-import { USER_BIO_MAX_LENGTH, USER_MAX_LINKS, USER_NAME_MAX_LENGTH, USER_STATUS_MAX_LENGTH } from '@/config/user';
+import {
+  USER_BIO_MAX_LENGTH,
+  USER_LINK_LABEL_MAX_LENGTH,
+  USER_MAX_LINKS,
+  USER_NAME_MAX_LENGTH,
+  USER_STATUS_MAX_LENGTH,
+} from '@/config/user';
+import { codePointLength } from '@/libs/commerce/code-point-text';
 import type { Pubky } from '@/models/models.types';
 import {
   isHomeserverProfileStale,
@@ -83,6 +91,64 @@ describe('userDetailsFromHomeserverProfile', () => {
     expect(image(`pubky://${USER}/pub/pubky.app/files/../profile.json`)).toBeNull();
     expect(image('https://cdn.example/avatar.png')).toBeNull();
     expect(image(42)).toBeNull();
+  });
+
+  it('round-trips Social v1 profiles built at Unicode code-point limits without rejecting or splitting surrogates', () => {
+    const name = `${'a'.repeat(USER_NAME_MAX_LENGTH - 1)}🌱`;
+    const bio = `${'a'.repeat(USER_BIO_MAX_LENGTH - 1)}🌱`;
+    const status = `${'s'.repeat(USER_STATUS_MAX_LENGTH - 1)}🌱`;
+    const linkTitle = `${'t'.repeat(USER_LINK_LABEL_MAX_LENGTH - 1)}🌱`;
+    const built = buildUser(OTHER, {
+      name,
+      bio,
+      status,
+      links: [{ title: linkTitle, url: 'https://alice.example' }],
+    });
+    const json = JSON.parse(new TextDecoder().decode(built.body)) as unknown;
+    const details = userDetailsFromHomeserverProfile(json, OTHER, READ_AT);
+
+    expect(details).toEqual({
+      id: OTHER,
+      name,
+      bio,
+      status,
+      links: [{ title: linkTitle, url: 'https://alice.example' }],
+      image: null,
+      indexed_at: READ_AT,
+    });
+    expect(details?.bio.isWellFormed()).toBe(true);
+  });
+
+  it('enforces min/max code-point bounds and truncates over-long bios on code-point boundaries', () => {
+    expect(userDetailsFromHomeserverProfile({ name: '🌱🌱' }, USER, READ_AT)).toBeNull();
+    expect(userDetailsFromHomeserverProfile({ name: '🌱🌱🌱' }, USER, READ_AT)?.name).toBe('🌱🌱🌱');
+    expect(
+      userDetailsFromHomeserverProfile({ name: `${'a'.repeat(USER_NAME_MAX_LENGTH)}🌱` }, USER, READ_AT),
+    ).toBeNull();
+
+    const overBioKeepEmoji = userDetailsFromHomeserverProfile(
+      {
+        name: 'Alice Example',
+        bio: `${'a'.repeat(USER_BIO_MAX_LENGTH - 1)}🌱x`,
+        status: `${'s'.repeat(USER_STATUS_MAX_LENGTH)}🌱`,
+        links: [{ title: `${'t'.repeat(USER_LINK_LABEL_MAX_LENGTH)}🌱`, url: 'https://alice.example' }],
+      },
+      USER,
+      READ_AT,
+    );
+    expect(overBioKeepEmoji?.bio).toBe(`${'a'.repeat(USER_BIO_MAX_LENGTH - 1)}🌱`);
+    expect(overBioKeepEmoji?.bio.isWellFormed()).toBe(true);
+    expect(codePointLength(overBioKeepEmoji?.bio ?? '')).toBe(USER_BIO_MAX_LENGTH);
+    expect(overBioKeepEmoji?.status).toBeNull();
+    expect(overBioKeepEmoji?.links).toEqual([]);
+
+    const overBioDropEmoji = userDetailsFromHomeserverProfile(
+      { name: 'Alice Example', bio: `${'a'.repeat(USER_BIO_MAX_LENGTH)}🌱` },
+      USER,
+      READ_AT,
+    );
+    expect(overBioDropEmoji?.bio).toBe('a'.repeat(USER_BIO_MAX_LENGTH));
+    expect(overBioDropEmoji?.bio.isWellFormed()).toBe(true);
   });
 });
 

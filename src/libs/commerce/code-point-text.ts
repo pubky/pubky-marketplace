@@ -7,6 +7,20 @@ export function codePointLength(value: string): number {
   return count;
 }
 
+/** Truncates `value` to at most `max` Unicode code points without splitting surrogate pairs. */
+export function truncateCodePoints(value: string, max: number): string {
+  if (max <= 0 || value.length === 0) return '';
+  if (value.length <= max) return value;
+  let count = 0;
+  let utf16End = 0;
+  for (const character of value) {
+    if (count === max) return value.slice(0, utf16End);
+    count += 1;
+    utf16End += character.length;
+  }
+  return value;
+}
+
 type TrimmedTextBounds = { min?: number; max: number; message?: string };
 
 /**

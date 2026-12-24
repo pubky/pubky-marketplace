@@ -1,8 +1,9 @@
+import { buildUser } from 'pubky-social-specs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 import { UserHomeserverService } from './user';
 
-const userId = 'y'.repeat(52);
+const userId = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo';
 const v1Url = `pubky://${userId}/pub/social/v1/profile.json`;
 const legacyUrl = `pubky://${userId}/pub/pubky.app/profile.json`;
 
@@ -66,6 +67,33 @@ describe('UserHomeserverService.fetchDetails', () => {
 
     vi.spyOn(HomeserverService, 'getJsonIfFound').mockResolvedValue({ found: true, json: { bio: 'no name' } });
     await expect(UserHomeserverService.fetchDetails(userId)).resolves.toBeNull();
+  });
+
+  it('round-trips a Social v1 profile built at Unicode code-point limits', async () => {
+    const name = `${'a'.repeat(49)}🌱`;
+    const bio = `${'a'.repeat(159)}🌱`;
+    const status = `${'s'.repeat(49)}🌱`;
+    const linkTitle = `${'t'.repeat(99)}🌱`;
+    const built = buildUser(userId, {
+      name,
+      bio,
+      status,
+      links: [{ title: linkTitle, url: 'https://example.com' }],
+    });
+    const json = JSON.parse(new TextDecoder().decode(built.body)) as unknown;
+    vi.spyOn(HomeserverService, 'getJsonIfFound').mockImplementation(async ({ url }) =>
+      url === v1Url ? { found: true, json } : { found: false },
+    );
+
+    const details = await UserHomeserverService.fetchDetails(userId);
+    expect(details).toMatchObject({
+      id: userId,
+      name,
+      bio,
+      status,
+      links: [{ title: linkTitle, url: 'https://example.com' }],
+    });
+    expect(details?.bio.isWellFormed()).toBe(true);
   });
 
   it('lets a network failure through', async () => {

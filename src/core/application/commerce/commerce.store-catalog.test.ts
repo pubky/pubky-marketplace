@@ -5,6 +5,7 @@ import { TagKind } from '@/application/tag/tag.types';
 import * as commerceConfig from '@/config/commerce';
 import { NEXUS_LISTINGS_PER_PAGE } from '@/config/nexus';
 import { setStoreStateForTests } from '@/config/store-mode';
+import { buildMarketplaceCatalogItems } from '@/hooks/useMarketplaceCatalog/useMarketplaceCatalog.utils';
 import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records';
 import { ClientErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
@@ -752,5 +753,61 @@ describe('CommerceApplication store catalog', () => {
     await expect(CommerceApplication['hasPublishedListingRecord'](listing('boots_01'))).rejects.toMatchObject({
       code: ClientErrorCode.PAYLOAD_TOO_LARGE,
     });
+  });
+
+  it('preserves optimistic catalog cards for pending, local, and failed edits during a partial storefront refresh', async () => {
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    const unsyncedCases = [
+      { id: 'pending_boots', status: 'pending' as const },
+      { id: 'local_boots', status: 'local' as const },
+      { id: 'failed_boots', status: 'failed' as const },
+    ];
+    for (const { id, status } of unsyncedCases) {
+      await LocalCommerceService.upsertListing(listing(id, { revision: 1, title: 'Local boots' }), status);
+    }
+    await LocalCommerceService.upsertListing(listing('keep_01', { revision: 1, title: 'Cached keep' }), 'synced');
+    await LocalCommerceService.bulkUpsertCatalogEntries([
+      ...unsyncedCases.map(({ id }) => entryOf(id, { revision: 1, title: 'Local boots' })),
+      entryOf('keep_01', { revision: 1, title: 'Cached keep' }),
+    ]);
+
+    const unavailable = Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'Unavailable', {
+      service: ErrorService.Homeserver,
+      operation: 'getJsonIfFound',
+    });
+    const remoteRecords = [
+      ...unsyncedCases.map(({ id }) => listing(id, { revision: 2, title: 'Remote boots' })),
+      listing('healthy_01', { revision: 1, title: 'Healthy remote' }),
+    ];
+    const { listPage, fetchJsonIfFound } = serveHomeserver(remoteRecords);
+    listPage.mockResolvedValueOnce([
+      ...unsyncedCases.map(({ id }) => `${LISTINGS_DIR}${id}`),
+      `${LISTINGS_DIR}healthy_01`,
+      `${LISTINGS_DIR}flaky_01`,
+    ]);
+    fetchJsonIfFound.mockImplementation(async (url) => {
+      if (url.endsWith('/flaky_01')) throw unavailable;
+      const id = url.slice(LISTINGS_DIR.length);
+      const record = remoteRecords.find((item) => item.listingId === id);
+      return record ? { found: true, json: record } : { found: false };
+    });
+
+    await CommerceApplication.fetchCatalogListingsPage();
+
+    const listings = await LocalCommerceService.getListingsBySeller(SELLER);
+    const catalogEntries = await LocalCommerceService.getCatalogEntriesBySeller(SELLER);
+    const cardsById = new Map(
+      buildMarketplaceCatalogItems(listings, catalogEntries).map((item) => [item.listingId, item]),
+    );
+
+    for (const { id, status } of unsyncedCases) {
+      expect((await LocalCommerceService.getListing(`${SELLER}:${id}`))?.sync_status).toBe(status);
+      expect((await LocalCommerceService.getCatalogEntry(`${SELLER}:${id}`))?.title).toBe('Local boots');
+      expect(cardsById.get(id)?.title).toBe('Local boots');
+    }
+    expect(cardsById.get('healthy_01')?.title).toBe('Healthy remote');
+    expect(cardsById.get('keep_01')?.title).toBe('Cached keep');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

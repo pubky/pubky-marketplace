@@ -621,19 +621,23 @@ export class LocalCommerceService {
   }
 
   /**
-   * Commits one complete seller directory read: cached catalog entries and synced
-   * canonical listing rows the directory no longer names are dropped (preserving
-   * unsynced `pending`/`local`/`failed` rows, read-back-pending rows, rows
-   * created or updated after `prunableSyncedWriteIds` was snapshotted, and their
-   * catalog entries), and `entries` for synced/absent rows are upserted in one
-   * transaction.
+   * Commits one seller directory read: when `options.prune` is true (default,
+   * for complete sweeps), cached catalog entries and synced canonical listing
+   * rows the directory no longer names are dropped (preserving unsynced
+   * `pending`/`local`/`failed` rows, read-back-pending rows, rows created or
+   * updated after `prunableSyncedWriteIds` was snapshotted, and their catalog
+   * entries). In both complete and partial (`prune: false`) sweeps, `entries`
+   * are checked against current listing `sync_status` inside the transaction so
+   * unsynced optimistic cards are never overwritten.
    */
   static async replaceSellerCatalogEntries(
     sellerPubky: string,
     entries: CommerceCatalogEntryModelSchema[],
     listedIds: ReadonlySet<string>,
     prunableSyncedWriteIds?: ReadonlyMap<string, string | null>,
+    options: { prune?: boolean } = {},
   ): Promise<void> {
+    const shouldPrune = options.prune ?? true;
     try {
       await db.transaction(
         'rw',
@@ -649,31 +653,35 @@ export class LocalCommerceService {
             if (row.sync_status !== 'synced') {
               unsyncedListingIds.add(row.listing_id);
               protectedListingIds.add(row.listing_id);
-            } else if (isListingReadBackPending(row)) {
-              protectedListingIds.add(row.listing_id);
-            } else if (!listedIds.has(row.listing_id)) {
-              const canPrune =
-                prunableSyncedWriteIds === undefined ||
-                (prunableSyncedWriteIds.has(row.listing_id) &&
-                  prunableSyncedWriteIds.get(row.listing_id) === (row.write_id ?? null));
-              if (canPrune) {
-                syncedToPrune.push(row);
-              } else {
+            } else if (shouldPrune) {
+              if (isListingReadBackPending(row)) {
                 protectedListingIds.add(row.listing_id);
+              } else if (!listedIds.has(row.listing_id)) {
+                const canPrune =
+                  prunableSyncedWriteIds === undefined ||
+                  (prunableSyncedWriteIds.has(row.listing_id) &&
+                    prunableSyncedWriteIds.get(row.listing_id) === (row.write_id ?? null));
+                if (canPrune) {
+                  syncedToPrune.push(row);
+                } else {
+                  protectedListingIds.add(row.listing_id);
+                }
               }
             }
           }
-          for (const row of syncedToPrune) {
-            await this.stampLegacyCartVariantIdentities(row.id, row.record);
+          if (shouldPrune) {
+            for (const row of syncedToPrune) {
+              await this.stampLegacyCartVariantIdentities(row.id, row.record);
+            }
+            if (syncedToPrune.length > 0) {
+              await CommerceListingModel.table.bulkDelete(syncedToPrune.map((row) => row.id));
+            }
+            await CommerceCatalogEntryModel.table
+              .where('seller_id')
+              .equals(sellerPubky)
+              .filter((entry) => !listedIds.has(entry.listing_id) && !protectedListingIds.has(entry.listing_id))
+              .delete();
           }
-          if (syncedToPrune.length > 0) {
-            await CommerceListingModel.table.bulkDelete(syncedToPrune.map((row) => row.id));
-          }
-          await CommerceCatalogEntryModel.table
-            .where('seller_id')
-            .equals(sellerPubky)
-            .filter((entry) => !listedIds.has(entry.listing_id) && !protectedListingIds.has(entry.listing_id))
-            .delete();
           const entriesToPut =
             unsyncedListingIds.size === 0
               ? entries
