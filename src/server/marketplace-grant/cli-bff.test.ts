@@ -1,6 +1,9 @@
 /** @vitest-environment node */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config';
+import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
+import { setStoreMode, setStoreSeller } from '@/test-utils/store-mode';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { BffError } from './bff';
 import { resetMarketplaceGrantConfigForTests } from './config';
@@ -532,5 +535,25 @@ describe('CLI grant BFF', () => {
     });
     await expect(claimCliResult(claimReq(), stateId)).rejects.toEqual(new BffError(422, 'fresh_approval_required'));
     expect(revokeMarketplaceSession).toHaveBeenCalledWith(expect.anything(), 'T'.repeat(43), claimedSessionId);
+  });
+
+  it('refuses CLI grant endpoints in pinned store mode and single-seller claim mode', async () => {
+    const { createCliChallenge } = await import('./cli-bff');
+    const request = () => jsonRequest({ pubky, result_cpk: pubky, result_delivery_id: deliveryId });
+    try {
+      setStoreSeller('ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u');
+      await expect(createCliChallenge(request())).rejects.toEqual(new BffError(404, 'grant_unavailable'));
+
+      setStoreSeller(undefined);
+      delete process.env.NEXT_PUBLIC_SOCIAL_HOST;
+      process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled] = 'true';
+      process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl] = 'https://marketplace.store.example';
+      setStoreMode('single_seller');
+      await expect(createCliChallenge(request())).rejects.toEqual(new BffError(404, 'grant_unavailable'));
+    } finally {
+      setStoreSeller(undefined);
+      setStoreMode(undefined);
+      resetRuntimeConfigForTests();
+    }
   });
 });
