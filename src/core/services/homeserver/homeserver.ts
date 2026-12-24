@@ -28,7 +28,13 @@ import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { capabilitiesMatchFullGrant } from '@/libs/auth/capabilities';
 import { GRANT_STORAGE_UNAVAILABLE_MESSAGE } from '@/libs/auth/sign-in-error-copy';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, DatabaseErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
+import {
+  AuthErrorCode,
+  ClientErrorCode,
+  DatabaseErrorCode,
+  ServerErrorCode,
+  ValidationErrorCode,
+} from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { isAppError, isAuthError } from '@/libs/error/error.utils';
@@ -71,6 +77,7 @@ import {
   getOwnedResponse,
   getResponseOrNullWhenMissing,
   isHttpUrl,
+  parseBoundedResponseOrUndefined,
   parseResponseOrUndefined,
   PUBKY_PREFIX,
   readResponseBytes,
@@ -1030,7 +1037,14 @@ export class HomeserverService {
    * @param {string} url - Pubky URL.
    * @param {Record<string, unknown>} [bodyJson] - JSON body to serialize and send.
    */
-  static async request<T>({ method, url, bodyJson, logUrl, singleAttempt }: THomeserverRequestParams): Promise<T> {
+  static async request<T>({
+    method,
+    url,
+    bodyJson,
+    logUrl,
+    singleAttempt,
+    maxBytes,
+  }: THomeserverRequestParams): Promise<T> {
     const contextUrl = logUrl ?? url;
     const owned = this.resolveOwnedSessionPath(url);
     const attempts = singleAttempt ? { maxRetries: 0 } : {};
@@ -1049,7 +1063,11 @@ export class HomeserverService {
         case HttpMethod.GET: {
           return await boundedHomeserverIo(async () => {
             const response = await getOwnedResponse({ session, path, url: contextUrl });
-            return (await parseResponseOrUndefined<T>({ response })) as T;
+            return (
+              maxBytes === undefined
+                ? await parseResponseOrUndefined<T>({ response })
+                : await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl })
+            ) as T;
           }, 'request');
         }
         case HttpMethod.PUT:
@@ -1108,10 +1126,16 @@ export class HomeserverService {
           )
         : await fetchRequest().catch((error) => handleError({ error, additionalContext: { url: contextUrl, method } }));
 
-    await assertOk({ response, url: contextUrl, operation: 'request' });
+    await boundedHomeserverIo(() => assertOk({ response, url: contextUrl, operation: 'request' }), 'requestBody');
 
     return method === HttpMethod.GET
-      ? ((await boundedHomeserverIo(() => parseResponseOrUndefined<T>({ response }), 'requestBody')) as T)
+      ? ((await boundedHomeserverIo(
+          () =>
+            maxBytes === undefined
+              ? parseResponseOrUndefined<T>({ response })
+              : parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl }),
+          'requestBody',
+        )) as T)
       : (undefined as T);
   }
 
@@ -1141,15 +1165,18 @@ export class HomeserverService {
       loaded = true;
       if (response === null) return { found: false };
       if (maxBytes === undefined) return { found: true, json: await parseResponseOrUndefined<T>({ response }) };
-      // Another user's file: refuse anything over the cap before reading it, so a
+      // Another user's file: refuse anything over the cap before parsing it, so a
       // peer cannot make this browser download and parse an arbitrarily large body.
-      const declared = Number(response.headers.get('content-length') ?? Number.NaN);
-      if (Number.isFinite(declared) && declared > maxBytes) {
-        Logger.warn('Homeserver record larger than the cap; skipped', { url: contextUrl, declared, maxBytes });
-        return { found: false, tooLarge: true };
+      try {
+        const json = await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl });
+        return { found: true, json };
+      } catch (error) {
+        if (isAppError(error) && error.code === ClientErrorCode.PAYLOAD_TOO_LARGE) {
+          Logger.warn('Homeserver record larger than the cap; skipped', { url: contextUrl, maxBytes });
+          return { found: false, tooLarge: true };
+        }
+        throw error;
       }
-      const bytes = await readResponseBytes(response, maxBytes, contextUrl);
-      return { found: true, json: JSON.parse(new TextDecoder().decode(bytes)) as T };
     };
     // One deadline covers the load and the body read, as for a request GET.
     // tolerateUnreachable only covers the load: a failed body read still throws.

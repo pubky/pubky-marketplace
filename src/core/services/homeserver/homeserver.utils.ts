@@ -478,9 +478,12 @@ export const resolveOwnedSessionPath = ({
   return { session, path };
 };
 
+/** Byte ceiling for error message bodies read from non-OK homeserver responses (e.g. 401). */
+export const MAX_ERROR_BODY_BYTES = 16 * 1024;
+
 /**
  * Checks if the response indicates a session expiration (401 Unauthorized).
- * If so, throws a SESSION_EXPIRED error with the response message.
+ * If so, throws a SESSION_EXPIRED error with a bounded response message.
  *
  * @param response - The response to check
  * @param url - The URL that was requested
@@ -490,12 +493,13 @@ export const checkSessionExpiration = async ({ response, url }: TCheckSessionExp
   if (response.status === HttpStatusCode.UNAUTHORIZED) {
     let errorMessage = 'Session expired';
     try {
-      const text = await response.text();
+      const bytes = await readResponseBytes(response, MAX_ERROR_BODY_BYTES, url);
+      const text = new TextDecoder().decode(bytes);
       if (text) {
         errorMessage = text;
       }
     } catch {
-      // Ignore error reading response body
+      // Oversized or unreadable 401 bodies are cancelled by readResponseBytes; fall back to default message.
     }
     throw Err.auth(AuthErrorCode.SESSION_EXPIRED, errorMessage, {
       service: ErrorService.Homeserver,
@@ -517,6 +521,7 @@ export const checkSessionExpiration = async ({ response, url }: TCheckSessionExp
 export const assertOk = async ({ response, url, operation }: TAssertOkParams): Promise<void> => {
   if (response.ok) return;
   await checkSessionExpiration({ response, url });
+  await response.body?.cancel().catch(() => undefined);
   throw httpResponseToError(response, ErrorService.Homeserver, operation, url);
 };
 
@@ -608,4 +613,27 @@ export const readResponseBytes = async (
     offset += chunk.byteLength;
   }
   return bytes;
+};
+
+/**
+ * Reads a bounded response body and parses JSON, returning `undefined` for
+ * empty or non-JSON payloads and throwing `PAYLOAD_TOO_LARGE` over `maxBytes`.
+ */
+export const parseBoundedResponseOrUndefined = async <T>({
+  response,
+  maxBytes,
+  url,
+}: {
+  response: Response;
+  maxBytes: number;
+  url: string;
+}): Promise<T | undefined> => {
+  const bytes = await readResponseBytes(response, maxBytes, url);
+  const text = new TextDecoder().decode(bytes);
+  if (!text.trim()) return undefined;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined;
+  }
 };

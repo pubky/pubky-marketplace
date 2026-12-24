@@ -2778,5 +2778,62 @@ describe('HomeserverService', () => {
         expect(mockState.sessionStorageGet).toHaveBeenCalledWith('/pub/data.json');
       });
     });
+
+    describe('bounded JSON reads', () => {
+      const makeStream = (sizes: number[], init?: ResponseInit) => {
+        const cancel = vi.fn();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const [index, size] of sizes.entries()) controller.enqueue(new Uint8Array(size).fill(65 + index));
+          },
+          cancel,
+        });
+        return { response: new Response(stream, init), cancel };
+      };
+      const hugeUrl = 'pubky://other/pub/pubky.app/marketplace/v1/listings/huge';
+
+      it('rejects oversized chunked GET bodies on request and skips them on getJsonIfFound, cancelling streams', async () => {
+        const req = makeStream([64, 64], { status: 200 });
+        mockState.publicStorageGet.mockResolvedValueOnce(req.response);
+        await expect(
+          HomeserverService.request({ method: HttpMethod.GET, url: hugeUrl, maxBytes: 80 }),
+        ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+        expect(req.cancel).toHaveBeenCalledTimes(1);
+
+        const found = makeStream([64, 64], { status: 200 });
+        mockState.publicStorageGet.mockResolvedValueOnce(found.response);
+        await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 80 })).resolves.toEqual({
+          found: false,
+          tooLarge: true,
+        });
+        expect(found.cancel).toHaveBeenCalledTimes(1);
+      });
+
+      it('cancels declared-oversized and chunked-oversized 401 and 500 bodies while preserving error semantics', async () => {
+        const cases = [
+          () => makeStream([32], { status: 401, headers: { 'content-length': '9999999' } }),
+          () => makeStream([12 * 1024, 12 * 1024], { status: 401 }),
+        ];
+        const calls = [
+          () => HomeserverService.request({ method: HttpMethod.GET, url: hugeUrl, maxBytes: 512 * 1024 }),
+          () => HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 }),
+        ];
+        for (const make of cases) {
+          for (const call of calls) {
+            const { response, cancel } = make();
+            mockState.publicStorageGet.mockResolvedValueOnce(response);
+            await expect(call()).rejects.toMatchObject({ code: 'SESSION_EXPIRED', message: 'Session expired' });
+            expect(cancel).toHaveBeenCalledTimes(1);
+          }
+        }
+
+        const errCase = makeStream([32], { status: 500 });
+        mockState.publicStorageGet.mockResolvedValueOnce(errCase.response);
+        await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).rejects.toMatchObject({
+          category: 'server',
+        });
+        expect(errCase.cancel).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

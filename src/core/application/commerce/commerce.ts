@@ -20,6 +20,7 @@ import {
 import { CONNECTOR_SHARE_CONSENT_VERSION } from '@/config/commerce-copy';
 import { BASE_UNITS_PER_BITCOIN } from '@/config/currencies';
 import { NEXUS_LISTINGS_PER_PAGE } from '@/config/nexus';
+import { getStoreSeller, isStoreMode } from '@/config/store-mode';
 import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { withExclusiveLock } from '@/libs/chat/web-locks';
 import {
@@ -188,7 +189,11 @@ import {
   orderIdFromMarketplaceAggregateId,
   type ShippingChoice,
 } from '@/libs/commerce/transaction-commands';
-import type { CommerceJsonValue, CommerceMoney } from '@/libs/commerce/transaction-contracts';
+import {
+  commerceEntityIdSchema,
+  type CommerceJsonValue,
+  type CommerceMoney,
+} from '@/libs/commerce/transaction-contracts';
 import { assertPublishableListingStock } from '@/libs/commerce/unlimited-stock';
 import { variantRefusalMessage } from '@/libs/commerce/variant-refusals';
 import { AppError } from '@/libs/error/error';
@@ -721,6 +726,8 @@ function applyInventoryProjection(
 
 const SELLER_REFRESH_MAX_PAGES = 500;
 const SELLER_REFRESH_HYDRATION_CONCURRENCY = 6;
+/** Listing records a store reads from its seller's homeserver at once. */
+const HOMESERVER_LISTING_READ_CONCURRENCY = 8;
 const RECEIPT_SYNC_CONCURRENCY = 4;
 
 /**
@@ -731,6 +738,13 @@ const RECEIPT_SYNC_CONCURRENCY = 4;
  * nothing left to manage.
  */
 const SELLER_OWN_LISTING_STATES = ['active', 'paused', 'ended'] as const satisfies readonly NexusListingState[];
+/** Every state, so a guest's cached card follows its listing out of `active`; the grids filter by state. */
+const STORE_DISCOVERY_LISTING_STATES = [
+  'active',
+  'paused',
+  'ended',
+  'removed',
+] as const satisfies readonly NexusListingState[];
 
 export class CommerceApplication {
   private constructor() {}
@@ -896,7 +910,7 @@ export class CommerceApplication {
     skip?: number;
     limit?: number;
   }): Promise<NexusTag[]> {
-    if (!isCurrent()) return [];
+    if (!isCurrent() || isStoreMode()) return [];
     let page: MarketplaceTagPage;
     try {
       if (kind === TagKind.LISTING) {
@@ -964,8 +978,9 @@ export class CommerceApplication {
     // Sandbox catalogs are seeded locally and stay self-contained (same
     // invariant as fetchCatalogListings / fetchSellerCatalogListings):
     // sandbox mode never reads from Nexus, so the refresh is a no-op and
-    // the cached rows keep rendering.
-    if (getCommerceAdapterMode() === 'sandbox') return;
+    // the cached rows keep rendering. A store reads its seller's homeserver,
+    // not Nexus, in every mode.
+    if (getCommerceAdapterMode() === 'sandbox' && !isStoreMode()) return;
 
     const inFlight = this.sellerListingsRefreshInFlight.get(sellerPubky);
     if (inFlight) {
@@ -985,6 +1000,10 @@ export class CommerceApplication {
   }
 
   private static async runSellerListingsRefresh(sellerPubky: string): Promise<void> {
+    if (isStoreMode()) {
+      await this.runHomeserverSellerListingsRefresh(sellerPubky);
+      return;
+    }
     const entries = await this.collectSellerCatalogEntries(sellerPubky, {
       strictIdentity: true,
       paginate: true,
@@ -1067,6 +1086,24 @@ export class CommerceApplication {
       entries.filter((entry) => !deleted.has(entry.listing_id) && !failedIds.has(entry.listing_id)),
       recordsToCommit,
       { sellerPubky, deletedListingIds: deleted },
+    );
+  }
+
+  /**
+   * Store-mode refresh: the seller's listing directory serves discovery and canonical records
+   * in one pass, committing only newer revisions and retaining unlisted local rows.
+   */
+  private static async runHomeserverSellerListingsRefresh(sellerPubky: string): Promise<void> {
+    const { records } = await this.collectHomeserverSellerListings(sellerPubky, {
+      strictIdentity: true,
+      paginate: true,
+      states: SELLER_OWN_LISTING_STATES,
+    });
+    const localListings = await LocalCommerceService.getListingsBySeller(sellerPubky);
+    const localRevisions = new Map(localListings.map((listing) => [listing.listing_id, listing.revision]));
+    await LocalCommerceService.commitSellerCatalogRefresh(
+      records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
+      records.filter((record) => (localRevisions.get(record.listingId) ?? 0) < record.revision),
     );
   }
 
@@ -3687,6 +3724,27 @@ export class CommerceApplication {
     listingId: string,
     freshEntries: CommerceCatalogEntryModelSchema[],
   ): Promise<WatchIndexObservation | null> {
+    if (isStoreMode()) {
+      // A store reads no index: the seller's record carries the same fields.
+      try {
+        const record = await this.fetchListingIfFound(sellerId, id);
+        if (!record) return null;
+        const entry = CommerceRecordNormalizer.catalogEntryFromListingRecord(record);
+        freshEntries.push(entry);
+        return {
+          revision: entry.revision,
+          state: entry.state,
+          priceMinor: entry.price.amountMinor,
+          currency: entry.price.currency,
+          exponent: entry.price.exponent,
+          auctionEndsAt: entry.auction?.endsAt ?? null,
+          title: entry.title,
+        };
+      } catch (error) {
+        Logger.warn('Failed to observe a watched listing on its homeserver', { listing: listingId, error });
+        return null;
+      }
+    }
     if (adapterMode === 'sandbox') {
       // The sandbox catalog is seeded locally and never queries Nexus; its
       // local rows are the only index-shaped source that exists in this mode.
@@ -3893,6 +3951,16 @@ export class CommerceApplication {
     filters: CommerceCatalogStreamFilters = {},
   ): Promise<CommerceCatalogPageResult> {
     const skip = this.normalizeCatalogSkip(filters.skip);
+    if (isStoreMode()) {
+      if (skip > 0) return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+      const storeSeller = getStoreSeller();
+      // A store's catalog is its seller's; unclaimed or unavailable claim-mode stores never read Nexus.
+      if (storeSeller === null || (filters.sellerId !== undefined && filters.sellerId !== storeSeller)) {
+        return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+      }
+      const entries = await this.fetchHomeserverSellerCatalogEntries(storeSeller);
+      return { fetchedCount: entries.length, hasMore: false, nextSkip: entries.length };
+    }
     if (getCommerceAdapterMode() === 'sandbox') return { fetchedCount: 0, hasMore: false, nextSkip: skip };
 
     const payload = await NexusMarketplaceService.fetchListingStream({
@@ -3961,13 +4029,20 @@ export class CommerceApplication {
    * the Nexus index — what a direct visit to a shop page needs when the
    * visitor never browsed the main catalog. Sandbox catalogs are seeded
    * locally, so (as with {@link fetchCatalogListings}) sandbox mode never
-   * reads from Nexus.
+   * reads from Nexus. A store reads the seller's homeserver instead, in every
+   * mode. It caches every record it reads, whatever its state, and after reading
+   * the whole directory drops the seller's cached entries the directory no longer lists.
    */
   static async fetchSellerCatalogListingsPage(
     sellerPubky: string,
     options: { skip?: number; strictIdentity?: boolean } = {},
   ): Promise<CommerceCatalogPageResult> {
     const skip = this.normalizeCatalogSkip(options.skip);
+    if (isStoreMode()) {
+      if (skip > 0) return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+      const entries = await this.fetchHomeserverSellerCatalogEntries(sellerPubky, options);
+      return { fetchedCount: entries.length, hasMore: false, nextSkip: entries.length };
+    }
     if (getCommerceAdapterMode() === 'sandbox') return { fetchedCount: 0, hasMore: false, nextSkip: skip };
 
     const payload = await NexusMarketplaceService.fetchListingStream({
@@ -3996,10 +4071,29 @@ export class CommerceApplication {
     sellerPubky: string,
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
   ): Promise<void> {
+    if (isStoreMode()) {
+      await this.fetchHomeserverSellerCatalogEntries(sellerPubky, options);
+      return;
+    }
     if (getCommerceAdapterMode() === 'sandbox') return;
 
     const entries = await this.collectSellerCatalogEntries(sellerPubky, options);
     await LocalCommerceService.bulkUpsertCatalogEntries(entries);
+  }
+
+  private static async fetchHomeserverSellerCatalogEntries(
+    sellerPubky: string,
+    options: { strictIdentity?: boolean; paginate?: boolean } = {},
+  ): Promise<CommerceCatalogEntryModelSchema[]> {
+    const { records, listedIds, complete } = await this.collectHomeserverSellerListings(sellerPubky, {
+      ...options,
+      states: STORE_DISCOVERY_LISTING_STATES,
+    });
+    const entries = records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record));
+    // Only a read of the whole directory proves a listing is gone.
+    if (complete) await LocalCommerceService.replaceSellerCatalogEntries(sellerPubky, entries, listedIds);
+    else await LocalCommerceService.bulkUpsertCatalogEntries(entries);
+    return entries;
   }
 
   private static async collectSellerCatalogEntries(
@@ -4066,6 +4160,85 @@ export class CommerceApplication {
     return [...entriesById.values()];
   }
 
+  /**
+   * Reads a seller's listing directory from their homeserver up to `SELLER_REFRESH_MAX_PAGES`
+   * (ordered by listing id, so every page is fetched). Past the bound, `paginate` rejects and
+   * shop-page reads keep what was fetched (`complete: false`). Missing or unreadable records are
+   * skipped; mismatched identities reject under `strictIdentity` and are skipped otherwise.
+   */
+  private static async collectHomeserverSellerListings(
+    sellerPubky: string,
+    options: { strictIdentity?: boolean; paginate?: boolean; states?: readonly NexusListingState[] } = {},
+  ): Promise<{ records: CommerceListingRecord[]; listedIds: ReadonlySet<string>; complete: boolean }> {
+    const directory = CommerceRecordNormalizer.listingDirectoryUri(sellerPubky);
+    const listingIds: string[] = [];
+    let cursor: string | undefined;
+    let complete = false;
+    for (let page = 0; page < SELLER_REFRESH_MAX_PAGES; page += 1) {
+      const urls = await CommerceHomeserverService.listPage(directory, NEXUS_LISTINGS_PER_PAGE, cursor);
+      for (const url of urls) {
+        const listingId = url.slice(url.lastIndexOf('/') + 1);
+        if (commerceEntityIdSchema.safeParse(listingId).success) listingIds.push(listingId);
+      }
+      if (urls.length < NEXUS_LISTINGS_PER_PAGE) {
+        complete = true;
+        break;
+      }
+      if (page === SELLER_REFRESH_MAX_PAGES - 1) {
+        if (!options.paginate) {
+          Logger.warn('Seller catalog read stopped at its bounded page limit', { maxPages: SELLER_REFRESH_MAX_PAGES });
+          break;
+        }
+        throw Err.validation(
+          ValidationErrorCode.INVALID_INPUT,
+          'Seller catalog refresh exceeded its bounded page limit.',
+          {
+            service: ErrorService.Homeserver,
+            operation: 'fetchSellerCatalogListings',
+            context: { maxPages: SELLER_REFRESH_MAX_PAGES },
+          },
+        );
+      }
+      cursor = urls[urls.length - 1];
+    }
+
+    const states = new Set<string>(options.states ?? ['active']);
+    const records: CommerceListingRecord[] = [];
+    for (let start = 0; start < listingIds.length; start += HOMESERVER_LISTING_READ_CONCURRENCY) {
+      const batch = await Promise.all(
+        listingIds
+          .slice(start, start + HOMESERVER_LISTING_READ_CONCURRENCY)
+          .map((listingId) => this.readHomeserverCatalogListing(sellerPubky, listingId, options.strictIdentity)),
+      );
+      for (const record of batch) {
+        if (record && states.has(record.state)) records.push(record);
+      }
+    }
+    return { records, listedIds: new Set(listingIds), complete };
+  }
+
+  private static async readHomeserverCatalogListing(
+    sellerPubky: string,
+    listingId: string,
+    strictIdentity = false,
+  ): Promise<CommerceListingRecord | null> {
+    const stored = await CommerceHomeserverService.fetchJsonIfFound(
+      CommerceRecordNormalizer.listingUri(sellerPubky, listingId),
+    );
+    if (!stored.found) return null;
+    let record: CommerceListingRecord;
+    try {
+      record = CommerceRecordNormalizer.listing(stored.json);
+    } catch (error) {
+      Logger.warn('Skipping an unreadable listing record in the seller catalog', { listingId, error });
+      return null;
+    }
+    if (record.ownerPubky === sellerPubky && record.listingId === listingId) return record;
+    if (strictIdentity) throw this.invalidSellerCatalogIdentity(ErrorService.Homeserver);
+    Logger.warn('Skipping a listing record whose identity does not match its path', { listingId });
+    return null;
+  }
+
   private static validateSellerCatalogPage(
     payload: NexusListingDetails[],
     sellerPubky: string,
@@ -4085,9 +4258,9 @@ export class CommerceApplication {
     }
   }
 
-  private static invalidSellerCatalogIdentity() {
+  private static invalidSellerCatalogIdentity(service: ErrorService = ErrorService.Nexus) {
     return Err.validation(ValidationErrorCode.INVALID_INPUT, 'Seller catalog contains an invalid listing identity.', {
-      service: ErrorService.Nexus,
+      service,
       operation: 'fetchSellerCatalogListings',
       context: { ownerMatches: false },
     });
@@ -4240,12 +4413,14 @@ export class CommerceApplication {
    * retry, also answers 404. Every other outcome (transport failure, 5xx,
    * a homeserver 404 while Nexus still lists the record, a Nexus failure)
    * is unknown and returns `false`, so callers keep their generic
-   * "could not be loaded" copy. Never throws.
+   * "could not be loaded" copy. Never throws. A store reads no index, so
+   * there the homeserver's 404 alone confirms it.
    */
   static async isListingConfirmedRemoved(ownerPubky: string, listingId: string, fetchError: unknown): Promise<boolean> {
     if (!isAppError(fetchError) || fetchError.service !== ErrorService.Homeserver || !isNotFound(fetchError)) {
       return false;
     }
+    if (isStoreMode()) return true;
     try {
       await NexusMarketplaceService.fetchListingDetailsOnce({ seller_id: ownerPubky, listing_id: listingId });
       return false;
@@ -5791,7 +5966,7 @@ export class CommerceApplication {
     sellerPubky: string,
     listingId: string,
   ): Promise<CommerceReputationSnippet | null | 'unavailable'> {
-    if (getCommerceAdapterMode() === 'sandbox') return 'unavailable';
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return 'unavailable';
     try {
       const attestors = attestorWindowsParam();
       const details = await NexusMarketplaceService.fetchListingDetailsOnce({
@@ -5823,7 +5998,7 @@ export class CommerceApplication {
    * (`scoped`); older indexes ignore the parameter.
    */
   static async fetchSellerReputationOverview(sellerPubky: string): Promise<CommerceSellerReputationOverview> {
-    if (getCommerceAdapterMode() === 'sandbox') return { status: 'unavailable' };
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return { status: 'unavailable' };
 
     try {
       const attestors = attestorWindowsParam();
@@ -5860,7 +6035,7 @@ export class CommerceApplication {
     sellerPubky: string,
     page: CommerceReviewsPage = {},
   ): Promise<CommerceIndexedReviewsResult> {
-    if (getCommerceAdapterMode() === 'sandbox') return { status: 'unavailable' };
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return { status: 'unavailable' };
     try {
       const payload = await NexusMarketplaceService.fetchShopReviews({
         seller_id: sellerPubky,
@@ -5881,7 +6056,7 @@ export class CommerceApplication {
     listingId: string,
     page: CommerceReviewsPage = {},
   ): Promise<CommerceIndexedReviewsResult> {
-    if (getCommerceAdapterMode() === 'sandbox') return { status: 'unavailable' };
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return { status: 'unavailable' };
     try {
       const payload = await NexusMarketplaceService.fetchListingReviews({
         seller_id: sellerPubky,

@@ -80,6 +80,8 @@ export type THomeserverRequestParams = {
   logUrl?: string;
   /** A PUT or DELETE makes one attempt and never sleeps; the caller backs off outside its lock. */
   singleAttempt?: boolean;
+  /** For GET requests, refuse a body larger than this before parsing JSON. */
+  maxBytes?: number;
 };
 
 export type THomeserverGetJsonIfFoundParams = {
