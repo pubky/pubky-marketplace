@@ -2814,7 +2814,10 @@
     "archiveClosed": "O prazo terminou pelo horário do servidor antes de o estoque se esgotar.",
     "archiveCancelled": "O vendedor cancelou este lançamento. Não é mais possível fazer pedidos. Os pedidos já pagos seguem o processo normal de cancelamento e reembolso.",
     "archiveWindowOpenEnd": "{start} → até esgotar o estoque ou o vendedor cancelar",
-    "archiveWindowDates": "{start} → {end}"
+    "archiveWindowDates": "{start} → {end}",
+    "backToShop": "Voltar à loja",
+    "shop": "Loja",
+    "browseTheShop": "Explorar a loja"
   },
   "MarketplaceDrops": {
     "market": "Mercado",
@@ -2963,7 +2966,8 @@
     "chooseOptionPlaceholder": "Escolha uma opção",
     "selectedOptionNoLongerAvailableChooseAgain": "A opção que você selecionou não está mais disponível. Escolha outra opção antes de comprar.",
     "checkingReservationHold": "Este item está reservado no momento. Verificando se a reserva é sua…",
-    "reservationHoldUnresolved": "Este item está reservado no momento. Não foi possível confirmar de quem é a reserva agora."
+    "reservationHoldUnresolved": "Este item está reservado no momento. Não foi possível confirmar de quem é a reserva agora.",
+    "backToShop": "Voltar à loja"
   },
   "MarketplaceMyShop": {
     "myStorefront": "Minha loja",
@@ -3163,7 +3167,8 @@
     "noOpenListingsOnThisPage": "Nenhum anúncio aberto nesta página",
     "moreListingsFromThisSellerMayBeAvailable": "Mais anúncios deste vendedor podem estar disponíveis na próxima página.",
     "loadMoreListings": "Carregar mais anúncios",
-    "loadingMore": "Carregando mais…"
+    "loadingMore": "Carregando mais…",
+    "checkBackLater": "Volte mais tarde."
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Conexões das lojas",
@@ -3863,7 +3868,12 @@
     "noMessageInboxIsSetUpHereSoSomeone": "Não há uma caixa de entrada configurada. Se nunca conversou com a outra pessoa, ela poderá ver a sua mensagem só quando abrir esta conversa.",
     "storeConsentLanguageNote": "Este texto de consentimento está em inglês. Se você concordar, o número da versão será registrado no seu pedido.",
     "namedPrivateSellerNotice": "{sellerName} vende como pessoa física. Os direitos do consumidor da UE e do Reino Unido aplicáveis a compras de empresas, como o direito de desistir da compra em 14 dias, não se aplicam a esta venda.",
-    "privateSellerSaleTerms": "Este vendedor vende como pessoa física. Os direitos do consumidor da UE e do Reino Unido aplicáveis a compras de empresas, como o direito de desistir da compra em 14 dias, não se aplicam a esta venda. A compra é feita diretamente com o vendedor. A Synonym fornece o software, não faz parte da venda e não intervém em disputas."
+    "privateSellerSaleTerms": "Este vendedor vende como pessoa física. Os direitos do consumidor da UE e do Reino Unido aplicáveis a compras de empresas, como o direito de desistir da compra em 14 dias, não se aplicam a esta venda. A compra é feita diretamente com o vendedor. A Synonym fornece o software, não faz parte da venda e não intervém em disputas.",
+    "yourConversationWithThisShop": "Sua conversa com esta loja.",
+    "messageTheSellerAboutAnItemOrAnOrder": "Envie uma mensagem ao vendedor sobre um produto ou um pedido.",
+    "thisShopHasNoMessageInboxSetUpSo": "Esta loja não tem uma caixa de entrada configurada, então o vendedor pode não ver sua mensagem até você ter um pedido com ele.",
+    "yourDeliveryKeyIsStoredInThisBrowser": "Sua chave de entrega fica guardada neste navegador",
+    "buyersEncryptTheirShippingAddressToYourDeliveryKey": "Os compradores criptografam o endereço de entrega com a sua chave de entrega, e apenas este navegador guarda a chave que o abre. Se você limpar os dados do site neste navegador ou perder este dispositivo, não conseguirá abrir os endereços dos pedidos que já tem."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Os tokens da API da Shippo começam por shippo_ e estão disponíveis nas configurações da sua conta Shippo.",
@@ -5402,5 +5412,27 @@
     "finishShopLink": "Link da loja",
     "finishShopLinkCopied": "Link da loja copiado.",
     "finishRemoveEnv": "Agora você já pode remover <token>{tokenVariable}</token> e <link>{linkVariable}</link> da sua implantação."
+  },
+  "DeliveryKeyCustodyNotice": {
+    "deliveryPrivacy": "Privacidade da entrega",
+    "dismissDeliveryKeyNotice": "Dispensar aviso da chave de entrega"
+  },
+  "StoreFooter": {
+    "store": "Loja",
+    "poweredByPubkyMarket": "Com tecnologia Pubky Market",
+    "soldBy": "Vendido por <seller>{name}</seller>",
+    "seller": "Vendedor",
+    "copySellerPubky": "Copiar o pubky do vendedor, {pubky}",
+    "sellerPubkyCopied": "Pubky do vendedor copiado para a área de transferência"
+  },
+  "StoreReportListingDialog": {
+    "title": "Denunciar anúncio",
+    "description": "Esta loja é gerida pelo próprio vendedor. Informe a ele o que há de errado com este anúncio.",
+    "messageTheSeller": "Enviar mensagem ao vendedor",
+    "checkingHosting": "Verificando onde os registros deste vendedor estão hospedados…",
+    "noticeToSynonym": "Aviso à Synonym",
+    "illegalContent": "Conteúdo ilegal",
+    "synonymHostingBody": "A Synonym hospeda os registros deste vendedor em seu homeserver. Se você acredita que este anúncio é ilegal, também pode enviar um aviso à Synonym em {email}.",
+    "emailSynonymNotice": "Enviar aviso por e-mail à Synonym"
   }
 }

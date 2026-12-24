@@ -19,7 +19,12 @@ import {
   Store,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { APP_ROUTES, getMarketplaceListingRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
+import {
+  getMarketplaceHomeRoute,
+  getMarketplaceListingRoute,
+  getMarketplaceShopRoute,
+  MARKETPLACE_ROUTES,
+} from '@/app/routes';
 import { TagKind } from '@/application/tag/tag.types';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
@@ -29,10 +34,14 @@ import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
 import { withPublicPath } from '@/config/base-path';
-import { getCommerceAdapterMode, isDurableCommerceMode, isTransactionalCommerceMode } from '@/config/commerce';
+import {
+  getCommerceAdapterMode,
+  isDurableCommerceMode,
+  isTransactionalCommerceMode,
+  sellsLocksItems,
+} from '@/config/commerce';
 import { getDefaultUrl } from '@/config/metadata';
 import { getSocialHostUrl } from '@/config/social';
-import { isStoreMode } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCommerceFavorite } from '@/hooks/useCommerceFavorite/useCommerceFavorite';
 import { useDefaultAddressCountry } from '@/hooks/useDefaultAddressCountry/useDefaultAddressCountry';
@@ -117,6 +126,8 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionConnectDialog } from '@/organisms/Marketplace/MarketplaceSessionConnectDialog';
 import { MarketplaceSimilarItems } from '@/organisms/Marketplace/MarketplaceSimilarItems';
 import { MarketplaceVariantPicker } from '@/organisms/Marketplace/MarketplaceVariantPicker';
+import { StoreReportListingDialog } from '@/organisms/Marketplace/StoreReportListingDialog';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { MarketplaceSessionService } from '@/services/marketplace/marketplace-session';
 import { isAuthSessionPending } from '@/stores/auth/auth.selectors';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -308,8 +319,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const [reportOpen, setReportOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const adapterMode = getCommerceAdapterMode();
+  const storeState = useStoreState();
+  const storeMode = storeState.kind !== 'off';
   // The sandbox serves only its seeded catalog; a store reads its real seller's homeserver in every mode.
-  const readsLocalCatalogOnly = adapterMode === 'sandbox' && !isStoreMode();
+  const readsLocalCatalogOnly = adapterMode === 'sandbox' && !storeMode;
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const isAuthPending = useAuthStore(isAuthSessionPending);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
@@ -701,6 +714,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       return;
     }
     pendingPurchaseRef.current = null;
+    if (currentRecord.digitalLock !== undefined && !sellsLocksItems(adapterMode)) {
+      toast({ variant: 'error', description: productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn') });
+      return;
+    }
     if (currentIsDurable && !listingIsSynced) {
       toast({ variant: 'error', description: ui('unavailableForCheckout') });
       return;
@@ -813,8 +830,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
               : ui(fetchErrorKey ?? 'thisListingIsNoLongerInTheLocal')}
           </Typography>
           <Button asChild className="mt-6 rounded-full">
-            <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-              {ui('backToMarket')}
+            <Link href={getMarketplaceHomeRoute(storeState)} overrideDefaults>
+              {storeMode ? ui('backToShop') : ui('backToMarket')}
             </Link>
           </Button>
         </Container>
@@ -900,6 +917,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       everyOfferedVariantSoldOut(presentVariants, soldOutVariants, madeToOrderVariants));
   const selectedMadeToOrder = selectedVariant !== undefined && madeToOrderVariants.has(selectedVariant.id);
   const isPurchasable = record.state === 'active';
+  const locksItemUnavailable = record.digitalLock !== undefined && !sellsLocksItems(adapterMode);
   const sessionPending = isAuthPending || (isDurable && isMarketplaceSessionRestoring);
   // Without a session the projection is unreadable, so another buyer's hold
   // comes from the public availability read instead.
@@ -933,6 +951,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
   const stagedUnconfirmedForBuyer = !isOwner && isDurable && !listingIsSynced;
   const buyDisabled =
     regionBlocked ||
+    locksItemUnavailable ||
     buyBusy ||
     recordRevisionStale ||
     cachedStockObsolete ||
@@ -1041,6 +1060,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
       toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
       return;
     }
+    if (locksItemUnavailable) {
+      toast({ variant: 'error', description: productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn') });
+      return;
+    }
     if (stagedUnconfirmedForBuyer) {
       toast({ variant: 'error', description: ui('unavailableForCheckout') });
       return;
@@ -1084,6 +1107,10 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
     requireAuth(() => {
       if (isOwner) {
         toast({ variant: 'error', description: cartText('youCannotBuyYourOwnListing') });
+        return;
+      }
+      if (locksItemUnavailable) {
+        toast({ variant: 'error', description: productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn') });
         return;
       }
       if (stagedUnconfirmedForBuyer) {
@@ -1139,12 +1166,12 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
         <MarketplaceSectionNav className="mb-0 after:h-16" />
         <div className="flex w-full items-center justify-between gap-2">
           <Link
-            href={APP_ROUTES.MARKETPLACE}
+            href={getMarketplaceHomeRoute(storeState)}
             overrideDefaults
             className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
-            {ui('backToResults')}
+            {storeMode ? ui('backToShop') : ui('backToResults')}
           </Link>
           {cart.itemCount > 0 && (
             <Link
@@ -1451,23 +1478,25 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                   <Heart className={favorite.isFavorite ? 'fill-brand text-brand' : ''} />
                 )}
               </Button>
-              <Button asChild size="icon" variant="secondary" className="size-10 rounded-full">
-                <a
-                  href={getSocialHostUrl(
-                    '/share?' +
-                      new URLSearchParams({
-                        url: new URL(
-                          withPublicPath(getMarketplaceListingRoute(record.ownerPubky, record.listingId)),
-                          shareOrigin ?? (typeof window === 'undefined' ? getDefaultUrl() : window.location.origin),
-                        ).href,
-                      }),
-                  )}
-                  target="_top"
-                  aria-label={ui('shareListingOnPubky')}
-                >
-                  <Share2 />
-                </a>
-              </Button>
+              {!storeMode && (
+                <Button asChild size="icon" variant="secondary" className="size-10 rounded-full">
+                  <a
+                    href={getSocialHostUrl(
+                      '/share?' +
+                        new URLSearchParams({
+                          url: new URL(
+                            withPublicPath(getMarketplaceListingRoute(record.ownerPubky, record.listingId)),
+                            shareOrigin ?? (typeof window === 'undefined' ? getDefaultUrl() : window.location.origin),
+                          ).href,
+                        }),
+                    )}
+                    target="_top"
+                    aria-label={ui('shareListingOnPubky')}
+                  >
+                    <Share2 />
+                  </a>
+                </Button>
+              )}
             </div>
             {adapterMode === 'unavailable' && (
               <Typography as="p" className="text-center text-sm text-muted-foreground">
@@ -1581,7 +1610,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       size="sm"
                       className="rounded-full text-muted-foreground"
                       data-testid="marketplace-listing-report"
-                      onClick={() => requireAuth(() => setReportOpen(true))}
+                      onClick={() => (storeMode ? setReportOpen(true) : requireAuth(() => setReportOpen(true)))}
                     >
                       <Flag className="size-4" aria-hidden="true" />
                       {ui('reportListing')}
@@ -1590,9 +1619,18 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 </div>
               </CardContent>
             </Card>
-            {!isOwner && (
-              <DialogReportPost open={reportOpen} onOpenChange={setReportOpen} listing={{ sellerPubky, listingId }} />
-            )}
+            {/* Reports in the Market go to its support desk, which a store does not reach. */}
+            {!isOwner &&
+              (storeMode ? (
+                <StoreReportListingDialog
+                  open={reportOpen}
+                  onOpenChange={setReportOpen}
+                  sellerPubky={sellerPubky}
+                  listingId={listingId}
+                />
+              ) : (
+                <DialogReportPost open={reportOpen} onOpenChange={setReportOpen} listing={{ sellerPubky, listingId }} />
+              ))}
             <section aria-label={ui('fulfillmentAndListingInformation')} className="flex min-w-0 flex-col gap-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <MarketplaceListingSpecifics record={record} />

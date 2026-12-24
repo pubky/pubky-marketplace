@@ -2814,7 +2814,10 @@
     "archiveClosed": "The window closed on server time before the quantity sold out.",
     "archiveCancelled": "The seller cancelled this drop. New checkouts are refused; any already-paid orders follow the normal cancellation and refund process.",
     "archiveWindowOpenEnd": "{start} → sold out / cancelled",
-    "archiveWindowDates": "{start} → {end}"
+    "archiveWindowDates": "{start} → {end}",
+    "backToShop": "Back to shop",
+    "shop": "Shop",
+    "browseTheShop": "Browse the shop"
   },
   "MarketplaceDrops": {
     "market": "Market",
@@ -2963,7 +2966,8 @@
     "chooseOptionPlaceholder": "Choose an option",
     "selectedOptionNoLongerAvailableChooseAgain": "The option you selected is no longer available. Choose another option before buying.",
     "checkingReservationHold": "This item is currently reserved. Checking whether this hold belongs to you…",
-    "reservationHoldUnresolved": "This item is currently reserved. We couldn't confirm who holds it right now."
+    "reservationHoldUnresolved": "This item is currently reserved. We couldn't confirm who holds it right now.",
+    "backToShop": "Back to shop"
   },
   "MarketplaceMyShop": {
     "myStorefront": "My storefront",
@@ -3163,7 +3167,8 @@
     "noOpenListingsOnThisPage": "No open listings on this page",
     "moreListingsFromThisSellerMayBeAvailable": "More listings from this seller may be available on the next page.",
     "loadMoreListings": "Load more listings",
-    "loadingMore": "Loading more…"
+    "loadingMore": "Loading more…",
+    "checkBackLater": "Check back later."
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Store connections",
@@ -3863,7 +3868,12 @@
     "noMessageInboxIsSetUpHereSoSomeone": "No message inbox is set up here, so someone you have not chatted with may not notice your message until they open this chat.",
     "storeConsentLanguageNote": "This consent is in English. If you agree, its version number is saved with your order.",
     "namedPrivateSellerNotice": "{sellerName} is a private individual. EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply.",
-    "privateSellerSaleTerms": "This seller is a private individual, so EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply. You buy from the seller, not Synonym. Synonym provides the software, isn’t a party to the sale and has no role in disputes."
+    "privateSellerSaleTerms": "This seller is a private individual, so EU and UK consumer rights for buying from a business, like the 14-day right to cancel, don’t apply. You buy from the seller, not Synonym. Synonym provides the software, isn’t a party to the sale and has no role in disputes.",
+    "yourConversationWithThisShop": "Your conversation with this shop.",
+    "messageTheSellerAboutAnItemOrAnOrder": "Message the seller about an item or an order.",
+    "thisShopHasNoMessageInboxSetUpSo": "This shop has no message inbox set up, so the seller may not see your message until you have an order with them.",
+    "yourDeliveryKeyIsStoredInThisBrowser": "Your delivery key is stored in this browser",
+    "buyersEncryptTheirShippingAddressToYourDeliveryKey": "Buyers encrypt their shipping address to your delivery key, and only this browser holds the key that opens it. If you clear this browser's site data or lose this device, you won't be able to open the addresses on orders you already have."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Shippo API tokens start with shippo_ (from your Shippo account settings).",
@@ -5402,5 +5412,27 @@
     "finishShopLink": "Shop link",
     "finishShopLinkCopied": "Shop link copied.",
     "finishRemoveEnv": "You can now remove <token>{tokenVariable}</token> and <link>{linkVariable}</link> from your deployment."
+  },
+  "DeliveryKeyCustodyNotice": {
+    "deliveryPrivacy": "Delivery privacy",
+    "dismissDeliveryKeyNotice": "Dismiss delivery key notice"
+  },
+  "StoreFooter": {
+    "store": "Store",
+    "poweredByPubkyMarket": "Powered by Pubky Market",
+    "soldBy": "Sold by <seller>{name}</seller>",
+    "seller": "Seller",
+    "copySellerPubky": "Copy the seller's pubky, {pubky}",
+    "sellerPubkyCopied": "Seller's pubky copied to clipboard"
+  },
+  "StoreReportListingDialog": {
+    "title": "Report listing",
+    "description": "This store is run by its seller. Tell them what is wrong with this listing.",
+    "messageTheSeller": "Message the seller",
+    "checkingHosting": "Checking where this seller's records are hosted…",
+    "noticeToSynonym": "Notice to Synonym",
+    "illegalContent": "Illegal content",
+    "synonymHostingBody": "Synonym hosts this seller's records on its homeserver. If you believe this listing is illegal, you can also send Synonym a notice at {email}.",
+    "emailSynonymNotice": "Email Synonym a notice"
   }
 }

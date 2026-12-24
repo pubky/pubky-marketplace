@@ -20,7 +20,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { withBasePath } from '@/config/base-path';
-import { getCommerceAdapterMode, getLocksUrl, getPaykitServerApi, isDurableCommerceMode } from '@/config/commerce';
+import {
+  getCommerceAdapterMode,
+  getLocksUrl,
+  getPaykitServerApi,
+  isDurableCommerceMode,
+  sellsLocksItems,
+} from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { isMarketplaceAwardCheckoutEligible } from '@/core/services/marketplace/marketplace-projections';
 import { useBuyerPaykitWallet } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
@@ -362,7 +368,12 @@ function MarketplaceCartCheckout() {
   // whatever rails the seller configured, and binds no method here.
   const locksRoute = isOfferCheckout
     ? 'method'
-    : locksCheckoutRoute(adapterMode, getPaykitServerApi(), checkoutItems, getLocksUrl() !== null);
+    : locksCheckoutRoute(
+        adapterMode,
+        getPaykitServerApi(),
+        checkoutItems,
+        sellsLocksItems(adapterMode, getLocksUrl() !== null),
+      );
   const isLocksCheckout = locksRoute === 'locks';
   // A failed config read says nothing about the seller's rails; sandbox offers every rail regardless.
   const railsFailed = loadedForCart !== null && loadedForCart.methods === null && !isSandbox && !isLocksCheckout;

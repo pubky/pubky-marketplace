@@ -2814,7 +2814,10 @@
     "archiveClosed": "Periode penjualan berakhir menurut waktu server sebelum stok habis.",
     "archiveCancelled": "Penjual membatalkan rilis ini. Pesanan baru tidak diterima. Pesanan yang sudah dibayar mengikuti prosedur pembatalan dan pengembalian dana seperti biasa.",
     "archiveWindowOpenEnd": "{start} → sampai stok habis atau penjual membatalkan rilis",
-    "archiveWindowDates": "{start} → {end}"
+    "archiveWindowDates": "{start} → {end}",
+    "backToShop": "Kembali ke toko",
+    "shop": "Toko",
+    "browseTheShop": "Jelajahi toko"
   },
   "MarketplaceDrops": {
     "market": "Pasar",
@@ -2963,7 +2966,8 @@
     "chooseOptionPlaceholder": "Pilih opsi",
     "selectedOptionNoLongerAvailableChooseAgain": "Opsi yang Anda pilih tidak lagi tersedia. Pilih opsi lain sebelum membeli.",
     "checkingReservationHold": "Barang ini sedang dicadangkan. Memeriksa apakah barang ini dicadangkan untuk Anda…",
-    "reservationHoldUnresolved": "Barang ini sedang dicadangkan. Kami belum dapat memastikan untuk siapa barang ini dicadangkan saat ini."
+    "reservationHoldUnresolved": "Barang ini sedang dicadangkan. Kami belum dapat memastikan untuk siapa barang ini dicadangkan saat ini.",
+    "backToShop": "Kembali ke toko"
   },
   "MarketplaceMyShop": {
     "myStorefront": "Etalase toko saya",
@@ -3163,7 +3167,8 @@
     "noOpenListingsOnThisPage": "Tidak ada iklan aktif di halaman ini",
     "moreListingsFromThisSellerMayBeAvailable": "Iklan lain dari penjual ini mungkin tersedia di halaman berikutnya.",
     "loadMoreListings": "Muat iklan lainnya",
-    "loadingMore": "Memuat lainnya…"
+    "loadingMore": "Memuat lainnya…",
+    "checkBackLater": "Kembali lagi nanti."
   },
   "MarketplaceStoreConnections": {
     "storeConnections": "Koneksi toko",
@@ -3863,7 +3868,12 @@
     "noMessageInboxIsSetUpHereSoSomeone": "Kotak masuk belum disiapkan di sini. Orang yang belum pernah Anda ajak berkirim pesan mungkin baru melihat pesan Anda saat membuka percakapan ini.",
     "storeConsentLanguageNote": "Teks persetujuan ini ditampilkan dalam bahasa Inggris. Jika Anda setuju, nomor versinya akan disimpan bersama pesanan Anda.",
     "namedPrivateSellerNotice": "{sellerName} adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini.",
-    "privateSellerSaleTerms": "Penjual ini adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini. Anda membeli langsung dari penjual. Synonym menyediakan perangkat lunak, bukan pihak dalam transaksi jual beli, dan tidak terlibat dalam sengketa."
+    "privateSellerSaleTerms": "Penjual ini adalah penjual perorangan. Hak konsumen di Uni Eropa dan Britania Raya yang berlaku untuk pembelian dari pelaku usaha, seperti hak untuk membatalkan pembelian dalam 14 hari, tidak berlaku untuk penjualan ini. Anda membeli langsung dari penjual. Synonym menyediakan perangkat lunak, bukan pihak dalam transaksi jual beli, dan tidak terlibat dalam sengketa.",
+    "yourConversationWithThisShop": "Percakapan Anda dengan toko ini.",
+    "messageTheSellerAboutAnItemOrAnOrder": "Kirim pesan ke penjual tentang barang atau pesanan.",
+    "thisShopHasNoMessageInboxSetUpSo": "Toko ini belum menyiapkan kotak masuk pesan, sehingga penjual mungkin tidak melihat pesan Anda sampai Anda memiliki pesanan dengannya.",
+    "yourDeliveryKeyIsStoredInThisBrowser": "Kunci pengiriman Anda disimpan di browser ini",
+    "buyersEncryptTheirShippingAddressToYourDeliveryKey": "Pembeli mengenkripsi alamat pengiriman mereka dengan kunci pengiriman Anda, dan hanya browser ini yang menyimpan kunci untuk membukanya. Jika Anda menghapus data situs browser ini atau kehilangan perangkat ini, Anda tidak akan dapat membuka alamat pada pesanan yang sudah ada."
   },
   "Validation": {
     "shippoApiTokensStartWithShippoFromYourShippo": "Token API Shippo diawali dengan shippo_ dan tersedia di pengaturan akun Shippo Anda.",
@@ -5402,5 +5412,27 @@
     "finishShopLink": "Tautan toko",
     "finishShopLinkCopied": "Tautan toko disalin.",
     "finishRemoveEnv": "Anda kini dapat menghapus <token>{tokenVariable}</token> dan <link>{linkVariable}</link> dari deployment Anda."
+  },
+  "DeliveryKeyCustodyNotice": {
+    "deliveryPrivacy": "Privasi pengiriman",
+    "dismissDeliveryKeyNotice": "Tutup pemberitahuan kunci pengiriman"
+  },
+  "StoreFooter": {
+    "store": "Toko",
+    "poweredByPubkyMarket": "Didukung oleh Pubky Market",
+    "soldBy": "Dijual oleh <seller>{name}</seller>",
+    "seller": "Penjual",
+    "copySellerPubky": "Salin pubky penjual, {pubky}",
+    "sellerPubkyCopied": "Pubky penjual disalin ke papan klip"
+  },
+  "StoreReportListingDialog": {
+    "title": "Laporkan iklan",
+    "description": "Toko ini dikelola oleh penjualnya. Beri tahu penjual apa yang salah dengan iklan ini.",
+    "messageTheSeller": "Kirim pesan ke penjual",
+    "checkingHosting": "Memeriksa di mana data penjual ini dihosting…",
+    "noticeToSynonym": "Pemberitahuan ke Synonym",
+    "illegalContent": "Konten ilegal",
+    "synonymHostingBody": "Synonym menghosting data penjual ini di homeserver-nya. Jika Anda yakin iklan ini ilegal, Anda juga dapat mengirim pemberitahuan ke Synonym di {email}.",
+    "emailSynonymNotice": "Kirim pemberitahuan via email ke Synonym"
   }
 }

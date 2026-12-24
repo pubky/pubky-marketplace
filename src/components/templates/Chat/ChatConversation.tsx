@@ -15,6 +15,7 @@ import { useChatIdentity } from '@/hooks/useChatIdentity/useChatIdentity';
 import { useFillViewport } from '@/hooks/useFillViewport/useFillViewport';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
 import { useKeyboardViewport } from '@/hooks/useKeyboardViewport/useKeyboardViewport';
+import { useStoreLinkServed } from '@/hooks/useStoreLinkServed/useStoreLinkServed';
 import { cn } from '@/libs/utils/utils';
 import type { ChatContext } from '@/models/chat/chat.schema';
 import { ChatComposer } from '@/organisms/Chat/ChatComposer';
@@ -24,6 +25,7 @@ import { ChatPeerIdentity, useChatPeerName } from '@/organisms/Chat/ChatPeerIden
 import { ChatPrivacyNote } from '@/organisms/Chat/ChatPrivacyNote';
 import { ChatThread } from '@/organisms/Chat/ChatThread';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
+import { useStoreSeller } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 
 function contextFromQuery(params: URLSearchParams | null): ChatContext | undefined {
@@ -61,6 +63,9 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
   const peerNotEnabled = thread.openState === 'peer_not_enabled';
   const storeRestricted = thread.openState === 'store_restricted';
   const awaitingFirstReply = !thread.messages.some((message) => message.direction === 'received');
+  const isLinkServed = useStoreLinkServed();
+  const storeSeller = useStoreSeller();
+  const isStoreBuyer = storeSeller !== null && currentUserPubky !== storeSeller;
   const composerDisabled = !currentUserPubky || identityState === 'needs_reauth' || thread.isSelf || storeRestricted;
   const disabledReason = thread.isSelf
     ? ui('self')
@@ -116,8 +121,9 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             </Link>
           </Button>
           <ChatPeerIdentity peerPubky={peerPubky} className="min-w-0 flex-1" />
-          {/* Without commerce the storefront leads nowhere; the header and the mobile footer drop Market then too. */}
-          {getCommerceAdapterMode() !== 'unavailable' ? (
+          {/* Without commerce the storefront leads nowhere; the header and the mobile footer drop Market then too.
+              A store serves only its own seller's storefront. */}
+          {getCommerceAdapterMode() !== 'unavailable' && isLinkServed(getMarketplaceShopRoute(peerPubky)) ? (
             <Button asChild variant="ghost" size="sm" className="rounded-full text-muted-foreground">
               <Link href={getMarketplaceShopRoute(peerPubky)} overrideDefaults>
                 <Store className="size-4" aria-hidden="true" />
@@ -184,7 +190,9 @@ export function ChatConversation({ peerPubky }: { peerPubky: string }) {
             />
             {!pinned && inboxStatus === 'disabled' && awaitingFirstReply && !peerNotEnabled && !storeRestricted ? (
               <Typography as="p" size="xs" className="px-1 text-muted-foreground" data-testid="chat-no-inbox-note">
-                {productText('noMessageInboxIsSetUpHereSoSomeone')}
+                {isStoreBuyer
+                  ? productText('thisShopHasNoMessageInboxSetUpSo')
+                  : productText('noMessageInboxIsSetUpHereSoSomeone')}
               </Typography>
             ) : null}
             {pinned ? null : <ChatPrivacyNote />}

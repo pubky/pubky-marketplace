@@ -32,6 +32,7 @@ import { sellerDeclaration } from '@/libs/commerce/eu-region';
 import { resolveSellerDeliveryTerms, sellerDeliveryTermsCopy } from '@/libs/commerce/seller-delivery-terms';
 import { formatShipsToCountries, shopShipsToCountries } from '@/libs/commerce/ships-to';
 import { MarketplacePaymentMethodBadges } from '@/molecules/MarketplacePaymentMethodBadges/MarketplacePaymentMethodBadges';
+import { ChatEntryButton } from '@/organisms/Chat/ChatEntryButton';
 import { MarketplaceCommunityTags } from '@/organisms/Marketplace/MarketplaceCommunityTags';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
 import { MarketplaceListingCard } from '@/organisms/Marketplace/MarketplaceListingCard';
@@ -42,6 +43,7 @@ import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceSkeleton } from './Marketplace.skeleton';
 
 export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
+  const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceShop');
   const follow = useCommerceShopFollow(sellerPubky);
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
@@ -51,6 +53,9 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   const reviews = useMarketplaceReviews({ sellerPubky });
   const profileRoute = getProfileRoute(PROFILE_ROUTES.PROFILE, sellerPubky);
   const socialProfileUrl = getSocialHostUrl(profileRoute);
+  // A store has no profile pages and is its own home: the seller is reached through Messages, and
+  // there is no catalogue to go back to.
+  const storeMode = isStoreMode();
   // Embedded in the host app, the profile link must replace the whole page, not just this frame.
   const isEmbedded = useIsEmbedded();
   // The shop record lives on the seller's homeserver; a visitor's local cache
@@ -136,14 +141,16 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   return (
     <MarketplaceContentLayout className="pb-28 lg:pb-16">
       <Container overrideDefaults className="flex w-full flex-col gap-6">
-        <Link
-          href={APP_ROUTES.MARKETPLACE}
-          overrideDefaults
-          className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          {ui('market')}
-        </Link>
+        {!storeMode && (
+          <Link
+            href={APP_ROUTES.MARKETPLACE}
+            overrideDefaults
+            className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" />
+            {ui('market')}
+          </Link>
+        )}
 
         {isLoading ? (
           <MarketplaceSkeleton count={4} />
@@ -195,16 +202,26 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                         {follow.isFollowing ? ui('following') : ui('followShop')}
                       </Button>
                     )}
-                    <Button asChild variant="secondary" className="rounded-full">
-                      <a
-                        href={socialProfileUrl}
-                        target={isEmbedded ? '_top' : undefined}
-                        data-cy="profile-on-pubky-link"
-                      >
-                        <User className="size-4" />
-                        {isOwner ? ui('myProfileOnPubky') : ui('profileOnPubky')}
-                      </a>
-                    </Button>
+                    {storeMode ? (
+                      <ChatEntryButton
+                        peerPubky={sellerPubky}
+                        label={productText('messageSeller')}
+                        size="default"
+                        className="rounded-full"
+                        dataTestId="store-message-seller"
+                      />
+                    ) : (
+                      <Button asChild variant="secondary" className="rounded-full">
+                        <a
+                          href={socialProfileUrl}
+                          target={isEmbedded ? '_top' : undefined}
+                          data-cy="profile-on-pubky-link"
+                        >
+                          <User className="size-4" />
+                          {isOwner ? ui('myProfileOnPubky') : ui('profileOnPubky')}
+                        </a>
+                      </Button>
+                    )}
                   </div>
                   <div className="flex gap-6 text-sm">
                     <div>
@@ -280,6 +297,14 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
                 <div className="flex flex-wrap gap-2">
                   {isOwner ? (
                     <StorefrontOwnerActions />
+                  ) : storeMode ? (
+                    <ChatEntryButton
+                      peerPubky={sellerPubky}
+                      label={productText('messageSeller')}
+                      size="default"
+                      className="rounded-full"
+                      dataTestId="store-message-seller"
+                    />
                   ) : (
                     <Button asChild variant="secondary" className="rounded-full">
                       <a
@@ -331,6 +356,8 @@ function ShopListingsGrid({
   const selling = useSellingAvailability();
   // An owner who can't sell from here is not pointed at Sell: it only leads to the block page.
   const canPublish = isOwner && !selling.held;
+  // A store has no wider market to browse.
+  const showBrowseMarket = !canPublish && !isStoreMode();
   if (listings.length === 0) {
     if (hasMore) {
       return (
@@ -365,13 +392,17 @@ function ShopListingsGrid({
             ? ui('publishYourFirstItemToFillThisPage')
             : isOwner && selling.sellingMessage
               ? selling.sellingMessage
-              : ui('checkBackLaterOrBrowseTheMarketplace')}
+              : showBrowseMarket
+                ? ui('checkBackLaterOrBrowseTheMarketplace')
+                : ui('checkBackLater')}
         </Typography>
-        <Button asChild className="mt-6 rounded-full">
-          <Link href={canPublish ? MARKETPLACE_ROUTES.SELL : APP_ROUTES.MARKETPLACE} overrideDefaults>
-            {canPublish ? ui('sellAnItem') : ui('browseTheMarket')}
-          </Link>
-        </Button>
+        {(canPublish || showBrowseMarket) && (
+          <Button asChild className="mt-6 rounded-full">
+            <Link href={canPublish ? MARKETPLACE_ROUTES.SELL : APP_ROUTES.MARKETPLACE} overrideDefaults>
+              {canPublish ? ui('sellAnItem') : ui('browseTheMarket')}
+            </Link>
+          </Button>
+        )}
       </div>
     );
   }

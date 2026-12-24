@@ -6,11 +6,17 @@ import { LinkButton } from '@/atoms/LinkButton/LinkButton';
 import { List } from '@/atoms/List/List';
 import { Typography } from '@/atoms/Typography/Typography';
 import { LEGAL_ENTITY_NAME } from '@/config/legal';
+import { isStoreMode } from '@/config/store-mode';
 
 const EMAIL_URL = 'mailto:info@synonym.to';
 const EMAIL_REPORT_URL = 'mailto:report@synonym.to';
 const COPYRIGHT_URL = '/copyright';
 const PRIVACY_URL = '/settings/privacy-safety';
+
+/** The notice form files with the hosted Market's support desk; a store serves no `/copyright` page. */
+function CopyrightNoticeLink({ children }: { children: React.ReactNode }) {
+  return isStoreMode() ? <>{children}</> : <Link href={COPYRIGHT_URL}>{children}</Link>;
+}
 
 interface DialogTermsProps {
   trigger?: React.ReactNode;
@@ -215,12 +221,12 @@ export function DialogTerms({ trigger }: DialogTermsProps) {
             <Typography className={baseCSS}>{ui('anyInfringementOrOtherViolationOfAThird')}</Typography>
             <Typography className={baseCSS}>
               {ui.rich('ifYouBelieveYourCopyrightHasBeenInfringedRich', {
-                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+                copyright: (text) => <CopyrightNoticeLink>{text}</CopyrightNoticeLink>,
               })}
             </Typography>
             <Typography className={baseCSS}>
               {ui.rich('ifYouBelieveYourContentHasBeenWrongfullyRich', {
-                copyright: (text) => <Link href={COPYRIGHT_URL}>{text}</Link>,
+                copyright: (text) => <CopyrightNoticeLink>{text}</CopyrightNoticeLink>,
               })}
             </Typography>
             <Typography className={baseCSS}>{ui('synonymPoliciesProvideForTheTerminationInAppropriate')}</Typography>

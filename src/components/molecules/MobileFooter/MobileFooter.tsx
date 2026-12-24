@@ -29,6 +29,7 @@ import {
 import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode } from '@/config/commerce';
 import { getSocialHostUrl, usesSocialHostNavigation } from '@/config/social';
+import { isStoreMode } from '@/config/store-mode';
 import { useAvatarUrl } from '@/hooks/useAvatarUrl/useAvatarUrl';
 import { useChatUnread } from '@/hooks/useChatUnread/useChatUnread';
 import { useCurrentUserProfile } from '@/hooks/useCurrentUserProfile/useCurrentUserProfile';
@@ -37,6 +38,7 @@ import { useKeyboardOffset } from '@/hooks/useKeyboardOffset/useKeyboardOffset';
 import { useMarketplaceCartCount } from '@/hooks/useMarketplaceCartCount/useMarketplaceCartCount';
 import { useMarketplaceNavAttention } from '@/hooks/useMarketplaceNavAttention/useMarketplaceNavAttention';
 import { usePublicRoute } from '@/hooks/usePublicRoute/usePublicRoute';
+import { useStoreLinkServed } from '@/hooks/useStoreLinkServed/useStoreLinkServed';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -78,6 +80,8 @@ export function MobileFooter({ className }: MobileFooterProps) {
   const accountUnread = unreadNotifications + unreadMessages;
   const { isKeyboardVisible } = useKeyboardOffset();
   const isEmbedded = useIsEmbedded();
+  const isLinkServed = useStoreLinkServed();
+  const storeMode = isStoreMode();
 
   // Get avatar URL and fallback initial - same logic as desktop header
   const avatarUrl = useAvatarUrl(currentUserPubky ? userDetails : null, userDetails?.indexed_at);
@@ -91,7 +95,7 @@ export function MobileFooter({ className }: MobileFooterProps) {
             href: APP_ROUTES.MARKETPLACE,
             activePrefix: APP_ROUTES.MARKETPLACE,
             icon: Store,
-            label: socialHostNav ? ui('shop') : ui('market'),
+            label: socialHostNav || storeMode ? ui('shop') : ui('market'),
           },
         ]
       : [];
@@ -119,9 +123,11 @@ export function MobileFooter({ className }: MobileFooterProps) {
       label: ui('collections'),
     },
   ];
-  const navItems = socialHostNav
-    ? [...socialNavItems, { href: SETTINGS_ROUTES.ACCOUNT, icon: Settings, label: ui('settings') }]
-    : socialNavItems;
+  const navItems = (
+    socialHostNav
+      ? [...socialNavItems, { href: SETTINGS_ROUTES.ACCOUNT, icon: Settings, label: ui('settings') }]
+      : socialNavItems
+  ).filter((item) => isLinkServed(item.href));
   // Hide footer for guests only on non-explore routes. Core explore and dynamic public
   // routes (/home, /post/..., /profile/...) use the public explore footer.
   // While typing the nav would float on the keyboard and take the space the input needs.
@@ -241,20 +247,23 @@ export function MobileFooter({ className }: MobileFooterProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" sideOffset={12} className="w-72 p-2">
-              <DropdownMenuItem asChild>
-                <a
-                  href={getSocialHostUrl(PROFILE_ROUTES.PROFILE_PAGE)}
-                  target="_top"
-                  className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
-                >
-                  <UserRound className="size-5 shrink-0" aria-hidden="true" />
-                  {ui('profile')}
-                </a>
-              </DropdownMenuItem>
+              {/* A store has no profile page or posts: Activity stands in for notifications. */}
+              {!storeMode && (
+                <DropdownMenuItem asChild>
+                  <a
+                    href={getSocialHostUrl(PROFILE_ROUTES.PROFILE_PAGE)}
+                    target="_top"
+                    className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
+                  >
+                    <UserRound className="size-5 shrink-0" aria-hidden="true" />
+                    {ui('profile')}
+                  </a>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild>
                 <Link href={MARKETPLACE_ROUTES.NOTIFICATIONS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
                   <Bell className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{ui('notifications')}</span>
+                  <span className="flex-1">{storeMode ? navigation('activity') : ui('notifications')}</span>
                   {unreadNotifications > 0 && (
                     <span className="text-brand">{unreadNotifications > 21 ? '21+' : unreadNotifications}</span>
                   )}
@@ -269,22 +278,26 @@ export function MobileFooter({ className }: MobileFooterProps) {
                   )}
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <a
-                  href={getSocialHostUrl(PROFILE_ROUTES.POSTS)}
-                  target="_top"
-                  className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
-                >
-                  <FileText className="size-5 shrink-0" aria-hidden="true" />
-                  {ui('myPosts')}
-                </a>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href={MARKETPLACE_ROUTES.SETTINGS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
-                  <Settings className="size-5 shrink-0" aria-hidden="true" />
-                  {ui('settings')}
-                </Link>
-              </DropdownMenuItem>
+              {!storeMode && (
+                <DropdownMenuItem asChild>
+                  <a
+                    href={getSocialHostUrl(PROFILE_ROUTES.POSTS)}
+                    target="_top"
+                    className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
+                  >
+                    <FileText className="size-5 shrink-0" aria-hidden="true" />
+                    {ui('myPosts')}
+                  </a>
+                </DropdownMenuItem>
+              )}
+              {isLinkServed(MARKETPLACE_ROUTES.SETTINGS) && (
+                <DropdownMenuItem asChild>
+                  <Link href={MARKETPLACE_ROUTES.SETTINGS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
+                    <Settings className="size-5 shrink-0" aria-hidden="true" />
+                    {ui('settings')}
+                  </Link>
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (

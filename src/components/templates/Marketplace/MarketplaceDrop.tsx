@@ -3,7 +3,12 @@
 import { useEffect, useState } from 'react';
 import { Archive, ArrowLeft, Bell, CalendarClock, Search, ShieldCheck, Store, Users } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { APP_ROUTES, getMarketplaceDropRoute, getMarketplaceShopRoute, MARKETPLACE_ROUTES } from '@/app/routes';
+import {
+  getMarketplaceDropRoute,
+  getMarketplaceHomeRoute,
+  getMarketplaceShopRoute,
+  MARKETPLACE_ROUTES,
+} from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -13,6 +18,7 @@ import { Link } from '@/atoms/Link/Link';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { withPublicPath } from '@/config/base-path';
+import type { StoreState } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCommerceShopFollow } from '@/hooks/useCommerceShopFollow/useCommerceShopFollow';
 import { useMarketplaceDrop } from '@/hooks/useMarketplaceDrop/useMarketplaceDrop';
@@ -26,6 +32,7 @@ import { DropReadyCheckPanel } from '@/organisms/Marketplace/DropReadyCheckPanel
 import { DropRemindMe } from '@/organisms/Marketplace/DropRemindMe';
 import { DropStockDisplay } from '@/organisms/Marketplace/DropStockDisplay';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
@@ -49,6 +56,11 @@ const ARCHIVE_DESCRIPTION = {
   ended_cancelled: 'archiveCancelled',
 } as const;
 
+/** A store lists no drops page; its drops are reached from the shop. */
+function dropsBackHref(storeState: StoreState): string {
+  return storeState.kind !== 'off' ? getMarketplaceHomeRoute(storeState) : MARKETPLACE_ROUTES.DROPS;
+}
+
 /**
  * The shopper drop page (drops design, "The shopper experience"). Every
  * state renders from ONE derivation (`displayState`), which itself comes
@@ -62,6 +74,8 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
   const labels = useTranslations('MarketplaceUiLabels');
   const locale = useLocale();
   const ui = useTranslations('MarketplaceDrop');
+  const storeState = useStoreState();
+  const storeMode = storeState.kind !== 'off';
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   const marketplaceSession = useCommerceStore((state) => state.marketplaceSession);
   const drop = useMarketplaceDrop(sellerPubky, dropId);
@@ -111,8 +125,8 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
             {drop.recordError ?? ui('thisDropCouldNotBeLoaded')}
           </Typography>
           <Button asChild className="mt-6 rounded-full">
-            <Link href={MARKETPLACE_ROUTES.DROPS} overrideDefaults>
-              {ui('backToDrops')}
+            <Link href={dropsBackHref(storeState)} overrideDefaults>
+              {storeMode ? ui('backToShop') : ui('backToDrops')}
             </Link>
           </Button>
         </Container>
@@ -132,12 +146,12 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
   return (
     <DropPageShell>
       <Link
-        href={MARKETPLACE_ROUTES.DROPS}
+        href={dropsBackHref(storeState)}
         overrideDefaults
         className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" />
-        {ui('drops')}
+        {storeMode ? ui('shop') : ui('drops')}
       </Link>
 
       {teaserUrl ? (
@@ -301,9 +315,9 @@ export function MarketplaceDrop({ sellerPubky, dropId }: MarketplaceDropProps) {
                 {shopFollow.isFollowing ? ui('watchingSeller') : ui('watchThisSeller')}
               </Button>
               <Button asChild className="rounded-full">
-                <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
+                <Link href={getMarketplaceHomeRoute(storeState)} overrideDefaults>
                   <Search className="size-4" />
-                  {ui('browseSimilar')}
+                  {storeMode ? ui('browseTheShop') : ui('browseSimilar')}
                 </Link>
               </Button>
             </div>
