@@ -230,7 +230,9 @@ describe('store-mode homeserver-session proof fetch', () => {
   });
 
   it("GETs from the user's own homeserver, at the origin its signed record publishes", async () => {
-    const resolveHomeserverHttpsOrigin = vi.fn(async () => 'https://own-homeserver.example');
+    const resolveHomeserverHttpsOrigin = vi.fn(
+      async (_z32: string, _timeoutMs: number) => 'https://own-homeserver.example',
+    );
     const checkTarget = vi.fn(async () => undefined);
     const fetchProof = vi.fn(async (url: URL, init: RequestInit) => {
       expect(url.href).toBe(
@@ -247,7 +249,10 @@ describe('store-mode homeserver-session proof fetch', () => {
       storeDeps({ resolveHomeserverHttpsOrigin, checkTarget, fetchProof }),
     );
     expect(() => assertProofMatches(parsed, expected)).not.toThrow();
-    expect(resolveHomeserverHttpsOrigin).toHaveBeenCalledWith(OWN_HOMESERVER, config.homeserverFetchTimeoutMs);
+    expect(resolveHomeserverHttpsOrigin).toHaveBeenCalledWith(OWN_HOMESERVER, expect.any(Number));
+    const endpointTimeout = resolveHomeserverHttpsOrigin.mock.calls[0]?.[1];
+    expect(endpointTimeout).toBeGreaterThan(0);
+    expect(endpointTimeout).toBeLessThanOrEqual(config.homeserverFetchTimeoutMs);
     expect(checkTarget).toHaveBeenCalledWith(
       new URL(`https://own-homeserver.example/pub/pubky.app/marketplace/v1/cli-grant-proofs/${challengeId}`),
     );
@@ -391,6 +396,57 @@ describe('store-mode homeserver-session proof fetch', () => {
       ),
     ).rejects.toBeInstanceOf(HomeserverFetchDenied);
     expect(cancelled).toBe(true);
+  });
+
+  it('bounds a stalled checkTarget DNS lookup and shares one end-to-end deadline across stages', async () => {
+    const fetchProof = vi.fn();
+    let rejectLateDns: ((error: Error) => void) | undefined;
+    const shortTimeoutConfig = { homeserverFetchTimeoutMs: 50 } as CliGrantConfig;
+
+    const startedAt = Date.now();
+    await expect(
+      fetchHomeserverProofDocument(
+        shortTimeoutConfig,
+        pubky,
+        challengeId,
+        storeDeps({
+          checkTarget: () =>
+            new Promise<void>((_resolve, reject) => {
+              rejectLateDns = reject;
+            }),
+          fetchProof,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(HomeserverFetchDenied);
+    expect(Date.now() - startedAt).toBeLessThan(500);
+    expect(fetchProof).not.toHaveBeenCalled();
+    // Late DNS rejection after deadline fires must not trigger an unhandled rejection.
+    rejectLateDns?.(new Error('late dns failure'));
+
+    // Cumulative stage delays share the single homeserverFetchTimeoutMs deadline.
+    const resolveHomeserverHttpsOrigin = vi.fn(async (_z32: string, remainingMs: number) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return remainingMs > 0 ? 'https://own-homeserver.example' : null;
+    });
+    await expect(
+      fetchHomeserverProofDocument(
+        { homeserverFetchTimeoutMs: 150 } as CliGrantConfig,
+        pubky,
+        challengeId,
+        storeDeps({
+          resolveHomeserverZ32: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 35));
+            return OWN_HOMESERVER;
+          },
+          resolveHomeserverHttpsOrigin,
+          fetchProof,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(HomeserverFetchDenied);
+    const remainingPassed = resolveHomeserverHttpsOrigin.mock.calls[0]?.[1];
+    expect(remainingPassed).toBeGreaterThan(0);
+    expect(remainingPassed).toBeLessThan(150);
+    expect(fetchProof).not.toHaveBeenCalled();
   });
 
   it("stops reading a host's endless proof body at the limit, whatever length it declares", async () => {

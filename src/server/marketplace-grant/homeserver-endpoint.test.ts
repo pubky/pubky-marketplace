@@ -264,7 +264,7 @@ describe('homeserver endpoint from Pkarr', () => {
     expect(httpsOriginFromPacket(dnsPacket(z32, [record]), z32)).toBeNull();
   });
 
-  it('refuses a truncated, looping, or over-length compressed DNS packet', () => {
+  it('refuses a truncated, looping, compressed TargetName, embedded-dot wire label, or over-length DNS packet', () => {
     const z32 = Keypair.random().publicKey.z32();
     const packet = dnsPacket(z32, [{ priority: 1, target: 'hs.example.com' }]);
     expect(httpsOriginFromPacket(packet.subarray(0, packet.length - 3), z32)).toBeNull();
@@ -273,5 +273,158 @@ describe('homeserver endpoint from Pkarr', () => {
     const overlongTarget = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.com`;
     expect(overlongTarget.length).toBeGreaterThan(253);
     expect(httpsOriginFromPacket(dnsPacket(z32, [{ priority: 1, target: overlongTarget }]), z32)).toBeNull();
+
+    // RFC 9460 §2.2 / RFC 3597 §4: TargetName MUST NOT use DNS name compression pointers.
+    const compressedTargetData = [...u16(1), 0xc0, 12];
+    const compressedTargetPacket = Uint8Array.from([
+      ...u16(0),
+      ...u16(0x8000),
+      ...u16(0),
+      ...u16(1),
+      ...u16(0),
+      ...u16(0),
+      ...encodeName(z32),
+      ...u16(65),
+      ...u16(1),
+      0,
+      0,
+      0x0e,
+      0x10,
+      ...u16(compressedTargetData.length),
+      ...compressedTargetData,
+    ]);
+    expect(httpsOriginFromPacket(compressedTargetPacket, z32)).toBeNull();
+
+    // A single DNS wire label containing an embedded '.' must not masquerade as a two-label hostname.
+    const embeddedDotLabel = Buffer.from('example.com', 'ascii');
+    const embeddedDotData = [...u16(1), embeddedDotLabel.length, ...embeddedDotLabel, 0];
+    const embeddedDotPacket = Uint8Array.from([
+      ...u16(0),
+      ...u16(0x8000),
+      ...u16(0),
+      ...u16(1),
+      ...u16(0),
+      ...u16(0),
+      ...encodeName(z32),
+      ...u16(65),
+      ...u16(1),
+      0,
+      0,
+      0x0e,
+      0x10,
+      ...u16(embeddedDotData.length),
+      ...embeddedDotData,
+    ]);
+    expect(httpsOriginFromPacket(embeddedDotPacket, z32)).toBeNull();
+  });
+
+  it('enforces RFC 9460 mandatory, no-default-alpn, alpn, and reserved key 65535 rules', () => {
+    const z32 = Keypair.random().publicKey.z32();
+    const alpn = (ids: string[]) => ids.flatMap((id) => [id.length, ...Buffer.from(id, 'ascii')]);
+
+    // Supported mandatory param (port 443) present -> accepted.
+    expect(
+      httpsOriginFromPacket(
+        dnsPacket(z32, [
+          {
+            priority: 1,
+            target: 'ok.example.com',
+            params: [
+              [0, u16(3)],
+              [3, u16(443)],
+            ],
+          },
+        ]),
+        z32,
+      ),
+    ).toBe('https://ok.example.com');
+
+    // no-default-alpn with http/1.1 in alpn -> accepted.
+    expect(
+      httpsOriginFromPacket(
+        dnsPacket(z32, [
+          {
+            priority: 1,
+            target: 'http11.example.com',
+            params: [
+              [1, alpn(['h2', 'http/1.1'])],
+              [2, []],
+            ],
+          },
+        ]),
+        z32,
+      ),
+    ).toBe('https://http11.example.com');
+
+    // Lower-priority HTTP/3-only RR (no-default-alpn without http/1.1) skipped in favor of higher-priority fallback.
+    expect(
+      httpsOriginFromPacket(
+        dnsPacket(z32, [
+          {
+            priority: 1,
+            target: 'h3-only.example.com',
+            params: [
+              [1, alpn(['h3'])],
+              [2, []],
+            ],
+          },
+          { priority: 10, target: 'fallback.example.com' },
+        ]),
+        z32,
+      ),
+    ).toBe('https://fallback.example.com');
+
+    // Rejected invalid / incompatible SvcParam combinations.
+    const rejected: ServiceRecord[] = [
+      // Unsupported mandatory key (5 = ech)
+      {
+        priority: 1,
+        target: 'ech.example.com',
+        params: [
+          [0, u16(5)],
+          [5, [0x01]],
+        ],
+      },
+      // Mandatory key missing from RR
+      { priority: 1, target: 'missing.example.com', params: [[0, u16(3)]] },
+      // Empty / odd-length / unsorted / self-referencing mandatory param
+      { priority: 1, target: 'empty-mand.example.com', params: [[0, []]] },
+      { priority: 1, target: 'odd-mand.example.com', params: [[0, [0x00]]] },
+      {
+        priority: 1,
+        target: 'unsorted-mand.example.com',
+        params: [
+          [0, [...u16(3), ...u16(1)]],
+          [1, alpn(['http/1.1'])],
+          [3, u16(443)],
+        ],
+      },
+      { priority: 1, target: 'self-mand.example.com', params: [[0, u16(0)]] },
+      // no-default-alpn without alpn, with non-empty value, or without http/1.1
+      { priority: 1, target: 'no-alpn.example.com', params: [[2, []]] },
+      {
+        priority: 1,
+        target: 'nonempty-no-default.example.com',
+        params: [
+          [1, alpn(['http/1.1'])],
+          [2, [0x00]],
+        ],
+      },
+      {
+        priority: 1,
+        target: 'h2-only.example.com',
+        params: [
+          [1, alpn(['h2'])],
+          [2, []],
+        ],
+      },
+      // Reserved invalid SvcParam key 65535
+      { priority: 1, target: 'invalid-key.example.com', params: [[65535, []]] },
+      // Malformed ipv4hint length
+      { priority: 1, target: 'bad-v4.example.com', params: [[4, [1, 2, 3]]] },
+    ];
+    for (const record of rejected) {
+      expect(httpsOriginFromPacket(dnsPacket(z32, [record]), z32)).toBeNull();
+    }
   });
 });

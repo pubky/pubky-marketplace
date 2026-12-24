@@ -106,12 +106,13 @@ export type HomeserverProofDeps = {
  */
 const PINNED_DISPATCHER = new Agent({ connect: { lookup: importImageSafeLookup } });
 
+// exported for unit tests
 /** `fetch` through {@link PINNED_DISPATCHER}. */
 export async function fetchPinned(url: URL, init: RequestInit): Promise<Response> {
   return (await undiciFetch(url, {
     method: init.method,
     headers: init.headers as Record<string, string>,
-    redirect: init.redirect,
+    redirect: 'error',
     cache: init.cache,
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
@@ -166,6 +167,29 @@ const defaultDeps: HomeserverProofDeps = {
   checkTarget: assertSafeHomeserverTarget,
 };
 
+function remainingTimeoutMs(deadline: number): number {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new HomeserverFetchDenied();
+  return remaining;
+}
+
+async function withDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+  const remaining = remainingTimeoutMs(deadline);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Prevent an unhandled rejection if the underlying operation settles after the deadline fires.
+  promise.catch(() => undefined);
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new HomeserverFetchDenied()), remaining);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * Reads the proof document from the homeserver the user's own signed Pkarr record names.
  *
@@ -174,8 +198,9 @@ const defaultDeps: HomeserverProofDeps = {
  * homeserver's own signed record publishes (`resolveHomeserverHttpsOrigin`). Either way the origin
  * and canonical proof path are validated (`buildCanonicalHomeserverProofUrl`), the request goes
  * over HTTPS on port 443 to a public address (`checkTarget`, and again for the address it connects
- * to), names the user in `pubky-host`, follows no redirect, and shares one timeout across headers
- * and a streamed {@link PROOF_BODY_LIMIT}-byte read; every failure is a denial.
+ * to), names the user in `pubky-host`, follows no redirect, and shares one end-to-end deadline
+ * across Pkarr lookups, target DNS validation, headers, and a streamed {@link PROOF_BODY_LIMIT}-byte
+ * read; every failure is a denial.
  */
 export async function fetchHomeserverProofDocument(
   config: CliGrantConfig,
@@ -187,20 +212,27 @@ export async function fetchHomeserverProofDocument(
     if (!buildCanonicalCliGrantProofUri(pubky, challengeId)) {
       throw new HomeserverFetchDenied();
     }
-    const resolved = await deps.resolveHomeserverZ32(pubky, config.homeserverFetchTimeoutMs);
+    if (!Number.isFinite(config.homeserverFetchTimeoutMs) || config.homeserverFetchTimeoutMs <= 0) {
+      throw new HomeserverFetchDenied();
+    }
+    const deadline = Date.now() + config.homeserverFetchTimeoutMs;
+    const resolved = await withDeadline(deps.resolveHomeserverZ32(pubky, config.homeserverFetchTimeoutMs), deadline);
     if (!resolved) throw new HomeserverFetchDenied();
     let originHref: string | null;
     if (resolved === deps.configuredHomeserverZ32()) {
       originHref = deps.homeserverHttpsOrigin();
     } else if (deps.acceptsUserHomeserver()) {
-      originHref = await deps.resolveHomeserverHttpsOrigin(resolved, config.homeserverFetchTimeoutMs);
+      originHref = await withDeadline(
+        deps.resolveHomeserverHttpsOrigin(resolved, remainingTimeoutMs(deadline)),
+        deadline,
+      );
     } else {
       throw new HomeserverFetchDenied();
     }
     if (!originHref) throw new HomeserverFetchDenied();
     const url = buildCanonicalHomeserverProofUrl(originHref, challengeId);
-    await deps.checkTarget(url);
-    const signal = AbortSignal.timeout(config.homeserverFetchTimeoutMs);
+    await withDeadline(deps.checkTarget(url), deadline);
+    const signal = AbortSignal.timeout(remainingTimeoutMs(deadline));
     const response = await deps.fetchProof(url, {
       method: 'GET',
       headers: { 'pubky-host': pubky, accept: 'application/json' },

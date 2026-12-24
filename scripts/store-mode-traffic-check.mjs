@@ -19,7 +19,7 @@
 // relay proxy on STORE_TRAFFIC_RELAY_PROXY_PORT (default 15499). Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,15 +47,23 @@ const INDEX_URL_NAMES = ['PUBKY_RUNTIME_NEXUS_URL', 'PUBKY_RUNTIME_MARKETPLACE_N
 const FETCH_TIMEOUT_MS = 15_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Every host a store may reach in this check, and why. Anything else fails it. */
-const ATTRIBUTED = new Map([
+/** Every host the browser may reach in this check, and why. Anything else fails it. */
+const BROWSER_ATTRIBUTED = new Map([
   [`localhost:${PORT}`, 'the store itself'],
   ['localhost:6286', 'homeserver (profiles, shop, listings, media, sessions)'],
-  ['localhost:15411', 'Pkarr relay (homeserver resolution)'],
+  ['localhost:15411', 'Pkarr relay (browser testnet SDK homeserver resolution)'],
   [`localhost:${RELAY_PROXY_PORT}`, "Pkarr relay through this check's recording proxy, PUBKY_RUNTIME_PKARR_RELAYS"],
-  ['localhost:5432', 'grant BFF state, SHOP_BFF_GRANT_STATE_DATABASE_URL (server only)'],
   ['localhost:15412', 'HTTP relay (grant sign-in link)'],
-  ['rates.bitkit.to:443', 'price feed, PUBKY_RUNTIME_EXCHANGE_RATE_API (server only)'],
+  ['marketplace.invalid:443', "the store's marketplace service, PUBKY_RUNTIME_MARKETPLACE_URL (unreachable here)"],
+]);
+
+/** Every host the Next.js server may reach in this check, and why. Anything else fails it. */
+const SERVER_ATTRIBUTED = new Map([
+  [`localhost:${PORT}`, 'the store itself'],
+  ['localhost:6286', 'homeserver (profiles, shop, listings, media, sessions)'],
+  [`localhost:${RELAY_PROXY_PORT}`, "Pkarr relay through this check's recording proxy, PUBKY_RUNTIME_PKARR_RELAYS"],
+  ['localhost:5432', 'grant BFF state, SHOP_BFF_GRANT_STATE_DATABASE_URL'],
+  ['rates.bitkit.to:443', 'price feed, PUBKY_RUNTIME_EXCHANGE_RATE_API'],
   ['marketplace.invalid:443', "the store's marketplace service, PUBKY_RUNTIME_MARKETPLACE_URL (unreachable here)"],
 ]);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -304,7 +312,7 @@ async function readLiveAuthUrl(page, events) {
   throw new Error('no sign-in link stayed live');
 }
 
-async function signIn(page, events, account, profileName) {
+async function signIn(page, events, account, profileName, { expectCompleteProfile = false } = {}) {
   await loadSignInPage(page);
   const url = await readLiveAuthUrl(page, events);
   await pubky.signer(account.keypair).approveAuthRequest(url);
@@ -321,7 +329,11 @@ async function signIn(page, events, account, profileName) {
     { timeout: 60_000 },
   );
   await page.waitForFunction(() => !location.pathname.startsWith('/sign-in'), null, { timeout: 60_000 });
-  if (page.url().includes('/complete-profile')) {
+  const onCompleteProfile = page.url().includes('/complete-profile');
+  if (expectCompleteProfile && !onCompleteProfile) {
+    throw new Error(`expected /complete-profile for new account, landed on ${page.url()}`);
+  }
+  if (onCompleteProfile) {
     await page.getByRole('heading', { name: 'Complete your Pubky profile' }).waitFor({ state: 'visible', timeout: 30_000 });
     await publishProfile(account, profileName);
     await Promise.all([
@@ -329,7 +341,13 @@ async function signIn(page, events, account, profileName) {
       page.getByRole('button', { name: 'Check for my profile' }).click(),
     ]);
     await page.waitForFunction(
-      () => JSON.parse(localStorage.getItem('shop-auth-store') ?? '{}').state?.hasProfile === true,
+      () => {
+        try {
+          return JSON.parse(localStorage.getItem('shop-auth-store') ?? '{}').state?.hasProfile === true;
+        } catch {
+          return false;
+        }
+      },
       null,
       { timeout: 60_000 },
     );
@@ -475,17 +493,26 @@ const indexErrors = [];
 
 function watch(context, label) {
   const events = [];
-  context.on('request', (request) => {
-    const url = new URL(request.url());
+  const recordUrl = (rawUrl) => {
+    let url;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return;
+    }
     if (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'ws:' || url.protocol === 'wss:') {
       const port = url.port || (url.protocol === 'https:' || url.protocol === 'wss:' ? '443' : '80');
-      browserRequests.push({ label, key: hostKey(url.hostname, port), url: request.url() });
+      browserRequests.push({ label, key: hostKey(url.hostname, port), url: rawUrl });
     }
+  };
+  context.on('request', (request) => {
+    recordUrl(request.url());
     events.push({ kind: 'start', url: request.url() });
   });
   context.on('requestfinished', (request) => events.push({ kind: 'finished', url: request.url() }));
   context.on('requestfailed', (request) => events.push({ kind: 'failed', url: request.url() }));
   context.on('page', (page) => {
+    page.on('websocket', (ws) => recordUrl(ws.url()));
     page.on('pageerror', (error) => noteError(label, String(error)));
     page.on('console', (message) => {
       if (message.type() === 'error' || message.type() === 'warning') noteError(label, message.text());
@@ -559,45 +586,55 @@ const traveler = { keypair: sdk.Keypair.random() };
 traveler.id = traveler.keypair.publicKey.z32();
 await pubky.signer(traveler.keypair).pkdns.publishHomeserverForce(otherHomeserver.keypair.publicKey);
 await prepareBffDatabase();
-await new Promise((resolve, reject) => {
-  relayProxy.once('error', reject);
-  relayProxy.listen(RELAY_PROXY_PORT, 'localhost', resolve);
-});
 console.log(`seller ${seller.id}, buyer ${buyer.id}, other-homeserver user ${traveler.id} on ${otherHomeserver.z32}`);
 
-const connectionLog = join(mkdtempSync(join(tmpdir(), 'store-traffic-')), 'connections.jsonl');
-writeFileSync(connectionLog, '');
 const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PUBKY_RUNTIME_')));
 const output = [];
-const server = spawn(process.execPath, [join(ROOT, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORT)], {
-  cwd: ROOT,
-  env: {
-    ...baseEnv,
-    NODE_ENV: 'production',
-    NODE_OPTIONS: `${baseEnv.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'scripts/lib/connection-log.mjs')).href}`.trim(),
-    CONNECTION_LOG: connectionLog,
-    NEXT_TELEMETRY_DISABLED: '1',
-    PUBKY_RUNTIME_ENV: 'production',
-    PUBKY_RUNTIME_TESTNET: 'true',
-    PUBKY_RUNTIME_HOMESERVER: HOMESERVER,
-    PUBKY_RUNTIME_HOMESERVER_URL: 'http://localhost:6286',
-    PUBKY_RUNTIME_HOMEGATE_URL: 'http://localhost:6300',
-    PUBKY_RUNTIME_PKARR_RELAYS: JSON.stringify([`http://localhost:${RELAY_PROXY_PORT}`]),
-    PUBKY_RUNTIME_DEFAULT_HTTP_RELAY: 'http://localhost:15412/link/',
-    PUBKY_RUNTIME_EXCHANGE_RATE_API: EXCHANGE_RATE_API,
-    PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE: 'sandbox',
-    PUBKY_RUNTIME_MARKETPLACE_URL: MARKETPLACE_URL,
-    PUBKY_RUNTIME_STORE_SELLER: seller.id,
-    ...bffEnv(),
-  },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-server.stdout.on('data', (chunk) => output.push(chunk));
-server.stderr.on('data', (chunk) => output.push(chunk));
-
 const shopPath = `/marketplace/shop/${seller.id}`;
-let browser;
+let relayListening = false;
+let connectionLogDir = null;
+let connectionLog = null;
+let server = null;
+let browser = null;
+let serverConnections = [];
 try {
+  await new Promise((resolve, reject) => {
+    relayProxy.once('error', reject);
+    relayProxy.listen(RELAY_PROXY_PORT, 'localhost', () => {
+      relayListening = true;
+      resolve();
+    });
+  });
+
+  connectionLogDir = mkdtempSync(join(tmpdir(), 'store-traffic-'));
+  connectionLog = join(connectionLogDir, 'connections.jsonl');
+  writeFileSync(connectionLog, '');
+  server = spawn(process.execPath, [join(ROOT, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORT)], {
+    cwd: ROOT,
+    env: {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      NODE_OPTIONS: `${baseEnv.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'scripts/lib/connection-log.mjs')).href}`.trim(),
+      CONNECTION_LOG: connectionLog,
+      NEXT_TELEMETRY_DISABLED: '1',
+      PUBKY_RUNTIME_ENV: 'production',
+      PUBKY_RUNTIME_TESTNET: 'true',
+      PUBKY_RUNTIME_HOMESERVER: HOMESERVER,
+      PUBKY_RUNTIME_HOMESERVER_URL: 'http://localhost:6286',
+      PUBKY_RUNTIME_HOMEGATE_URL: 'http://localhost:6300',
+      PUBKY_RUNTIME_PKARR_RELAYS: JSON.stringify([`http://localhost:${RELAY_PROXY_PORT}`]),
+      PUBKY_RUNTIME_DEFAULT_HTTP_RELAY: 'http://localhost:15412/link/',
+      PUBKY_RUNTIME_EXCHANGE_RATE_API: EXCHANGE_RATE_API,
+      PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE: 'sandbox',
+      PUBKY_RUNTIME_MARKETPLACE_URL: MARKETPLACE_URL,
+      PUBKY_RUNTIME_STORE_SELLER: seller.id,
+      ...bffEnv(),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (chunk) => output.push(chunk));
+  server.stderr.on('data', (chunk) => output.push(chunk));
+
   await waitForServer(server);
   browser = await chromium.launch({
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -625,7 +662,7 @@ try {
   const buyerContext = await browser.newContext();
   const buyerEvents = watch(buyerContext, 'buyer');
   const buyerPage = await buyerContext.newPage();
-  await signIn(buyerPage, buyerEvents, buyer, 'Traffic Buyer');
+  await signIn(buyerPage, buyerEvents, buyer, 'Traffic Buyer', { expectCompleteProfile: true });
   check('the buyer signs in and resolves their profile', true);
   for (const path of [
     '/',
@@ -648,10 +685,15 @@ try {
   await visit(sellerPage, shopPath);
   const avatar = await sellerPage
     .waitForFunction(
-      () =>
-        [...document.querySelectorAll('img')].some(
-          (img) => img.complete && img.naturalWidth > 0 && /^blob:|\/pub\/pubky\.app\/blobs\//u.test(img.src),
-        ),
+      () => {
+        const img = document.querySelector('[data-cy="header-nav-profile-btn"] img');
+        return (
+          img instanceof HTMLImageElement &&
+          img.complete &&
+          img.naturalWidth > 0 &&
+          /^blob:|\/pub\/pubky\.app\/blobs\//u.test(img.src)
+        );
+      },
       null,
       { timeout: 30_000 },
     )
@@ -722,24 +764,35 @@ try {
   check('store traffic run', false, error instanceof Error ? error.message : String(error));
 } finally {
   await browser?.close();
-  await stopServer(server);
-  await new Promise((resolve) => relayProxy.close(resolve));
+  if (server) await stopServer(server);
+  if (relayListening) {
+    relayProxy.closeAllConnections?.();
+    await new Promise((resolve) => relayProxy.close(resolve));
+  }
+  try {
+    if (connectionLog && existsSync(connectionLog)) {
+      serverConnections = readFileSync(connectionLog, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .map(({ host, port }) => ({ key: hostKey(host, port) }));
+    }
+  } finally {
+    if (connectionLogDir) {
+      rmSync(connectionLogDir, { recursive: true, force: true });
+    }
+  }
 }
 
 // 4. The verdict: every host attributed, none an index, no error naming an index URL.
-const serverConnections = readFileSync(connectionLog, 'utf8')
-  .split('\n')
-  .filter(Boolean)
-  .map((line) => JSON.parse(line))
-  .map(({ host, port }) => ({ key: hostKey(host, port) }));
 const serverLog = Buffer.concat(output).toString();
 
-function summarize(label, entries) {
+function summarize(label, entries, attributed) {
   const counts = new Map();
   for (const { key } of entries) counts.set(key, (counts.get(key) ?? 0) + 1);
   console.log(`\n${label} hosts:`);
   for (const [key, count] of [...counts].sort()) {
-    console.log(`  ${key.padEnd(28)} ${String(count).padStart(5)}  ${ATTRIBUTED.get(key) ?? 'NOT ATTRIBUTED'}`);
+    console.log(`  ${key.padEnd(28)} ${String(count).padStart(5)}  ${attributed.get(key) ?? 'NOT ATTRIBUTED'}`);
     if (key === `localhost:${PORT}`) continue;
     const paths = new Set(
       entries.filter((entry) => entry.key === key && entry.url).map(({ url }) => new URL(url).pathname),
@@ -750,18 +803,18 @@ function summarize(label, entries) {
   return [...counts.keys()];
 }
 
-const browserHosts = summarize('Browser', browserRequests);
-const serverHosts = summarize('Next server', serverConnections);
+const browserHosts = summarize('Browser', browserRequests, BROWSER_ATTRIBUTED);
+const serverHosts = summarize('Next server', serverConnections, SERVER_ATTRIBUTED);
 console.log('');
 check(
   'the browser reached only attributed hosts',
-  browserHosts.every((key) => ATTRIBUTED.has(key)),
-  browserHosts.filter((key) => !ATTRIBUTED.has(key)).join(', '),
+  browserHosts.every((key) => BROWSER_ATTRIBUTED.has(key)),
+  browserHosts.filter((key) => !BROWSER_ATTRIBUTED.has(key)).join(', '),
 );
 check(
   'the server reached only attributed hosts',
-  serverHosts.every((key) => ATTRIBUTED.has(key)),
-  serverHosts.filter((key) => !ATTRIBUTED.has(key)).join(', '),
+  serverHosts.every((key) => SERVER_ATTRIBUTED.has(key)),
+  serverHosts.filter((key) => !SERVER_ATTRIBUTED.has(key)).join(', '),
 );
 const indexHosts = [...browserHosts, ...serverHosts].filter(isIndexHost);
 check('no request to a Nexus or CDN host', indexHosts.length === 0, indexHosts.join(', '));
@@ -772,6 +825,13 @@ check(
   [...indexErrors, ...serverIndexErrors].slice(0, 5).join(' | '),
 );
 check('the browser made requests at all', browserRequests.length > 0, `${browserRequests.length} requests`);
+check(
+  'the server connection logger captured outbound traffic',
+  serverConnections.length > 0 &&
+    serverHosts.includes('localhost:5432') &&
+    serverHosts.includes(`localhost:${RELAY_PROXY_PORT}`),
+  `${serverConnections.length} connections (${serverHosts.join(', ')})`,
+);
 
 if (results.includes(false)) {
   console.log(serverLog.slice(-4_000));
