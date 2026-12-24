@@ -400,12 +400,17 @@ export class LocalCommerceService {
     }
   }
 
-  static async markWatchAlertsSeen(ownerId: string, now: number): Promise<void> {
+  static async markWatchAlertsSeen(ownerId: string, now: number, sellerPubky?: string | null): Promise<void> {
+    if (sellerPubky === null) return;
+    const sellerPrefix = sellerPubky === undefined ? null : `${sellerPubky}:`;
     try {
       await CommerceWatchAlertModel.table
         .where('owner_id')
         .equals(ownerId)
-        .filter(({ seen_at }) => seen_at === null)
+        .filter(
+          ({ seen_at, listing_id }) =>
+            seen_at === null && (sellerPrefix === null || listing_id.startsWith(sellerPrefix)),
+        )
         .modify({ seen_at: now });
     } catch (error) {
       throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to mark watchlist alerts seen', {
@@ -615,11 +620,112 @@ export class LocalCommerceService {
     await CommerceCatalogEntryModel.bulkSave(entries);
   }
 
+  /**
+   * Commits one seller directory read: when `options.prune` is true (default,
+   * for complete sweeps), cached catalog entries and synced canonical listing
+   * rows the directory no longer names are dropped (preserving unsynced
+   * `pending`/`local`/`failed` rows, read-back-pending rows, rows created or
+   * updated after `prunableSyncedWriteIds` was snapshotted, and their catalog
+   * entries). In both complete and partial (`prune: false`) sweeps, `entries`
+   * are checked against current listing `sync_status` inside the transaction so
+   * unsynced optimistic cards are never overwritten.
+   */
+  static async replaceSellerCatalogEntries(
+    sellerPubky: string,
+    entries: CommerceCatalogEntryModelSchema[],
+    listedIds: ReadonlySet<string>,
+    prunableSyncedWriteIds?: ReadonlyMap<string, string | null>,
+    options: { prune?: boolean } = {},
+  ): Promise<void> {
+    const shouldPrune = options.prune ?? true;
+    try {
+      await db.transaction(
+        'rw',
+        CommerceCatalogEntryModel.table,
+        CommerceListingModel.table,
+        CommerceCartItemModel.table,
+        async () => {
+          const existingListings = await CommerceListingModel.table.where('seller_id').equals(sellerPubky).toArray();
+          const unsyncedListingIds = new Set<string>();
+          const protectedListingIds = new Set<string>();
+          const syncedToPrune: CommerceListingModelSchema[] = [];
+          for (const row of existingListings) {
+            if (row.sync_status !== 'synced') {
+              unsyncedListingIds.add(row.listing_id);
+              protectedListingIds.add(row.listing_id);
+            } else if (shouldPrune) {
+              if (isListingReadBackPending(row)) {
+                protectedListingIds.add(row.listing_id);
+              } else if (!listedIds.has(row.listing_id)) {
+                const canPrune =
+                  prunableSyncedWriteIds === undefined ||
+                  (prunableSyncedWriteIds.has(row.listing_id) &&
+                    prunableSyncedWriteIds.get(row.listing_id) === (row.write_id ?? null));
+                if (canPrune) {
+                  syncedToPrune.push(row);
+                } else {
+                  protectedListingIds.add(row.listing_id);
+                }
+              }
+            }
+          }
+          if (shouldPrune) {
+            for (const row of syncedToPrune) {
+              await this.stampLegacyCartVariantIdentities(row.id, row.record);
+            }
+            if (syncedToPrune.length > 0) {
+              await CommerceListingModel.table.bulkDelete(syncedToPrune.map((row) => row.id));
+            }
+            await CommerceCatalogEntryModel.table
+              .where('seller_id')
+              .equals(sellerPubky)
+              .filter((entry) => !listedIds.has(entry.listing_id) && !protectedListingIds.has(entry.listing_id))
+              .delete();
+          }
+          const entriesToPut =
+            unsyncedListingIds.size === 0
+              ? entries
+              : entries.filter((entry) => !unsyncedListingIds.has(entry.listing_id));
+          if (entriesToPut.length > 0) {
+            await CommerceCatalogEntryModel.table.bulkPut(entriesToPut);
+          }
+        },
+      );
+    } catch (error) {
+      if (isAppError(error)) throw error;
+      throw Err.database(DatabaseErrorCode.WRITE_FAILED, 'Failed to replace seller catalog entries', {
+        service: ErrorService.Local,
+        operation: 'replaceSellerCatalogEntries',
+        context: {
+          tables: [
+            CommerceCatalogEntryModel.table.name,
+            CommerceListingModel.table.name,
+            CommerceCartItemModel.table.name,
+          ],
+        },
+        cause: error,
+      });
+    }
+  }
+
   static async commitSellerCatalogRefresh(
     entries: CommerceCatalogEntryModelSchema[],
     records: CommerceListingRecord[],
-    /** Listings whose record is gone: their cached index entries are dropped too. */
-    deleted?: { sellerPubky: string; deletedListingIds: ReadonlySet<string> },
+    /** Listings whose record is gone: their cached index entries (and optionally synced listing rows) are dropped too. */
+    deleted?: {
+      sellerPubky: string;
+      deletedListingIds: ReadonlySet<string>;
+      /** Also drop synced `CommerceListingModel` rows for `deletedListingIds`, keeping pending/local/failed/protected rows intact. */
+      pruneSyncedListings?: boolean;
+      /**
+       * Pre-walk generation snapshot (`listing_id -> write_id ?? null`) for synced rows eligible
+       * for absence-based pruning. Rows absent from this map or whose `write_id` changed since
+       * the snapshot (e.g. published mid-walk) are kept in both tables.
+       */
+      prunableSyncedWriteIds?: ReadonlyMap<string, string | null>;
+      /** Authoritative `removed` revisions fetched from the homeserver (`listing_id -> revision`). */
+      removedRevisions?: ReadonlyMap<string, number>;
+    },
   ): Promise<void> {
     try {
       await db.transaction(
@@ -628,24 +734,69 @@ export class LocalCommerceService {
         CommerceListingModel.table,
         CommerceCartItemModel.table,
         async () => {
+          const inspectIds = new Set<string>();
+          for (const record of records) inspectIds.add(`${record.ownerPubky}:${record.listingId}`);
+          for (const entry of entries) inspectIds.add(entry.id);
           if (deleted && deleted.deletedListingIds.size > 0) {
-            await CommerceCatalogEntryModel.table
-              .where('seller_id')
-              .equals(deleted.sellerPubky)
-              .filter((entry) => deleted.deletedListingIds.has(entry.listing_id))
-              .delete();
+            for (const listingId of deleted.deletedListingIds) {
+              inspectIds.add(`${deleted.sellerPubky}:${listingId}`);
+            }
           }
-          const currentListings = await CommerceListingModel.findByIdsPreserveOrder(
-            records.map((record) => `${record.ownerPubky}:${record.listingId}`),
-          );
+          const orderedInspectIds = [...inspectIds];
+          const existingRows = await CommerceListingModel.findByIdsPreserveOrder(orderedInspectIds);
+          const currentById = new Map<string, CommerceListingModelSchema>();
+          for (let index = 0; index < orderedInspectIds.length; index += 1) {
+            const row = existingRows[index];
+            if (row) currentById.set(orderedInspectIds[index]!, row);
+          }
+
+          if (deleted && deleted.deletedListingIds.size > 0) {
+            const deletableIds = new Set<string>();
+            const syncedToPrune: CommerceListingModelSchema[] = [];
+            for (const listingId of deleted.deletedListingIds) {
+              const current = currentById.get(`${deleted.sellerPubky}:${listingId}`);
+              if (current) {
+                if (current.sync_status !== 'synced' || isListingReadBackPending(current)) continue;
+                const removedRevision = deleted.removedRevisions?.get(listingId);
+                if (removedRevision !== undefined) {
+                  if (current.revision > removedRevision) continue;
+                } else if (deleted.prunableSyncedWriteIds !== undefined) {
+                  if (
+                    !deleted.prunableSyncedWriteIds.has(listingId) ||
+                    deleted.prunableSyncedWriteIds.get(listingId) !== (current.write_id ?? null)
+                  ) {
+                    continue;
+                  }
+                }
+              }
+              deletableIds.add(listingId);
+              if (deleted.pruneSyncedListings && current?.sync_status === 'synced') {
+                syncedToPrune.push(current);
+              }
+            }
+            if (deletableIds.size > 0) {
+              await CommerceCatalogEntryModel.table
+                .where('seller_id')
+                .equals(deleted.sellerPubky)
+                .filter((entry) => deletableIds.has(entry.listing_id))
+                .delete();
+            }
+            for (const row of syncedToPrune) {
+              await this.stampLegacyCartVariantIdentities(row.id, row.record);
+            }
+            if (syncedToPrune.length > 0) {
+              await CommerceListingModel.table.bulkDelete(syncedToPrune.map((row) => row.id));
+            }
+          }
+
           const listingUpdates: Array<{
             previous: CommerceListingModelSchema | undefined;
             next: CommerceListingModelSchema;
           }> = [];
-          for (let index = 0; index < records.length; index += 1) {
-            const record = records[index];
-            const current = currentListings[index];
-            if (current?.sync_status === 'synced' && current.revision > record.revision) {
+          for (const record of records) {
+            const id = `${record.ownerPubky}:${record.listingId}`;
+            const current = currentById.get(id);
+            if (current && (current.sync_status !== 'synced' || current.revision > record.revision)) {
               continue;
             }
             listingUpdates.push({
@@ -656,7 +807,11 @@ export class LocalCommerceService {
           for (const { previous, next } of listingUpdates) {
             await this.stampLegacyCartVariantIdentities(next.id, previous?.record);
           }
-          await CommerceCatalogEntryModel.table.bulkPut(entries);
+          const safeEntries = entries.filter((entry) => {
+            const current = currentById.get(entry.id);
+            return !current || current.sync_status === 'synced';
+          });
+          await CommerceCatalogEntryModel.table.bulkPut(safeEntries);
           await CommerceListingModel.table.bulkPut(listingUpdates.map(({ next }) => next));
         },
       );

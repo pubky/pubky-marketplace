@@ -607,6 +607,43 @@ export class CommerceRecordNormalizer {
     };
   }
 
+  /**
+   * Maps a canonical listing record to a catalog entry without Nexus reputation aggregates.
+   */
+  static catalogEntryFromListingRecord(record: CommerceListingRecord): CommerceCatalogEntryModelSchema {
+    const { sale } = record;
+    return {
+      id: `${record.ownerPubky}:${record.listingId}`,
+      seller_id: record.ownerPubky,
+      listing_id: record.listingId,
+      state: record.state,
+      title: record.title,
+      description: record.description,
+      category_id: record.categoryId,
+      condition: record.condition,
+      tags: [...record.tags],
+      country_code: record.location.countryCode,
+      region: record.location.region ?? null,
+      media_urls: record.media.map(({ url }) => url),
+      sale_format: sale.format,
+      price: sale.format === 'fixed_price' ? sale.unitPrice : sale.startingPrice,
+      auction:
+        sale.format === 'auction'
+          ? {
+              startsAt: sale.startsAt,
+              endsAt: sale.endsAt,
+              buyNowPrice: sale.buyNowPrice ?? null,
+              minimumIncrement: sale.minimumIncrement,
+            }
+          : null,
+      fulfillment_methods: [...record.fulfillmentMethods],
+      reputation: null,
+      listing_reputation: null,
+      revision: record.revision,
+      updated_at: Date.parse(record.updatedAt),
+    };
+  }
+
   private static toCatalogEntry(listing: NexusListingDetails): CommerceCatalogEntryModelSchema {
     return {
       id: `${listing.owner_id}:${listing.id}`,
@@ -711,6 +748,11 @@ export class CommerceRecordNormalizer {
 
   static listingUri(ownerPubky: unknown, listingId: unknown): string {
     return buildMarketUri(this.pubky(ownerPubky), 'listing', this.entityId(listingId));
+  }
+
+  /** The owner's public listing directory; each entry is named by its listing id. */
+  static listingDirectoryUri(ownerPubky: unknown): string {
+    return `pubky://${this.pubky(ownerPubky)}${MARKETPLACE_BASE_PATH}/listings/`;
   }
 
   static auctionReserveUri(ownerPubky: unknown, listingId: unknown): string {

@@ -17,7 +17,7 @@ import {
   passportCallbacks,
   startPassportAttempt,
 } from '@/libs/passport/passport-popup';
-import { getPassportOrigin } from '@/libs/runtime-config/runtime-config';
+import { getPassportOrigin, getPassportSignInEnabled } from '@/libs/runtime-config/runtime-config';
 import { requestShopHostAction } from '@/libs/shop-session/bridge';
 import { copyToClipboard } from '@/libs/utils/utils';
 import { AUTH_FLOW_CANCELED_ERROR_NAME } from '@/services/homeserver/error.utils';
@@ -45,7 +45,10 @@ type ActiveFlow = TGenerateAuthUrlResult;
  */
 export function useStepUpReauth(options: UseStepUpReauthOptions = {}): UseStepUpReauthReturn {
   const grantSigner = useGrantSigner();
-  const signer = options.signer ?? marketplaceSignerChoice(grantSigner) ?? (grantSigner === null ? 'ring' : null);
+  const passportEnabled = getPassportSignInEnabled();
+  const requestedSigner =
+    options.signer ?? marketplaceSignerChoice(grantSigner) ?? (grantSigner === null ? 'ring' : null);
+  const signer = requestedSigner === 'passport' && !passportEnabled ? null : requestedSigner;
   const requestsPassport = signer === 'passport';
   const passportRunRef = useRef<(() => void) | null>(null);
   const [status, setStatus] = useState<StepUpReauthStatus>('idle');

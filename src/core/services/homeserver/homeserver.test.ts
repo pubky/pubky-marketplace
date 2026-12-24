@@ -2778,5 +2778,183 @@ describe('HomeserverService', () => {
         expect(mockState.sessionStorageGet).toHaveBeenCalledWith('/pub/data.json');
       });
     });
+
+    describe('bounded JSON reads', () => {
+      const makeStream = (sizes: number[], init?: ResponseInit) => {
+        const cancel = vi.fn();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const [index, size] of sizes.entries()) controller.enqueue(new Uint8Array(size).fill(65 + index));
+          },
+          cancel,
+        });
+        return { response: new Response(stream, init), cancel };
+      };
+      const hugeUrl = 'pubky://other/pub/pubky.app/marketplace/v1/listings/huge';
+
+      it('rejects oversized chunked GET bodies on request and skips them on getJsonIfFound, cancelling streams', async () => {
+        const req = makeStream([64, 64], { status: 200 });
+        mockState.publicStorageGet.mockResolvedValueOnce(req.response);
+        await expect(
+          HomeserverService.request({ method: HttpMethod.GET, url: hugeUrl, maxBytes: 80 }),
+        ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+        expect(req.cancel).toHaveBeenCalledTimes(1);
+
+        const found = makeStream([64, 64], { status: 200 });
+        mockState.publicStorageGet.mockResolvedValueOnce(found.response);
+        await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 80 })).resolves.toEqual({
+          found: false,
+          tooLarge: true,
+        });
+        expect(found.cancel).toHaveBeenCalledTimes(1);
+      });
+
+      it('cancels declared-oversized and chunked-oversized 401 and 500 bodies without double-reporting PAYLOAD_TOO_LARGE', async () => {
+        const cases = [
+          () => makeStream([32], { status: 401, headers: { 'content-length': '9999999' } }),
+          () => makeStream([12 * 1024, 12 * 1024], { status: 401 }),
+        ];
+        const calls = [
+          () => HomeserverService.request({ method: HttpMethod.GET, url: hugeUrl, maxBytes: 512 * 1024 }),
+          () => HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 }),
+        ];
+        const { Err: FreshErr } = await import('@/libs/error/error.factories');
+        const { Logger: FreshLogger } = await import('@/libs/logger/logger');
+        const clientSpy = vi.spyOn(FreshErr, 'client');
+        const authSpy = vi.spyOn(FreshErr, 'auth');
+        const warnSpy = vi.spyOn(FreshLogger, 'warn').mockImplementation(() => {});
+        try {
+          for (const make of cases) {
+            for (const call of calls) {
+              clientSpy.mockClear();
+              authSpy.mockClear();
+              const { response, cancel } = make();
+              mockState.publicStorageGet.mockResolvedValueOnce(response);
+              await expect(call()).rejects.toMatchObject({ code: 'SESSION_EXPIRED', message: 'Session expired' });
+              expect(cancel).toHaveBeenCalledTimes(1);
+              expect(clientSpy).not.toHaveBeenCalled();
+              expect(authSpy).toHaveBeenCalledTimes(1);
+            }
+          }
+
+          // Oversized peer JSON in getJsonIfFound warns once and does not capture a Sentry client error.
+          clientSpy.mockClear();
+          warnSpy.mockClear();
+          const oversized = makeStream([64, 64], { status: 200 });
+          mockState.publicStorageGet.mockResolvedValueOnce(oversized.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 80 })).resolves.toEqual({
+            found: false,
+            tooLarge: true,
+          });
+          expect(oversized.cancel).toHaveBeenCalledTimes(1);
+          expect(clientSpy).not.toHaveBeenCalled();
+          expect(warnSpy).toHaveBeenCalledTimes(1);
+
+          // Unread 404 body in getJsonIfFound and exists is cancelled cleanly.
+          const missing = makeStream([32], { status: 404 });
+          mockState.publicStorageGet.mockResolvedValueOnce(missing.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).resolves.toEqual({
+            found: false,
+          });
+          expect(missing.cancel).toHaveBeenCalledTimes(1);
+
+          const missingHttp = makeStream([32], { status: 404 });
+          mockState.clientFetch.mockResolvedValueOnce(missingHttp.response);
+          await expect(HomeserverService.exists('https://homeserver.example/missing')).resolves.toBe(false);
+          expect(missingHttp.cancel).toHaveBeenCalledTimes(1);
+
+          const errCase = makeStream([32], { status: 500 });
+          mockState.publicStorageGet.mockResolvedValueOnce(errCase.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).rejects.toMatchObject({
+            category: 'server',
+          });
+          expect(errCase.cancel).toHaveBeenCalledTimes(1);
+        } finally {
+          clientSpy.mockRestore();
+          authSpy.mockRestore();
+          warnSpy.mockRestore();
+        }
+      });
+
+      it('passes shallow=true to list and rejects listAll on stagnant cursor or exceeded page bound', async () => {
+        mockState.publicStorageList.mockResolvedValueOnce([]);
+        await HomeserverService.list({ baseDirectory: 'pubky://user/pub/posts/', shallow: true });
+        expect(mockState.publicStorageList).toHaveBeenCalledWith('pubky://user/pub/posts/', null, false, 500, true);
+
+        const fullPage = Array.from({ length: 500 }, (_, i) => `pubky://user/pub/posts/item_${i}`);
+        mockState.publicStorageList.mockResolvedValue(fullPage);
+        await expect(HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' })).rejects.toMatchObject({
+          category: ErrorCategory.Server,
+          code: ServerErrorCode.INVALID_RESPONSE,
+        });
+
+        // A directory that keeps producing unique full pages beyond LIST_ALL_MAX_PAGES also rejects.
+        let pageNum = 0;
+        mockState.publicStorageList.mockImplementation(async () => {
+          const offset = pageNum * 500;
+          pageNum += 1;
+          return Array.from({ length: 500 }, (_, i) => `pubky://user/pub/posts/unique_${offset + i}`);
+        });
+        await expect(HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' })).rejects.toMatchObject({
+          category: ErrorCategory.Server,
+          code: ServerErrorCode.INVALID_RESPONSE,
+        });
+        expect(pageNum).toBe(100);
+      });
+
+      it('cancels stalled bounded JSON streams on timeout and disposes late responses', async () => {
+        vi.useFakeTimers();
+        try {
+          const url = 'pubky://user/pub/pubky.app/marketplace/v1/listings/stalled';
+          const cancel = vi.fn();
+          const stalledStream = new ReadableStream<Uint8Array>({
+            pull() {
+              return new Promise(() => {});
+            },
+            cancel,
+          });
+          mockState.publicStorageGet.mockResolvedValueOnce(new Response(stalledStream, { status: 200 }));
+
+          const pending = HomeserverService.getJsonIfFound({ url, maxBytes: 512 * 1024 }).catch(
+            (error: unknown) => error,
+          );
+          await vi.advanceTimersByTimeAsync(15_001);
+          await expect(pending).resolves.toMatchObject({
+            category: ErrorCategory.Timeout,
+            code: 'REQUEST_TIMEOUT',
+          });
+          expect(cancel).toHaveBeenCalledTimes(1);
+
+          // A load that resolves after the timeout cancels its late response body cleanly.
+          const lateCancel = vi.fn();
+          const lateStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([123, 125]));
+            },
+            cancel: lateCancel,
+          });
+          let resolveLate!: (res: Response) => void;
+          mockState.publicStorageGet.mockReturnValueOnce(
+            new Promise<Response>((resolve) => {
+              resolveLate = resolve;
+            }),
+          );
+          const timedOutLoad = HomeserverService.getJsonIfFound({ url, maxBytes: 512 * 1024 }).catch(
+            (error: unknown) => error,
+          );
+          await vi.advanceTimersByTimeAsync(15_001);
+          await expect(timedOutLoad).resolves.toMatchObject({
+            category: ErrorCategory.Timeout,
+            code: 'REQUEST_TIMEOUT',
+          });
+          resolveLate(new Response(lateStream, { status: 200 }));
+          await Promise.resolve();
+          await Promise.resolve();
+          expect(lateCancel).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
   });
 });

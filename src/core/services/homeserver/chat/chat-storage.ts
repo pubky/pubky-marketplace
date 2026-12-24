@@ -129,6 +129,7 @@ export class ChatHomeserverService {
   /** Every valid conversation record under `/priv/chat/v0/conversations/`. */
   static async listConversationStates(me: string): Promise<ChatPrivConversationRecord[]> {
     const records: ChatPrivConversationRecord[] = [];
+    const seenPeers = new Set<string>();
     let cursor: string | undefined;
     for (;;) {
       const urls = await HomeserverService.list({
@@ -137,14 +138,19 @@ export class ChatHomeserverService {
         limit: CHAT_LIST_PAGE,
         logUrl: CHAT_LOG_CONVERSATION,
       });
+      let addedPeers = 0;
       for (const url of urls) {
         const peer = peerFromConversationUrl(url);
-        if (!peer) continue;
+        if (!peer || seenPeers.has(peer)) continue;
+        seenPeers.add(peer);
+        addedPeers += 1;
         const record = await this.readConversationState(me, peer);
         if (record) records.push(record);
       }
       if (urls.length < CHAT_LIST_PAGE) break;
-      cursor = urls[urls.length - 1];
+      const nextCursor = urls[urls.length - 1];
+      if (!nextCursor || nextCursor === cursor || addedPeers === 0) break;
+      cursor = nextCursor;
     }
     return records;
   }

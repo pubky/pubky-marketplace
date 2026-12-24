@@ -4,19 +4,38 @@ import { HttpMethod } from '@/libs/http/http.types';
 import { AUTH_IO_TIMEOUT_MS, withIoDeadline } from '@/libs/http/io-deadline';
 import { HomeserverService } from '@/services/homeserver/homeserver';
 
+/** Byte ceiling for public commerce JSON records (shops, listings, drops, reviews). */
+export const MAX_COMMERCE_JSON_BYTES = 512 * 1024;
+
 export class CommerceHomeserverService {
   private constructor() {}
 
   static async fetchJson(url: string, logUrl?: string): Promise<unknown> {
-    return await HomeserverService.request<unknown>({ method: HttpMethod.GET, url, logUrl });
+    return await HomeserverService.request<unknown>({
+      method: HttpMethod.GET,
+      url,
+      logUrl,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+    });
   }
 
-  /** A JSON read where a missing record is an ordinary answer, not an error. */
+  /**
+   * A JSON read where a missing record is an ordinary answer, not an error.
+   * Oversized bodies reject with `PAYLOAD_TOO_LARGE` by default so callers
+   * never mistake a large record for a 404; tolerant discovery paths opt in
+   * explicitly with `{ allowOversized: true }`.
+   */
   static async fetchJsonIfFound(
     url: string,
     logUrl?: string,
-  ): Promise<{ found: false } | { found: true; json: unknown }> {
-    return await HomeserverService.getJsonIfFound<unknown>(logUrl === undefined ? { url } : { url, logUrl });
+    options: { allowOversized?: boolean } = {},
+  ): Promise<{ found: false; tooLarge?: boolean; unreachable?: boolean } | { found: true; json: unknown }> {
+    return await HomeserverService.getJsonIfFound<unknown>({
+      url,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: !options.allowOversized,
+      ...(logUrl === undefined ? {} : { logUrl }),
+    });
   }
 
   static async putJson(
@@ -59,7 +78,7 @@ export class CommerceHomeserverService {
   /** The raw bytes of a public or owned record, refusing a body over `maxBytes`; rejects with a 404 when there is none. */
   static async getBytes(url: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
     // Profile and listing writers may hold a cross-tab lock for this read.
-    return await withIoDeadline(() => HomeserverService.getBlob({ url, maxBytes }), {
+    return await withIoDeadline((signal) => HomeserverService.getBlob({ url, maxBytes, signal }), {
       service: ErrorService.Homeserver,
       operation: 'getBytes',
       timeoutMs: AUTH_IO_TIMEOUT_MS,
@@ -69,6 +88,11 @@ export class CommerceHomeserverService {
   /** Up to `limit` files under a directory, after `cursor` (a file URL of an earlier page) when given. */
   static async list(directoryUrl: string, limit: number, logUrl?: string, cursor?: string): Promise<string[]> {
     return await HomeserverService.list({ baseDirectory: directoryUrl, limit, logUrl, cursor });
+  }
+
+  /** One shallow page of a directory, starting after `cursor` (the last URL of the previous page). */
+  static async listPage(directoryUrl: string, limit: number, cursor?: string): Promise<string[]> {
+    return await HomeserverService.list({ baseDirectory: directoryUrl, limit, cursor, shallow: true });
   }
 
   /** Every file under a directory, paged until exhausted; a failed page rejects, so a caller never counts a partial listing. */

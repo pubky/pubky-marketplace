@@ -5,7 +5,17 @@
  * SVG, HTML, XML, octet-stream and any unrecognized body has no type here.
  */
 
-export type TRasterImageMimeType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'image/avif';
+const RASTER_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'] as const;
+
+export type TRasterImageMimeType = (typeof RASTER_IMAGE_MIME_TYPES)[number];
+
+const RASTER_IMAGE_MIME_TYPE_SET: ReadonlySet<string> = new Set(RASTER_IMAGE_MIME_TYPES);
+
+/** Whether a declared media type (ignoring case and parameters) is a supported raster image type. */
+export function isSupportedRasterImageMimeType(contentType: string): boolean {
+  const mime = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return RASTER_IMAGE_MIME_TYPE_SET.has(mime);
+}
 
 type TRasterImageResult = { ok: true; blob: Blob } | { ok: false; reason: 'too_large' | 'not_image' };
 
@@ -34,7 +44,16 @@ export function rasterImageMimeType(bytes: Uint8Array): TRasterImageMimeType | n
  * is not trusted otherwise, so the stream is counted as it arrives and
  * cancelled as soon as it passes the cap.
  */
-export async function readBodyWithin(response: Response, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function readBodyWithin(
+  response: Response,
+  maxBytes: number,
+  signal?: AbortSignal,
+  onProgress?: () => void,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (signal?.aborted) {
+    await response.body?.cancel().catch(() => undefined);
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
   const declared = Number(response.headers.get('content-length') ?? Number.NaN);
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
@@ -46,17 +65,27 @@ export async function readBodyWithin(response: Response, maxBytes: number): Prom
   }
 
   const reader = response.body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      if (done) break;
+      if (value.byteLength > 0) onProgress?.();
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
 
   const bytes = new Uint8Array(total);
@@ -69,8 +98,13 @@ export async function readBodyWithin(response: Response, maxBytes: number): Prom
 }
 
 /** Reads a response body within `maxBytes` as a Blob typed from its bytes, or says why it cannot. */
-export async function readRasterImage(response: Response, maxBytes: number): Promise<TRasterImageResult> {
-  const bytes = await readBodyWithin(response, maxBytes);
+export async function readRasterImage(
+  response: Response,
+  maxBytes: number,
+  signal?: AbortSignal,
+  onProgress?: () => void,
+): Promise<TRasterImageResult> {
+  const bytes = await readBodyWithin(response, maxBytes, signal, onProgress);
   if (!bytes) return { ok: false, reason: 'too_large' };
   const type = rasterImageMimeType(bytes);
   if (!type) return { ok: false, reason: 'not_image' };

@@ -1,11 +1,10 @@
 import { type GrantAuthFlow, type Session } from '@synonymdev/pubky';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, ClientErrorCode, ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
+import { AuthErrorCode, ClientErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { httpResponseToError } from '@/libs/error/error.http';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { HttpMethod, HttpStatusCode } from '@/libs/http/http.types';
-import { parseResponseOrThrow } from '@/libs/http/response.utils';
 import { Logger } from '@/libs/logger/logger';
 import { sleep } from '@/libs/utils/utils';
 import { createCanceledError, extractStatusCode, handleError } from './error.utils';
@@ -16,7 +15,6 @@ import type {
   TCheckSessionExpirationParams,
   TGetOwnedResponseParams,
   TOwnedSessionPath,
-  TParseResponseOrUndefinedParams,
   TResolveOwnedSessionPathParams,
 } from './homeserver.types';
 
@@ -114,36 +112,6 @@ export const extractPubkyZ32 = (url: string): string | null => {
   }
 
   return null;
-};
-
-/**
- * Parses a response as JSON, returning undefined if parsing fails with INVALID_RESPONSE error.
- * Useful when empty/invalid JSON responses are expected and should not throw.
- *
- * @param response - The response to parse
- * @param operation - The operation name for error context (used if error is re-thrown)
- * @param url - Optional endpoint URL for error context
- * @returns The parsed JSON data or undefined if parsing fails with INVALID_RESPONSE
- */
-export const parseResponseOrUndefined = async <T>({
-  response,
-  operation = 'parseResponseOrUndefined',
-  url,
-}: TParseResponseOrUndefinedParams): Promise<T | undefined> => {
-  try {
-    // No body excerpt: homeserver payloads include private files and session-adjacent JSON.
-    return await parseResponseOrThrow<T>(response, ErrorService.Homeserver, operation, url);
-  } catch (error) {
-    // Empty/invalid JSON responses return undefined instead of throwing
-    if (
-      error instanceof AppError &&
-      error.category === ErrorCategory.Server &&
-      error.code === ServerErrorCode.INVALID_RESPONSE
-    ) {
-      return undefined;
-    }
-    throw error;
-  }
 };
 
 /**
@@ -478,24 +446,33 @@ export const resolveOwnedSessionPath = ({
   return { session, path };
 };
 
+/** Byte ceiling for error message bodies read from non-OK homeserver responses (e.g. 401). */
+const MAX_ERROR_BODY_BYTES = 16 * 1024;
+
 /**
  * Checks if the response indicates a session expiration (401 Unauthorized).
- * If so, throws a SESSION_EXPIRED error with the response message.
+ * If so, throws a SESSION_EXPIRED error with a bounded response message.
  *
  * @param response - The response to check
  * @param url - The URL that was requested
  * @throws {AppError} When response status is 401
  */
-export const checkSessionExpiration = async ({ response, url }: TCheckSessionExpirationParams): Promise<void> => {
+export const checkSessionExpiration = async ({
+  response,
+  url,
+  signal,
+}: TCheckSessionExpirationParams): Promise<void> => {
   if (response.status === HttpStatusCode.UNAUTHORIZED) {
     let errorMessage = 'Session expired';
     try {
-      const text = await response.text();
+      const bytes = await readResponseBytes(response, MAX_ERROR_BODY_BYTES, url, { reportTooLarge: false, signal });
+      const text = new TextDecoder().decode(bytes);
       if (text) {
         errorMessage = text;
       }
-    } catch {
-      // Ignore error reading response body
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason ?? error;
+      // Oversized or unreadable 401 bodies are cancelled by readResponseBytes; fall back to default message.
     }
     throw Err.auth(AuthErrorCode.SESSION_EXPIRED, errorMessage, {
       service: ErrorService.Homeserver,
@@ -514,9 +491,10 @@ export const checkSessionExpiration = async ({ response, url }: TCheckSessionExp
  * @param operation - The operation name for error context
  * @throws {AppError} When response is not OK
  */
-export const assertOk = async ({ response, url, operation }: TAssertOkParams): Promise<void> => {
+export const assertOk = async ({ response, url, operation, signal }: TAssertOkParams): Promise<void> => {
   if (response.ok) return;
-  await checkSessionExpiration({ response, url });
+  await checkSessionExpiration({ response, url, signal });
+  await response.body?.cancel().catch(() => undefined);
   throw httpResponseToError(response, ErrorService.Homeserver, operation, url);
 };
 
@@ -530,13 +508,17 @@ export const assertOk = async ({ response, url, operation }: TAssertOkParams): P
  * @returns The response from storage
  * @throws {HomeserverError} When response is not OK or storage.get fails
  */
-export const getOwnedResponse = async ({ session, path, url }: TGetOwnedResponseParams): Promise<Response> => {
+export const getOwnedResponse = async ({ session, path, url, signal }: TGetOwnedResponseParams): Promise<Response> => {
   const response = await session.storage.get(toSdkPath(path)).catch((error) =>
     // Transforms the error into an AppError and re-throws to caller
     handleError({ error, additionalContext: { url, method: HttpMethod.GET } }),
   );
+  if (signal?.aborted) {
+    await response.body?.cancel().catch(() => undefined);
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
 
-  await assertOk({ response, url, operation: 'getOwnedResponse' });
+  await assertOk({ response, url, operation: 'getOwnedResponse', signal });
   return response;
 };
 
@@ -550,56 +532,97 @@ export const getResponseOrNullWhenMissing = async (
   load: () => Promise<Response>,
   url: string,
   operation: string,
+  signal?: AbortSignal,
 ): Promise<Response | null> => {
   const response = await load().catch((error: unknown) => {
+    if (signal?.aborted) throw signal.reason ?? error;
     if (extractStatusCode(error) === HttpStatusCode.NOT_FOUND) return null;
     return handleError({ error, additionalContext: { url, method: HttpMethod.GET } });
   });
-  if (response === null || response.status === HttpStatusCode.NOT_FOUND) return null;
-  await assertOk({ response, url, operation });
+  if (response === null) return null;
+  if (signal?.aborted) {
+    await response.body?.cancel().catch(() => undefined);
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
+  if (response.status === HttpStatusCode.NOT_FOUND) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  await assertOk({ response, url, operation, signal });
   return response;
 };
 
 /**
  * Reads a response body, refusing more than `maxBytes`: a declared
  * `Content-Length` over the limit is refused before reading, and a stream is
- * cancelled as soon as it passes the limit, so an oversized body is never
- * held in memory. Without `maxBytes` the whole body is read.
+ * cancelled as soon as it passes the limit or `signal` aborts, so an oversized
+ * or stalled body is never held in memory. Without `maxBytes` the whole body is read.
  */
 export const readResponseBytes = async (
   response: Response,
   maxBytes: number | undefined,
   url: string,
+  { reportTooLarge = true, signal }: { reportTooLarge?: boolean; signal?: AbortSignal } = {},
 ): Promise<Uint8Array<ArrayBuffer>> => {
-  if (maxBytes === undefined) return new Uint8Array(await response.arrayBuffer());
-  const tooLarge = () =>
-    Err.client(ClientErrorCode.PAYLOAD_TOO_LARGE, 'The homeserver returned more bytes than expected.', {
-      service: ErrorService.Homeserver,
-      operation: 'readResponseBytes',
-      context: { endpoint: url, maxBytes },
-    });
-  const declared = Number(response.headers.get('content-length') ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > maxBytes) {
+  if (signal?.aborted) {
     await response.body?.cancel().catch(() => undefined);
-    throw tooLarge();
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
   }
-  if (!response.body) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw tooLarge();
-    return bytes;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
+  const tooLarge = () =>
+    reportTooLarge
+      ? Err.client(ClientErrorCode.PAYLOAD_TOO_LARGE, 'The homeserver returned more bytes than expected.', {
+          service: ErrorService.Homeserver,
+          operation: 'readResponseBytes',
+          context: { endpoint: url, maxBytes },
+        })
+      : new AppError({
+          category: ErrorCategory.Client,
+          code: ClientErrorCode.PAYLOAD_TOO_LARGE,
+          message: 'The homeserver returned more bytes than expected.',
+          service: ErrorService.Homeserver,
+          operation: 'readResponseBytes',
+          context: { endpoint: url, maxBytes },
+        });
+  if (maxBytes !== undefined) {
+    const declared = Number(response.headers.get('content-length') ?? Number.NaN);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
       throw tooLarge();
     }
-    chunks.push(value);
+  }
+  if (!response.body) {
+    const bytes =
+      typeof response.arrayBuffer === 'function'
+        ? new Uint8Array(await response.arrayBuffer())
+        : new TextEncoder().encode(await response.text());
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw tooLarge();
+    return bytes;
+  }
+  if (maxBytes === undefined && !signal) {
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  const reader = response.body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      if (done) break;
+      total += value.byteLength;
+      if (maxBytes !== undefined && total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -608,4 +631,31 @@ export const readResponseBytes = async (
     offset += chunk.byteLength;
   }
   return bytes;
+};
+
+/**
+ * Reads a bounded response body and parses JSON, returning `undefined` for
+ * empty or non-JSON payloads and throwing `PAYLOAD_TOO_LARGE` over `maxBytes`.
+ */
+export const parseBoundedResponseOrUndefined = async <T>({
+  response,
+  maxBytes,
+  url,
+  reportTooLarge = true,
+  signal,
+}: {
+  response: Response;
+  maxBytes?: number;
+  url: string;
+  reportTooLarge?: boolean;
+  signal?: AbortSignal;
+}): Promise<T | undefined> => {
+  const bytes = await readResponseBytes(response, maxBytes, url, { reportTooLarge, signal });
+  const text = new TextDecoder().decode(bytes);
+  if (!text.trim()) return undefined;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined;
+  }
 };

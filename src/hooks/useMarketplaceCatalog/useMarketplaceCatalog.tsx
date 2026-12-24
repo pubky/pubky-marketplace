@@ -3,6 +3,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getCommerceAdapterMode } from '@/config/commerce';
+import { getStoreSeller, isStoreMode } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useMarketplacePaymentMethodSellers } from '@/hooks/useMarketplacePaymentMethodSellers/useMarketplacePaymentMethodSellers';
 import type { CommerceShopRecord } from '@/libs/commerce/marketplace-records';
@@ -51,10 +52,12 @@ export function useMarketplaceCatalog(
     countryCode,
   });
   const adapterMode = getCommerceAdapterMode();
+  const readsLocalCatalogOnly = adapterMode === 'sandbox' && !isStoreMode();
 
   // Sandbox catalogs are seeded locally and never query Nexus (see
   // docs/ecommerce/RUNNING.md), so in that mode there is no refresh to wait for.
-  const [isRefreshing, setIsRefreshing] = useState(adapterMode !== 'sandbox');
+  // A store reads its seller's homeserver even when the adapter is sandbox.
+  const [isRefreshing, setIsRefreshing] = useState(!readsLocalCatalogOnly);
   const [hasMore, setHasMore] = useState(false);
   const [nextSkip, setNextSkip] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -67,7 +70,7 @@ export function useMarketplaceCatalog(
     setIsLoadingMore(false);
     setHasMore(false);
     setNextSkip(0);
-    if (adapterMode === 'sandbox' || !isDatabaseReady) return;
+    if (readsLocalCatalogOnly || !isDatabaseReady) return;
 
     let active = true;
     setIsRefreshing(true);
@@ -89,10 +92,10 @@ export function useMarketplaceCatalog(
     return () => {
       active = false;
     };
-  }, [adapterMode, isDatabaseReady, saleFormat, conditions, sort, countryCode]);
+  }, [readsLocalCatalogOnly, isDatabaseReady, saleFormat, conditions, sort, countryCode]);
 
   const loadMore = async () => {
-    if (adapterMode === 'sandbox' || !isDatabaseReady || !hasMore || loadingMoreRef.current) return;
+    if (readsLocalCatalogOnly || !isDatabaseReady || !hasMore || loadingMoreRef.current) return;
     const epoch = filterEpochRef.current;
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
@@ -140,10 +143,17 @@ export function useMarketplaceCatalog(
   // SSR and the first client paint have no Dexie snapshot yet. Keep the
   // server-fetched catalog mounted so hydration does not replace it with a
   // skeleton.
-  const catalogItems =
+  const rawCatalogItems =
     isLoading && initialListings.length > 0
       ? initialListings
       : buildMarketplaceCatalogItems(localListings ?? [], catalogEntries ?? []);
+  const storeSeller = isStoreMode() ? getStoreSeller() : undefined;
+  const catalogItems =
+    storeSeller === undefined
+      ? rawCatalogItems
+      : storeSeller === null
+        ? []
+        : rawCatalogItems.filter((item) => item.sellerId === storeSeller);
   // An active payment filter keeps only sellers in its set; with no set yet
   // (loading or unreadable) nothing is claimed to match.
   const sourceItems =

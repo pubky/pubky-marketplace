@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   escapeForInlineScript,
+  getCdnUrlIfConfigured,
   getClientRegionHeader,
   getCommerceAdapterMode,
   getCommercePollIntervalMs,
   getEuFenceEnabled,
   getLocksUrl,
-  getMarketplaceNexusUrl,
+  getMarketplaceNexusUrlIfConfigured,
   getMarketplaceServiceUrl,
   getMarketplaceUrl,
+  getNexusUrlIfConfigured,
   getPassportOrigin,
   getPassportPrivEncryptionKeysEnabled,
   getPassportSignInEnabled,
@@ -187,6 +189,55 @@ describe('runtime-config resolver', () => {
         vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_URL', 'https://marketplace.example.com');
         expect(() => readServerConfig()).toThrow('cannot run on a Vercel build');
       });
+      it('starts a deployed pinned store with no index URL and builds none from its config', () => {
+        simulateDeployedEnv();
+        setNetworkRuntimeEnv();
+        delete process.env.PUBKY_RUNTIME_NEXUS_URL;
+        delete process.env.PUBKY_RUNTIME_CDN_URL;
+        vi.stubEnv('NEXT_PUBLIC_SOCIAL_HOST', '');
+        vi.stubEnv('PUBKY_RUNTIME_STORE_SELLER', STORE_SELLER);
+        window[RUNTIME_CONFIG_WINDOW_KEY] = JSON.parse(JSON.stringify(readServerConfig()));
+        expect(getRuntimeConfig().storeSeller).toBe(STORE_SELLER);
+        expect(getNexusUrlIfConfigured()).toBeUndefined();
+        expect(getCdnUrlIfConfigured()).toBeUndefined();
+        expect(getMarketplaceNexusUrlIfConfigured()).toBeUndefined();
+      });
+      it('starts a deployed claim-mode single_seller store with no index URL in NODE_ENV=production', () => {
+        simulateDeployedEnv();
+        setNetworkRuntimeEnv();
+        delete process.env.PUBKY_RUNTIME_NEXUS_URL;
+        delete process.env.PUBKY_RUNTIME_CDN_URL;
+        vi.stubEnv('NEXT_PUBLIC_SOCIAL_HOST', '');
+        vi.stubEnv('PUBKY_RUNTIME_STORE_MODE', 'single_seller');
+        vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_GRANT_SESSION_ENABLED', 'true');
+        vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_URL', 'https://marketplace.example.com');
+        window[RUNTIME_CONFIG_WINDOW_KEY] = JSON.parse(JSON.stringify(readServerConfig()));
+        expect(getRuntimeConfig().storeMode).toBe('single_seller');
+        expect(getRuntimeConfig().storeSeller).toBeUndefined();
+        expect(getNexusUrlIfConfigured()).toBeUndefined();
+        expect(getCdnUrlIfConfigured()).toBeUndefined();
+        expect(getMarketplaceNexusUrlIfConfigured()).toBeUndefined();
+      });
+      it('ignores the index URLs a store sets, also in the injected config', () => {
+        setAllRuntimeEnv();
+        vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_NEXUS_URL', 'https://marketplace-nexus.runtime.example.com');
+        vi.stubEnv('NEXT_PUBLIC_SOCIAL_HOST', '');
+        vi.stubEnv('PUBKY_RUNTIME_STORE_SELLER', STORE_SELLER);
+        expect(getNexusUrlIfConfigured()).toBeUndefined();
+        expect(getMarketplaceNexusUrlIfConfigured()).toBeUndefined();
+        expect(serializeRuntimeConfig()).not.toContain('nexus.runtime.example.com');
+      });
+      it('refuses a deployed full Market without the Nexus or CDN URL', () => {
+        simulateDeployedEnv();
+        setNetworkRuntimeEnv();
+        delete process.env.PUBKY_RUNTIME_NEXUS_URL;
+        expect(() => readServerConfig()).toThrow('Runtime config is incomplete or invalid');
+
+        resetRuntimeConfigForTests();
+        setNetworkRuntimeEnv();
+        delete process.env.PUBKY_RUNTIME_CDN_URL;
+        expect(() => readServerConfig()).toThrow('Runtime config is incomplete or invalid');
+      });
     });
 
     it('parses PUBKY_RUNTIME_* when present', () => {
@@ -287,12 +338,12 @@ describe('runtime-config resolver', () => {
 
     it('routes marketplace Nexus reads through the override and falls back to nexusUrl when unset', () => {
       setAllRuntimeEnv();
-      expect(getMarketplaceNexusUrl()).toBe('https://nexus.runtime.example.com');
+      expect(getMarketplaceNexusUrlIfConfigured()).toBe('https://nexus.runtime.example.com');
 
       // Set: ONLY the marketplace accessor changes; the main nexusUrl is untouched.
       resetRuntimeConfigForTests();
       process.env[PUBKY_RUNTIME_ENV_NAMES.marketplaceNexusUrl] = 'https://marketplace-nexus.runtime.example.com';
-      expect(getMarketplaceNexusUrl()).toBe('https://marketplace-nexus.runtime.example.com');
+      expect(getMarketplaceNexusUrlIfConfigured()).toBe('https://marketplace-nexus.runtime.example.com');
       expect(getRuntimeConfig().nexusUrl).toBe('https://nexus.runtime.example.com');
     });
 
@@ -316,6 +367,33 @@ describe('runtime-config resolver', () => {
       resetRuntimeConfigForTests();
       process.env[PUBKY_RUNTIME_ENV_NAMES.passportSignIn] = 'false';
       expect(getPassportSignInEnabled()).toBe(false);
+    });
+
+    it('offers Passport in a pinned or claim-mode store only when the store names its Passport', () => {
+      vi.stubEnv('NEXT_PUBLIC_SOCIAL_HOST', '');
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.storeSeller, 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u');
+      expect(getPassportSignInEnabled()).toBe(false);
+
+      resetRuntimeConfigForTests();
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.passportUrl, 'https://passport.example.com');
+      expect(getPassportSignInEnabled()).toBe(true);
+
+      resetRuntimeConfigForTests();
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.passportSignIn, 'false');
+      expect(getPassportSignInEnabled()).toBe(false);
+
+      resetRuntimeConfigForTests();
+      delete process.env[PUBKY_RUNTIME_ENV_NAMES.storeSeller];
+      delete process.env[PUBKY_RUNTIME_ENV_NAMES.passportUrl];
+      delete process.env[PUBKY_RUNTIME_ENV_NAMES.passportSignIn];
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.storeMode, 'single_seller');
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.marketplaceGrantSessionEnabled, 'true');
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.marketplaceUrl, 'https://marketplace.example.com');
+      expect(getPassportSignInEnabled()).toBe(false);
+
+      resetRuntimeConfigForTests();
+      vi.stubEnv(PUBKY_RUNTIME_ENV_NAMES.passportUrl, 'https://passport.example.com');
+      expect(getPassportSignInEnabled()).toBe(true);
     });
 
     it('keeps USDT payments off by default and takes the PUBKY_RUNTIME_USDT_PAYMENTS_ENABLED switch', () => {

@@ -28,7 +28,13 @@ import { readAuthEpoch } from '@/controllers/auth/auth-epoch';
 import { capabilitiesMatchFullGrant } from '@/libs/auth/capabilities';
 import { GRANT_STORAGE_UNAVAILABLE_MESSAGE } from '@/libs/auth/sign-in-error-copy';
 import { AppError } from '@/libs/error/error';
-import { AuthErrorCode, DatabaseErrorCode, ServerErrorCode, ValidationErrorCode } from '@/libs/error/error.codes';
+import {
+  AuthErrorCode,
+  ClientErrorCode,
+  DatabaseErrorCode,
+  ServerErrorCode,
+  ValidationErrorCode,
+} from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { isAppError, isAuthError } from '@/libs/error/error.utils';
@@ -71,7 +77,7 @@ import {
   getOwnedResponse,
   getResponseOrNullWhenMissing,
   isHttpUrl,
-  parseResponseOrUndefined,
+  parseBoundedResponseOrUndefined,
   PUBKY_PREFIX,
   readResponseBytes,
   resolveOwnedSessionPath,
@@ -107,12 +113,14 @@ const OWNED_PATH_PREFIXES = [PUB_PATH_PREFIX, PRIV_PATH_PREFIX] as const;
 export const PRIVATE_APP_DATA_PATH = '/priv/pubky.app/' as const;
 /** Default limit for list operations */
 const LIST_DEFAULT_LIMIT = 500;
+/** Hard page bound for exhaustive directory walks (100 * 500 = 50,000 entries). */
+const LIST_ALL_MAX_PAGES = 100;
 /** Attempts to hydrate the session right after a direct homeserver signup. */
 const SIGNUP_SESSION_RESTORE_ATTEMPTS = 3;
 /** Base delay between signup session restore attempts (multiplied by attempt number). */
 const SIGNUP_SESSION_RESTORE_DELAY_MS = 1500;
 
-function boundedHomeserverIo<T>(work: () => Promise<T>, operation: string): Promise<T> {
+function boundedHomeserverIo<T>(work: (signal: AbortSignal) => Promise<T>, operation: string): Promise<T> {
   return withIoDeadline(work, { service: ErrorService.Homeserver, operation, timeoutMs: AUTH_IO_TIMEOUT_MS });
 }
 
@@ -381,6 +389,7 @@ export class HomeserverService {
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       const recovered = await this.trySignInExistingAccount(keypair);
       if (recovered) {
         Logger.info('Signup token already consumed but account exists; recovered via sign-in');
@@ -1030,7 +1039,14 @@ export class HomeserverService {
    * @param {string} url - Pubky URL.
    * @param {Record<string, unknown>} [bodyJson] - JSON body to serialize and send.
    */
-  static async request<T>({ method, url, bodyJson, logUrl, singleAttempt }: THomeserverRequestParams): Promise<T> {
+  static async request<T>({
+    method,
+    url,
+    bodyJson,
+    logUrl,
+    singleAttempt,
+    maxBytes,
+  }: THomeserverRequestParams): Promise<T> {
     const contextUrl = logUrl ?? url;
     const owned = this.resolveOwnedSessionPath(url);
     const attempts = singleAttempt ? { maxRetries: 0 } : {};
@@ -1047,9 +1063,9 @@ export class HomeserverService {
 
       switch (method) {
         case HttpMethod.GET: {
-          return await boundedHomeserverIo(async () => {
-            const response = await getOwnedResponse({ session, path, url: contextUrl });
-            return (await parseResponseOrUndefined<T>({ response })) as T;
+          return await boundedHomeserverIo(async (signal) => {
+            const response = await getOwnedResponse({ session, path, url: contextUrl, signal });
+            return (await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl, signal })) as T;
           }, 'request');
         }
         case HttpMethod.PUT:
@@ -1091,15 +1107,18 @@ export class HomeserverService {
     // Handle public requests
     const pubkySdk = this.getPubkySdk();
     const fetchRequest = () =>
-      boundedHomeserverIo(
-        () =>
-          method === HttpMethod.GET
-            ? isHttpUrl(url)
-              ? pubkySdk.client.fetch(url)
-              : pubkySdk.publicStorage.get(url as Address)
-            : this.fetch({ url, logUrl, options: { method, body: serializedBody } }),
-        'request',
-      );
+      boundedHomeserverIo(async (signal) => {
+        const res = await (method === HttpMethod.GET
+          ? isHttpUrl(url)
+            ? pubkySdk.client.fetch(url, { signal })
+            : pubkySdk.publicStorage.get(url as Address)
+          : this.fetch({ url, logUrl, options: { method, body: serializedBody } }));
+        if (signal.aborted) {
+          await res.body?.cancel().catch(() => undefined);
+          throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+        }
+        return res;
+      }, 'request');
 
     const response =
       method === HttpMethod.PUT || method === HttpMethod.DELETE
@@ -1108,10 +1127,16 @@ export class HomeserverService {
           )
         : await fetchRequest().catch((error) => handleError({ error, additionalContext: { url: contextUrl, method } }));
 
-    await assertOk({ response, url: contextUrl, operation: 'request' });
+    await boundedHomeserverIo(
+      (signal) => assertOk({ response, url: contextUrl, operation: 'request', signal }),
+      'requestBody',
+    );
 
     return method === HttpMethod.GET
-      ? ((await boundedHomeserverIo(() => parseResponseOrUndefined<T>({ response }), 'requestBody')) as T)
+      ? ((await boundedHomeserverIo(
+          (signal) => parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl, signal }),
+          'requestBody',
+        )) as T)
       : (undefined as T);
   }
 
@@ -1125,31 +1150,46 @@ export class HomeserverService {
     logUrl,
     tolerateUnreachable = false,
     maxBytes,
+    rejectTooLarge = false,
     publicRead = false,
   }: THomeserverGetJsonIfFoundParams): Promise<THomeserverJsonIfFound<T>> {
     const contextUrl = logUrl ?? url;
     const owned = publicRead ? null : this.resolveOwnedSessionPath(url);
-    const load = owned
-      ? () => owned.session.storage.get(toSdkPath(owned.path))
-      : () => {
-          const pubkySdk = this.getPubkySdk();
-          return isHttpUrl(url) ? pubkySdk.client.fetch(url) : pubkySdk.publicStorage.get(url as Address);
-        };
     let loaded = false;
-    const read = async (): Promise<THomeserverJsonIfFound<T>> => {
-      const response = await getResponseOrNullWhenMissing(load, contextUrl, 'getJsonIfFound');
+    const read = async (signal: AbortSignal): Promise<THomeserverJsonIfFound<T>> => {
+      const load = owned
+        ? () => owned.session.storage.get(toSdkPath(owned.path))
+        : () => {
+            const pubkySdk = this.getPubkySdk();
+            return isHttpUrl(url) ? pubkySdk.client.fetch(url, { signal }) : pubkySdk.publicStorage.get(url as Address);
+          };
+      const response = await getResponseOrNullWhenMissing(load, contextUrl, 'getJsonIfFound', signal);
       loaded = true;
       if (response === null) return { found: false };
-      if (maxBytes === undefined) return { found: true, json: await parseResponseOrUndefined<T>({ response }) };
-      // Another user's file: refuse anything over the cap before reading it, so a
-      // peer cannot make this browser download and parse an arbitrarily large body.
-      const declared = Number(response.headers.get('content-length') ?? Number.NaN);
-      if (Number.isFinite(declared) && declared > maxBytes) {
-        Logger.warn('Homeserver record larger than the cap; skipped', { url: contextUrl, declared, maxBytes });
-        return { found: false, tooLarge: true };
+      if (maxBytes === undefined) {
+        return {
+          found: true,
+          json: await parseBoundedResponseOrUndefined<T>({ response, url: contextUrl, signal }),
+        };
       }
-      const bytes = await readResponseBytes(response, maxBytes, contextUrl);
-      return { found: true, json: JSON.parse(new TextDecoder().decode(bytes)) as T };
+      // Another user's file: refuse anything over the cap before parsing it, so a
+      // peer cannot make this browser download and parse an arbitrarily large body.
+      try {
+        const json = await parseBoundedResponseOrUndefined<T>({
+          response,
+          maxBytes,
+          url: contextUrl,
+          reportTooLarge: rejectTooLarge,
+          signal,
+        });
+        return { found: true, json };
+      } catch (error) {
+        if (!rejectTooLarge && isAppError(error) && error.code === ClientErrorCode.PAYLOAD_TOO_LARGE) {
+          Logger.warn('Homeserver record larger than the cap; skipped', { url: contextUrl, maxBytes });
+          return { found: false, tooLarge: true };
+        }
+        throw error;
+      }
     };
     // One deadline covers the load and the body read, as for a request GET.
     // tolerateUnreachable only covers the load: a failed body read still throws.
@@ -1218,19 +1258,28 @@ export class HomeserverService {
    * session, any other `pubky://` path as a public read. Throws if the
    * response is not OK; error context carries `logUrl` when given.
    */
-  static async getBlob({ url, logUrl, maxBytes }: TGetBlobParams): Promise<Uint8Array<ArrayBuffer>> {
+  static async getBlob({ url, logUrl, maxBytes, signal }: TGetBlobParams): Promise<Uint8Array<ArrayBuffer>> {
     const contextUrl = logUrl ?? url;
     const owned = this.resolveOwnedSessionPath(url);
     if (owned) {
-      const response = await getOwnedResponse({ session: owned.session, path: owned.path, url: contextUrl });
-      return await readResponseBytes(response, maxBytes, contextUrl);
+      const response = await getOwnedResponse({ session: owned.session, path: owned.path, url: contextUrl, signal });
+      return await readResponseBytes(response, maxBytes, contextUrl, { signal });
     }
     const pubkySdk = this.getPubkySdk();
     const response = await (
-      isHttpUrl(url) ? pubkySdk.client.fetch(url) : pubkySdk.publicStorage.get(url as Address)
-    ).catch((error) => handleError({ error, additionalContext: { url: contextUrl, method: HttpMethod.GET } }));
-    await assertOk({ response, url: contextUrl, operation: 'getBlob' });
-    return await readResponseBytes(response, maxBytes, contextUrl);
+      isHttpUrl(url)
+        ? pubkySdk.client.fetch(url, signal ? { signal } : undefined)
+        : pubkySdk.publicStorage.get(url as Address)
+    ).catch((error) => {
+      if (signal?.aborted) throw signal.reason ?? error;
+      return handleError({ error, additionalContext: { url: contextUrl, method: HttpMethod.GET } });
+    });
+    if (signal?.aborted) {
+      await response.body?.cancel().catch(() => undefined);
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+    await assertOk({ response, url: contextUrl, operation: 'getBlob', signal });
+    return await readResponseBytes(response, maxBytes, contextUrl, { signal });
   }
 
   /**
@@ -1249,6 +1298,7 @@ export class HomeserverService {
     cursor,
     reverse = false,
     limit = LIST_DEFAULT_LIMIT,
+    shallow = false,
     logUrl,
   }: THomeserverListParams): Promise<string[]> {
     const pubkySdk = this.getPubkySdk();
@@ -1258,7 +1308,7 @@ export class HomeserverService {
       if (owned) {
         const dirPath = owned.path.endsWith('/') ? owned.path : (`${owned.path}/` as TOwnedSessionPath['path']);
         const files = await boundedHomeserverIo(
-          () => owned.session.storage.list(toSdkPath(dirPath), cursor ?? null, reverse, limit, false),
+          () => owned.session.storage.list(toSdkPath(dirPath), cursor ?? null, reverse, limit, shallow),
           'list',
         );
         Logger.debug('List successful', { baseDirectory: contextUrl, filesCount: files.length });
@@ -1266,7 +1316,7 @@ export class HomeserverService {
       }
 
       const files = await boundedHomeserverIo(
-        () => pubkySdk.publicStorage.list(baseDirectory as Address, cursor ?? null, reverse, limit, false),
+        () => pubkySdk.publicStorage.list(baseDirectory as Address, cursor ?? null, reverse, limit, shallow),
         'list',
       );
       Logger.debug('List successful', { baseDirectory: contextUrl, filesCount: files.length });
@@ -1294,18 +1344,41 @@ export class HomeserverService {
    */
   static async listAll({ baseDirectory }: THomeserverListAllParams): Promise<string[]> {
     const files: string[] = [];
+    const seen = new Set<string>();
     let cursor: string | undefined;
 
-    for (;;) {
+    for (let page = 0; page < LIST_ALL_MAX_PAGES; page += 1) {
       const batch = await this.list({ baseDirectory, cursor, limit: LIST_DEFAULT_LIMIT });
-      files.push(...batch);
+      let added = 0;
+      for (const entry of batch) {
+        if (!seen.has(entry)) {
+          seen.add(entry);
+          files.push(entry);
+          added += 1;
+        }
+      }
+
+      const nextCursor = batch[batch.length - 1];
+      if (batch.length > 0 && (!nextCursor || nextCursor === cursor || (page > 0 && added === 0))) {
+        throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Homeserver directory pagination did not advance.', {
+          service: ErrorService.Homeserver,
+          operation: 'listAll',
+          context: { baseDirectory, page },
+        });
+      }
 
       if (batch.length < LIST_DEFAULT_LIMIT) {
         return files;
       }
 
-      cursor = batch[batch.length - 1];
+      cursor = nextCursor;
     }
+
+    throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Homeserver directory listing exceeded its page bound.', {
+      service: ErrorService.Homeserver,
+      operation: 'listAll',
+      context: { baseDirectory, maxPages: LIST_ALL_MAX_PAGES },
+    });
   }
 
   /**
@@ -1328,8 +1401,12 @@ export class HomeserverService {
     try {
       if (isHttpUrl(url)) {
         const response = await pubkySdk.client.fetch(url);
-        if (response.status === HttpStatusCode.NOT_FOUND) return false;
+        if (response.status === HttpStatusCode.NOT_FOUND) {
+          await response.body?.cancel().catch(() => undefined);
+          return false;
+        }
         await assertOk({ response, url, operation: 'exists' });
+        await response.body?.cancel().catch(() => undefined);
         return true;
       }
 

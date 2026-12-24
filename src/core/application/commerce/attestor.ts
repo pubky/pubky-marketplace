@@ -7,6 +7,7 @@ import {
   MARKETPLACE_ATTESTOR_PROFILE_WAIT_MS,
   marketplaceTrustedAttestors,
 } from '@/config/commerce';
+import { isStoreMode } from '@/config/store-mode';
 import {
   attestorProfileKeyWindowsFrom,
   narrowTrustedAttestors,
@@ -55,7 +56,8 @@ function usableWindowEnd(entry: MarketplaceTrustedAttestor): number {
  * Both are optional enrichments on top of the configured trust list. Until an
  * attestor publishes (and on an index without the routes) every read here
  * answers "nothing" without an error: the configured windows stay, and no
- * note shows. Neither read ever throws.
+ * note shows. Neither read ever throws. A store reads no index, so there both
+ * always answer "nothing".
  */
 export class CommerceAttestorApplication {
   private static profileReads = new Map<string, AttestorProfileRead>();
@@ -82,7 +84,7 @@ export class CommerceAttestorApplication {
    * a failed read leaves the configured windows as they are.
    */
   static async loadKeyWindows(): Promise<void> {
-    if (getCommerceAdapterMode() === 'sandbox') return;
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return;
     const reads = Promise.all(this.configuredAttestorIds().map((attestorId) => this.readProfile(attestorId)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((resolve) => {
@@ -105,7 +107,7 @@ export class CommerceAttestorApplication {
    * listed by {@link retainedCutoffProfileAttestors} instead.
    */
   static unconfirmedProfileAttestors(): string[] {
-    if (getCommerceAdapterMode() === 'sandbox') return [];
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return [];
     return this.configuredAttestorIds().filter((attestorId) => {
       const read = this.profileReads.get(attestorId);
       return read === undefined || read.pending !== null || (read.outcome !== 'verified' && read.outcome !== 'absent');
@@ -126,7 +128,7 @@ export class CommerceAttestorApplication {
    * cutoff applies is listed (both, when they state the same end).
    */
   static retainedCutoffProfileAttestors(): string[] {
-    if (getCommerceAdapterMode() === 'sandbox') return [];
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode()) return [];
     const configured = configuredMarketplaceTrustedAttestors();
     const attestorIds = this.configuredAttestorIds();
     const verifiedWindows = attestorIds
@@ -204,7 +206,7 @@ export class CommerceAttestorApplication {
    */
   static async fetchOutcomes(orders: readonly CommerceAttestorOrderRef[]): Promise<Map<string, ReviewOutcome[]>> {
     const outcomes = new Map<string, ReviewOutcome[]>();
-    if (getCommerceAdapterMode() === 'sandbox' || this.annotationsUnsupported) return outcomes;
+    if (getCommerceAdapterMode() === 'sandbox' || isStoreMode() || this.annotationsUnsupported) return outcomes;
 
     const refsByAttestor = new Map<string, Set<string>>();
     for (const { attestorId, orderRef } of orders) {

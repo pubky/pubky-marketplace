@@ -44,6 +44,8 @@ const REQUIRED_NETWORK_ENV_MESSAGE =
   'PUBKY_RUNTIME_HOMESERVER_URL, PUBKY_RUNTIME_HOMEGATE_URL, PUBKY_RUNTIME_DEFAULT_HTTP_RELAY, ' +
   'PUBKY_RUNTIME_PKARR_RELAYS, PUBKY_RUNTIME_TESTNET, and PUBKY_RUNTIME_ENV ' +
   '("production" or "staging"). ' +
+  'A store (PUBKY_RUNTIME_STORE_SELLER or PUBKY_RUNTIME_STORE_MODE=single_seller) needs neither ' +
+  'PUBKY_RUNTIME_NEXUS_URL nor PUBKY_RUNTIME_CDN_URL. ' +
   'Optional/defaulted PUBKY_RUNTIME_* values may be set independently.';
 
 /**
@@ -201,8 +203,12 @@ export function resetRuntimeConfigForTests(): void {
 }
 
 // Lazy getters: read the resolved config at call time (never captured at module load).
-export const getNexusUrl = (): string => getRuntimeConfig().nexusUrl;
-export const getCdnUrl = (): string => getRuntimeConfig().cdnUrl;
+/**
+ * The index URLs, `undefined` in a store: its config never holds them (see `runtimeConfigValueSchema`).
+ * Read them through `@/config/nexus`, which refuses the read in a store.
+ */
+export const getNexusUrlIfConfigured = (): string | undefined => getRuntimeConfig().nexusUrl;
+export const getCdnUrlIfConfigured = (): string | undefined => getRuntimeConfig().cdnUrl;
 export const getHomeserver = (): string => getRuntimeConfig().homeserver;
 export const getHomeserverUrl = (): string => getRuntimeConfig().homeserverUrl;
 export const getHomegateUrl = (): string => getRuntimeConfig().homegateUrl;
@@ -242,7 +248,7 @@ export const getMarketplaceServiceUrl = (): string =>
  * marketplace index endpoints yet. Social surfaces must keep using
  * `getNexusUrl`.
  */
-export const getMarketplaceNexusUrl = (): string =>
+export const getMarketplaceNexusUrlIfConfigured = (): string | undefined =>
   getRuntimeConfig().marketplaceNexusUrl ?? getRuntimeConfig().nexusUrl;
 export const getMarketplaceTagsBackfilled = (): boolean => getRuntimeConfig().marketplaceTagsBackfilled;
 /** The chat inbox ping service; `null` when the deployment has none. */
@@ -259,7 +265,12 @@ export const getCommercePollIntervalMs = (): number => getRuntimeConfig().commer
 export const getMarketplaceGrantFlowEnabled = (): boolean => getRuntimeConfig().marketplaceGrantFlowEnabled;
 export const getMarketplaceGrantSessionEnabled = (): boolean => getRuntimeConfig().marketplaceGrantSessionEnabled;
 export const getMarketplaceGrantPollMilliseconds = (): number => getRuntimeConfig().marketplaceGrantPollMilliseconds;
-export const getPassportSignInEnabled = (): boolean => getRuntimeConfig().passportSignIn;
+/** A store offers Passport only when it names one: without `PUBKY_RUNTIME_PASSPORT_URL` it would be Synonym's. */
+export const getPassportSignInEnabled = (): boolean => {
+  const config = getRuntimeConfig();
+  const isSingleSeller = config.storeSeller !== undefined || config.storeMode === 'single_seller';
+  return config.passportSignIn && (!isSingleSeller || config.passportUrl !== undefined);
+};
 export const getUsdtPaymentsEnabled = (): boolean => getRuntimeConfig().usdtPaymentsEnabled;
 export const getStoreSyncEnabled = (): boolean => getRuntimeConfig().storeSyncEnabled;
 /** C3 and C4 are on for the regions that are nuanced (the EU fence flag, unless the region modes say otherwise). */

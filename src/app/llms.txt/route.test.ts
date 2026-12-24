@@ -985,4 +985,28 @@ describe('GET /llms.txt', () => {
   it('is not shadowed by a static public/llms.txt with a fixed host', () => {
     expect(existsSync(path.join(process.cwd(), 'public', 'llms.txt'))).toBe(false);
   });
+
+  it('answers 404 without throwing when store mode strips Nexus URLs', async () => {
+    const fetchProfile = vi.mocked(NexusMarketplaceService.fetchAttestorProfile);
+    fetchProfile.mockClear();
+
+    for (const env of [
+      { PUBKY_RUNTIME_STORE_SELLER: 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo' },
+      {
+        PUBKY_RUNTIME_STORE_MODE: 'single_seller',
+        PUBKY_RUNTIME_MARKETPLACE_GRANT_SESSION_ENABLED: 'true',
+        PUBKY_RUNTIME_MARKETPLACE_URL: 'https://marketplace.example.test',
+      },
+    ]) {
+      vi.unstubAllEnvs();
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      resetRuntimeConfigForTests();
+
+      const response = await GET();
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    }
+
+    expect(fetchProfile).not.toHaveBeenCalled();
+  });
 });

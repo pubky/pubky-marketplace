@@ -3,6 +3,7 @@ import { getMarketplaceNexusUrl } from '@/config/nexus';
 import { Logger } from '@/libs/logger/logger';
 import { getCommerceAdapterMode } from '@/libs/runtime-config/runtime-config';
 import { createCommerceShopFixture, createNexusListingDetailsFixture } from '@/test/fixtures/commerce/commerce';
+import { setStoreMode, setStoreSeller } from '@/test-utils/store-mode';
 import {
   CATALOG_LISTINGS_FETCH_TIMEOUT_MS,
   CATALOG_LISTINGS_MAX_BYTES,
@@ -112,6 +113,24 @@ describe('fetchMarketplaceCatalogForSsr', () => {
 
     await expect(fetchMarketplaceCatalogForSsr()).resolves.toEqual({ listings: [], shops: [] });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('skips Nexus in store mode', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    setStoreSeller('ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u');
+    try {
+      await expect(fetchMarketplaceCatalogForSsr()).resolves.toEqual({ listings: [], shops: [] });
+      setStoreSeller(undefined);
+      vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_GRANT_SESSION_ENABLED', 'true');
+      vi.stubEnv('PUBKY_RUNTIME_MARKETPLACE_URL', 'https://marketplace.example.com');
+      setStoreMode('single_seller');
+      await expect(fetchMarketplaceCatalogForSsr()).resolves.toEqual({ listings: [], shops: [] });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      setStoreSeller(undefined);
+      setStoreMode(undefined);
+    }
   });
 
   it('returns an empty catalog when the stream is not ok', async () => {

@@ -3,7 +3,7 @@ import { TimeoutErrorCode } from '@/libs/error/error.codes';
 import { HttpMethod } from '@/libs/http/http.types';
 import { AUTH_IO_TIMEOUT_MS } from '@/libs/http/io-deadline';
 import { HomeserverService } from '@/services/homeserver/homeserver';
-import { CommerceHomeserverService } from './commerce';
+import { CommerceHomeserverService, MAX_COMMERCE_JSON_BYTES } from './commerce';
 
 const URL = `pubky://${'y'.repeat(52)}/pub/pubky.app/marketplace/v1/listings/boots_01`;
 
@@ -12,12 +12,38 @@ describe('CommerceHomeserverService', () => {
     vi.restoreAllMocks();
   });
 
-  it('fetches public JSON through the shared Pubky homeserver service', async () => {
+  it('fetches public JSON through the shared Pubky homeserver service with a byte ceiling', async () => {
     const response = { recordType: 'listing' };
     const request = vi.spyOn(HomeserverService, 'request').mockResolvedValue(response);
 
     await expect(CommerceHomeserverService.fetchJson(URL)).resolves.toEqual(response);
-    expect(request).toHaveBeenCalledWith({ method: HttpMethod.GET, url: URL });
+    expect(request).toHaveBeenCalledWith({
+      method: HttpMethod.GET,
+      url: URL,
+      logUrl: undefined,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+    });
+  });
+
+  it('fetches optional public JSON with the commerce byte ceiling and rejects oversized records by default', async () => {
+    const result = { found: true as const, json: { recordType: 'shop' } };
+    const getJsonIfFound = vi.spyOn(HomeserverService, 'getJsonIfFound').mockResolvedValue(result);
+
+    await expect(CommerceHomeserverService.fetchJsonIfFound(URL)).resolves.toEqual(result);
+    expect(getJsonIfFound).toHaveBeenCalledWith({
+      url: URL,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: true,
+    });
+
+    await expect(CommerceHomeserverService.fetchJsonIfFound(URL, undefined, { allowOversized: true })).resolves.toEqual(
+      result,
+    );
+    expect(getJsonIfFound).toHaveBeenLastCalledWith({
+      url: URL,
+      maxBytes: MAX_COMMERCE_JSON_BYTES,
+      rejectTooLarge: false,
+    });
   });
 
   it('bounds a stalled record read while a shipping write owns the lock', async () => {
@@ -77,6 +103,19 @@ describe('CommerceHomeserverService', () => {
       logUrl: '/pub/pubky.app/marketplace/v1/deliverables/<deliverable>',
       maxBytes: 19,
     });
+  });
+
+  it('lists one shallow directory page after a cursor', async () => {
+    const directory = URL.slice(0, URL.lastIndexOf('/') + 1);
+    const list = vi.spyOn(HomeserverService, 'list').mockResolvedValue([URL]);
+
+    await expect(CommerceHomeserverService.listPage(directory, 30)).resolves.toEqual([URL]);
+    await CommerceHomeserverService.listPage(directory, 30, URL);
+
+    expect(list.mock.calls).toEqual([
+      [{ baseDirectory: directory, limit: 30, cursor: undefined, shallow: true }],
+      [{ baseDirectory: directory, limit: 30, cursor: URL, shallow: true }],
+    ]);
   });
 
   it('deletes only through the authenticated homeserver request boundary', async () => {

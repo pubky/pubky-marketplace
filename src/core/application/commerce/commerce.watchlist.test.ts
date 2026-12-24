@@ -14,6 +14,8 @@ import { Logger } from '@/libs/logger/logger';
 import {
   CommerceFavoriteModel,
   CommerceSyncJobModel,
+  CommerceWatchAlertModel,
+  CommerceWatchSnapshotModel,
   CommerceWatchTombstoneModel,
 } from '@/models/commerce/commerce.models';
 import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
@@ -29,6 +31,7 @@ import {
   expectSafeAtEverySessionReplacement,
   releasedKeyring,
 } from '@/test-utils/priv-session-replacement';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { installRefusingWebLocks, installWebLocks, removeWebLocks } from '@/test-utils/web-locks';
 import { CommerceApplication } from './commerce';
 import { CommercePrivKeyringApplication } from './priv-keyring';
@@ -685,5 +688,189 @@ describe('CommerceApplication.syncWatchlist when the marketplace session is repl
     expect(homeserver.log.some((entry) => entry.startsWith('DELETE '))).toBe(false);
     MarketplaceSessionService.clearSession();
     CommercePrivKeyringApplication.clear();
+  });
+});
+
+describe('CommerceApplication store-mode watchlist scoping', () => {
+  const FOREIGN_SELLER = 'y'.repeat(52);
+  let homeserver: FakeHomeserver;
+
+  beforeEach(async () => {
+    vi.spyOn(commerceConfig, 'getCommerceAdapterMode').mockReturnValue('transaction-service');
+    vi.spyOn(HomeserverService, 'hasActiveSession').mockReturnValue(true);
+    vi.spyOn(HomeserverService, 'canCurrentSessionWrite').mockReturnValue(true);
+    vi.spyOn(HomeserverService, 'isCurrentSessionGrant').mockReturnValue(false);
+    vi.spyOn(CommercePrivKeyringApplication, 'get').mockResolvedValue({ kind: 'keys', keyring: KEYRING });
+    vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    homeserver = installFakeHomeserver();
+    installWebLocks();
+    await db.initialize();
+    await Promise.all([
+      CommerceFavoriteModel.table.clear(),
+      CommerceWatchTombstoneModel.table.clear(),
+      CommerceWatchSnapshotModel.table.clear(),
+      CommerceWatchAlertModel.table.clear(),
+      CommerceSyncJobModel.table.clear(),
+    ]);
+    setStoreSeller(SELLER);
+  });
+
+  afterEach(() => {
+    setStoreSeller(undefined);
+    removeWebLocks();
+    CommerceApplication.resetWatchlistSyncInFlight();
+    vi.restoreAllMocks();
+  });
+
+  it('scopes local watchlist reads, alerts, sync projection, and mutations to the store seller while preserving foreign remote entries', async () => {
+    // Seed pre-existing foreign watch alert & snapshot rows to verify reads and markWatchAlertsSeen stay scoped.
+    await LocalCommerceService.saveWatchDetection(
+      OWNER,
+      [
+        {
+          id: `${OWNER}|${SELLER}:store_item_1`,
+          owner_id: OWNER,
+          listing_id: `${SELLER}:store_item_1`,
+          title: 'Store Item',
+          index_revision: 1,
+          index_state: 'active',
+          price_minor: 1000,
+          price_currency: 'USD',
+          price_exponent: 2,
+          auction_ends_at: null,
+          server_revision: null,
+          projection_state: null,
+          bid_count: null,
+          bid_amount_minor: null,
+          leader_pubky: null,
+          ending_soon_alerted_ends_at: null,
+          checked_at: 100,
+        },
+        {
+          id: `${OWNER}|${FOREIGN_SELLER}:foreign_item_1`,
+          owner_id: OWNER,
+          listing_id: `${FOREIGN_SELLER}:foreign_item_1`,
+          title: 'Foreign Item',
+          index_revision: 1,
+          index_state: 'active',
+          price_minor: 2000,
+          price_currency: 'USD',
+          price_exponent: 2,
+          auction_ends_at: null,
+          server_revision: null,
+          projection_state: null,
+          bid_count: null,
+          bid_amount_minor: null,
+          leader_pubky: null,
+          ending_soon_alerted_ends_at: null,
+          checked_at: 100,
+        },
+      ],
+      [
+        {
+          id: 'alert-store',
+          owner_id: OWNER,
+          listing_id: `${SELLER}:store_item_1`,
+          seller_id: SELLER,
+          kind: 'price_change',
+          title: 'Store Item',
+          source: 'index',
+          observed_revision: 2,
+          ends_at: null,
+          previous_amount_minor: 2000,
+          current_amount_minor: 1000,
+          currency: 'USD',
+          exponent: 2,
+          bid_count: null,
+          previous_state: null,
+          next_state: null,
+          created_at: 100,
+          seen_at: null,
+        },
+        {
+          id: 'alert-foreign',
+          owner_id: OWNER,
+          listing_id: `${FOREIGN_SELLER}:foreign_item_1`,
+          seller_id: FOREIGN_SELLER,
+          kind: 'price_change',
+          title: 'Foreign Item',
+          source: 'index',
+          observed_revision: 2,
+          ends_at: null,
+          previous_amount_minor: 3000,
+          current_amount_minor: 2000,
+          currency: 'USD',
+          exponent: 2,
+          bid_count: null,
+          previous_state: null,
+          next_state: null,
+          created_at: 101,
+          seen_at: null,
+        },
+      ],
+    );
+
+    expect((await CommerceApplication.getWatchSnapshots(OWNER)).map((s) => s.listing_id)).toEqual([
+      `${SELLER}:store_item_1`,
+    ]);
+    expect((await CommerceApplication.getWatchAlerts(OWNER)).map((a) => a.id)).toEqual(['alert-store']);
+    await CommerceApplication.markWatchAlertsSeen(OWNER);
+    expect((await CommerceWatchAlertModel.table.get('alert-store'))?.seen_at).not.toBeNull();
+    expect((await CommerceWatchAlertModel.table.get('alert-foreign'))?.seen_at).toBeNull();
+
+    homeserver.files.set(WATCHLIST_URL, {
+      schemaVersion: 1,
+      recordType: 'watchlist',
+      ownerPubky: OWNER,
+      revision: 2,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-02T00:00:00.000Z',
+      items: [
+        { listingOwnerPubky: SELLER, listingId: 'store_item_1', watchedAtMs: 100 },
+        { listingOwnerPubky: FOREIGN_SELLER, listingId: 'foreign_item_1', watchedAtMs: 200 },
+      ],
+      tombstones: [{ listingOwnerPubky: FOREIGN_SELLER, listingId: 'foreign_removed_1', removedAtMs: 150 }],
+    });
+
+    // 1. Mixed-seller import projects ONLY the store seller into Dexie while preserving foreign entries remotely.
+    await expect(CommerceApplication.syncWatchlist(OWNER)).resolves.toBe('synced');
+    expect((await CommerceApplication.getFavorites(OWNER)).map((row) => row.listing_id)).toEqual([
+      `${SELLER}:store_item_1`,
+    ]);
+    expect(await LocalCommerceService.getFavorites(OWNER)).toHaveLength(1);
+    expect(await CommerceApplication.isFavorite(OWNER, `${SELLER}:store_item_1`)).toBe(true);
+    expect(await CommerceApplication.isFavorite(OWNER, `${FOREIGN_SELLER}:foreign_item_1`)).toBe(false);
+
+    // 2. Attempted foreign add/removal is ignored (no local write, no foreign tombstone pushed to remote).
+    await CommerceApplication.commitCreateFavorite(OWNER, `${FOREIGN_SELLER}:foreign_item_2`);
+    await CommerceApplication.commitDeleteFavorite(OWNER, `${FOREIGN_SELLER}:foreign_item_1`);
+    expect(await LocalCommerceService.getWatchTombstones(OWNER)).toEqual([]);
+
+    // 3. Adding a new store-seller favorite syncs back to remote with foreign items and tombstones preserved verbatim.
+    await CommerceApplication.commitCreateFavorite(OWNER, `${SELLER}:store_item_2`);
+    await expect(CommerceApplication.syncWatchlist(OWNER)).resolves.toBe('synced');
+
+    const sealed = decryptPrivRecord({
+      keyring: KEYRING,
+      family: 'watchlist',
+      name: privEntryName(KEYRING, 'watchlist', 'watchlist'),
+      envelope: homeserver.files.get(V2_URL),
+    }) as {
+      items: Array<{ listingOwnerPubky: string; listingId: string }>;
+      tombstones: Array<{ listingOwnerPubky: string; listingId: string }>;
+    };
+
+    expect(sealed.items.map((item) => `${item.listingOwnerPubky}:${item.listingId}`).sort()).toEqual([
+      `${SELLER}:store_item_1`,
+      `${SELLER}:store_item_2`,
+      `${FOREIGN_SELLER}:foreign_item_1`,
+    ]);
+    expect(sealed.tombstones.map((t) => `${t.listingOwnerPubky}:${t.listingId}`)).toEqual([
+      `${FOREIGN_SELLER}:foreign_removed_1`,
+    ]);
+    expect((await CommerceApplication.getFavorites(OWNER)).map((row) => row.listing_id).sort()).toEqual([
+      `${SELLER}:store_item_1`,
+      `${SELLER}:store_item_2`,
+    ]);
   });
 });
