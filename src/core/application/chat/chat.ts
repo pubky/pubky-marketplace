@@ -839,10 +839,11 @@ export class ChatApplication {
     me: string,
     reason: ChatSyncReason,
     signal?: AbortSignal,
-    { sends }: { sends?: ChatOutboxSends } = {},
+    { sends, peerAllowed }: { sends?: ChatOutboxSends; peerAllowed?: (peer: string) => boolean } = {},
   ): Promise<void> {
     await this.flushPrivState(me, signal);
-    const conversations = await LocalChatService.listConversations(me);
+    const listed = await LocalChatService.listConversations(me);
+    const conversations = peerAllowed ? listed.filter((conversation) => peerAllowed(conversation.peer_pubky)) : listed;
     const queue = reason === 'reconcile' ? await this.dueForReconcile(me, conversations) : [...conversations];
     const workers = Array.from({ length: 3 }, async () => {
       for (;;) {
@@ -885,13 +886,14 @@ export class ChatApplication {
   static async rebuildFromHomeserver(
     me: string,
     signal?: AbortSignal,
-    { sends }: { sends?: ChatOutboxSends } = {},
+    { sends, peerAllowed }: { sends?: ChatOutboxSends; peerAllowed?: (peer: string) => boolean } = {},
   ): Promise<void> {
     await runInOneTab(CHAT_LOCKS.rebuild(me), async () => {
       if ((await this.ensureIdentity(me, signal)) !== 'ready') return;
       const records = await ChatHomeserverService.listConversationStates(me);
       for (const record of records) {
         if (record.peer === me) continue;
+        if (peerAllowed && !peerAllowed(record.peer)) continue;
         // A row a ping, send or open created meanwhile keeps its context; only the read checkpoint advances.
         const row = await this.ensureConversationRow(me, record.peer, 'remote', {
           context: record.context ?? undefined,
@@ -908,7 +910,7 @@ export class ChatApplication {
           await LocalChatService.updateConversation(me, record.peer, { last_read_at: record.last_read_at });
         }
       }
-      await this.syncAll(me, 'rebuild', signal, { sends });
+      await this.syncAll(me, 'rebuild', signal, { sends, peerAllowed });
     });
   }
 

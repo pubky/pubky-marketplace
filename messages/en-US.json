@@ -216,7 +216,8 @@
     "payment": "Payment"
   },
   "MarketplaceEmptyState": {
-    "browseMarket": "Browse market"
+    "browseMarket": "Browse market",
+    "browseShop": "Browse shop"
   },
   "MarketplaceListingStoreFollow": {
     "theyAreReadOnlyHereSoAChange": "They are read-only here, so a change in your store never collides with one made here.",
@@ -2631,7 +2632,8 @@
     "increaseTitleQuantity": "Increase {title} quantity",
     "optionChanged": "Option changed — choose again",
     "chooseNewOption": "Choose a new option",
-    "reselectChangedItemsToCheckOut": "Choose a new option or remove changed items to check out."
+    "reselectChangedItemsToCheckOut": "Choose a new option or remove changed items to check out.",
+    "unavailableHere": "Unavailable here"
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -2644,6 +2646,7 @@
     "checkoutUnavailable": "Checkout unavailable",
     "checkoutForThisOfferIsUnavailableRightNow": "Checkout for this offer is unavailable right now.",
     "browseTheMarket": "Browse the market",
+    "browseTheShop": "Browse the shop",
     "nothingToCheckOut": "Nothing to check out",
     "thisDropListingCouldNotBeLoaded": "This drop listing could not be loaded.",
     "addItemsInYourCartFirst": "Add items in your cart first.",
@@ -3758,6 +3761,7 @@
     "auctionsStayLive": "Auctions stay live",
     "auctionsCannotBeUnlistedPublishedAuctionTermsStayLive": "Auctions cannot be unlisted: published auction terms stay live until the auction ends.",
     "backToTheMarket": "Back to the Market",
+    "backToTheShop": "Back to the shop",
     "madeToOrder": "Made to order",
     "unlimited": "Unlimited",
     "thisEndsTheSessionOnTheServiceAndDrops": "This ends the session on the service and drops the matching slot on this device.",

@@ -216,7 +216,8 @@
     "payment": "Pagamento"
   },
   "MarketplaceEmptyState": {
-    "browseMarket": "Explorar mercado"
+    "browseMarket": "Explorar mercado",
+    "browseShop": "Explorar loja"
   },
   "MarketplaceListingStoreFollow": {
     "theyAreReadOnlyHereSoAChange": "Aqui, estes campos são apenas de leitura, para evitar conflitos com as alterações feitas na loja.",
@@ -2631,7 +2632,8 @@
     "increaseTitleQuantity": "Aumentar a quantidade de {title}",
     "optionChanged": "Opção alterada — volte a escolher",
     "chooseNewOption": "Escolher nova opção",
-    "reselectChangedItemsToCheckOut": "Escolha uma nova opção ou retire os artigos alterados para concluir a compra."
+    "reselectChangedItemsToCheckOut": "Escolha uma nova opção ou retire os artigos alterados para concluir a compra.",
+    "unavailableHere": "Indisponível aqui"
   },
   "MarketplaceCheckout": {
     "checkout": "Finalizar compra",
@@ -2644,6 +2646,7 @@
     "checkoutUnavailable": "Finalização da compra indisponível",
     "checkoutForThisOfferIsUnavailableRightNow": "Não é possível finalizar a compra desta proposta de momento.",
     "browseTheMarket": "Explorar o marketplace",
+    "browseTheShop": "Explorar a loja",
     "nothingToCheckOut": "Sem artigos para comprar",
     "thisDropListingCouldNotBeLoaded": "Não foi possível carregar o anúncio deste lançamento.",
     "addItemsInYourCartFirst": "Adicione os artigos ao carrinho primeiro.",
@@ -3758,6 +3761,7 @@
     "auctionsStayLive": "Os leilões continuam ativos",
     "auctionsCannotBeUnlistedPublishedAuctionTermsStayLive": "Não é possível retirar um leilão de venda. As condições publicadas mantêm-se em vigor até ao fim do leilão.",
     "backToTheMarket": "Voltar para o Mercado",
+    "backToTheShop": "Voltar para a loja",
     "madeToOrder": "Feito por encomenda",
     "unlimited": "Ilimitado",
     "thisEndsTheSessionOnTheServiceAndDrops": "Encerra a sessão no serviço e remove a sessão correspondente deste dispositivo.",

@@ -3,7 +3,6 @@ import { ChatApplication } from '@/application/chat/chat';
 import type { ChatOutboxSends } from '@/application/chat/chat.types';
 import { CommerceApplication } from '@/application/commerce/commerce';
 import { UserApplication } from '@/application/user/user';
-import { endAuthScope } from '@/controllers/auth/auth-scope';
 import { ChatController, isStoreThreadRefusal } from '@/controllers/chat/chat';
 import type { ChatContext } from '@/models/chat/chat.schema';
 import { useAuthStore } from '@/stores/auth/auth.store';
@@ -35,8 +34,17 @@ const threads = [
   thread(STRANGER, { listingId: 'gone' }),
 ];
 
-const CACHED = new Set([`${OTHER_SELLER}:boots`]);
-const ON_HOMESERVERS = new Set([`${VIEWER}:my-lamp`, `${STORE_SELLER}:hat`]);
+const pingFrom = (sender: string, slotChar: string) => ({
+  sender,
+  slot: `chat-${slotChar.repeat(32)}`,
+  revision: 1,
+  payload: JSON.stringify({
+    v: 0,
+    t: 'chat',
+    folder: 'a'.repeat(32),
+    file: '1700000000000-01234567.json',
+  }),
+});
 
 const peers = (rows: { peer_pubky: string }[]) => rows.map(({ peer_pubky }) => peer_pubky);
 const refused = { code: 'FORBIDDEN', operation: 'assertCanSellHere' };
@@ -65,17 +73,7 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     vi.spyOn(ChatApplication, 'resolvePeerHomeserver').mockResolvedValue('https://homeserver.example');
     vi.spyOn(CommerceApplication, 'getMarketplaceOrders').mockResolvedValue([
       { id: 'order-bought', buyerPubky: VIEWER, sellerPubky: STORE_SELLER },
-      { id: 'order-bought-other', buyerPubky: VIEWER, sellerPubky: OTHER_SELLER },
-      { id: 'order-sold', buyerPubky: MY_BUYER, sellerPubky: VIEWER },
     ] as never);
-    vi.spyOn(CommerceApplication, 'getMarketplaceOrderParties').mockResolvedValue(null);
-    vi.spyOn(CommerceApplication, 'getListing').mockImplementation(
-      async (compositeListingId) =>
-        (CACHED.has(compositeListingId) ? { id: compositeListingId.split(':')[1] } : null) as never,
-    );
-    vi.spyOn(CommerceApplication, 'getOrFetchListingIfFound').mockImplementation(
-      async (owner, id) => (ON_HOMESERVERS.has(`${owner}:${id}`) ? { id } : null) as never,
-    );
     vi.spyOn(UserApplication, 'ensureSellerFollow').mockResolvedValue(undefined as never);
   });
 
@@ -87,9 +85,10 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     vi.restoreAllMocks();
   });
 
-  it('scopes reads, counts, and shown-checks to the claimed store seller for a buyer', async () => {
+  it('scopes reads, counts, and shown-checks to the claimed store seller for a buyer without reading orders', async () => {
     setStoreSeller(STORE_SELLER);
-    await ChatController.fetchStoreThreadRoles();
+    expect(await ChatController.fetchStoreThreadRoles()).toBeNull();
+    expect(CommerceApplication.getMarketplaceOrders).not.toHaveBeenCalled();
 
     expect(peers(await ChatController.getConversations())).toEqual([STORE_SELLER]);
     expect(await ChatController.getUnreadConversationCount()).toBe(1);
@@ -108,7 +107,6 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
 
   it('allows opening, sending, syncing, resolving, and marking read only with the claimed store seller', async () => {
     setStoreSeller(STORE_SELLER);
-    await ChatController.fetchStoreThreadRoles();
 
     for (const peer of [MY_BUYER, ASKER, FRIEND, OTHER_SELLER, STRANGER]) {
       await expect(ChatController.commitOpenConversation(peer)).rejects.toMatchObject(refused);
@@ -162,16 +160,6 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     );
   });
 
-  it('writes to the store seller even when roles cannot be read', async () => {
-    setStoreSeller(STORE_SELLER);
-    vi.mocked(CommerceApplication.getMarketplaceOrders).mockRejectedValue(new Error('offline'));
-
-    await expect(ChatController.commitOpenConversation(STORE_SELLER)).resolves.toEqual({ state: 'ready' });
-    await expect(ChatController.commitSendMessage({ peerPubky: STORE_SELLER, body: 'Still allowed' })).resolves.toBe(
-      'message-id',
-    );
-  });
-
   it('recognizes only the store thread refusal', async () => {
     setStoreSeller(STORE_SELLER);
     const refusal = await ChatController.commitOpenConversation(MY_BUYER).catch((error: unknown) => error);
@@ -182,11 +170,11 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     expect(isStoreThreadRefusal(new Error('unavailable'))).toBe(false);
   });
 
-  it('holds non-store-seller outbox messages and pings unsent across automatic sign-in, reconcile, retry, and ping flushes', async () => {
+  it('filters background sync, rebuild, outbox flushes, and inbox pings to allowed peers without acking foreign pings', async () => {
     setStoreSeller(STORE_SELLER);
-    await ChatController.fetchStoreThreadRoles();
 
     const capturedFilters = new Map<string, ChatOutboxSends>();
+    const capturedPeerFilters = new Map<string, (peer: string) => boolean>();
     vi.mocked(ChatApplication.flushOutbox).mockImplementation(async (_me, _signal, options) => {
       if (options?.sends) capturedFilters.set('flushOutbox', options.sends);
     });
@@ -199,9 +187,11 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     });
     vi.mocked(ChatApplication.syncAll).mockImplementation(async (_me, _reason, _signal, options) => {
       if (options?.sends) capturedFilters.set('syncAll', options.sends);
+      if (options?.peerAllowed) capturedPeerFilters.set('syncAll', options.peerAllowed);
     });
     vi.mocked(ChatApplication.rebuildFromHomeserver).mockImplementation(async (_me, _signal, options) => {
       if (options?.sends) capturedFilters.set('rebuildFromHomeserver', options.sends);
+      if (options?.peerAllowed) capturedPeerFilters.set('rebuildFromHomeserver', options.peerAllowed);
     });
     vi.mocked(ChatApplication.seedConversations).mockImplementation(async (_me, _peers, _signal, options) => {
       if (options?.sends) capturedFilters.set('seedConversations', options.sends);
@@ -216,22 +206,20 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
     await ChatController.fetchConversationUpdates(STORE_SELLER, 'reconcile');
     await ChatController.fetchSeededConversations([STORE_SELLER]);
     await ChatController.commitRetryMessage('queued-msg-1');
-    const handledPings = await ChatController.handleInboxPings([
-      {
-        sender: STORE_SELLER,
-        slot: `chat-${'f'.repeat(32)}`,
-        revision: 1,
-        payload: JSON.stringify({
-          v: 0,
-          t: 'chat',
-          folder: 'a'.repeat(32),
-          file: '1700000000000-01234567.json',
-        }),
-      },
-    ] as never);
 
-    expect(handledPings).toHaveLength(1);
+    const storePing = pingFrom(STORE_SELLER, 'f');
+    const foreignPing = pingFrom(OTHER_SELLER, 'e');
+    const handledPings = await ChatController.handleInboxPings([storePing, foreignPing] as never);
+
+    // Only the store seller's ping is handled and acked; the foreign sender's ping stays untouched.
+    expect(handledPings).toEqual([{ sender: storePing.sender, slot: storePing.slot, revision: storePing.revision }]);
     expect(ChatApplication.handlePing).toHaveBeenCalledTimes(1);
+    expect(ChatApplication.handlePing).toHaveBeenCalledWith(
+      VIEWER,
+      storePing,
+      expect.any(AbortSignal),
+      expect.objectContaining({ sends: expect.any(Function) }),
+    );
     expect([...capturedFilters.keys()].sort()).toEqual([
       'flushOutbox',
       'handlePing',
@@ -248,13 +236,20 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
       expect(await sends({ peer_pubky: MY_BUYER, context: { orderId: 'order-sold' } })).toBe(false);
       expect(await sends({ peer_pubky: ASKER, context: { listingId: 'my-lamp' } })).toBe(false);
     }
+    expect([...capturedPeerFilters.keys()].sort()).toEqual(['rebuildFromHomeserver', 'syncAll']);
+    for (const peerAllowed of capturedPeerFilters.values()) {
+      expect(peerAllowed(STORE_SELLER)).toBe(true);
+      expect(peerAllowed(OTHER_SELLER)).toBe(false);
+      expect(peerAllowed(FRIEND)).toBe(false);
+      expect(peerAllowed(MY_BUYER)).toBe(false);
+    }
   });
 
   it.each([
     ['unclaimed', { kind: 'unclaimed', claimMode: true } as const],
     ['unavailable', { kind: 'unavailable', claimMode: true } as const],
   ])(
-    'fails closed for every peer on reads, writes, and outbox flushes when claim state is %s',
+    'fails closed on reads, writes, background sync, rebuild, inbox pings, and outbox flushes when claim state is %s',
     async (_label, state) => {
       setStoreState(state);
       useAuthStore.setState({ currentUserPubky: STORE_SELLER });
@@ -275,6 +270,9 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
         expect(await ChatController.fetchPeerHomeserver(peer)).toBeNull();
       }
       await ChatController.fetchSeededConversations([STORE_SELLER, OTHER_SELLER]);
+      await ChatController.fetchAllConversationUpdates('reconcile');
+      await ChatController.fetchRebuild();
+      expect(await ChatController.handleInboxPings([pingFrom(STORE_SELLER, 'f')] as never)).toEqual([]);
 
       let capturedSends: ChatOutboxSends | undefined;
       vi.mocked(ChatApplication.flushOutbox).mockImplementation(async (_me, _signal, options) => {
@@ -290,30 +288,13 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
       expect(ChatApplication.queueMessage).not.toHaveBeenCalled();
       expect(ChatApplication.markRead).not.toHaveBeenCalled();
       expect(ChatApplication.syncConversation).not.toHaveBeenCalled();
+      expect(ChatApplication.syncAll).not.toHaveBeenCalled();
+      expect(ChatApplication.rebuildFromHomeserver).not.toHaveBeenCalled();
+      expect(ChatApplication.handlePing).not.toHaveBeenCalled();
       expect(ChatApplication.seedConversations).not.toHaveBeenCalled();
       expect(ChatApplication.resolvePeerHomeserver).not.toHaveBeenCalled();
     },
   );
-
-  it('reads each account roles independently and discards aborted roles reads', async () => {
-    setStoreSeller(STORE_SELLER);
-    const otherViewer = 'z'.repeat(52);
-
-    const first = await ChatController.fetchStoreThreadRoles();
-    expect(first?.viewer).toBe(VIEWER);
-
-    useAuthStore.setState({ currentUserPubky: otherViewer });
-    let resolveOrders!: (rows: unknown[]) => void;
-    vi.mocked(CommerceApplication.getMarketplaceOrders).mockImplementationOnce(
-      () => new Promise((resolve) => (resolveOrders = resolve)) as never,
-    );
-    const pending = ChatController.fetchStoreThreadRoles();
-    endAuthScope();
-    resolveOrders([{ id: 'late-order', buyerPubky: otherViewer, sellerPubky: STORE_SELLER }]);
-
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    expect(useChatStore.getState().storeThreadRoles?.viewer).toBe(VIEWER);
-  });
 
   it('keeps every thread and reads no orders for the store seller and outside store mode', async () => {
     const cases: Array<{ seller: string | undefined; viewer: string }> = [
@@ -343,6 +324,16 @@ describe('ChatController one-counterparty and seller-side gating in a store', ()
       );
       await ChatController.commitFlushOutbox();
       expect(vi.mocked(ChatApplication.flushOutbox).mock.calls.at(-1)?.[2]).toEqual({ sends: undefined });
+      await ChatController.fetchAllConversationUpdates('reconcile');
+      expect(vi.mocked(ChatApplication.syncAll).mock.calls.at(-1)?.[3]).toEqual({
+        sends: undefined,
+        peerAllowed: undefined,
+      });
+      await ChatController.fetchRebuild();
+      expect(vi.mocked(ChatApplication.rebuildFromHomeserver).mock.calls.at(-1)?.[2]).toEqual({
+        sends: undefined,
+        peerAllowed: undefined,
+      });
       expect(CommerceApplication.getMarketplaceOrders).not.toHaveBeenCalled();
     }
   });

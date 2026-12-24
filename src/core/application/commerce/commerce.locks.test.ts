@@ -11,6 +11,7 @@ import { LocalCommerceService } from '@/services/local/commerce/commerce';
 import { LocksGatewayService, type LocksVerificationLifecycle } from '@/services/locks/locks';
 import { MarketplaceGatewayService } from '@/services/marketplace/marketplace';
 import { createOrderFixture, ORDER_FIXTURE_BUYER, ORDER_FIXTURE_SELLER } from '@/test/fixtures/commerce/orders';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { asOpaque } from '@/test-utils/type-assertions';
 import { CommerceApplication } from './commerce';
 
@@ -568,5 +569,60 @@ describe('CommerceApplication Locks payment start (pubky/locks#72 no-resubmit ru
     expect(prepare).not.toHaveBeenCalled();
     expect(issue).not.toHaveBeenCalled();
     expect(find).not.toHaveBeenCalled();
+  });
+
+  it('refuses checkout.create and offer.checkout commands for digitalLock listings when Locks are not sold here', async () => {
+    const seller = 's'.repeat(52);
+    delete process.env[PUBKY_RUNTIME_ENV_NAMES.locksUrl];
+    setStoreSeller(seller);
+    const execute = vi.spyOn(MarketplaceGatewayService, 'execute');
+    const listingAggregateId = `listing:${seller}_ebook`;
+    vi.spyOn(LocalCommerceService, 'getListing').mockResolvedValue({
+      id: `${seller}:ebook`,
+      seller_id: seller,
+      listing_id: 'ebook',
+      record: {
+        digitalLock: {
+          policyUri: `pubky://${seller}/pub/locks.app/policies/ebook.json`,
+          criterionId: 'c1',
+          contentPath: 'ebook.pdf',
+          resourceHash: 'a'.repeat(64),
+          minimumConfirmations: 1,
+        },
+      },
+    } as never);
+
+    try {
+      await expect(
+        CommerceApplication.executeMarketplaceCommand(ORDER_FIXTURE_BUYER, {
+          kind: 'checkout.create',
+          commandId: '00000000-0000-4000-8000-000000000001',
+          payload: {
+            lines: [{ listingAggregateId, expectedRevision: 1, quantity: 1 }],
+          },
+        } as never),
+      ).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        operation: 'executeMarketplaceCommand',
+      });
+
+      await expect(
+        CommerceApplication.executeMarketplaceCommand(ORDER_FIXTURE_BUYER, {
+          kind: 'offer.checkout',
+          commandId: '00000000-0000-4000-8000-000000000002',
+          payload: {
+            offerId: 'offer-1',
+            listingAggregateId,
+          },
+        } as never),
+      ).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        operation: 'executeMarketplaceCommand',
+      });
+
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      setStoreSeller(undefined);
+    }
   });
 });

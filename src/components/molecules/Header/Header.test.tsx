@@ -684,6 +684,20 @@ describe('Header Components', () => {
 
       expect(screen.queryByTestId('header-social-links')).not.toBeInTheDocument();
     });
+
+    it('renders the avatar without linking to unserved Activity or Messages routes while unclaimed', async () => {
+      const { setStoreState } = await import('@/test-utils/store-mode');
+      setStoreState({ kind: 'unclaimed', claimMode: true });
+      try {
+        render(<HeaderSignIn />);
+
+        expect(document.querySelector('a[href="/marketplace/notifications"]')).toBeNull();
+        expect(document.querySelector('a[href="/messages"]')).toBeNull();
+        expect(screen.getByTestId('avatar-with-fallback')).toBeInTheDocument();
+      } finally {
+        setStoreState(undefined);
+      }
+    });
   });
 
   describe('HeaderSignIn - Avatar Logic', () => {

@@ -5,6 +5,7 @@ import { MARKETPLACE_ROUTES } from '@/app/routes';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { variantIdentityKey } from '@/libs/commerce/listing-variants';
 import { parseContractFaithfulOffer } from '@/test/fixtures/commerce/offer-award';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { MarketplaceCart } from './MarketplaceCart';
 
 const view = vi.hoisted(() => ({
@@ -510,6 +511,65 @@ describe('MarketplaceCart', () => {
       expect(screen.queryByTestId('marketplace-cart-line-variant-changed')).not.toBeInTheDocument();
       expect(screen.getByText('M')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', MARKETPLACE_ROUTES.CHECKOUT);
+    });
+
+    it('blocks Locks digital items in the cart when the store does not sell Locks items', () => {
+      setStoreSeller(listing.record.ownerPubky);
+      try {
+        const locksListing = {
+          ...listing,
+          id: `${listing.record.ownerPubky}:ebook`,
+          listing_id: 'ebook',
+          record: {
+            ...listing.record,
+            listingId: 'ebook',
+            title: 'Encrypted Guide',
+            fulfillmentMethods: ['digital'],
+            digitalLock: {
+              policyUri: `pubky://${listing.record.ownerPubky}/pub/locks.app/policies/ebook.json`,
+              criterionId: 'c1',
+              contentPath: 'guide.pdf',
+              resourceHash: 'a'.repeat(64),
+              minimumConfirmations: 1,
+            },
+          },
+        };
+        const offer = parseContractFaithfulOffer('accepted', 'active');
+        view.items = [
+          {
+            id: `${locksListing.id}:variant_42`,
+            listingId: locksListing.id,
+            variantId: 'variant_42',
+            quantity: 1,
+            variantIdentity: variantIdentityKey({ id: 'variant_42', options: { size: '42' } }),
+            listing: locksListing,
+          },
+          {
+            id: `${locksListing.id}:award-1`,
+            listingId: locksListing.id,
+            variantId: 'variant_42',
+            quantity: 1,
+            awardId: offer.award?.id,
+            pricingSource: 'offer',
+            listing: locksListing,
+          },
+        ];
+        view.offers = [offer];
+
+        render(<MarketplaceCart />);
+
+        expect(screen.getAllByTestId('marketplace-cart-line-locks-unavailable')).toHaveLength(2);
+        expect(screen.queryByRole('button', { name: /Increase Encrypted Guide quantity/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Checkout' })).not.toBeInTheDocument();
+        for (const button of screen.getAllByRole('button', { name: 'Checkout' })) {
+          expect(button).toBeDisabled();
+        }
+        expect(
+          screen.getAllByText('Digital items unlocked through Locks are not available in this deployment.').length,
+        ).toBeGreaterThanOrEqual(1);
+      } finally {
+        setStoreSeller(undefined);
+      }
     });
   });
 });

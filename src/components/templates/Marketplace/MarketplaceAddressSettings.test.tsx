@@ -113,4 +113,16 @@ describe('MarketplaceAddressSettings', () => {
       );
     });
   });
+
+  it('links back to the claimed shop instead of /marketplace in store mode', async () => {
+    const { setStoreSeller } = await import('@/test-utils/store-mode');
+    const seller = 's'.repeat(52);
+    setStoreSeller(seller);
+    try {
+      render(<MarketplaceAddressSettings />);
+      expect(screen.getByRole('link', { name: 'Shop' })).toHaveAttribute('href', `/marketplace/shop/${seller}`);
+    } finally {
+      setStoreSeller(undefined);
+    }
+  });
 });

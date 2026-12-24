@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
-import { APP_ROUTES, matchMarketplaceDropRoute } from '@/app/routes';
+import { getMarketplaceHomeRoute, matchMarketplaceDropRoute } from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -30,10 +30,13 @@ import { ControlledInputField } from '@/molecules/ControlledInputField/Controlle
 import { MarketplaceAddressFields } from '@/molecules/MarketplaceAddressFields/MarketplaceAddressFields';
 import { SettingsSectionContent } from '@/molecules/Settings/SettingsSectionContent/SettingsSectionContent';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 export function MarketplaceAddressSettings() {
+  const navigation = useTranslations('Navigation');
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceAddressSettings');
+  const storeState = useStoreState();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { addresses, isLoading, save, remove, setDefault } = useMarketplaceAddressBook();
@@ -80,12 +83,12 @@ export function MarketplaceAddressSettings() {
     <MarketplaceContentLayout className="pb-28">
       <Container overrideDefaults className="flex w-full flex-col gap-6">
         <Link
-          href={APP_ROUTES.MARKETPLACE}
+          href={getMarketplaceHomeRoute(storeState)}
           overrideDefaults
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground"
         >
           <ArrowLeft className="size-4" />
-          {ui('market')}
+          {storeState.kind !== 'off' ? navigation('shop') : ui('market')}
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

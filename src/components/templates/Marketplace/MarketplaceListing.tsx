@@ -1341,7 +1341,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 <Typography as="p" className="text-sm text-muted-foreground" data-testid="zone-priced-auction-notice">
                   {ui('shippingOnThisAuctionIsPricedByDestination')}
                 </Typography>
-              ) : record.sale.format === 'auction' ? (
+              ) : record.sale.format === 'auction' && !locksItemUnavailable ? (
                 <div className="[&_[data-slot=button]]:border-brand [&_[data-slot=button]]:bg-brand [&_[data-slot=button]]:text-brand-foreground [&_[data-slot=button]:hover]:bg-brand/90">
                   <MarketplaceBidDialog
                     aggregateId={aggregateId}
@@ -1357,7 +1357,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                 </div>
               ) : (
                 <>
-                  {viewerHoldOrder && !region.commerce.held ? (
+                  {viewerHoldOrder && !region.commerce.held && !locksItemUnavailable ? (
                     <Button asChild size="default" className="w-fit rounded-full">
                       <Link
                         href={getMarketplaceCheckoutRoute(viewerHoldOrder.orderId)}
@@ -1368,7 +1368,7 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         {ui('buy')}
                       </Link>
                     </Button>
-                  ) : viewerOfferHold && !region.commerce.held ? (
+                  ) : viewerOfferHold && !region.commerce.held && !locksItemUnavailable ? (
                     <Button asChild size="default" className="w-fit rounded-full">
                       <Link
                         href={getMarketplaceOfferCheckoutRoute(viewerOfferHold.offerId)}
@@ -1421,7 +1421,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                       {productText('isThisYourHoldApprovePurchasesToCheck')}
                     </Button>
                   )}
-                  {isPurchasable &&
+                  {record.sale.format === 'fixed_price' &&
+                    isPurchasable &&
                     commerceListingTakesOffers(record) &&
                     !viewerOfferHold &&
                     !listingSoldOut &&
@@ -1446,7 +1447,8 @@ export function MarketplaceListing({ sellerPubky, listingId, shareOrigin }: Mark
                         }
                       />
                     )}
-                  {record.sale.acceptsOffers &&
+                  {record.sale.format === 'fixed_price' &&
+                    record.sale.acceptsOffers &&
                     offersDigital &&
                     (offersDigitalOnly || commerceListingTakesOffers(record)) && (
                       <Typography

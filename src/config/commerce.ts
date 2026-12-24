@@ -86,8 +86,9 @@ export function isLocksPaymentAvailable(
 export function sellsLocksItems(
   mode: CommerceAdapterMode = getCommerceAdapterMode(),
   locksConfigured: boolean = getLocksUrl() !== null,
+  storeMode: boolean = isStoreMode(),
 ): boolean {
-  if (isStoreMode()) return isLocksPaymentAvailable(mode, locksConfigured);
+  if (storeMode) return isLocksPaymentAvailable(mode, locksConfigured);
   return !isLocksPaykitCommerceMode(mode) || locksConfigured;
 }
 

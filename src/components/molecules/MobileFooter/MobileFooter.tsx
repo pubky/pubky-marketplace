@@ -29,7 +29,6 @@ import {
 import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode } from '@/config/commerce';
 import { getSocialHostUrl, usesSocialHostNavigation } from '@/config/social';
-import { isStoreMode } from '@/config/store-mode';
 import { useAvatarUrl } from '@/hooks/useAvatarUrl/useAvatarUrl';
 import { useChatUnread } from '@/hooks/useChatUnread/useChatUnread';
 import { useCurrentUserProfile } from '@/hooks/useCurrentUserProfile/useCurrentUserProfile';
@@ -41,6 +40,7 @@ import { usePublicRoute } from '@/hooks/usePublicRoute/usePublicRoute';
 import { useStoreLinkServed } from '@/hooks/useStoreLinkServed/useStoreLinkServed';
 import { cn } from '@/libs/utils/utils';
 import { AvatarWithFallback } from '@/organisms/AvatarWithFallback/AvatarWithFallback';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useNotificationStore } from '@/stores/notification/notification.store';
 
@@ -81,7 +81,11 @@ export function MobileFooter({ className }: MobileFooterProps) {
   const { isKeyboardVisible } = useKeyboardOffset();
   const isEmbedded = useIsEmbedded();
   const isLinkServed = useStoreLinkServed();
-  const storeMode = isStoreMode();
+  const storeMode = useStoreState().kind !== 'off';
+  const showNotificationsMenuItem = !storeMode || isLinkServed(MARKETPLACE_ROUTES.NOTIFICATIONS);
+  const showMessagesMenuItem = !storeMode || isLinkServed(APP_ROUTES.MESSAGES);
+  const showSettingsMenuItem = isLinkServed(MARKETPLACE_ROUTES.SETTINGS);
+  const hasAccountMenuItems = !storeMode || showNotificationsMenuItem || showMessagesMenuItem || showSettingsMenuItem;
 
   // Get avatar URL and fallback initial - same logic as desktop header
   const avatarUrl = useAvatarUrl(currentUserPubky ? userDetails : null, userDetails?.indexed_at);
@@ -212,94 +216,116 @@ export function MobileFooter({ className }: MobileFooterProps) {
             />
           </a>
         ) : isAuthenticated ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                data-cy="footer-nav-profile-btn"
-                variant="ghost"
-                size="icon"
-                aria-label={ui('accountMenu')}
-                className="relative size-12 shrink-0 rounded-full"
-              >
-                <AvatarWithFallback
-                  avatarUrl={avatarUrl}
-                  name={avatarName}
-                  fallbackSeed={currentUserPubky || avatarName}
-                  size="lg"
-                  className="cursor-pointer"
-                  alt={ui('profile')}
-                />
-                {accountUnread > 0 && (
-                  <Badge
-                    data-testid="mobile-notification-counter"
-                    data-cy="mobile-notification-counter"
-                    className="absolute right-0 bottom-0 h-5 w-5 rounded-full bg-brand shadow-sm"
-                    variant="secondary"
-                  >
-                    <Typography
-                      className={cn('font-semibold text-brand-foreground', accountUnread > 21 && 'text-xs')}
-                      size="xs"
+          hasAccountMenuItems ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  data-cy="footer-nav-profile-btn"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={ui('accountMenu')}
+                  className="relative size-12 shrink-0 rounded-full"
+                >
+                  <AvatarWithFallback
+                    avatarUrl={avatarUrl}
+                    name={avatarName}
+                    fallbackSeed={currentUserPubky || avatarName}
+                    size="lg"
+                    className="cursor-pointer"
+                    alt={ui('profile')}
+                  />
+                  {accountUnread > 0 && (
+                    <Badge
+                      data-testid="mobile-notification-counter"
+                      data-cy="mobile-notification-counter"
+                      className="absolute right-0 bottom-0 h-5 w-5 rounded-full bg-brand shadow-sm"
+                      variant="secondary"
                     >
-                      {accountUnread > 21 ? '21+' : accountUnread}
-                    </Typography>
-                  </Badge>
+                      <Typography
+                        className={cn('font-semibold text-brand-foreground', accountUnread > 21 && 'text-xs')}
+                        size="xs"
+                      >
+                        {accountUnread > 21 ? '21+' : accountUnread}
+                      </Typography>
+                    </Badge>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" sideOffset={12} className="w-72 p-2">
+                {/* A store has no profile page or posts: Activity stands in for notifications. */}
+                {!storeMode && (
+                  <DropdownMenuItem asChild>
+                    <a
+                      href={getSocialHostUrl(PROFILE_ROUTES.PROFILE_PAGE)}
+                      target="_top"
+                      className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
+                    >
+                      <UserRound className="size-5 shrink-0" aria-hidden="true" />
+                      {ui('profile')}
+                    </a>
+                  </DropdownMenuItem>
                 )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="end" sideOffset={12} className="w-72 p-2">
-              {/* A store has no profile page or posts: Activity stands in for notifications. */}
-              {!storeMode && (
-                <DropdownMenuItem asChild>
-                  <a
-                    href={getSocialHostUrl(PROFILE_ROUTES.PROFILE_PAGE)}
-                    target="_top"
-                    className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
-                  >
-                    <UserRound className="size-5 shrink-0" aria-hidden="true" />
-                    {ui('profile')}
-                  </a>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem asChild>
-                <Link href={MARKETPLACE_ROUTES.NOTIFICATIONS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
-                  <Bell className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{storeMode ? navigation('activity') : ui('notifications')}</span>
-                  {unreadNotifications > 0 && (
-                    <span className="text-brand">{unreadNotifications > 21 ? '21+' : unreadNotifications}</span>
-                  )}
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href={APP_ROUTES.MESSAGES} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
-                  <MessageCircle className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{ui('messages')}</span>
-                  {unreadMessages > 0 && (
-                    <span className="text-brand">{unreadMessages > 21 ? '21+' : unreadMessages}</span>
-                  )}
-                </Link>
-              </DropdownMenuItem>
-              {!storeMode && (
-                <DropdownMenuItem asChild>
-                  <a
-                    href={getSocialHostUrl(PROFILE_ROUTES.POSTS)}
-                    target="_top"
-                    className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
-                  >
-                    <FileText className="size-5 shrink-0" aria-hidden="true" />
-                    {ui('myPosts')}
-                  </a>
-                </DropdownMenuItem>
-              )}
-              {isLinkServed(MARKETPLACE_ROUTES.SETTINGS) && (
-                <DropdownMenuItem asChild>
-                  <Link href={MARKETPLACE_ROUTES.SETTINGS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
-                    <Settings className="size-5 shrink-0" aria-hidden="true" />
-                    {ui('settings')}
-                  </Link>
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                {showNotificationsMenuItem && (
+                  <DropdownMenuItem asChild>
+                    <Link
+                      href={MARKETPLACE_ROUTES.NOTIFICATIONS}
+                      className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
+                    >
+                      <Bell className="size-5 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{storeMode ? navigation('activity') : ui('notifications')}</span>
+                      {unreadNotifications > 0 && (
+                        <span className="text-brand">{unreadNotifications > 21 ? '21+' : unreadNotifications}</span>
+                      )}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {showMessagesMenuItem && (
+                  <DropdownMenuItem asChild>
+                    <Link href={APP_ROUTES.MESSAGES} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
+                      <MessageCircle className="size-5 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{ui('messages')}</span>
+                      {unreadMessages > 0 && (
+                        <span className="text-brand">{unreadMessages > 21 ? '21+' : unreadMessages}</span>
+                      )}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {!storeMode && (
+                  <DropdownMenuItem asChild>
+                    <a
+                      href={getSocialHostUrl(PROFILE_ROUTES.POSTS)}
+                      target="_top"
+                      className="min-h-12 gap-2 px-4 py-2 text-sm font-medium"
+                    >
+                      <FileText className="size-5 shrink-0" aria-hidden="true" />
+                      {ui('myPosts')}
+                    </a>
+                  </DropdownMenuItem>
+                )}
+                {showSettingsMenuItem && (
+                  <DropdownMenuItem asChild>
+                    <Link href={MARKETPLACE_ROUTES.SETTINGS} className="min-h-12 gap-2 px-4 py-2 text-sm font-medium">
+                      <Settings className="size-5 shrink-0" aria-hidden="true" />
+                      {ui('settings')}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <div
+              data-cy="footer-nav-profile-btn"
+              className="relative flex size-12 shrink-0 items-center justify-center"
+            >
+              <AvatarWithFallback
+                avatarUrl={avatarUrl}
+                name={avatarName}
+                fallbackSeed={currentUserPubky || avatarName}
+                size="lg"
+                alt={ui('profile')}
+              />
+            </div>
+          )
         ) : (
           <Button
             variant="secondary"

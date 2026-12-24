@@ -598,3 +598,20 @@ it('does not expose account navigation for a retained legacy identity with no gr
     mockHasSession = true;
   }
 });
+
+it('omits unserved account menu links and dropdown trigger when claim mode is unclaimed', async () => {
+  const { setStoreState } = await import('@/test-utils/store-mode');
+  setStoreState({ kind: 'unclaimed', claimMode: true });
+  mockCurrentUserPubky = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo';
+  mockHasSession = true;
+  try {
+    render(<MobileFooter />);
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="/marketplace/notifications"]')).toBeNull();
+    expect(document.querySelector('a[href="/messages"]')).toBeNull();
+    expect(document.querySelector('a[href="/marketplace/settings"]')).toBeNull();
+    expect(screen.getByTestId('avatar-with-fallback')).toBeInTheDocument();
+  } finally {
+    setStoreState(undefined);
+  }
+});

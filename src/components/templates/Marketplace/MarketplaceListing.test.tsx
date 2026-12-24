@@ -1567,6 +1567,31 @@ describe('MarketplaceListing', () => {
       expect(screen.getByText('Purchases of this digital item are unavailable here.')).toBeInTheDocument();
     });
 
+    it('hides the Held for you payment link on an existing pending hold when Locks are unavailable here', () => {
+      const listing = view.listing!;
+      const ownHold = createOrderFixture('pending_payment', {
+        buyerPubky: authState.currentUserPubky ?? '',
+        lines: [
+          {
+            ...createOrderFixture('pending_payment').lines[0],
+            listingAggregateId: `listing:${listing.seller_id}_${listing.listing_id}`,
+          },
+        ],
+      });
+      view.projection = createListingProjectionFixture({
+        state: 'reserved',
+        availableQuantity: 0,
+        reservedQuantity: 1,
+      });
+      view.orders = [{ order: ownHold }];
+
+      renderListing();
+
+      expect(screen.queryByRole('link', { name: CHECKOUT_HOLD_COPY.heldForYouCta })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+      expect(screen.getByText('Purchases of this digital item are unavailable here.')).toBeInTheDocument();
+    });
+
     it("can be bought through the store's own Lock Server", async () => {
       process.env[LOCKS_URL_ENV] = 'https://locks.store.example';
       resetRuntimeConfigForTests();

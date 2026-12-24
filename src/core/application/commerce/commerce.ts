@@ -17,6 +17,7 @@ import {
   isDurableCommerceMode,
   isLocksPaymentAvailable,
   isTransactionalCommerceMode,
+  sellsLocksItems,
 } from '@/config/commerce';
 import { CONNECTOR_SHARE_CONSENT_VERSION } from '@/config/commerce-copy';
 import { BASE_UNITS_PER_BITCOIN } from '@/config/currencies';
@@ -73,6 +74,7 @@ import {
   newDigitalDeliverableId,
   openDigitalDeliverable,
 } from '@/libs/commerce/digital-file';
+import { parseListingAggregateId } from '@/libs/commerce/listing-aggregate';
 import { listingPublishNeedsMarketplaceSession } from '@/libs/commerce/listing-publish-guards';
 import {
   hasNewThresholdShippingRates,
@@ -1301,8 +1303,35 @@ export class CommerceApplication {
   }
 
   static async executeMarketplaceCommand(actorPubky: string, command: MarketplaceCommand) {
+    await this.assertLocksAllowedForCommand(command);
     await this.assertSellerAuthorityRoutable(command);
     return await MarketplaceGatewayService.execute(actorPubky, command);
+  }
+
+  /**
+   * Fails closed before any checkout command leaves the client when Locks items are not sold here
+   * (e.g. a Locks-off store in `transaction-service` or `locks-paykit` mode without a Lock Server).
+   */
+  private static async assertLocksAllowedForCommand(command: MarketplaceCommand): Promise<void> {
+    if (sellsLocksItems(getCommerceAdapterMode())) return;
+    const listingAggregateIds =
+      command.kind === 'checkout.create'
+        ? command.payload.lines.map((line) => line.listingAggregateId)
+        : command.kind === 'offer.checkout'
+          ? [command.payload.listingAggregateId]
+          : [];
+    for (const aggregateId of listingAggregateIds) {
+      const parsed = parseListingAggregateId(aggregateId);
+      if (!parsed) continue;
+      const cached = await LocalCommerceService.getListing(`${parsed.sellerPubky}:${parsed.listingId}`);
+      const record = cached?.record ?? (await this.getOrFetchListingIfFound(parsed.sellerPubky, parsed.listingId));
+      if (record?.digitalLock !== undefined) {
+        throw Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'This store does not sell Locks items.', {
+          service: ErrorService.Marketplace,
+          operation: 'executeMarketplaceCommand',
+        });
+      }
+    }
   }
 
   static async commitOfferCheckout(actorPubky: string, command: MarketplaceCommand) {

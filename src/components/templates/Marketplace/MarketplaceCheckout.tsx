@@ -6,7 +6,12 @@ import { HandCoins, LoaderCircle, ShoppingCart, WalletCards } from 'lucide-react
 import { useLocale } from 'next-intl';
 import { useTranslations } from 'next-intl';
 import { Controller, useWatch } from 'react-hook-form';
-import { APP_ROUTES, getMarketplaceDropRoute, getMarketplaceListingRoute, MARKETPLACE_ROUTES } from '@/app/routes';
+import {
+  getMarketplaceDropRoute,
+  getMarketplaceHomeRoute,
+  getMarketplaceListingRoute,
+  MARKETPLACE_ROUTES,
+} from '@/app/routes';
 import { Badge } from '@/atoms/Badge/Badge';
 import { Button } from '@/atoms/Button/Button';
 import { Card, CardContent } from '@/atoms/Card/Card';
@@ -116,6 +121,7 @@ import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectio
 import { MarketplaceSessionRequiredCard } from '@/organisms/Marketplace/MarketplaceSessionRequiredCard';
 import { MarketplaceUsdtMissingNote } from '@/organisms/Marketplace/MarketplaceUsdtMissingNote';
 import { MarketplaceUsdtRefundAddress } from '@/organisms/Marketplace/MarketplaceUsdtRefundAddress';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import type { MarketplaceOfferAward } from '@/services/marketplace/marketplace';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceCartSkeleton } from './MarketplaceCart.skeleton';
@@ -164,6 +170,7 @@ export function MarketplaceCheckout() {
 }
 
 function MarketplaceCartCheckout() {
+  const storeState = useStoreState();
   const productText = useTranslations('ProductCopy');
   const displayLocale = useLocale();
   const ui = useTranslations('MarketplaceCheckout');
@@ -958,8 +965,8 @@ function MarketplaceCartCheckout() {
                 {ui('checkoutUnavailable')}
               </Heading>
               <Typography as="p">{ui('checkoutForThisOfferIsUnavailableRightNow')}</Typography>
-              <Link href={APP_ROUTES.MARKETPLACE} overrideDefaults>
-                {ui('browseTheMarket')}
+              <Link href={getMarketplaceHomeRoute(storeState)} overrideDefaults>
+                {storeState.kind !== 'off' ? ui('browseTheShop') : ui('browseTheMarket')}
               </Link>
             </CardContent>
           </Card>

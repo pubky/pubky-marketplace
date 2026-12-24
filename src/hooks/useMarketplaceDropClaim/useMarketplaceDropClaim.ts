@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLocale, useTranslations } from 'next-intl';
-import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
+import { getCommerceAdapterMode, isDurableCommerceMode, sellsLocksItems } from '@/config/commerce';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { type PendingDeliveryKeyChange, useDeliveryKeyGate } from '@/hooks/useDeliveryKeyGate/useDeliveryKeyGate';
 import { checkDestinationCountry } from '@/hooks/useMarketplaceSellerShipsTo/useMarketplaceSellerShipsTo';
@@ -68,6 +68,7 @@ export interface UseMarketplaceDropClaimResult {
  */
 export function useMarketplaceDropClaim(onClaimed?: () => void | Promise<void>): UseMarketplaceDropClaimResult {
   const locale = useLocale();
+  const productText = useTranslations('ProductCopy');
   const ui = useTranslations('useMarketplaceDropClaim');
   const currentUserPubky = useAuthStore((state) => state.currentUserPubky);
   // Connecting a session replaces this store object; the session-required
@@ -121,6 +122,13 @@ export function useMarketplaceDropClaim(onClaimed?: () => void | Promise<void>):
     setSubmittingListingId(compositeId);
     setFailure(null);
     try {
+      if (!sellsLocksItems(getCommerceAdapterMode())) {
+        const listing = await CommerceController.getOrFetchListingIfFound(listingOwnerPubky, listingId);
+        if (listing?.digitalLock !== undefined) {
+          setFailure(productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn'));
+          return false;
+        }
+      }
       let projection = await CommerceController.getMarketplaceListingProjection(listingOwnerPubky, listingId);
       let removed = false;
       if (!projection && isDurableCommerceMode(getCommerceAdapterMode())) {

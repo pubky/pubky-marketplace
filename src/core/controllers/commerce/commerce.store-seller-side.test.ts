@@ -327,16 +327,32 @@ describe('CommerceController seller side in a store', () => {
     expect(await CommerceController.getMarketplaceReceipt('receipt-sale')).toMatchObject({ id: 'receipt-sale' });
   });
 
-  it('keeps only the reviews another seller wrote as a buyer, and lets it withdraw only those', async () => {
-    const review = (orderId: string, role: string) => ({ order_id: orderId, record: { role } });
+  it('keeps only the reviews another seller wrote as a buyer for this store, and lets it withdraw only those', async () => {
+    const review = (orderId: string, role: string, listingOwnerPubky = STORE_SELLER) => ({
+      order_id: orderId,
+      record: { role, listingOwnerPubky },
+    });
+    const foreignSeller = 'f'.repeat(52);
     vi.spyOn(CommerceApplication, 'getOwnReviews').mockResolvedValue([
-      review('order-purchase', 'buyer_reviewing_seller'),
-      review('order-sale', 'seller_reviewing_buyer'),
+      review('order-purchase', 'buyer_reviewing_seller', STORE_SELLER),
+      review('order-foreign-purchase', 'buyer_reviewing_seller', foreignSeller),
+      review('order-sale', 'seller_reviewing_buyer', STORE_SELLER),
     ] as never);
     vi.spyOn(CommerceApplication, 'getAwaitingReleaseReviews').mockResolvedValue([
       { orderId: 'order-held-sale', reviewerRole: 'seller', releaseAt: null, items: [] },
-      { orderId: 'order-held-purchase', reviewerRole: 'buyer', releaseAt: null, items: [] },
-    ]);
+      {
+        orderId: 'order-held-purchase',
+        reviewerRole: 'buyer',
+        releaseAt: null,
+        items: [{ listingOwnerPubky: STORE_SELLER, listingId: 'l1' }],
+      },
+      {
+        orderId: 'order-held-foreign',
+        reviewerRole: 'buyer',
+        releaseAt: null,
+        items: [{ listingOwnerPubky: foreignSeller, listingId: 'l2' }],
+      },
+    ] as never);
     const remove = vi.spyOn(CommerceApplication, 'commitDeleteOwnReview').mockResolvedValue('removed');
     setStoreSeller(STORE_SELLER);
 
@@ -354,7 +370,7 @@ describe('CommerceController seller side in a store', () => {
     expect(remove.mock.calls.map(([, orderId]) => orderId)).toEqual(['order-purchase', 'order-held-purchase']);
 
     setStoreSeller(undefined);
-    expect(await CommerceController.getOwnMarketplaceReviews()).toHaveLength(2);
+    expect(await CommerceController.getOwnMarketplaceReviews()).toHaveLength(3);
   });
 
   it.each(['transaction-service', 'sandbox'])(

@@ -121,11 +121,13 @@ describe('withoutSalesOutsideStoreSeller', () => {
 });
 
 describe('storeNotificationSubjects', () => {
-  it('names the orders, offers and moderated reviews a notification list needs resolved, once each', () => {
+  it('names the orders, payments, offers and moderated reviews a notification list needs resolved, once each', () => {
     expect(
       storeNotificationSubjects([
         { type: 'order_created', aggregateId: 'order:o-1' },
         { type: 'order_shipped', aggregateId: 'order:o-1' },
+        { type: 'payment_confirmed', aggregateId: 'payment:p-1' },
+        { type: 'payment_confirmed', aggregateId: 'payment:p-1' },
         { type: 'offer_received', aggregateId: 'offer:f-1' },
         { type: 'outbid', aggregateId: `listing:${OTHER}_boots` },
         {
@@ -140,7 +142,7 @@ describe('storeNotificationSubjects', () => {
         },
         { kind: 'unrecognized', type: 'order_created', aggregateId: 'order:o-2' },
       ]),
-    ).toEqual({ orderIds: ['o-1'], offerIds: ['f-1'], reviewUris: ['pubky://review'] });
+    ).toEqual({ orderIds: ['o-1'], paymentIds: ['p-1'], offerIds: ['f-1'], reviewUris: ['pubky://review'] });
   });
 });
 

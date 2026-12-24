@@ -40,7 +40,6 @@ import { Link } from '@/atoms/Link/Link';
 import { Skeleton } from '@/atoms/Skeleton/Skeleton';
 import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode, isDurableCommerceMode } from '@/config/commerce';
-import { isStoreMode } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useDeleteMarketplaceListings } from '@/hooks/useDeleteMarketplaceListings/useDeleteMarketplaceListings';
 import { useDeliveryKeyCustodyNotice } from '@/hooks/useDeliveryKeyCustodyNotice/useDeliveryKeyCustodyNotice';
@@ -76,6 +75,7 @@ import {
 } from '@/organisms/Marketplace/MarketplaceListingTableControls';
 import { MarketplaceSectionNav } from '@/organisms/Marketplace/MarketplaceSectionNav';
 import { MarketplaceSessionConnectDialog } from '@/organisms/Marketplace/MarketplaceSessionConnectDialog';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
@@ -170,7 +170,7 @@ export function MarketplaceDashboard() {
     [currentUserPubky],
   );
   const [shopFetchSettled, setShopFetchSettled] = useState(false);
-  const soloShop = isStoreMode();
+  const soloShop = useStoreState().kind !== 'off';
   // No shop yet, or (in Marketplace mode) an untouched default storefront (both policies empty).
   const shopSetup =
     shop === null
@@ -250,7 +250,7 @@ export function MarketplaceDashboard() {
   };
 
   const showDeliveryKeyCustody =
-    isStoreMode() &&
+    soloShop &&
     deliveryKeyNotice.showNotice &&
     dashboard.listings.some(({ record }) =>
       commerceListingFulfillmentMethods(record.fulfillmentMethods).includes('shipping'),

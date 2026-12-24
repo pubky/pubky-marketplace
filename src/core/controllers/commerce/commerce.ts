@@ -1040,8 +1040,15 @@ export class CommerceController {
    */
   static async getAwaitingReleaseOwnMarketplaceReviews() {
     const sellsHere = this.sellsHere();
+    const storeState = getStoreState();
     const reviews = await CommerceApplication.getAwaitingReleaseReviews(this.getCurrentUserPubky());
-    return sellsHere ? reviews : reviews.filter(({ reviewerRole }) => reviewerRole === 'buyer');
+    const allowed = sellsHere ? reviews : reviews.filter(({ reviewerRole }) => reviewerRole === 'buyer');
+    if (storeState.kind === 'off') return allowed;
+    if (storeState.kind !== 'claimed') return [];
+    return allowed.flatMap((held) => {
+      const items = held.items.filter((item) => isSellerInStore(item.listingOwnerPubky, storeState));
+      return items.length > 0 ? [{ ...held, items }] : [];
+    });
   }
 
   /**
@@ -1541,8 +1548,10 @@ export class CommerceController {
   /** The current user's own published review rows, newest update first (local-first). */
   static async getOwnMarketplaceReviews() {
     const sellsHere = this.sellsHere();
+    const storeState = getStoreState();
     const reviews = await CommerceApplication.getOwnReviews(this.getCurrentUserPubky());
-    return sellsHere ? reviews : reviews.filter(({ record }) => record.role === 'buyer_reviewing_seller');
+    const allowed = sellsHere ? reviews : reviews.filter(({ record }) => record.role === 'buyer_reviewing_seller');
+    return allowed.filter((review) => isSellerInStore(review.record.listingOwnerPubky, storeState));
   }
 
   /** The current user's own response row for one review, or null. */
@@ -1647,11 +1656,11 @@ export class CommerceController {
     const allowed = sellsHere
       ? notifications
       : withoutSalesNotificationsOutsideStoreSeller(notifications, viewerPubky, storeState, roles);
-    return scopeNotificationsToStore(allowed, storeState.seller, roles);
+    return scopeNotificationsToStore(allowed, storeState, roles);
   }
 
   /**
-   * Who sells the orders and offers, and which role wrote the moderated own reviews, that a
+   * Who sells the orders, payments and offers, and which role wrote the moderated own reviews, that a
    * notification list names. Each list is read only when the notifications need it. In durable modes
    * an order the list does not name is read by id; sandbox has no single-order read. A read that
    * fails leaves its entries unknown, so their notifications are hidden instead of failing the whole
@@ -1659,15 +1668,20 @@ export class CommerceController {
    */
   private static async resolveStoreNotificationRoles(
     viewerPubky: string,
-    { orderIds, offerIds, reviewUris }: ReturnType<typeof storeNotificationSubjects>,
+    { orderIds, paymentIds, offerIds, reviewUris }: ReturnType<typeof storeNotificationSubjects>,
   ): Promise<StoreNotificationRoles> {
     const [orders, offers, reviews] = await Promise.allSettled([
-      orderIds.length > 0 ? CommerceApplication.getMarketplaceOrders(viewerPubky) : [],
+      orderIds.length > 0 || paymentIds.length > 0 ? CommerceApplication.getMarketplaceOrders(viewerPubky) : [],
       offerIds.length > 0 ? CommerceApplication.getMarketplaceOffers(viewerPubky) : [],
       reviewUris.length > 0 ? CommerceApplication.getOwnReviews(viewerPubky) : [],
     ]);
     const orderSellers = new Map<string, string | null>(
       orders.status === 'fulfilled' ? orders.value.map(({ id, sellerPubky }) => [id, sellerPubky]) : [],
+    );
+    const paymentSellers = new Map<string, string | null>(
+      orders.status === 'fulfilled'
+        ? orders.value.flatMap(({ paymentId, sellerPubky }) => (paymentId ? ([[paymentId, sellerPubky]] as const) : []))
+        : [],
     );
     const unlisted =
       orders.status === 'fulfilled' && isDurableCommerceMode(getCommerceAdapterMode())
@@ -1698,7 +1712,7 @@ export class CommerceController {
           ])
         : [],
     );
-    return { orderSellers, offerSellers, reviewRoles, reviewSubjects };
+    return { orderSellers, paymentSellers, offerSellers, reviewRoles, reviewSubjects };
   }
 
   static async getMarketplaceNotificationPreferences() {

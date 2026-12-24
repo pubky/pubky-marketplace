@@ -216,7 +216,8 @@
     "payment": "Pembayaran"
   },
   "MarketplaceEmptyState": {
-    "browseMarket": "Jelajahi pasar"
+    "browseMarket": "Jelajahi pasar",
+    "browseShop": "Jelajahi toko"
   },
   "MarketplaceListingStoreFollow": {
     "theyAreReadOnlyHereSoAChange": "Data ini hanya dapat dilihat di sini agar perubahan di toko Anda tidak berbenturan dengan perubahan di sini.",
@@ -2631,7 +2632,8 @@
     "increaseTitleQuantity": "Tambah jumlah {title}",
     "optionChanged": "Opsi berubah — pilih lagi",
     "chooseNewOption": "Pilih opsi baru",
-    "reselectChangedItemsToCheckOut": "Pilih opsi baru atau hapus barang yang berubah agar dapat melanjutkan checkout."
+    "reselectChangedItemsToCheckOut": "Pilih opsi baru atau hapus barang yang berubah agar dapat melanjutkan checkout.",
+    "unavailableHere": "Tidak tersedia di sini"
   },
   "MarketplaceCheckout": {
     "checkout": "Checkout",
@@ -2644,6 +2646,7 @@
     "checkoutUnavailable": "Checkout tidak tersedia",
     "checkoutForThisOfferIsUnavailableRightNow": "Checkout untuk penawaran ini tidak tersedia sekarang.",
     "browseTheMarket": "Jelajahi pasar",
+    "browseTheShop": "Jelajahi toko",
     "nothingToCheckOut": "Belum ada barang untuk checkout",
     "thisDropListingCouldNotBeLoaded": "Iklan rilis terbatas ini tidak dapat dimuat.",
     "addItemsInYourCartFirst": "Tambahkan barang ke keranjang terlebih dahulu.",
@@ -3758,6 +3761,7 @@
     "auctionsStayLive": "Lelang tetap berlangsung",
     "auctionsCannotBeUnlistedPublishedAuctionTermsStayLive": "Iklan lelang tidak dapat dinonaktifkan. Ketentuan lelang yang telah diterbitkan tetap berlaku hingga lelang berakhir.",
     "backToTheMarket": "Kembali ke Pasar",
+    "backToTheShop": "Kembali ke toko",
     "madeToOrder": "Dibuat sesuai pesanan",
     "unlimited": "Tak terbatas",
     "thisEndsTheSessionOnTheServiceAndDrops": "Sesi pada layanan akan berakhir dan data sesi terkait di perangkat ini akan dihapus.",

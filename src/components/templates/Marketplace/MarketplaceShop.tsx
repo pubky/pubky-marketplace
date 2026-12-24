@@ -14,7 +14,6 @@ import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
 import { getCommerceAdapterMode } from '@/config/commerce';
 import { getSocialHostUrl } from '@/config/social';
-import { isStoreMode } from '@/config/store-mode';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useCommerceShopFollow } from '@/hooks/useCommerceShopFollow/useCommerceShopFollow';
 import { useIsEmbedded } from '@/hooks/useIsEmbedded/useIsEmbedded';
@@ -39,6 +38,7 @@ import { MarketplaceListingCard } from '@/organisms/Marketplace/MarketplaceListi
 import { MarketplaceReputationHeader } from '@/organisms/Marketplace/MarketplaceReputationHeader';
 import { MarketplaceReviewsSection } from '@/organisms/Marketplace/MarketplaceReviewsSection';
 import { ShopProfileCard } from '@/organisms/Marketplace/ShopProfileCard/ShopProfileCard';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceSkeleton } from './Marketplace.skeleton';
 
@@ -55,7 +55,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   const socialProfileUrl = getSocialHostUrl(profileRoute);
   // A store has no profile pages and is its own home: the seller is reached through Messages, and
   // there is no catalogue to go back to.
-  const storeMode = isStoreMode();
+  const storeMode = useStoreState().kind !== 'off';
   // Embedded in the host app, the profile link must replace the whole page, not just this frame.
   const isEmbedded = useIsEmbedded();
   // The shop record lives on the seller's homeserver; a visitor's local cache
@@ -63,7 +63,7 @@ export function MarketplaceShop({ sellerPubky }: { sellerPubky: string }) {
   // missing record as "this seller has no shop". The hook also keeps it
   // current while the page is open.
   const shopFetchSettled = useLiveSellerShop(sellerPubky, {
-    live: getCommerceAdapterMode() !== 'sandbox' || isStoreMode(),
+    live: getCommerceAdapterMode() !== 'sandbox' || storeMode,
   });
   const [hasMoreListings, setHasMoreListings] = useState(false);
   const [nextSkip, setNextSkip] = useState(0);
@@ -353,11 +353,12 @@ function ShopListingsGrid({
   onLoadMore: () => void;
 }) {
   const ui = useTranslations('MarketplaceShop');
+  const storeState = useStoreState();
   const selling = useSellingAvailability();
   // An owner who can't sell from here is not pointed at Sell: it only leads to the block page.
   const canPublish = isOwner && !selling.held;
   // A store has no wider market to browse.
-  const showBrowseMarket = !canPublish && !isStoreMode();
+  const showBrowseMarket = !canPublish && storeState.kind === 'off';
   if (listings.length === 0) {
     if (hasMore) {
       return (

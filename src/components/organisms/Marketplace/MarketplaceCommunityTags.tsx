@@ -7,9 +7,9 @@ import { TagKind } from '@/application/tag/tag.types';
 import { Container } from '@/atoms/Container/Container';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Typography } from '@/atoms/Typography/Typography';
-import { isStoreMode } from '@/config/store-mode';
 import { type MarketplaceTagTarget, useMarketplaceTags } from '@/hooks/useMarketplaceTags/useMarketplaceTags';
 import { ClickableTagsList } from '@/organisms/ClickableTagsList/ClickableTagsList';
+import { useStoreState } from '@/providers/StoreStateProvider/StoreStateProvider';
 
 export interface MarketplaceCommunityTagsProps {
   target: MarketplaceTagTarget;
@@ -40,7 +40,7 @@ export interface MarketplaceCommunityTagsProps {
  * seller's own metadata. A store reads no index and shows none.
  */
 export function MarketplaceCommunityTags(props: MarketplaceCommunityTagsProps) {
-  if (isStoreMode()) return null;
+  if (useStoreState().kind !== 'off') return null;
   return <CommunityTags {...props} />;
 }
 

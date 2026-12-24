@@ -99,13 +99,15 @@ type SubjectNotification = {
 
 const REVIEW_MODERATION_RESTRICTIONS: ReadonlySet<string> = new Set(['review_text_hidden', 'review_excluded']);
 
-/** The order and offer ids and the moderated own-review URIs a notification list needs resolved. */
+/** The order, payment, and offer ids and the moderated own-review URIs a notification list needs resolved. */
 export function storeNotificationSubjects(notifications: readonly SubjectNotification[]): {
   orderIds: string[];
+  paymentIds: string[];
   offerIds: string[];
   reviewUris: string[];
 } {
   const orderIds = new Set<string>();
+  const paymentIds = new Set<string>();
   const offerIds = new Set<string>();
   const reviewUris = new Set<string>();
   for (const { kind, type, aggregateId, moderationDecision } of notifications) {
@@ -116,16 +118,22 @@ export function storeNotificationSubjects(notifications: readonly SubjectNotific
       }
       continue;
     }
+    const paymentId = aggregateSuffix(aggregateId ?? '', 'payment:');
+    if (paymentId !== null) {
+      paymentIds.add(paymentId);
+      continue;
+    }
     const subject = subjectOfAggregate(aggregateId ?? '');
     if (subject.kind === 'order') orderIds.add(subject.id);
     if (subject.kind === 'offer') offerIds.add(subject.id);
   }
-  return { orderIds: [...orderIds], offerIds: [...offerIds], reviewUris: [...reviewUris] };
+  return { orderIds: [...orderIds], paymentIds: [...paymentIds], offerIds: [...offerIds], reviewUris: [...reviewUris] };
 }
 
 /** What the controller resolved for {@link storeNotificationSubjects}; a missing or null entry is unknown. */
 export type StoreNotificationRoles = {
   orderSellers: ReadonlyMap<string, string | null>;
+  paymentSellers?: ReadonlyMap<string, string | null>;
   offerSellers: ReadonlyMap<string, string | null>;
   /** The role the viewer wrote each moderated review in, by review URI. */
   reviewRoles: ReadonlyMap<string, 'buyer' | 'seller' | null>;

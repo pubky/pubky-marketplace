@@ -2,7 +2,7 @@
 /* eslint-disable simple-import-sort/imports */
 import { createMarketplaceVrtAuthStore, createMarketplaceVrtCommerceController } from '@/test/mocks/marketplace-vrt';
 import { describe, expect, it, vi } from 'vitest';
-import { expectVrtSurface, renderForVRT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
+import { expectVrtSurface, renderForVRT, VRT_CAPTURE_SCREENSHOT, VRT_ROOT_TESTID } from '@/test-utils/vrt';
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { DeliveryKeyCustodyNotice } from '@/molecules/Marketplace/DeliveryKeyCustodyNotice';
 import { MarketplaceContentLayout } from '@/organisms/Marketplace/MarketplaceContentLayout';
@@ -164,7 +164,10 @@ describe('One seller’s store — visual regression', () => {
           throw new Error("The dialog has not resolved the seller's homeserver yet.");
         }
       });
-      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`store-report-listing-${label}`);
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        `store-report-listing-${label}`,
+        VRT_CAPTURE_SCREENSHOT,
+      );
     },
   );
 

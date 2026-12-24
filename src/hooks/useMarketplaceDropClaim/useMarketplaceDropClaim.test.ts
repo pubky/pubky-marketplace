@@ -12,6 +12,7 @@ import { resetRuntimeConfigForTests } from '@/libs/runtime-config/runtime-config
 import { PUBKY_RUNTIME_ENV_NAMES } from '@/libs/runtime-config/runtime-config.schema';
 import { toast } from '@/molecules/Toaster/toast';
 import { useBuyerCountryStore } from '@/stores/buyer-country/buyer-country.store';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { useMarketplaceDropClaim } from './useMarketplaceDropClaim';
 
 const SELLER = 's'.repeat(52);
@@ -33,6 +34,7 @@ vi.mock('@/controllers/commerce/commerce', () => ({
       shipsToCountries: shopShipsTo.get(sellerPubky),
     })),
     getShop: vi.fn(async () => null),
+    getOrFetchListingIfFound: vi.fn(async () => null),
     getMarketplaceListingProjection: vi.fn(),
     getMarketplaceOrders: vi.fn(async () => []),
     syncListingRegistration: vi.fn(),
@@ -595,5 +597,33 @@ describe('useMarketplaceDropClaim', () => {
     expect(result.current.failure).toBe('You cannot claim from your own drop');
     expect(CommerceController.getMarketplaceListingProjection).not.toHaveBeenCalled();
     expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
+  });
+
+  it('refuses claiming a digitalLock listing when the store does not sell Locks items', async () => {
+    setStoreSeller(SELLER);
+    try {
+      vi.mocked(CommerceController.getOrFetchListingIfFound).mockResolvedValueOnce({
+        digitalLock: {
+          policyUri: `pubky://${SELLER}/pub/locks.app/policies/listing1.json`,
+          criterionId: 'c1',
+          contentPath: 'file.zip',
+          resourceHash: 'a'.repeat(64),
+          minimumConfirmations: 1,
+        },
+      } as never);
+      const { result } = renderHook(() => useMarketplaceDropClaim());
+      await waitFor(() => expect(result.current.claimAddress).not.toBeNull());
+
+      let ok = true;
+      await act(async () => {
+        ok = await result.current.claim(SELLER, 'listing1', 1);
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.failure).toBe('Digital items unlocked through Locks are not available in this deployment.');
+      expect(CommerceController.executeMarketplaceCommand).not.toHaveBeenCalled();
+    } finally {
+      setStoreSeller(undefined);
+    }
   });
 });

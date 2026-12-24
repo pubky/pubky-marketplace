@@ -168,11 +168,18 @@ describe('DialogTerms - regional availability', () => {
 describe('DialogTerms in store mode', () => {
   afterEach(() => setStoreSeller(undefined));
 
-  it('names the copyright notices without linking to a page the store does not serve', () => {
+  it('links /settings/privacy-safety outside store mode', () => {
+    render(<DialogTerms />);
+
+    expect(document.querySelectorAll('a[href="/settings/privacy-safety"]').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('names the copyright and privacy pages without linking to pages the store does not serve', () => {
     setStoreSeller('s'.repeat(52));
     render(<DialogTerms />);
 
     expect(screen.getByText(/Counter Notification/)).toBeInTheDocument();
     expect(document.querySelector('a[href="/copyright"]')).toBeNull();
+    expect(document.querySelector('a[href="/settings/privacy-safety"]')).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import { Container } from '@/atoms/Container/Container';
 import { Heading } from '@/atoms/Heading/Heading';
 import { Link } from '@/atoms/Link/Link';
 import { Typography } from '@/atoms/Typography/Typography';
+import { getCommerceAdapterMode, sellsLocksItems } from '@/config/commerce';
 import { useCommerceAvailability } from '@/hooks/useCommerceAvailability/useCommerceAvailability';
 import { useMarketplaceCart } from '@/hooks/useMarketplaceCart/useMarketplaceCart';
 import { useMarketplaceCartStock } from '@/hooks/useMarketplaceCartStock/useMarketplaceCartStock';
@@ -52,7 +53,11 @@ export function MarketplaceCart() {
   const awardItems = cart.awardItems ?? [];
   const offers = useMarketplaceOffers();
   const stock = useMarketplaceCartStock(ordinaryItems);
+  const sellsLocks = sellsLocksItems(getCommerceAdapterMode());
   const hasVariantReselection = ordinaryItems.some(cartItemVariantNeedsReselection);
+  const hasUnavailableLocks = ordinaryItems.some(
+    (item) => item.listing.record.digitalLock !== undefined && !sellsLocks,
+  );
 
   return (
     <MarketplaceContentLayout disableMainContentOverflow className="pb-28">
@@ -92,6 +97,7 @@ export function MarketplaceCart() {
                 {awardItems.map((item) => {
                   const variant = item.listing.record.variants.find(({ id }) => id === item.variantId);
                   const award = offers.offers.find(({ award }) => award?.id === item.awardId)?.award;
+                  const locksUnavailable = item.listing.record.digitalLock !== undefined && !sellsLocks;
                   return (
                     <section
                       key={item.id}
@@ -110,7 +116,20 @@ export function MarketplaceCart() {
                               href={getMarketplaceListingRoute(item.listing.record.ownerPubky, item.listing.listing_id)}
                               imageUrl={cartMediaUrls[cart.items.findIndex(({ id }) => id === item.id)] ?? null}
                               quantity={item.quantity}
-                              details={<MarketplaceSellerLink sellerPubky={item.listing.record.ownerPubky} />}
+                              details={
+                                <>
+                                  <MarketplaceSellerLink sellerPubky={item.listing.record.ownerPubky} />
+                                  {locksUnavailable && (
+                                    <Badge
+                                      variant="outline"
+                                      className="mt-2 border-destructive/50 text-destructive"
+                                      data-testid="marketplace-cart-line-locks-unavailable"
+                                    >
+                                      {ui('unavailableHere')}
+                                    </Badge>
+                                  )}
+                                </>
+                              }
                               titleDetails={variant ? Object.values(variant.options).filter(Boolean) : undefined}
                               price={
                                 award && (
@@ -134,10 +153,12 @@ export function MarketplaceCart() {
                               </>
                             )}
                             <Typography as="p" className="mt-1 text-sm text-muted-foreground">
-                              {ui('quantityAndVariantAreFixedAtTheAccepted')}
+                              {locksUnavailable
+                                ? productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn')
+                                : ui('quantityAndVariantAreFixedAtTheAccepted')}
                             </Typography>
                           </div>
-                          {commerce.held ? (
+                          {commerce.held || locksUnavailable ? (
                             <Button className="rounded-full" disabled>
                               {ui('checkout')}
                             </Button>
@@ -168,6 +189,7 @@ export function MarketplaceCart() {
                     aria-label={ui('cartItemsFromSellerpubky', { sellerPubky: String(group.sellerPubky) })}
                   >
                     {group.items.map((item) => {
+                      const locksUnavailable = item.listing.record.digitalLock !== undefined && !sellsLocks;
                       const variantChanged = cartItemVariantNeedsReselection(item);
                       const variant = variantChanged
                         ? undefined
@@ -197,7 +219,15 @@ export function MarketplaceCart() {
                               details={
                                 <>
                                   <MarketplaceSellerLink sellerPubky={group.sellerPubky} />
-                                  {variantChanged ? (
+                                  {locksUnavailable ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="mt-2 border-destructive/50 text-destructive"
+                                      data-testid="marketplace-cart-line-locks-unavailable"
+                                    >
+                                      {ui('unavailableHere')}
+                                    </Badge>
+                                  ) : variantChanged ? (
                                     <div
                                       className="mt-2 flex flex-wrap items-center gap-2"
                                       data-testid="marketplace-cart-line-variant-changed"
@@ -240,35 +270,42 @@ export function MarketplaceCart() {
                               }
                             />
                             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:flex sm:shrink-0">
-                              {!lineStock && !variantChanged && ((variant?.quantity ?? 0) > 1 || item.quantity > 1) && (
-                                <div className="col-start-2 flex items-center gap-1">
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    aria-label={ui('decreaseTitleQuantity', {
-                                      title: String(item.listing.record.title),
-                                    })}
-                                    disabled={item.quantity <= 1}
-                                    onClick={() => void cart.update(item.listingId, item.variantId, item.quantity - 1)}
-                                  >
-                                    <Minus className="size-4" />
-                                  </Button>
-                                  <Typography as="span" className="min-w-8 text-center">
-                                    {item.quantity}
-                                  </Typography>
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    aria-label={ui('increaseTitleQuantity', {
-                                      title: String(item.listing.record.title),
-                                    })}
-                                    disabled={!variant || item.quantity >= variant.quantity}
-                                    onClick={() => void cart.update(item.listingId, item.variantId, item.quantity + 1)}
-                                  >
-                                    <Plus className="size-4" />
-                                  </Button>
-                                </div>
-                              )}
+                              {!locksUnavailable &&
+                                !lineStock &&
+                                !variantChanged &&
+                                ((variant?.quantity ?? 0) > 1 || item.quantity > 1) && (
+                                  <div className="col-start-2 flex items-center gap-1">
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      aria-label={ui('decreaseTitleQuantity', {
+                                        title: String(item.listing.record.title),
+                                      })}
+                                      disabled={item.quantity <= 1}
+                                      onClick={() =>
+                                        void cart.update(item.listingId, item.variantId, item.quantity - 1)
+                                      }
+                                    >
+                                      <Minus className="size-4" />
+                                    </Button>
+                                    <Typography as="span" className="min-w-8 text-center">
+                                      {item.quantity}
+                                    </Typography>
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      aria-label={ui('increaseTitleQuantity', {
+                                        title: String(item.listing.record.title),
+                                      })}
+                                      disabled={!variant || item.quantity >= variant.quantity}
+                                      onClick={() =>
+                                        void cart.update(item.listingId, item.variantId, item.quantity + 1)
+                                      }
+                                    >
+                                      <Plus className="size-4" />
+                                    </Button>
+                                  </div>
+                                )}
                               <Button
                                 className="col-start-3 justify-self-end"
                                 size="icon"
@@ -329,15 +366,17 @@ export function MarketplaceCart() {
                           </Typography>
                         </div>
                       </div>
-                      {hasVariantReselection || stock.hasSoldOut ? (
+                      {hasUnavailableLocks || hasVariantReselection || stock.hasSoldOut ? (
                         <div className="grid gap-2">
                           <Button
                             className="w-full rounded-full"
                             disabled
                             aria-describedby={
-                              hasVariantReselection
-                                ? 'marketplace-cart-variant-changed-reason'
-                                : 'marketplace-cart-sold-out-reason'
+                              hasUnavailableLocks
+                                ? 'marketplace-cart-locks-unavailable-reason'
+                                : hasVariantReselection
+                                  ? 'marketplace-cart-variant-changed-reason'
+                                  : 'marketplace-cart-sold-out-reason'
                             }
                             data-testid="marketplace-cart-checkout"
                           >
@@ -345,17 +384,21 @@ export function MarketplaceCart() {
                           </Button>
                           <Typography
                             id={
-                              hasVariantReselection
-                                ? 'marketplace-cart-variant-changed-reason'
-                                : 'marketplace-cart-sold-out-reason'
+                              hasUnavailableLocks
+                                ? 'marketplace-cart-locks-unavailable-reason'
+                                : hasVariantReselection
+                                  ? 'marketplace-cart-variant-changed-reason'
+                                  : 'marketplace-cart-sold-out-reason'
                             }
                             as="p"
                             role="status"
                             className="text-xs text-muted-foreground"
                           >
-                            {hasVariantReselection
-                              ? ui('reselectChangedItemsToCheckOut')
-                              : productText('removeSoldOutItemsToCheckOut')}
+                            {hasUnavailableLocks
+                              ? productText('digitalItemsUnlockedThroughLocksAreNotAvailableIn')
+                              : hasVariantReselection
+                                ? ui('reselectChangedItemsToCheckOut')
+                                : productText('removeSoldOutItemsToCheckOut')}
                           </Typography>
                         </div>
                       ) : commerce.held ? (

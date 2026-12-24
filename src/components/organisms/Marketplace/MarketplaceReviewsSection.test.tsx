@@ -924,4 +924,18 @@ describe('MarketplaceReviewsSection attestor notes', () => {
     expect(screen.getByText('1 not counted')).toBeInTheDocument();
     expect(screen.getByText('Hidden by Pubky Market moderation · Reason: Hate speech')).toBeInTheDocument();
   });
+
+  it('hides Profile on Pubky links on reviews in store mode', async () => {
+    const { setStoreSeller } = await import('@/test-utils/store-mode');
+    setStoreSeller('s'.repeat(52));
+    listed.reviews = [attested({ reviewId: 'r-store', text: 'Great item.' })];
+    vi.spyOn(CommerceController, 'fetchReviewOutcomes').mockResolvedValue(new Map());
+    try {
+      render(<MarketplaceReviewsSection reviews={listedState()} listingId="rangefinder_camera" />);
+      expect(await screen.findByText('Great item.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Profile on Pubky' })).not.toBeInTheDocument();
+    } finally {
+      setStoreSeller(undefined);
+    }
+  });
 });

@@ -216,7 +216,8 @@
     "payment": "Pago"
   },
   "MarketplaceEmptyState": {
-    "browseMarket": "Explorar el mercado"
+    "browseMarket": "Explorar el mercado",
+    "browseShop": "Explorar la tienda"
   },
   "MarketplaceListingStoreFollow": {
     "theyAreReadOnlyHereSoAChange": "Aquí solo puedes consultarlos. Así, los cambios que hagas en tu tienda no entrarán en conflicto con los de aquí.",
@@ -2631,7 +2632,8 @@
     "increaseTitleQuantity": "Aumentar cantidad de {title}",
     "optionChanged": "La opción cambió — vuelve a elegir",
     "chooseNewOption": "Elige una nueva opción",
-    "reselectChangedItemsToCheckOut": "Elige una nueva opción o quita los artículos modificados para finalizar la compra."
+    "reselectChangedItemsToCheckOut": "Elige una nueva opción o quita los artículos modificados para finalizar la compra.",
+    "unavailableHere": "No disponible aquí"
   },
   "MarketplaceCheckout": {
     "checkout": "Finalizar la compra",
@@ -2644,6 +2646,7 @@
     "checkoutUnavailable": "Pago no disponible",
     "checkoutForThisOfferIsUnavailableRightNow": "El pago de esta oferta no está disponible en este momento.",
     "browseTheMarket": "Explorar el mercado",
+    "browseTheShop": "Explorar la tienda",
     "nothingToCheckOut": "No hay artículos para comprar",
     "thisDropListingCouldNotBeLoaded": "No se ha podido cargar el anuncio de este lanzamiento.",
     "addItemsInYourCartFirst": "Añade artículos a tu carrito primero.",
@@ -3758,6 +3761,7 @@
     "auctionsStayLive": "Las subastas siguen activas",
     "auctionsCannotBeUnlistedPublishedAuctionTermsStayLive": "No puedes retirar una subasta de la venta. Las condiciones publicadas siguen vigentes hasta que termine.",
     "backToTheMarket": "Volver al mercado",
+    "backToTheShop": "Volver a la tienda",
     "madeToOrder": "Por encargo",
     "unlimited": "Ilimitado",
     "thisEndsTheSessionOnTheServiceAndDrops": "Se cerrará la sesión en el servicio y se eliminará la sesión correspondiente de este dispositivo.",

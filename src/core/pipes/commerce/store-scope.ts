@@ -1,5 +1,11 @@
 import type { StoreState } from '@/config/store-mode';
-import { aggregateSuffix, parseListingAggregateId, sellerOfDropAggregateId } from '@/libs/commerce/listing-aggregate';
+import {
+  aggregateSuffix,
+  ownerOfPubkyUri,
+  parseListingAggregateId,
+  sellerOfConversationAggregateId,
+  sellerOfDropAggregateId,
+} from '@/libs/commerce/listing-aggregate';
 
 /**
  * A store (store mode) shows a buyer only what they have with the store seller. The same account's
@@ -57,9 +63,10 @@ export function isSellerInStore(sellerPubky: string | null | undefined, storeTar
   return sellerPubky === scope.seller;
 }
 
-/** A notification row; one this build does not recognize carries no subject or parties. */
+/** A notification row; one this build does not recognize carries `kind` or no subject. */
 type ScopedNotification = {
   id: string;
+  kind?: string;
   type?: string;
   aggregateId?: string;
   actorPubky?: string;
@@ -69,11 +76,14 @@ type ScopedNotification = {
 
 type ScopeNotificationsContext =
   | {
-      orders: readonly { id: string; sellerPubky: string }[];
+      orders: readonly { id: string; paymentId?: string | null; sellerPubky: string }[];
       offers: readonly { id: string; sellerPubky: string }[];
+      paymentSellers?: ReadonlyMap<string, string | null>;
+      reviewSubjects?: ReadonlyMap<string, string | null>;
     }
   | {
       orderSellers: ReadonlyMap<string, string | null>;
+      paymentSellers?: ReadonlyMap<string, string | null>;
       offerSellers: ReadonlyMap<string, string | null>;
       reviewSubjects?: ReadonlyMap<string, string | null>;
     };
@@ -81,45 +91,64 @@ type ScopeNotificationsContext =
 const REVIEW_MODERATION_RESTRICTIONS: ReadonlySet<string> = new Set(['review_text_hidden', 'review_excluded']);
 
 /**
- * Marketplace notifications about the store seller's listings, drops, orders and offers. A
- * notification names its subject only by aggregate id, so orders and offers are resolved through the
- * viewer's own `orders` and `offers` (or pre-resolved maps). A subject it cannot resolve (a
- * conversation, or a row this build does not know) is kept only when the store seller sent or
- * received it; a row this build does not recognize at all is dropped.
+ * Marketplace notifications about the store seller's listings, drops, conversations, orders,
+ * payments, offers, and moderated reviews/records. Every aggregate must affirmatively place its
+ * seller as the store seller; unknown, unplaced, or unrecognized rows fail closed, and an unclaimed
+ * or unavailable store keeps no rows.
  */
 export function scopeNotificationsToStore<T extends ScopedNotification>(
   notifications: T[],
-  storeSeller: string | null,
+  storeTarget: StoreScopeTarget,
   context: ScopeNotificationsContext,
 ): T[] {
-  if (storeSeller === null) return notifications;
+  const scope = resolveStoreScopeSeller(storeTarget);
+  if (!scope.scoped) return notifications;
+  if (scope.seller === null) return [];
+  const storeSeller = scope.seller;
   const orderSellers: ReadonlyMap<string, string | null> =
     'orderSellers' in context
       ? context.orderSellers
       : new Map(context.orders.map((order) => [order.id, order.sellerPubky]));
+  const paymentSellers: ReadonlyMap<string, string | null> =
+    'orderSellers' in context
+      ? (context.paymentSellers ?? new Map())
+      : new Map([
+          ...context.orders.flatMap((order) =>
+            order.paymentId ? ([[order.paymentId, order.sellerPubky]] as const) : [],
+          ),
+          ...(context.paymentSellers ?? []),
+        ]);
   const offerSellers: ReadonlyMap<string, string | null> =
     'offerSellers' in context
       ? context.offerSellers
       : new Map(context.offers.map((offer) => [offer.id, offer.sellerPubky]));
-  const reviewSubjects = 'reviewSubjects' in context ? context.reviewSubjects : undefined;
+  const reviewSubjects = context.reviewSubjects;
   return notifications.filter((notification) => {
-    const { aggregateId, type, moderationDecision } = notification;
-    if (aggregateId === undefined) return false;
-    if (
-      type === 'moderation_decision' &&
-      moderationDecision &&
-      REVIEW_MODERATION_RESTRICTIONS.has(moderationDecision.restriction)
-    ) {
-      if (reviewSubjects !== undefined) return reviewSubjects.get(moderationDecision.targetUri) === storeSeller;
+    const { kind, aggregateId, type, moderationDecision } = notification;
+    if (kind !== undefined || aggregateId === undefined) return false;
+    if (type === 'moderation_decision') {
+      if (!moderationDecision) return false;
+      if (REVIEW_MODERATION_RESTRICTIONS.has(moderationDecision.restriction)) {
+        return reviewSubjects?.get(moderationDecision.targetUri) === storeSeller;
+      }
+      const listing = parseListingAggregateId(aggregateId);
+      if (listing) return listing.sellerPubky === storeSeller;
+      const dropSeller = sellerOfDropAggregateId(aggregateId);
+      if (dropSeller !== null) return dropSeller === storeSeller;
+      return ownerOfPubkyUri(moderationDecision.targetUri) === storeSeller;
     }
     const orderId = aggregateSuffix(aggregateId, 'order:');
     if (orderId !== null) return orderSellers.get(orderId) === storeSeller;
+    const paymentId = aggregateSuffix(aggregateId, 'payment:');
+    if (paymentId !== null) return paymentSellers.get(paymentId) === storeSeller;
     const offerId = aggregateSuffix(aggregateId, 'offer:');
     if (offerId !== null) return offerSellers.get(offerId) === storeSeller;
     const listing = parseListingAggregateId(aggregateId);
     if (listing) return listing.sellerPubky === storeSeller;
     const dropSeller = sellerOfDropAggregateId(aggregateId);
     if (dropSeller !== null) return dropSeller === storeSeller;
-    return notification.actorPubky === storeSeller || notification.recipientPubky === storeSeller;
+    const conversationSeller = sellerOfConversationAggregateId(aggregateId);
+    if (conversationSeller !== null) return conversationSeller === storeSeller;
+    return false;
   });
 }
