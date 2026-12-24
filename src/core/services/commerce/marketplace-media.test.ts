@@ -2,22 +2,26 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMAGE_MAX_RAW_SIZE, IMAGE_MAX_UPLOAD_SIZE } from '@/config/images';
 import { AppError } from '@/libs/error/error';
-import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
+import { ClientErrorCode, ServerErrorCode, TimeoutErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
+import { AUTH_IO_TIMEOUT_MS } from '@/libs/http/io-deadline';
 import { MarketplaceMediaService } from './marketplace-media';
 
-const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+const { fetchMock, getHomeserverOfMock } = vi.hoisted(() => ({
+  fetchMock: vi.fn(),
+  getHomeserverOfMock: vi.fn(),
+}));
 
 vi.mock('@synonymdev/pubky', () => ({
   Client: class {
     fetch = fetchMock;
   },
   PublicKey: {
-    from: vi.fn(),
+    from: vi.fn((key: string) => key),
   },
   Pubky: {
     withClient: vi.fn(() => ({
-      getHomeserverOf: vi.fn(),
+      getHomeserverOf: getHomeserverOfMock,
     })),
   },
   resolvePubky: vi.fn((uri: string) => `https://resolved.example/${uri}`),
@@ -87,11 +91,12 @@ describe('MarketplaceMediaService', () => {
     expect(reportServer).toHaveBeenCalledOnce();
   });
 
-  it('fetches public media without credentials', async () => {
+  it('fetches public media without credentials and attaches an abort signal', async () => {
     await MarketplaceMediaService.fetchMedia(`pubky://${owner}/pub/pubky.app/marketplace/v1/media/image`);
 
     expect(fetchMock).toHaveBeenCalledWith(
       `https://resolved.example/pubky://${owner}/pub/pubky.app/marketplace/v1/media/image`,
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -199,7 +204,9 @@ describe('MarketplaceMediaService', () => {
 
       expect(new Uint8Array(await blob.arrayBuffer())).toEqual(png);
       expect(blob.type).toBe('image/png');
-      expect(fetchMock).toHaveBeenCalledWith(`https://resolved.example/${blobUri}`);
+      expect(fetchMock).toHaveBeenCalledWith(`https://resolved.example/${blobUri}`, {
+        signal: expect.any(AbortSignal),
+      });
     });
 
     it.each([
@@ -280,15 +287,60 @@ describe('MarketplaceMediaService', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('answers a removed image without reporting it', async () => {
-      fetchMock.mockResolvedValue(new Response('missing', { status: 404 }));
+    it('answers a removed image without reporting it and cancels unread non-OK response bodies', async () => {
       const reportClient = vi.spyOn(Err, 'client');
-
-      await expect(MarketplaceMediaService.fetchProfileImage(blobUri)).rejects.toMatchObject({
-        code: ClientErrorCode.NOT_FOUND,
-        message: 'Profile image was not found.',
-      });
+      for (const [status, code] of [
+        [404, ClientErrorCode.NOT_FOUND],
+        [410, ClientErrorCode.GONE],
+        [500, ServerErrorCode.INVALID_RESPONSE],
+      ] as const) {
+        const cancel = vi.fn();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2, 3]));
+          },
+          cancel,
+        });
+        fetchMock.mockResolvedValueOnce(new Response(stream, { status }));
+        await expect(MarketplaceMediaService.fetchProfileImage(blobUri)).rejects.toMatchObject({ code });
+        expect(cancel).toHaveBeenCalledTimes(1);
+      }
       expect(reportClient).not.toHaveBeenCalled();
+    });
+
+    it('bounds stalled fetches, stalled response streams, and stalled homeserver lookups with an IO deadline', async () => {
+      vi.useFakeTimers();
+      try {
+        let capturedSignal: AbortSignal | undefined;
+        fetchMock.mockImplementationOnce((_url: string, init?: RequestInit) => {
+          capturedSignal = init?.signal ?? undefined;
+          return new Promise(() => {});
+        });
+        const stalledFetch = MarketplaceMediaService.fetchProfileImage(blobUri).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(AUTH_IO_TIMEOUT_MS);
+        await expect(stalledFetch).resolves.toMatchObject({ code: TimeoutErrorCode.REQUEST_TIMEOUT });
+        expect(capturedSignal?.aborted).toBe(true);
+
+        const cancel = vi.fn();
+        const stalledBody = new ReadableStream<Uint8Array>({
+          pull() {
+            return new Promise(() => {});
+          },
+          cancel,
+        });
+        fetchMock.mockResolvedValueOnce(new Response(stalledBody, { status: 200 }));
+        const stalledStream = MarketplaceMediaService.fetchProfileImage(blobUri).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(AUTH_IO_TIMEOUT_MS);
+        await expect(stalledStream).resolves.toMatchObject({ code: TimeoutErrorCode.REQUEST_TIMEOUT });
+        expect(cancel).toHaveBeenCalledTimes(1);
+
+        getHomeserverOfMock.mockReturnValueOnce(new Promise(() => {}));
+        const stalledLookup = MarketplaceMediaService.getOwnerHomeserver(owner).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(AUTH_IO_TIMEOUT_MS);
+        await expect(stalledLookup).resolves.toMatchObject({ code: TimeoutErrorCode.REQUEST_TIMEOUT });
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

@@ -23,7 +23,7 @@ export class CommerceHomeserverService {
   static async fetchJsonIfFound(
     url: string,
     logUrl?: string,
-  ): Promise<{ found: false } | { found: true; json: unknown }> {
+  ): Promise<{ found: false; tooLarge?: boolean; unreachable?: boolean } | { found: true; json: unknown }> {
     return await HomeserverService.getJsonIfFound<unknown>({
       url,
       maxBytes: MAX_COMMERCE_JSON_BYTES,
@@ -83,9 +83,9 @@ export class CommerceHomeserverService {
     return await HomeserverService.list({ baseDirectory: directoryUrl, limit, logUrl, cursor });
   }
 
-  /** One page of a directory, starting after `cursor` (the last URL of the previous page). */
+  /** One shallow page of a directory, starting after `cursor` (the last URL of the previous page). */
   static async listPage(directoryUrl: string, limit: number, cursor?: string): Promise<string[]> {
-    return await HomeserverService.list({ baseDirectory: directoryUrl, limit, cursor });
+    return await HomeserverService.list({ baseDirectory: directoryUrl, limit, cursor, shallow: true });
   }
 
   /** Every file under a directory, paged until exhausted; a failed page rejects, so a caller never counts a partial listing. */

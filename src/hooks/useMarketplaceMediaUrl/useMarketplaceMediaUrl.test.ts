@@ -335,4 +335,37 @@ describe('profile image resolution', () => {
     const { result } = renderHook(() => useProfileImageUrl(null));
     expect(result.current).toBeNull();
   });
+
+  it('clears the previous resolved avatar immediately when switching fileUri without flashing stale media', async () => {
+    const secondOwner = 'z'.repeat(52);
+    const secondFileUri = `pubky://${secondOwner}/pub/pubky.app/files/0034A0X7NJ52Z`;
+    const secondBlobUri = `pubky://${secondOwner}/pub/pubky.app/blobs/0034A0X7NJ52Y`;
+    let resolveSecond: ((blob: Blob) => void) | undefined;
+    vi.spyOn(FileController, 'fetchProfileImageBlobUri').mockImplementation(async (uri) =>
+      uri === fileUri ? blobUri : secondBlobUri,
+    );
+    vi.mocked(MarketplaceMediaService.getOwnerHomeserver).mockResolvedValue('other-homeserver');
+    vi.mocked(MarketplaceMediaService.fetchProfileImage)
+      .mockResolvedValueOnce(new Blob(['avatar-a']))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Blob>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+    vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:avatar-a').mockReturnValueOnce('blob:avatar-b');
+
+    const { result, rerender } = renderHook(({ uri }) => useProfileImageUrl(uri), {
+      initialProps: { uri: fileUri as string | null },
+    });
+    await waitFor(() => expect(result.current).toBe('blob:avatar-a'));
+
+    rerender({ uri: secondFileUri });
+    expect(result.current).toBeNull();
+
+    await waitFor(() => expect(resolveSecond).toBeTypeOf('function'));
+    expect(result.current).toBeNull();
+    resolveSecond?.(new Blob(['avatar-b']));
+    await waitFor(() => expect(result.current).toBe('blob:avatar-b'));
+  });
 });

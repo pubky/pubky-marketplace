@@ -388,6 +388,7 @@ export class HomeserverService {
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       const recovered = await this.trySignInExistingAccount(keypair);
       if (recovered) {
         Logger.info('Signup token already consumed but account exists; recovered via sign-in');
@@ -1168,7 +1169,12 @@ export class HomeserverService {
       // Another user's file: refuse anything over the cap before parsing it, so a
       // peer cannot make this browser download and parse an arbitrarily large body.
       try {
-        const json = await parseBoundedResponseOrUndefined<T>({ response, maxBytes, url: contextUrl });
+        const json = await parseBoundedResponseOrUndefined<T>({
+          response,
+          maxBytes,
+          url: contextUrl,
+          reportTooLarge: false,
+        });
         return { found: true, json };
       } catch (error) {
         if (isAppError(error) && error.code === ClientErrorCode.PAYLOAD_TOO_LARGE) {
@@ -1276,6 +1282,7 @@ export class HomeserverService {
     cursor,
     reverse = false,
     limit = LIST_DEFAULT_LIMIT,
+    shallow = false,
     logUrl,
   }: THomeserverListParams): Promise<string[]> {
     const pubkySdk = this.getPubkySdk();
@@ -1285,7 +1292,7 @@ export class HomeserverService {
       if (owned) {
         const dirPath = owned.path.endsWith('/') ? owned.path : (`${owned.path}/` as TOwnedSessionPath['path']);
         const files = await boundedHomeserverIo(
-          () => owned.session.storage.list(toSdkPath(dirPath), cursor ?? null, reverse, limit, false),
+          () => owned.session.storage.list(toSdkPath(dirPath), cursor ?? null, reverse, limit, shallow),
           'list',
         );
         Logger.debug('List successful', { baseDirectory: contextUrl, filesCount: files.length });
@@ -1293,7 +1300,7 @@ export class HomeserverService {
       }
 
       const files = await boundedHomeserverIo(
-        () => pubkySdk.publicStorage.list(baseDirectory as Address, cursor ?? null, reverse, limit, false),
+        () => pubkySdk.publicStorage.list(baseDirectory as Address, cursor ?? null, reverse, limit, shallow),
         'list',
       );
       Logger.debug('List successful', { baseDirectory: contextUrl, filesCount: files.length });
@@ -1321,17 +1328,30 @@ export class HomeserverService {
    */
   static async listAll({ baseDirectory }: THomeserverListAllParams): Promise<string[]> {
     const files: string[] = [];
+    const seen = new Set<string>();
     let cursor: string | undefined;
 
     for (;;) {
       const batch = await this.list({ baseDirectory, cursor, limit: LIST_DEFAULT_LIMIT });
-      files.push(...batch);
+      let added = 0;
+      for (const entry of batch) {
+        if (!seen.has(entry)) {
+          seen.add(entry);
+          files.push(entry);
+          added += 1;
+        }
+      }
 
       if (batch.length < LIST_DEFAULT_LIMIT) {
         return files;
       }
 
-      cursor = batch[batch.length - 1];
+      const nextCursor = batch[batch.length - 1];
+      if (!nextCursor || nextCursor === cursor || added === 0) {
+        Logger.warn('Homeserver listAll stopped on stagnant cursor', { baseDirectory });
+        return files;
+      }
+      cursor = nextCursor;
     }
   }
 
@@ -1355,8 +1375,12 @@ export class HomeserverService {
     try {
       if (isHttpUrl(url)) {
         const response = await pubkySdk.client.fetch(url);
-        if (response.status === HttpStatusCode.NOT_FOUND) return false;
+        if (response.status === HttpStatusCode.NOT_FOUND) {
+          await response.body?.cancel().catch(() => undefined);
+          return false;
+        }
         await assertOk({ response, url, operation: 'exists' });
+        await response.body?.cancel().catch(() => undefined);
         return true;
       }
 

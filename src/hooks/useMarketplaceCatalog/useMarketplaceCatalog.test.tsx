@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceShopRecord } from '@/libs/commerce/marketplace-records';
 import { DatabaseContext } from '@/providers/DatabaseProvider/DatabaseProvider';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
@@ -10,6 +10,7 @@ import {
   createCommerceShopFixture,
 } from '@/test/fixtures/commerce/commerce';
 import { toCommerceListingModel } from '@/test/fixtures/commerce/listing-models';
+import { setStoreSeller } from '@/test-utils/store-mode';
 import { useMarketplaceCatalog } from './useMarketplaceCatalog';
 import {
   catalogItemFromCatalogEntry,
@@ -425,5 +426,35 @@ describe('useMarketplaceCatalog payment-method filter', () => {
 
     expect(result.current.paymentFilter.status).toBe('off');
     expect(mockFetchPaymentMethodCatalog).not.toHaveBeenCalled();
+  });
+
+  describe('store mode', () => {
+    const STORE_SELLER = 'ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1u';
+    const OTHER_SELLER = 'o1gg96ewuojmopcjbz8895478wdtxtzzuxnfjjz8o8e77csa1ngo';
+
+    afterEach(() => {
+      setStoreSeller(undefined);
+    });
+
+    it('refreshes the catalog even when the adapter is sandbox and filters out foreign sellers', async () => {
+      setStoreSeller(STORE_SELLER);
+      mockGetCommerceAdapterMode.mockReturnValue('sandbox');
+      const own = createCommerceCatalogEntryFixture({
+        id: `${STORE_SELLER}:own_01`,
+        seller_id: STORE_SELLER,
+        listing_id: 'own_01',
+      });
+      const foreign = createCommerceCatalogEntryFixture({
+        id: `${OTHER_SELLER}:foreign_01`,
+        seller_id: OTHER_SELLER,
+        listing_id: 'foreign_01',
+      });
+      mockGetAllCatalogEntries.mockReturnValue([own, foreign]);
+
+      const { result } = renderHook(() => useMarketplaceCatalog(), { wrapper: readyWrapper });
+
+      await waitFor(() => expect(mockFetchCatalogListingsPage).toHaveBeenCalledTimes(1));
+      expect(result.current.listings.map((item) => item.id)).toEqual([own.id]);
+    });
   });
 });

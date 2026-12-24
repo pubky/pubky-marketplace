@@ -9,6 +9,7 @@ import {
   USER_STATUS_MAX_LENGTH,
 } from '@/config/user';
 import { getProfileImageFileOwner, isProfileImageBlobUri } from '@/libs/commerce/media-url';
+import { isSupportedRasterImageMimeType } from '@/libs/media/image-bytes';
 import { getSafeExternalUrl } from '@/libs/utils/safeExternalUrl';
 import type { Pubky } from '@/models/models.types';
 import type { NexusUserDetails, NexusUserLink } from '@/services/nexus/nexus.types';
@@ -77,10 +78,10 @@ export function isHomeserverProfileStale(details: NexusUserDetails, ttlMs: numbe
 
 const fileRecordSchema = z.object({ src: z.string(), content_type: z.string() });
 
-/** The blob a profile image file record of `owner` points at, or null unless it is an image blob of `owner`. */
+/** The blob a profile image file record of `owner` points at, or null unless it is a raster image blob of `owner`. */
 export function profileImageBlobFromFileRecord(json: unknown, owner: string): string | null {
   const parsed = fileRecordSchema.safeParse(json);
   if (!parsed.success) return null;
   const { src, content_type: contentType } = parsed.data;
-  return contentType.startsWith('image/') && isProfileImageBlobUri(src, owner) ? src : null;
+  return isSupportedRasterImageMimeType(contentType) && isProfileImageBlobUri(src, owner) ? src : null;
 }

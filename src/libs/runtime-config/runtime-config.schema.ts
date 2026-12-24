@@ -1086,8 +1086,8 @@ export const NETWORK_RUNTIME_DEFAULTS: Required<NetworkRuntimeConfig> = {
  */
 export const runtimeEnvInputSchemaWithDefaults = z
   .object({
-    nexusUrl: urlValue.default(NETWORK_RUNTIME_DEFAULTS.nexusUrl),
-    cdnUrl: urlValue.default(NETWORK_RUNTIME_DEFAULTS.cdnUrl),
+    nexusUrl: optionalUrlFromString.transform((value) => value ?? NETWORK_RUNTIME_DEFAULTS.nexusUrl),
+    cdnUrl: optionalUrlFromString.transform((value) => value ?? NETWORK_RUNTIME_DEFAULTS.cdnUrl),
     homeserver: homeserverValue.default(NETWORK_RUNTIME_DEFAULTS.homeserver),
     homeserverUrl: urlValue.default(NETWORK_RUNTIME_DEFAULTS.homeserverUrl),
     homegateUrl: urlValue.default(NETWORK_RUNTIME_DEFAULTS.homegateUrl),

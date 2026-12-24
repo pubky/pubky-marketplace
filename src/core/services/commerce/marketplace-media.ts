@@ -7,6 +7,7 @@ import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorCategory, ErrorService } from '@/libs/error/error.types';
 import { HttpStatusCode } from '@/libs/http/http.types';
+import { AUTH_IO_TIMEOUT_MS, withIoDeadline } from '@/libs/http/io-deadline';
 import { readRasterImage } from '@/libs/media/image-bytes';
 
 const mediaClient = new Client({ pkarr: { relays: getPkarrRelays() } });
@@ -18,7 +19,12 @@ export class MarketplaceMediaService {
   private constructor() {}
 
   static async getOwnerHomeserver(owner: string): Promise<string | null> {
-    const homeserver = await mediaSdk.getHomeserverOf(PublicKey.from(owner));
+    const publicKey = PublicKey.from(owner);
+    const homeserver = await withIoDeadline(() => mediaSdk.getHomeserverOf(publicKey), {
+      service: ErrorService.Homeserver,
+      operation: 'getOwnerHomeserver',
+      timeoutMs: AUTH_IO_TIMEOUT_MS,
+    });
     return homeserver?.z32() ?? null;
   }
 
@@ -29,15 +35,15 @@ export class MarketplaceMediaService {
         operation: 'fetchMedia',
       });
     }
-    const response = await this.fetchPublicResponse(uri, {
+    const read = {
       operation: 'fetchMedia',
       label: 'Marketplace media',
       service: ErrorService.Marketplace,
-    });
+    };
     // The owner's homeserver chooses the declared type, so the blob is typed
     // from its bytes. Media that is not a raster image, or is larger than the
     // Shop writes, is shown as no image, like removed media.
-    const image = await readRasterImage(response, IMAGE_MAX_UPLOAD_SIZE);
+    const image = await this.fetchPublicRasterImage(uri, IMAGE_MAX_UPLOAD_SIZE, read);
     if (!image.ok) {
       throw new AppError({
         category: ErrorCategory.Client,
@@ -63,10 +69,9 @@ export class MarketplaceMediaService {
       });
     }
     const read = { operation: 'fetchProfileImage', label: 'Profile image', service: ErrorService.Homeserver };
-    const response = await this.fetchPublicResponse(uri, read);
     // Any user's homeserver chooses these bytes and their declared type, and the
     // resulting `blob:` URL is same-origin with the app, so only the bytes type it.
-    const image = await readRasterImage(response, IMAGE_MAX_RAW_SIZE);
+    const image = await this.fetchPublicRasterImage(uri, IMAGE_MAX_RAW_SIZE, read);
     if (image.ok) return image.blob;
     if (image.reason === 'too_large') {
       throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Profile image is too large.', {
@@ -77,14 +82,30 @@ export class MarketplaceMediaService {
     throw Err.server(ServerErrorCode.INVALID_RESPONSE, 'Profile image is not a supported image.', read);
   }
 
+  private static async fetchPublicRasterImage(
+    uri: string,
+    maxBytes: number,
+    read: PublicBlobRead,
+  ): Promise<Awaited<ReturnType<typeof readRasterImage>>> {
+    return await withIoDeadline(
+      async (signal) => {
+        const response = await this.fetchPublicResponse(uri, read, signal);
+        return await readRasterImage(response, maxBytes, signal);
+      },
+      { service: read.service, operation: read.operation, timeoutMs: AUTH_IO_TIMEOUT_MS },
+    );
+  }
+
   private static async fetchPublicResponse(
     uri: string,
     { operation, label, service }: PublicBlobRead,
+    signal: AbortSignal,
   ): Promise<Response> {
-    const response = await mediaClient.fetch(resolvePubky(uri));
+    const response = await mediaClient.fetch(resolvePubky(uri), { signal });
     // A listing or profile can name an image its owner has since deleted; the UI
     // shows no image for it, so a missing file is not a failure worth reporting.
     if (response.status === HttpStatusCode.NOT_FOUND || response.status === HttpStatusCode.GONE) {
+      await response.body?.cancel().catch(() => undefined);
       throw new AppError({
         category: ErrorCategory.Client,
         code: response.status === HttpStatusCode.NOT_FOUND ? ClientErrorCode.NOT_FOUND : ClientErrorCode.GONE,
@@ -95,6 +116,7 @@ export class MarketplaceMediaService {
       });
     }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw Err.server(ServerErrorCode.INVALID_RESPONSE, `${label} request failed.`, {
         service,
         operation,

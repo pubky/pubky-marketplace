@@ -2809,7 +2809,7 @@ describe('HomeserverService', () => {
         expect(found.cancel).toHaveBeenCalledTimes(1);
       });
 
-      it('cancels declared-oversized and chunked-oversized 401 and 500 bodies while preserving error semantics', async () => {
+      it('cancels declared-oversized and chunked-oversized 401 and 500 bodies without double-reporting PAYLOAD_TOO_LARGE', async () => {
         const cases = [
           () => makeStream([32], { status: 401, headers: { 'content-length': '9999999' } }),
           () => makeStream([12 * 1024, 12 * 1024], { status: 401 }),
@@ -2818,21 +2818,80 @@ describe('HomeserverService', () => {
           () => HomeserverService.request({ method: HttpMethod.GET, url: hugeUrl, maxBytes: 512 * 1024 }),
           () => HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 }),
         ];
-        for (const make of cases) {
-          for (const call of calls) {
-            const { response, cancel } = make();
-            mockState.publicStorageGet.mockResolvedValueOnce(response);
-            await expect(call()).rejects.toMatchObject({ code: 'SESSION_EXPIRED', message: 'Session expired' });
-            expect(cancel).toHaveBeenCalledTimes(1);
+        const { Err: FreshErr } = await import('@/libs/error/error.factories');
+        const { Logger: FreshLogger } = await import('@/libs/logger/logger');
+        const clientSpy = vi.spyOn(FreshErr, 'client');
+        const authSpy = vi.spyOn(FreshErr, 'auth');
+        const warnSpy = vi.spyOn(FreshLogger, 'warn').mockImplementation(() => {});
+        try {
+          for (const make of cases) {
+            for (const call of calls) {
+              clientSpy.mockClear();
+              authSpy.mockClear();
+              const { response, cancel } = make();
+              mockState.publicStorageGet.mockResolvedValueOnce(response);
+              await expect(call()).rejects.toMatchObject({ code: 'SESSION_EXPIRED', message: 'Session expired' });
+              expect(cancel).toHaveBeenCalledTimes(1);
+              expect(clientSpy).not.toHaveBeenCalled();
+              expect(authSpy).toHaveBeenCalledTimes(1);
+            }
           }
-        }
 
-        const errCase = makeStream([32], { status: 500 });
-        mockState.publicStorageGet.mockResolvedValueOnce(errCase.response);
-        await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).rejects.toMatchObject({
-          category: 'server',
-        });
-        expect(errCase.cancel).toHaveBeenCalledTimes(1);
+          // Oversized peer JSON in getJsonIfFound warns once and does not capture a Sentry client error.
+          clientSpy.mockClear();
+          warnSpy.mockClear();
+          const oversized = makeStream([64, 64], { status: 200 });
+          mockState.publicStorageGet.mockResolvedValueOnce(oversized.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 80 })).resolves.toEqual({
+            found: false,
+            tooLarge: true,
+          });
+          expect(oversized.cancel).toHaveBeenCalledTimes(1);
+          expect(clientSpy).not.toHaveBeenCalled();
+          expect(warnSpy).toHaveBeenCalledTimes(1);
+
+          // Unread 404 body in getJsonIfFound and exists is cancelled cleanly.
+          const missing = makeStream([32], { status: 404 });
+          mockState.publicStorageGet.mockResolvedValueOnce(missing.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).resolves.toEqual({
+            found: false,
+          });
+          expect(missing.cancel).toHaveBeenCalledTimes(1);
+
+          const missingHttp = makeStream([32], { status: 404 });
+          mockState.clientFetch.mockResolvedValueOnce(missingHttp.response);
+          await expect(HomeserverService.exists('https://homeserver.example/missing')).resolves.toBe(false);
+          expect(missingHttp.cancel).toHaveBeenCalledTimes(1);
+
+          const errCase = makeStream([32], { status: 500 });
+          mockState.publicStorageGet.mockResolvedValueOnce(errCase.response);
+          await expect(HomeserverService.getJsonIfFound({ url: hugeUrl, maxBytes: 512 * 1024 })).rejects.toMatchObject({
+            category: 'server',
+          });
+          expect(errCase.cancel).toHaveBeenCalledTimes(1);
+        } finally {
+          clientSpy.mockRestore();
+          authSpy.mockRestore();
+          warnSpy.mockRestore();
+        }
+      });
+
+      it('passes shallow=true to list and stops listAll on a stagnant cursor without duplicating entries', async () => {
+        mockState.publicStorageList.mockResolvedValueOnce([]);
+        await HomeserverService.list({ baseDirectory: 'pubky://user/pub/posts/', shallow: true });
+        expect(mockState.publicStorageList).toHaveBeenCalledWith('pubky://user/pub/posts/', null, false, 500, true);
+
+        const fullPage = Array.from({ length: 500 }, (_, i) => `pubky://user/pub/posts/item_${i}`);
+        mockState.publicStorageList.mockResolvedValue(fullPage);
+        const warnSpy = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+        try {
+          const entries = await HomeserverService.listAll({ baseDirectory: 'pubky://user/pub/posts/' });
+          expect(entries).toHaveLength(500);
+          expect(mockState.publicStorageList).toHaveBeenCalledTimes(3); // 1 shallow + 2 listAll pages (stopped on repeat)
+          expect(warnSpy).toHaveBeenCalled();
+        } finally {
+          warnSpy.mockRestore();
+        }
       });
     });
   });

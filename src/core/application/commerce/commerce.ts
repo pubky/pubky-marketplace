@@ -750,6 +750,18 @@ export class CommerceApplication {
   private constructor() {}
 
   private static sellerListingsRefreshInFlight = new Map<string, Promise<void>>();
+  private static homeserverSellerCatalogInFlight = new Map<string, Promise<CommerceCatalogEntryModelSchema[]>>();
+
+  /**
+   * Whether `sellerPubky` is in scope for catalog/listing/watchlist reads in the active mode.
+   * Outside store mode every seller is allowed; in store mode only the active store seller is
+   * allowed (`null` in unclaimed/unavailable claim mode permits no seller).
+   */
+  private static isAllowedSellerInCurrentMode(sellerPubky: string): boolean {
+    if (!isStoreMode()) return true;
+    const storeSeller = getStoreSeller();
+    return storeSeller !== null && sellerPubky === storeSeller;
+  }
   /** Tail of each seller's queued shop writes in this tab (owner → settled promise). */
   private static shopWrites = new Map<string, Promise<void>>();
   /** Listings (composite id → count) with a `commitUpsertListing` running in this tab. */
@@ -979,8 +991,12 @@ export class CommerceApplication {
     // invariant as fetchCatalogListings / fetchSellerCatalogListings):
     // sandbox mode never reads from Nexus, so the refresh is a no-op and
     // the cached rows keep rendering. A store reads its seller's homeserver,
-    // not Nexus, in every mode.
-    if (getCommerceAdapterMode() === 'sandbox' && !isStoreMode()) return;
+    // not Nexus, in every mode, and never fetches foreign sellers.
+    if (isStoreMode()) {
+      if (!this.isAllowedSellerInCurrentMode(sellerPubky)) return;
+    } else if (getCommerceAdapterMode() === 'sandbox') {
+      return;
+    }
 
     const inFlight = this.sellerListingsRefreshInFlight.get(sellerPubky);
     if (inFlight) {
@@ -1091,19 +1107,77 @@ export class CommerceApplication {
 
   /**
    * Store-mode refresh: the seller's listing directory serves discovery and canonical records
-   * in one pass, committing only newer revisions and retaining unlisted local rows.
+   * in one pass, reconciling removed/deleted synced rows while tolerating single-listing read
+   * failures and preserving pending/local edits.
    */
   private static async runHomeserverSellerListingsRefresh(sellerPubky: string): Promise<void> {
-    const { records } = await this.collectHomeserverSellerListings(sellerPubky, {
-      strictIdentity: true,
-      paginate: true,
-      states: SELLER_OWN_LISTING_STATES,
-    });
-    const localListings = await LocalCommerceService.getListingsBySeller(sellerPubky);
-    const localRevisions = new Map(localListings.map((listing) => [listing.listing_id, listing.revision]));
+    const { records, listedIds, missingIds, complete, failures } = await this.collectHomeserverSellerListings(
+      sellerPubky,
+      {
+        strictIdentity: true,
+        paginate: true,
+        states: STORE_DISCOVERY_LISTING_STATES,
+        tolerateReadErrors: true,
+      },
+    );
+    const [localListings, localCatalogEntries] = await Promise.all([
+      LocalCommerceService.getListingsBySeller(sellerPubky),
+      LocalCommerceService.getCatalogEntriesBySeller(sellerPubky),
+    ]);
+
+    if (failures.length > 0 && records.length === 0 && localListings.length === 0) {
+      throw toAppError(failures[0]!.error, ErrorService.Homeserver, 'refreshListingsBySeller');
+    }
+
+    for (const failure of failures) {
+      Logger.warn('Failed to hydrate a seller listing during refresh; keeping other listings', {
+        sellerPubky,
+        listingId: failure.listingId,
+        error: failure.error,
+      });
+    }
+
+    const localById = new Map(localListings.map((listing) => [listing.listing_id, listing]));
+    const liveRecords: CommerceListingRecord[] = [];
+    const deletedListingIds = new Set<string>();
+
+    for (const record of records) {
+      if (record.state === 'removed') {
+        const local = localById.get(record.listingId);
+        if (!local || (local.sync_status === 'synced' && local.revision <= record.revision)) {
+          deletedListingIds.add(record.listingId);
+        }
+        continue;
+      }
+      liveRecords.push(record);
+    }
+
+    for (const listingId of missingIds) {
+      const local = localById.get(listingId);
+      if (!local || local.sync_status === 'synced') {
+        deletedListingIds.add(listingId);
+      }
+    }
+
+    if (complete && failures.length === 0) {
+      for (const row of localListings) {
+        if (row.sync_status === 'synced' && !listedIds.has(row.listing_id)) {
+          deletedListingIds.add(row.listing_id);
+        }
+      }
+      for (const entry of localCatalogEntries) {
+        if (listedIds.has(entry.listing_id)) continue;
+        const local = localById.get(entry.listing_id);
+        if (!local || local.sync_status === 'synced') {
+          deletedListingIds.add(entry.listing_id);
+        }
+      }
+    }
+
     await LocalCommerceService.commitSellerCatalogRefresh(
-      records.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
-      records.filter((record) => (localRevisions.get(record.listingId) ?? 0) < record.revision),
+      liveRecords.map((record) => CommerceRecordNormalizer.catalogEntryFromListingRecord(record)),
+      liveRecords.filter((record) => (localById.get(record.listingId)?.revision ?? 0) < record.revision),
+      deletedListingIds.size > 0 ? { sellerPubky, deletedListingIds, pruneSyncedListings: true } : undefined,
     );
   }
 
@@ -3672,7 +3746,14 @@ export class CommerceApplication {
   static async runWatchlistDetection(ownerPubky: string, signal?: AbortSignal): Promise<{ alertCount: number }> {
     const adapterMode = getCommerceAdapterMode();
     const favorites = await LocalCommerceService.getFavorites(ownerPubky);
-    const watched = favorites.slice(-COMMERCE_WATCH_CHECK_MAX_ITEMS).reverse();
+    const storeSeller = isStoreMode() ? getStoreSeller() : undefined;
+    const scopedFavorites =
+      storeSeller === undefined
+        ? favorites
+        : storeSeller === null
+          ? []
+          : favorites.filter((favorite) => favorite.listing_id.startsWith(`${storeSeller}:`));
+    const watched = scopedFavorites.slice(-COMMERCE_WATCH_CHECK_MAX_ITEMS).reverse();
     if (watched.length === 0) return { alertCount: 0 };
 
     const baselines = new Map(
@@ -3725,6 +3806,7 @@ export class CommerceApplication {
     freshEntries: CommerceCatalogEntryModelSchema[],
   ): Promise<WatchIndexObservation | null> {
     if (isStoreMode()) {
+      if (!this.isAllowedSellerInCurrentMode(sellerId)) return null;
       // A store reads no index: the seller's record carries the same fields.
       try {
         const record = await this.fetchListingIfFound(sellerId, id);
@@ -3805,6 +3887,7 @@ export class CommerceApplication {
     sellerId: string,
     id: string,
   ): Promise<WatchProjectionObservation | null> {
+    if (isStoreMode() && !this.isAllowedSellerInCurrentMode(sellerId)) return null;
     if (!isTransactionalCommerceMode(adapterMode)) return null;
     try {
       const projection = await MarketplaceGatewayService.getListing(
@@ -4039,7 +4122,9 @@ export class CommerceApplication {
   ): Promise<CommerceCatalogPageResult> {
     const skip = this.normalizeCatalogSkip(options.skip);
     if (isStoreMode()) {
-      if (skip > 0) return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+      if (skip > 0 || !this.isAllowedSellerInCurrentMode(sellerPubky)) {
+        return { fetchedCount: 0, hasMore: false, nextSkip: skip };
+      }
       const entries = await this.fetchHomeserverSellerCatalogEntries(sellerPubky, options);
       return { fetchedCount: entries.length, hasMore: false, nextSkip: entries.length };
     }
@@ -4072,6 +4157,7 @@ export class CommerceApplication {
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
   ): Promise<void> {
     if (isStoreMode()) {
+      if (!this.isAllowedSellerInCurrentMode(sellerPubky)) return;
       await this.fetchHomeserverSellerCatalogEntries(sellerPubky, options);
       return;
     }
@@ -4082,6 +4168,25 @@ export class CommerceApplication {
   }
 
   private static async fetchHomeserverSellerCatalogEntries(
+    sellerPubky: string,
+    options: { strictIdentity?: boolean; paginate?: boolean } = {},
+  ): Promise<CommerceCatalogEntryModelSchema[]> {
+    const key = `${sellerPubky}:${Boolean(options.strictIdentity)}:${Boolean(options.paginate)}`;
+    const existing = this.homeserverSellerCatalogInFlight.get(key);
+    if (existing) return await existing;
+
+    const read = this.runHomeserverSellerCatalogEntries(sellerPubky, options);
+    this.homeserverSellerCatalogInFlight.set(key, read);
+    try {
+      return await read;
+    } finally {
+      if (this.homeserverSellerCatalogInFlight.get(key) === read) {
+        this.homeserverSellerCatalogInFlight.delete(key);
+      }
+    }
+  }
+
+  private static async runHomeserverSellerCatalogEntries(
     sellerPubky: string,
     options: { strictIdentity?: boolean; paginate?: boolean } = {},
   ): Promise<CommerceCatalogEntryModelSchema[]> {
@@ -4162,27 +4267,71 @@ export class CommerceApplication {
 
   /**
    * Reads a seller's listing directory from their homeserver up to `SELLER_REFRESH_MAX_PAGES`
-   * (ordered by listing id, so every page is fetched). Past the bound, `paginate` rejects and
-   * shop-page reads keep what was fetched (`complete: false`). Missing or unreadable records are
-   * skipped; mismatched identities reject under `strictIdentity` and are skipped otherwise.
+   * (ordered by listing id, so every page is fetched). Direct children are deduplicated and
+   * stagnant/non-advancing cursors terminate early with `complete: false` so stale pruning never
+   * runs on a malformed directory stream. Past the page bound, `paginate` rejects and shop-page
+   * reads keep what was fetched (`complete: false`). Missing or unreadable records are skipped;
+   * mismatched identities reject under `strictIdentity` and are skipped otherwise.
    */
   private static async collectHomeserverSellerListings(
     sellerPubky: string,
-    options: { strictIdentity?: boolean; paginate?: boolean; states?: readonly NexusListingState[] } = {},
-  ): Promise<{ records: CommerceListingRecord[]; listedIds: ReadonlySet<string>; complete: boolean }> {
+    options: {
+      strictIdentity?: boolean;
+      paginate?: boolean;
+      states?: readonly NexusListingState[];
+      tolerateReadErrors?: boolean;
+    } = {},
+  ): Promise<{
+    records: CommerceListingRecord[];
+    listedIds: ReadonlySet<string>;
+    missingIds: ReadonlySet<string>;
+    complete: boolean;
+    failures: Array<{ listingId: string; error: unknown }>;
+  }> {
     const directory = CommerceRecordNormalizer.listingDirectoryUri(sellerPubky);
+    const seenIds = new Set<string>();
     const listingIds: string[] = [];
     let cursor: string | undefined;
     let complete = false;
+    let consecutiveZeroNewPages = 0;
+    const MAX_CONSECUTIVE_ZERO_NEW_PAGES = 2;
+
     for (let page = 0; page < SELLER_REFRESH_MAX_PAGES; page += 1) {
       const urls = await CommerceHomeserverService.listPage(directory, NEXUS_LISTINGS_PER_PAGE, cursor);
+      let newIds = 0;
       for (const url of urls) {
-        const listingId = url.slice(url.lastIndexOf('/') + 1);
-        if (commerceEntityIdSchema.safeParse(listingId).success) listingIds.push(listingId);
+        if (!url.startsWith(directory)) continue;
+        const listingId = url.slice(directory.length);
+        if (listingId.includes('/') || !commerceEntityIdSchema.safeParse(listingId).success) continue;
+        if (!seenIds.has(listingId)) {
+          seenIds.add(listingId);
+          listingIds.push(listingId);
+          newIds += 1;
+        }
       }
       if (urls.length < NEXUS_LISTINGS_PER_PAGE) {
         complete = true;
         break;
+      }
+      const nextCursor = urls[urls.length - 1];
+      if (!nextCursor || nextCursor === cursor) {
+        Logger.warn('Seller catalog pagination stopped on stagnant homeserver cursor', {
+          sellerPubky,
+          page,
+        });
+        break;
+      }
+      if (page > 0 && newIds === 0) {
+        consecutiveZeroNewPages += 1;
+        if (consecutiveZeroNewPages >= MAX_CONSECUTIVE_ZERO_NEW_PAGES) {
+          Logger.warn('Seller catalog pagination stopped after repeated pages with no new listings', {
+            sellerPubky,
+            page,
+          });
+          break;
+        }
+      } else {
+        consecutiveZeroNewPages = 0;
       }
       if (page === SELLER_REFRESH_MAX_PAGES - 1) {
         if (!options.paginate) {
@@ -4199,44 +4348,62 @@ export class CommerceApplication {
           },
         );
       }
-      cursor = urls[urls.length - 1];
+      cursor = nextCursor;
     }
 
     const states = new Set<string>(options.states ?? ['active']);
     const records: CommerceListingRecord[] = [];
-    for (let start = 0; start < listingIds.length; start += HOMESERVER_LISTING_READ_CONCURRENCY) {
-      const batch = await Promise.all(
-        listingIds
-          .slice(start, start + HOMESERVER_LISTING_READ_CONCURRENCY)
-          .map((listingId) => this.readHomeserverCatalogListing(sellerPubky, listingId, options.strictIdentity)),
-      );
-      for (const record of batch) {
-        if (record && states.has(record.state)) records.push(record);
+    const missingIds = new Set<string>();
+    const failures: Array<{ listingId: string; error: unknown }> = [];
+    const settled = await mapWithConcurrencySettled(listingIds, HOMESERVER_LISTING_READ_CONCURRENCY, (listingId) =>
+      this.readHomeserverCatalogListing(sellerPubky, listingId, options.strictIdentity),
+    );
+    for (let index = 0; index < settled.length; index += 1) {
+      const result = settled[index]!;
+      const listingId = listingIds[index]!;
+      if (result.status === 'rejected') {
+        const reason = result.reason;
+        const isIdentityMismatch =
+          isAppError(reason) &&
+          reason.operation === 'fetchSellerCatalogListings' &&
+          reason.code === ValidationErrorCode.INVALID_INPUT;
+        if (isIdentityMismatch || !options.tolerateReadErrors) {
+          throw reason;
+        }
+        failures.push({ listingId, error: reason });
+        continue;
+      }
+      if (result.value.kind === 'missing') {
+        missingIds.add(listingId);
+      } else if (result.value.kind === 'record' && states.has(result.value.record.state)) {
+        records.push(result.value.record);
       }
     }
-    return { records, listedIds: new Set(listingIds), complete };
+    return { records, listedIds: seenIds, missingIds, complete, failures };
   }
 
   private static async readHomeserverCatalogListing(
     sellerPubky: string,
     listingId: string,
     strictIdentity = false,
-  ): Promise<CommerceListingRecord | null> {
+  ): Promise<{ kind: 'missing' } | { kind: 'skipped' } | { kind: 'record'; record: CommerceListingRecord }> {
     const stored = await CommerceHomeserverService.fetchJsonIfFound(
       CommerceRecordNormalizer.listingUri(sellerPubky, listingId),
     );
-    if (!stored.found) return null;
+    if (!stored.found) {
+      return stored.tooLarge || stored.unreachable ? { kind: 'skipped' } : { kind: 'missing' };
+    }
     let record: CommerceListingRecord;
     try {
       record = CommerceRecordNormalizer.listing(stored.json);
     } catch (error) {
       Logger.warn('Skipping an unreadable listing record in the seller catalog', { listingId, error });
-      return null;
+      return { kind: 'skipped' };
     }
-    if (record.ownerPubky === sellerPubky && record.listingId === listingId) return record;
+    if (record.ownerPubky === sellerPubky && record.listingId === listingId) return { kind: 'record', record };
     if (strictIdentity) throw this.invalidSellerCatalogIdentity(ErrorService.Homeserver);
     Logger.warn('Skipping a listing record whose identity does not match its path', { listingId });
-    return null;
+    return { kind: 'skipped' };
   }
 
   private static validateSellerCatalogPage(
@@ -6726,7 +6893,10 @@ export class CommerceApplication {
   static async listOwnDropIds(ownerPubky: string): Promise<string[]> {
     const baseDirectory = `pubky://${ownerPubky}/pub/pubky.app/marketplace/v1/drops/`;
     const urls = await HomeserverService.listAll({ baseDirectory });
-    return urls.map((url) => url.slice(baseDirectory.length)).filter((id) => id.length > 0 && !id.includes('/'));
+    return urls
+      .filter((url) => url.startsWith(baseDirectory))
+      .map((url) => url.slice(baseDirectory.length))
+      .filter((id) => id.length > 0 && !id.includes('/'));
   }
 
   /**

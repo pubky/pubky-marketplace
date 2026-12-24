@@ -77,11 +77,16 @@ export class UserApplication {
   }
 
   /** Fetch details from Nexus (or the owner's homeserver in a store), persist them locally, and return the stored record. */
-  static async fetchDetails({ userId, ownProfile }: TReadProfileParams & { ownProfile?: boolean }) {
-    if (isStoreMode()) return await this.fetchStoreDetails(userId);
+  static async fetchDetails({
+    userId,
+    ownProfile,
+    signal,
+  }: TReadProfileParams & { ownProfile?: boolean; signal?: AbortSignal }) {
+    if (isStoreMode()) return await this.fetchStoreDetails(userId, signal);
     const nexusUserDetails = ownProfile
       ? await NexusUserService.ownDetails({ user_id: userId })
       : await NexusUserService.details({ user_id: userId });
+    signal?.throwIfAborted();
     await LocalProfileService.upsertDetails(nexusUserDetails);
     return await LocalUserService.readDetails({ userId });
   }
@@ -122,18 +127,25 @@ export class UserApplication {
 
   /**
    * A store reads profiles from each user's own homeserver, never from Nexus. Every component
-   * showing the same user shares one read.
+   * showing the same user shares one homeserver read, while each caller respects its own abort
+   * signal before writing into local storage.
    */
-  private static async fetchStoreDetails(userId: Pubky): Promise<NexusUserDetails | null> {
-    const pending = this.storeDetailsReads.get(userId);
-    if (pending) return await pending;
-    const read = (async () => {
-      const details = await UserHomeserverService.fetchDetails(userId);
-      if (details) await LocalProfileService.upsertDetails(details);
-      return await LocalUserService.readDetails({ userId });
-    })().finally(() => this.storeDetailsReads.delete(userId));
-    this.storeDetailsReads.set(userId, read);
-    return await read;
+  private static async fetchStoreDetails(userId: Pubky, signal?: AbortSignal): Promise<NexusUserDetails | null> {
+    if (signal?.aborted) return null;
+    let pending = this.storeDetailsReads.get(userId);
+    if (!pending) {
+      pending = UserHomeserverService.fetchDetails(userId).finally(() => {
+        if (this.storeDetailsReads.get(userId) === pending) {
+          this.storeDetailsReads.delete(userId);
+        }
+      });
+      this.storeDetailsReads.set(userId, pending);
+    }
+    const details = await pending;
+    if (signal?.aborted) return null;
+    if (details) await LocalProfileService.upsertDetails(details);
+    if (signal?.aborted) return null;
+    return await LocalUserService.readDetails({ userId });
   }
 
   /**

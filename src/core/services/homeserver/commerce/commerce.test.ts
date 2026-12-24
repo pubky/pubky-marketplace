@@ -92,7 +92,7 @@ describe('CommerceHomeserverService', () => {
     });
   });
 
-  it('lists one directory page after a cursor', async () => {
+  it('lists one shallow directory page after a cursor', async () => {
     const directory = URL.slice(0, URL.lastIndexOf('/') + 1);
     const list = vi.spyOn(HomeserverService, 'list').mockResolvedValue([URL]);
 
@@ -100,8 +100,8 @@ describe('CommerceHomeserverService', () => {
     await CommerceHomeserverService.listPage(directory, 30, URL);
 
     expect(list.mock.calls).toEqual([
-      [{ baseDirectory: directory, limit: 30, cursor: undefined }],
-      [{ baseDirectory: directory, limit: 30, cursor: URL }],
+      [{ baseDirectory: directory, limit: 30, cursor: undefined, shallow: true }],
+      [{ baseDirectory: directory, limit: 30, cursor: URL, shallow: true }],
     ]);
   });
 

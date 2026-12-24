@@ -522,4 +522,38 @@ describe('UserStreamApplication.fetchMissingUsersFromNexus in store mode', () =>
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: ALICE, name: 'Alice Example' }));
     expect(warn).toHaveBeenCalledWith(expect.any(String), { failed: 1 });
   });
+
+  it('bounds concurrency and writes nothing to Dexie once signal aborts mid-flight', async () => {
+    const users = Array.from({ length: 12 }, (_, i) => `${String(i).padStart(2, '0')}${'a'.repeat(50)}` as Pubky);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers: Array<() => void> = [];
+    vi.spyOn(HomeserverService, 'getJsonIfFound').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          resolvers.push(() => {
+            inFlight -= 1;
+            resolve({ found: true, json: { name: 'Peer Example' } });
+          });
+        }),
+    );
+    const upsert = vi.spyOn(LocalProfileService, 'upsertDetails').mockResolvedValue(undefined);
+    const controller = new AbortController();
+
+    const pending = UserStreamApplication.fetchMissingUsersFromNexus({
+      cacheMissUserIds: users,
+      signal: controller.signal,
+    });
+    await Promise.resolve();
+    expect(maxInFlight).toBeLessThanOrEqual(6);
+    expect(resolvers.length).toBe(6);
+
+    controller.abort(new DOMException('Aborted', 'AbortError'));
+    while (resolvers.length > 0) resolvers.shift()!();
+
+    await expect(pending).rejects.toThrow();
+    expect(upsert).not.toHaveBeenCalled();
+  });
 });

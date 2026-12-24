@@ -228,14 +228,19 @@ function useResolvedMediaUrl(
   resolve: (uri: string) => Promise<string | null>,
 ): string | null {
   const uriKey = uri ?? '';
-  const [url, setUrl] = useState(() => (uri ? getSynchronous(uri) : null));
+  const synchronousUrl = uri ? getSynchronous(uri) : null;
+  const [resolved, setResolved] = useState<{ key: string; url: string | null }>(() => ({
+    key: uriKey,
+    url: synchronousUrl,
+  }));
+  const url = resolved.key === uriKey ? resolved.url : synchronousUrl;
   useRetainedBlobUrls([url]);
   const resolveRef = useLatest(resolve);
 
   useEffect(() => {
     const currentUri = uriKey || null;
     if (!currentUri) {
-      setUrl(null);
+      setResolved((prev) => (prev.key === '' && prev.url === null ? prev : { key: '', url: null }));
       return;
     }
 
@@ -243,10 +248,16 @@ function useResolvedMediaUrl(
     void resolveRef
       .current(currentUri)
       .then((resolvedUrl) => {
-        if (active) setUrl(resolvedUrl);
+        if (active) {
+          setResolved((prev) =>
+            prev.key === uriKey && prev.url === resolvedUrl ? prev : { key: uriKey, url: resolvedUrl },
+          );
+        }
       })
       .catch(() => {
-        if (active) setUrl(null);
+        if (active) {
+          setResolved((prev) => (prev.key === uriKey && prev.url === null ? prev : { key: uriKey, url: null }));
+        }
       });
 
     return () => {
@@ -285,19 +296,28 @@ function getFirstSynchronousMediaUrl(uris: readonly string[]): string | null {
 export function useMarketplaceFirstMediaUrl(uris: readonly string[]): string | null {
   const urisKey = uris.join('\u0000');
   const urisRef = useLatest(uris);
-  const [url, setUrl] = useState(() => getFirstSynchronousMediaUrl(uris));
+  const synchronousUrl = getFirstSynchronousMediaUrl(uris);
+  const [resolved, setResolved] = useState<{ key: string; url: string | null }>(() => ({
+    key: urisKey,
+    url: synchronousUrl,
+  }));
+  const url = resolved.key === urisKey ? resolved.url : synchronousUrl;
   useRetainedBlobUrls([url]);
 
   useEffect(() => {
     const urisSnapshot = urisRef.current;
     let active = true;
     if (urisSnapshot.length === 0) {
-      setUrl(null);
+      setResolved((prev) => (prev.key === urisKey && prev.url === null ? prev : { key: urisKey, url: null }));
       return;
     }
 
     void resolveFirstMarketplaceMediaUrlAsync(urisSnapshot, () => active).then((resolvedUrl) => {
-      if (active) setUrl(resolvedUrl);
+      if (active) {
+        setResolved((prev) =>
+          prev.key === urisKey && prev.url === resolvedUrl ? prev : { key: urisKey, url: resolvedUrl },
+        );
+      }
     });
 
     return () => {

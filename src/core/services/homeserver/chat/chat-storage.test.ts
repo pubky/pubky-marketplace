@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHAT_LIST_PAGE } from '@/config/chat';
 import { chatMessageUrl, chatPrivConversationUrl, chatPublicKeyUrl } from '@/libs/chat/paths';
 import type { ChatEnvelope } from '@/libs/chat/schemas';
 import { ChatHomeserverService } from '@/services/homeserver/chat/chat-storage';
+import { HomeserverService } from '@/services/homeserver/homeserver';
 import { type FakeHomeserver, installFakeHomeserver } from '@/test-utils/fake-homeserver';
 
 const ME = 'm'.repeat(52);
@@ -83,5 +85,25 @@ describe('ChatHomeserverService', () => {
     expect(await ChatHomeserverService.readConversationState(ME, PEER)).toEqual(record);
     expect(await ChatHomeserverService.listConversationStates(ME)).toEqual([record]);
     expect(homeserver.unredacted).toEqual([]);
+  });
+
+  it('stops paginating private conversation states if the homeserver returns a stagnant cursor', async () => {
+    const record = {
+      v: 0 as const,
+      peer: PEER,
+      folder_id: FOLDER,
+      peer_kid: 'a'.repeat(16),
+      created_at: 1,
+      last_read_at: 0,
+      context: null,
+    };
+    const peerUrl = chatPrivConversationUrl(ME, PEER);
+    homeserver.files.set(peerUrl, record);
+    const stagnantPage = Array.from({ length: CHAT_LIST_PAGE }, () => peerUrl);
+    const listSpy = vi.spyOn(HomeserverService, 'list').mockResolvedValue(stagnantPage);
+
+    const states = await ChatHomeserverService.listConversationStates(ME);
+    expect(listSpy).toHaveBeenCalledTimes(2);
+    expect(states).toEqual([record]);
   });
 });

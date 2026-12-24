@@ -889,6 +889,17 @@ describe('index URLs and store mode', () => {
     }
   });
 
+  it('accepts empty-string index URLs in the lenient schema in store mode and strips them', () => {
+    const blankIndex = { nexusUrl: '', cdnUrl: '' };
+    for (const parsed of [
+      runtimeEnvInputSchemaWithDefaults.parse({ ...blankIndex, storeSeller: STORE_SELLER }),
+      runtimeEnvInputSchemaWithDefaults.parse({ ...blankIndex, ...CLAIM_INPUT }),
+    ]) {
+      expect(parsed).not.toHaveProperty('nexusUrl');
+      expect(parsed).not.toHaveProperty('cdnUrl');
+    }
+  });
+
   it('keeps the index URLs outside store mode', () => {
     const parsed = runtimeEnvInputSchema.parse({
       ...VALID_ENV_INPUT,

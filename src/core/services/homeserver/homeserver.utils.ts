@@ -493,7 +493,7 @@ export const checkSessionExpiration = async ({ response, url }: TCheckSessionExp
   if (response.status === HttpStatusCode.UNAUTHORIZED) {
     let errorMessage = 'Session expired';
     try {
-      const bytes = await readResponseBytes(response, MAX_ERROR_BODY_BYTES, url);
+      const bytes = await readResponseBytes(response, MAX_ERROR_BODY_BYTES, url, { reportTooLarge: false });
       const text = new TextDecoder().decode(bytes);
       if (text) {
         errorMessage = text;
@@ -560,7 +560,11 @@ export const getResponseOrNullWhenMissing = async (
     if (extractStatusCode(error) === HttpStatusCode.NOT_FOUND) return null;
     return handleError({ error, additionalContext: { url, method: HttpMethod.GET } });
   });
-  if (response === null || response.status === HttpStatusCode.NOT_FOUND) return null;
+  if (response === null) return null;
+  if (response.status === HttpStatusCode.NOT_FOUND) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
   await assertOk({ response, url, operation });
   return response;
 };
@@ -575,14 +579,24 @@ export const readResponseBytes = async (
   response: Response,
   maxBytes: number | undefined,
   url: string,
+  { reportTooLarge = true }: { reportTooLarge?: boolean } = {},
 ): Promise<Uint8Array<ArrayBuffer>> => {
   if (maxBytes === undefined) return new Uint8Array(await response.arrayBuffer());
   const tooLarge = () =>
-    Err.client(ClientErrorCode.PAYLOAD_TOO_LARGE, 'The homeserver returned more bytes than expected.', {
-      service: ErrorService.Homeserver,
-      operation: 'readResponseBytes',
-      context: { endpoint: url, maxBytes },
-    });
+    reportTooLarge
+      ? Err.client(ClientErrorCode.PAYLOAD_TOO_LARGE, 'The homeserver returned more bytes than expected.', {
+          service: ErrorService.Homeserver,
+          operation: 'readResponseBytes',
+          context: { endpoint: url, maxBytes },
+        })
+      : new AppError({
+          category: ErrorCategory.Client,
+          code: ClientErrorCode.PAYLOAD_TOO_LARGE,
+          message: 'The homeserver returned more bytes than expected.',
+          service: ErrorService.Homeserver,
+          operation: 'readResponseBytes',
+          context: { endpoint: url, maxBytes },
+        });
   const declared = Number(response.headers.get('content-length') ?? Number.NaN);
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
@@ -623,12 +637,14 @@ export const parseBoundedResponseOrUndefined = async <T>({
   response,
   maxBytes,
   url,
+  reportTooLarge = true,
 }: {
   response: Response;
   maxBytes: number;
   url: string;
+  reportTooLarge?: boolean;
 }): Promise<T | undefined> => {
-  const bytes = await readResponseBytes(response, maxBytes, url);
+  const bytes = await readResponseBytes(response, maxBytes, url, { reportTooLarge });
   const text = new TextDecoder().decode(bytes);
   if (!text.trim()) return undefined;
   try {

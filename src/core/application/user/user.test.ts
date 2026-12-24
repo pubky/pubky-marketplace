@@ -1260,4 +1260,23 @@ describe('UserApplication in store mode', () => {
     await expect(UserApplication.getManyTagsOrFetch({ userIds: [BUYER] })).resolves.toEqual(new Map());
     for (const spy of nexus) expect(spy).not.toHaveBeenCalled();
   });
+
+  it('skips Dexie writes when signal aborts while the homeserver profile read is in flight', async () => {
+    let finishRead!: (value: { found: true; json: unknown }) => void;
+    vi.spyOn(HomeserverService, 'getJsonIfFound').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+    const upsert = vi.spyOn(LocalProfileService, 'upsertDetails').mockResolvedValue(undefined);
+    const controller = new AbortController();
+
+    const pending = UserApplication.fetchDetails({ userId: BUYER, signal: controller.signal });
+    controller.abort();
+    finishRead({ found: true, json: { name: 'Bob Example' } });
+
+    await expect(pending).resolves.toBeNull();
+    expect(upsert).not.toHaveBeenCalled();
+  });
 });

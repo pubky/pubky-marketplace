@@ -9,6 +9,7 @@ import type { CommerceListingRecord } from '@/libs/commerce/marketplace-records'
 import { ClientErrorCode, ServerErrorCode } from '@/libs/error/error.codes';
 import { Err } from '@/libs/error/error.factories';
 import { ErrorService } from '@/libs/error/error.types';
+import { Logger } from '@/libs/logger/logger';
 import { CommerceCatalogEntryModel, CommerceListingModel } from '@/models/commerce/commerce.models';
 import { CommerceRecordNormalizer } from '@/pipes/commerce/commerce.normalizer';
 import { CommerceHomeserverService } from '@/services/homeserver/commerce/commerce';
@@ -338,5 +339,177 @@ describe('CommerceApplication store catalog', () => {
     expect(await CommerceApplication.fetchSellerReputationOverview(SELLER)).toEqual({ status: 'unavailable' });
     expect(await CommerceApplication.fetchSellerReviews(SELLER)).toEqual({ status: 'unavailable' });
     expect(await CommerceApplication.fetchListingReviews(SELLER, 'boots_01')).toEqual({ status: 'unavailable' });
+  });
+
+  it('stops on stagnant or repeating cursors without amplification and ignores nested or foreign paths', async () => {
+    await LocalCommerceService.bulkUpsertCatalogEntries([entryOf('cached_01'), entryOf('nested_gone')]);
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+
+    // 1. Stagnant cursor: repeating page of 30 stops immediately without pruning cached_01 (complete=false).
+    const fullPage = Array.from({ length: NEXUS_LISTINGS_PER_PAGE }, (_, i) => listing(`item_${i}`));
+    const { listPage, fetchJsonIfFound } = serveHomeserver(fullPage);
+    listPage.mockResolvedValue(fullPage.map(({ listingId }) => `${LISTINGS_DIR}${listingId}`));
+
+    await CommerceApplication.fetchSellerCatalogListings(SELLER);
+    expect(listPage).toHaveBeenCalledTimes(2);
+    expect(fetchJsonIfFound).toHaveBeenCalledTimes(NEXUS_LISTINGS_PER_PAGE);
+    expect(await LocalCommerceService.getCatalogEntry(`${SELLER}:cached_01`)).not.toBeNull();
+
+    // 2. Rotating overlapping duplicate pages stop after MAX_CONSECUTIVE_ZERO_NEW_PAGES without pruning.
+    listPage.mockReset();
+    fetchJsonIfFound.mockClear();
+    const pageA = fullPage.map(({ listingId }) => `${LISTINGS_DIR}${listingId}`);
+    const pageB = [...pageA.slice(1), pageA[0]!];
+    listPage
+      .mockResolvedValueOnce(pageA)
+      .mockResolvedValueOnce(pageB)
+      .mockResolvedValueOnce(pageA)
+      .mockResolvedValue(pageB);
+    await CommerceApplication.fetchSellerCatalogListings(SELLER);
+    expect(listPage).toHaveBeenCalledTimes(3);
+    expect(fetchJsonIfFound).toHaveBeenCalledTimes(NEXUS_LISTINGS_PER_PAGE);
+
+    // 3. Nested subdirectory paths and foreign-prefix URLs are ignored so deleted direct children are pruned.
+    listPage.mockReset();
+    fetchJsonIfFound.mockClear();
+    listPage.mockResolvedValueOnce([
+      `${LISTINGS_DIR}item_0`,
+      `${LISTINGS_DIR}sub/nested_gone`,
+      `pubky://${OTHER_SELLER}/pub/pubky.app/marketplace/v1/listings/cached_01`,
+    ]);
+    await CommerceApplication.fetchSellerCatalogListings(SELLER);
+    expect(fetchJsonIfFound).toHaveBeenCalledTimes(1);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual(['item_0']);
+    warn.mockRestore();
+  });
+
+  it('refuses foreign sellers and unclaimed/unavailable claim mode across seller catalog, refresh, and watchlist', async () => {
+    const { listPage, fetchJsonIfFound } = serveHomeserver([listing('boots_01')]);
+    const buyer = 'b'.repeat(52);
+    vi.spyOn(LocalCommerceService, 'getFavorites').mockResolvedValue([
+      {
+        id: `${buyer}:${OTHER_SELLER}:foreign_01`,
+        owner_id: buyer,
+        listing_id: `${OTHER_SELLER}:foreign_01`,
+        created_at: 1,
+      },
+      { id: `${buyer}:${SELLER}:boots_01`, owner_id: buyer, listing_id: `${SELLER}:boots_01`, created_at: 2 },
+    ]);
+    vi.spyOn(LocalCommerceService, 'getWatchSnapshots').mockResolvedValue([]);
+    const save = vi.spyOn(LocalCommerceService, 'saveWatchDetection').mockResolvedValue();
+
+    // Foreign seller calls are no-ops on seller catalog & refresh endpoints.
+    expect(await CommerceApplication.fetchSellerCatalogListingsPage(OTHER_SELLER)).toEqual({
+      fetchedCount: 0,
+      hasMore: false,
+      nextSkip: 0,
+    });
+    await CommerceApplication.fetchSellerCatalogListings(OTHER_SELLER);
+    await CommerceApplication.refreshListingsBySeller(OTHER_SELLER);
+    expect(listPage).not.toHaveBeenCalled();
+
+    // Watchlist detection only observes the store seller's favorites and never fetches foreign sellers.
+    await CommerceApplication.runWatchlistDetection(buyer);
+    expect(fetchJsonIfFound).toHaveBeenCalledTimes(1);
+    expect(fetchJsonIfFound).toHaveBeenCalledWith(`${LISTINGS_DIR}boots_01`);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual(['boots_01']);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    // Unclaimed / unavailable claim mode blocks seller catalog, refresh, and watchlist reads completely.
+    fetchJsonIfFound.mockClear();
+    setStoreSeller(undefined);
+    for (const state of [
+      { kind: 'unclaimed', claimMode: true } as const,
+      { kind: 'unavailable', claimMode: true } as const,
+    ]) {
+      setStoreStateForTests(state);
+      expect(await CommerceApplication.fetchSellerCatalogListingsPage(SELLER)).toEqual({
+        fetchedCount: 0,
+        hasMore: false,
+        nextSkip: 0,
+      });
+      await CommerceApplication.fetchSellerCatalogListings(SELLER);
+      await CommerceApplication.refreshListingsBySeller(SELLER);
+      await CommerceApplication.runWatchlistDetection(buyer);
+    }
+    expect(listPage).not.toHaveBeenCalled();
+    expect(fetchJsonIfFound).not.toHaveBeenCalled();
+  });
+
+  it('reconciles removed and deleted synced listings on refresh while preserving pending edits and partial-failure resilience', async () => {
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    await LocalCommerceService.upsertListing(listing('removed_01', { revision: 1, state: 'active' }), 'synced');
+    await LocalCommerceService.upsertListing(listing('deleted_01', { revision: 1, state: 'active' }), 'synced');
+    await LocalCommerceService.upsertListing(listing('pending_01', { revision: 1, state: 'active' }), 'pending');
+    await LocalCommerceService.bulkUpsertCatalogEntries([
+      entryOf('removed_01', { revision: 1, state: 'active' }),
+      entryOf('deleted_01', { revision: 1, state: 'active' }),
+      entryOf('pending_01', { revision: 1, state: 'active' }),
+    ]);
+
+    // 1. Removed rev 2 + deleted_01 absent from complete directory -> both pruned; pending_01 preserved in both tables.
+    serveHomeserver([
+      listing('boots_01', { revision: 1, state: 'active' }),
+      listing('removed_01', { revision: 2, state: 'removed' }),
+    ]);
+    await CommerceApplication.refreshListingsBySeller(SELLER);
+    expect(idsOf(await LocalCommerceService.getListingsBySeller(SELLER))).toEqual(['boots_01', 'pending_01']);
+    expect(idsOf(await CommerceCatalogEntryModel.table.toArray())).toEqual(['boots_01', 'pending_01']);
+
+    // 2. Partial read failure commits healthy records and withholds deleted pruning.
+    await LocalCommerceService.upsertListing(listing('keep_on_partial', { revision: 1, state: 'active' }), 'synced');
+    const unavailable = Err.server(ServerErrorCode.SERVICE_UNAVAILABLE, 'Unavailable', {
+      service: ErrorService.Homeserver,
+      operation: 'getJsonIfFound',
+    });
+    const { fetchJsonIfFound } = serveHomeserver([
+      listing('boots_01', { revision: 2, title: 'Updated boots' }),
+      listing('flaky_01', { revision: 1 }),
+    ]);
+    fetchJsonIfFound.mockImplementation(async (url) => {
+      if (url.endsWith('/flaky_01')) throw unavailable;
+      if (url.endsWith('/boots_01')) {
+        return { found: true, json: listing('boots_01', { revision: 2, title: 'Updated boots' }) };
+      }
+      return { found: false };
+    });
+    await CommerceApplication.refreshListingsBySeller(SELLER);
+    expect(idsOf(await LocalCommerceService.getListingsBySeller(SELLER))).toEqual([
+      'boots_01',
+      'keep_on_partial',
+      'pending_01',
+    ]);
+    expect((await LocalCommerceService.getListing(`${SELLER}:boots_01`))?.revision).toBe(2);
+    expect(warn).toHaveBeenCalled();
+
+    // 3. When local cache is empty and every record read rejects, refresh rejects.
+    await CommerceListingModel.table.clear();
+    await CommerceCatalogEntryModel.table.clear();
+    const { fetchJsonIfFound: failAll } = serveHomeserver([listing('flaky_01')]);
+    failAll.mockRejectedValue(unavailable);
+    await expect(CommerceApplication.refreshListingsBySeller(SELLER)).rejects.toMatchObject({
+      code: ServerErrorCode.SERVICE_UNAVAILABLE,
+    });
+    warn.mockRestore();
+  });
+
+  it('deduplicates concurrent storefront catalog reads for the same seller', async () => {
+    const { listPage, fetchJsonIfFound } = serveHomeserver([listing('boots_01')]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    listPage.mockImplementation(async () => {
+      await gate;
+      return [`${LISTINGS_DIR}boots_01`];
+    });
+
+    const first = CommerceApplication.fetchCatalogListingsPage();
+    const second = CommerceApplication.fetchSellerCatalogListingsPage(SELLER);
+    release();
+    await Promise.all([first, second]);
+
+    expect(listPage).toHaveBeenCalledTimes(1);
+    expect(fetchJsonIfFound).toHaveBeenCalledTimes(1);
   });
 });

@@ -648,8 +648,13 @@ export class LocalCommerceService {
   static async commitSellerCatalogRefresh(
     entries: CommerceCatalogEntryModelSchema[],
     records: CommerceListingRecord[],
-    /** Listings whose record is gone: their cached index entries are dropped too. */
-    deleted?: { sellerPubky: string; deletedListingIds: ReadonlySet<string> },
+    /** Listings whose record is gone: their cached index entries (and optionally synced listing rows) are dropped too. */
+    deleted?: {
+      sellerPubky: string;
+      deletedListingIds: ReadonlySet<string>;
+      /** Also drop synced `CommerceListingModel` rows for `deletedListingIds`, keeping pending/local/failed rows intact. */
+      pruneSyncedListings?: boolean;
+    },
   ): Promise<void> {
     try {
       await db.transaction(
@@ -664,6 +669,19 @@ export class LocalCommerceService {
               .equals(deleted.sellerPubky)
               .filter((entry) => deleted.deletedListingIds.has(entry.listing_id))
               .delete();
+            if (deleted.pruneSyncedListings) {
+              const syncedToPrune = await CommerceListingModel.table
+                .where('seller_id')
+                .equals(deleted.sellerPubky)
+                .filter((row) => row.sync_status === 'synced' && deleted.deletedListingIds.has(row.listing_id))
+                .toArray();
+              for (const row of syncedToPrune) {
+                await this.stampLegacyCartVariantIdentities(row.id, row.record);
+              }
+              if (syncedToPrune.length > 0) {
+                await CommerceListingModel.table.bulkDelete(syncedToPrune.map((row) => row.id));
+              }
+            }
           }
           const currentListings = await CommerceListingModel.findByIdsPreserveOrder(
             records.map((record) => `${record.ownerPubky}:${record.listingId}`),

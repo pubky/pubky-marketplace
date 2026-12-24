@@ -132,6 +132,8 @@ export type THomeserverListParams = {
   cursor?: string;
   reverse?: boolean;
   limit?: number;
+  /** List direct children only instead of walking subdirectories. Defaults to `false`. */
+  shallow?: boolean;
   /** Logged and put in error context instead of `baseDirectory`. */
   logUrl?: string;
 };

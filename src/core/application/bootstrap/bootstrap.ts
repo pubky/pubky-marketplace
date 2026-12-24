@@ -35,7 +35,7 @@ export class BootstrapApplication {
    */
   private static async initializeStore({ pubky, signal }: { pubky: Pubky; signal?: AbortSignal }): Promise<void> {
     try {
-      await UserApplication.fetchDetails({ userId: pubky });
+      await UserApplication.fetchDetails(signal ? { userId: pubky, signal } : { userId: pubky });
     } catch (error) {
       if (signal?.aborted) throw error;
       // AppError factories already report at their origin. Only unexpected raw failures need a warning.

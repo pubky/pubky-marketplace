@@ -99,12 +99,18 @@ describe('isHomeserverProfileStale', () => {
 describe('profileImageBlobFromFileRecord', () => {
   const blob = `pubky://${USER}/pub/pubky.app/blobs/0034A0X7NJ52H`;
 
-  it('returns the image blob of the same owner', () => {
+  it('returns the raster image blob of the same owner regardless of MIME case or parameters', () => {
     expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'image/webp', name: 'a' }, USER)).toBe(blob);
+    expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'IMAGE/PNG' }, USER)).toBe(blob);
+    expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'Image/AVIF; charset=binary' }, USER)).toBe(blob);
   });
 
-  it('refuses another owner, a non-image or a malformed record', () => {
+  it('refuses another owner, SVG, a non-image or a malformed record', () => {
     expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'image/png' }, OTHER)).toBeNull();
+    expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'image/svg+xml' }, USER)).toBeNull();
+    expect(
+      profileImageBlobFromFileRecord({ src: blob, content_type: 'IMAGE/SVG+XML; charset=utf-8' }, USER),
+    ).toBeNull();
     expect(profileImageBlobFromFileRecord({ src: blob, content_type: 'text/html' }, USER)).toBeNull();
     expect(
       profileImageBlobFromFileRecord(

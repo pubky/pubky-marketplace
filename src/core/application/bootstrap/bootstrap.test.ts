@@ -106,13 +106,14 @@ describe('BootstrapApplication in store mode', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('stops when the sign-in scope ends during the profile read', async () => {
+  it('forwards signal and stops when the sign-in scope ends during the profile read', async () => {
     const controller = new AbortController();
-    vi.spyOn(UserApplication, 'fetchDetails').mockImplementation(async () => {
+    const fetchDetails = vi.spyOn(UserApplication, 'fetchDetails').mockImplementation(async () => {
       controller.abort();
       throw new Error('aborted read');
     });
 
     await expect(BootstrapApplication.initialize({ pubky, signal: controller.signal })).rejects.toThrow('aborted read');
+    expect(fetchDetails).toHaveBeenCalledWith({ userId: pubky, signal: controller.signal });
   });
 });
