@@ -1060,6 +1060,7 @@ function BuyerBitcoinPaymentProgress({
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const progress = buyerBitcoinWalletCopy(order, payment, tStatus);
   const paymentDeadline = formatOrderInstant(buyerPayByDeadline(order), locale);
+  const approvalDeadline = formatOrderInstant(order.paykitApprovalExpiresAt, locale);
   const requestSent = order.paykitDeliveryState === 'delivered';
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const confirmDeadline = order.paykitSellerConfirmationDeadline ?? order.holdExpiresAt;
@@ -1099,9 +1100,15 @@ function BuyerBitcoinPaymentProgress({
   const approvalOver = isApprovalInBitkitOver(order, nowMs);
   const deliveryMessage = approvalOver
     ? productText('ifAPaymentIsStillPendingInBitkitAnother')
-    : requestSent && paymentDeadline
+    : requestSent && paymentDeadline && !approvalDeadline
       ? ui('paymentRequestSentOpenBitkitToApproveAnd', { paymentDeadline: String(paymentDeadline) })
-      : `${progress.text}${paymentDeadline ? ` ${tStatus('payDeadline', { time: paymentDeadline })}` : ''}`;
+      : [
+          progress.text,
+          requestSent && approvalDeadline && tStatus('approveTimed', { time: approvalDeadline }),
+          paymentDeadline && tStatus('payDeadline', { time: paymentDeadline }),
+        ]
+          .filter(Boolean)
+          .join(' ');
   return (
     <div className="grid gap-2">
       {deliveryFailed ? (

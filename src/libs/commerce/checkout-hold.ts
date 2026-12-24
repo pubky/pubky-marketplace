@@ -85,6 +85,7 @@ type PayByOrder = {
   createdAt?: string | null;
   holdExpiresAt?: string | null;
   paykitExpiresAt?: string | null;
+  paykitApprovalExpiresAt?: string | null;
   paykitRequestState?: string | null;
   auctionAggregateId?: string | null;
 };
@@ -125,10 +126,15 @@ const HOLD_SKEW_MARGIN_MS = 60 * 1000;
  */
 const PROPOSAL_END_MARGIN_MS = 60 * 1000;
 
+/** The end of the approval that the order itself carries, or NaN. */
+const orderApprovalEnd = (order: PayByOrder): number => Date.parse(order.paykitApprovalExpiresAt ?? '');
+
 /**
  * The latest instant the buyer can approve the request in Bitkit, or null when
  * the Shop names none. Bitkit expires a request the buyer has not approved at
- * its `proposal_expires_at` (issue #358), which the order does not carry:
+ * its `proposal_expires_at` (issue #358), which an active `upstream` order
+ * carries as `paykitApprovalExpiresAt`. For any other order, and from a service
+ * that does not send it, the Shop works it out:
  *  - `upstream` sets it to a minute before the payment deadline, or to half
  *    the payment window when that is under two minutes. The order does not
  *    carry the window, but it is at least as long as the time left: while two
@@ -142,9 +148,11 @@ const PROPOSAL_END_MARGIN_MS = 60 * 1000;
  *    wallet's own.
  *
  * An auction order is created at close and may activate much later, so it gets
- * no time, as does any order bound long after creation.
+ * no such time, as does any order bound long after creation.
  */
 export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi, nowMs: number): string | null {
+  const approvalEnd = orderApprovalEnd(order);
+  if (Number.isFinite(approvalEnd)) return new Date(approvalEnd).toISOString();
   if (order.auctionAggregateId) return null;
   const created = order.createdAt ? new Date(order.createdAt).getTime() : NaN;
   const deadline = order.paykitExpiresAt
@@ -160,13 +168,14 @@ export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi,
 }
 
 /**
- * The request's payment deadline has passed, so Bitkit takes no approval any
- * more, although one given in time can still pay while the hold lasts.
- * `upstream` ends it up to a minute earlier (see {@link approveInBitkitDeadline}),
- * but the order carries neither that instant nor the payment window, so until
- * the deadline the buyer is still asked to approve.
+ * Bitkit takes no approval of the request any more, although one given in time
+ * can still pay while the hold lasts. An order without the end of the approval
+ * asks for it until the request's payment deadline, up to a minute longer than
+ * `upstream` takes it (see {@link approveInBitkitDeadline}).
  */
 export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolean {
+  const approvalEnd = orderApprovalEnd(order);
+  if (Number.isFinite(approvalEnd)) return nowMs >= approvalEnd;
   const deadline = Date.parse(order.paykitExpiresAt ?? '');
   return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
 }

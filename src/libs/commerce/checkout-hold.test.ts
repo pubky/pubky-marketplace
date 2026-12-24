@@ -167,6 +167,33 @@ describe('approveInBitkitCopy', () => {
     });
   });
 
+  describe('with the end of the approval on the order', () => {
+    // A one-minute window: Bitkit takes the approval for half of it.
+    const END = '2026-10-19T13:04:28.080Z';
+    const named = { ...ordinary, paykitApprovalExpiresAt: END };
+
+    it.each([
+      ['an ordinary order', named],
+      ['an auction order', { ...named, auctionAggregateId: 'listing:seller_boots' }],
+      ['an order bound a day after it was created', { ...named, createdAt: '2026-10-18T12:34:58.080Z' }],
+    ])('names it, and ends the approval then, not at the payment deadline: %s', (_label, order) => {
+      const end = Date.parse(END);
+      for (const now of [NOW, end - 1]) {
+        expect(approveInBitkitDeadline(order, 'upstream', now)).toBe(END);
+        expect(approveInBitkitCopy(order, 'upstream', now)).toBe('Approve in Bitkit by 19 Oct 2026, 13:04.');
+        expect(isApprovalInBitkitOver(order, now)).toBe(false);
+      }
+      expect(isApprovalInBitkitOver(order, end)).toBe(true);
+    });
+
+    it.each([undefined, null, 'not a date'])('works the end out from the deadline without it: %s', (value) => {
+      const order = { ...ordinary, paykitApprovalExpiresAt: value };
+      expect(approveInBitkitDeadline(order, 'upstream', NOW)).toBe('2026-10-19T13:03:58.080Z');
+      expect(isApprovalInBitkitOver(order, Date.parse(REQUEST) - 1)).toBe(false);
+      expect(isApprovalInBitkitOver(order, Date.parse(REQUEST))).toBe(true);
+    });
+  });
+
   describe('isApprovalInBitkitOver', () => {
     const deadline = Date.parse(REQUEST);
 

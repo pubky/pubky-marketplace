@@ -212,6 +212,29 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     }
   });
 
+  it('stops asking for the approval at the end the order names', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitApprovalExpiresAt: '2026-08-20T21:13:00.000Z',
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('usdt-payment-awaiting')).toHaveTextContent('If a payment is still pending in Bitkit');
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('at the payment deadline on an open page', () => {
     beforeEach(() => {
       vi.useFakeTimers();

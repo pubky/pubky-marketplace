@@ -898,6 +898,10 @@ export const marketplaceOrderProjectionSchema = z
     // from the reservation-based hold). Tolerant: a malformed value reads as
     // absent so the hold deadline still shows.
     paykitExpiresAt: z.string().nullish().catch(null),
+    // When Bitkit stops taking the approval of that request, shortly before its
+    // deadline. Absent from a service that predates it and null on a fork
+    // order; tolerant like the deadline.
+    paykitApprovalExpiresAt: z.string().nullish().catch(null),
     // Merchandise before the per-invoice amount code, and the exact bitcoin
     // amount the buyer pays. A malformed value is dropped so one bad money
     // object cannot fail the order.
