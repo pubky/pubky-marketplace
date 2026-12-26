@@ -256,6 +256,34 @@ describe('useMarketplaceOrderPayment', () => {
     });
   });
 
+  it.each([
+    ['paykit_unavailable', { bitcoinAvailable: true, bitcoinOfferAvailable: true, paypalAvailable: true }, true],
+    ['method_unavailable', { bitcoinAvailable: false, bitcoinOfferAvailable: false, paypalAvailable: true }, false],
+  ])('leaves the %s message up when Paykit leaves the picker with it', async (reason, readAgain, outage) => {
+    vi.mocked(CommerceController.getSellerPaymentConfig).mockReset();
+    vi.mocked(CommerceController.getSellerPaymentConfig)
+      .mockResolvedValueOnce({ bitcoinAvailable: true, bitcoinOfferAvailable: true, paypalAvailable: true })
+      .mockResolvedValue(readAgain);
+    vi.mocked(CommerceController.bindPaymentMethod).mockReset();
+    vi.mocked(CommerceController.bindPaymentMethod).mockRejectedValueOnce(appError('SENTINEL', reason));
+    const order = createOrderFixture('pending_payment');
+    const { result, unmount } = renderHook(() =>
+      useMarketplaceOrderPayment({ order, enabled: true, onPaymentChanged: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.availableMethods).toEqual(['paykit', 'paypal']));
+
+    await act(() => result.current.bind('paykit'));
+    await waitFor(() => {
+      expect(result.current.paykitOutage).toBe(outage);
+      expect(result.current.availableMethods?.includes('paykit')).toBe(outage);
+    });
+
+    const message = vi.mocked(toast).mock.results.at(-1)?.value;
+    expect(vi.mocked(toast).mock.calls.at(-1)?.[0].action).toBeUndefined();
+    expect(message.dismiss).not.toHaveBeenCalled();
+    unmount();
+  });
+
   describe('a Paykit outage', () => {
     const outage = {
       bitcoinAvailable: false,
