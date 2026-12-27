@@ -1911,6 +1911,8 @@
     "thisPaymentWasConfirmedByTheSellerReporting": "This payment was confirmed by the seller reporting receipt in their own PayPal account — not by automatic verification. The confirmation is the seller’s attestation.",
     "theMarketplacePaymentWindowElapsedBeforeAVerified": "The marketplace payment window elapsed before a verified payment arrived, so this checkout was not completed. A payment verified after expiry is reconciled manually — never silently applied or discarded.",
     "resolvePaymentReview": "Resolve payment review",
+    "resolveMethodPaymentReview": "Resolve {method} payment review",
+    "0x": "0x…",
     "simulateDetected": "Simulate detected",
     "simulateConfirmation": "Simulate confirmation",
     "simulatedDetectionARealDeploymentNeverShowsUnconfirmed": "Simulated detection — a real deployment never shows unconfirmed detection as payment.",
@@ -1963,7 +1965,8 @@
     "confirmBy": "Confirm by",
     "notProvided": "Not provided",
     "sellerNoteOptional": "Seller note (optional)",
-    "thisPaymentIsHeldForManualReviewChoose": "This payment is held for manual review. Choose the server-validated outcome; the marketplace remains the authority.",
+    "thisPaymentIsHeldForManualReviewChoose": "This payment is held for manual review. Choose an outcome; the marketplace remains the authority.",
+    "nothingHereIsCheckedOnArbitrum": "Nothing here is checked on Arbitrum: a refund is what you record.",
     "manualReviewEntered": "Manual review entered",
     "alsoPaidIn": "Also paid in",
     "amountPaidThere": "Amount paid there",
@@ -2394,13 +2397,6 @@
     "doesnT": "doesn't",
     "donT": "don't",
     "acceptUsdt": "accept USDT."
-  },
-  "MarketplaceUsdtPaymentReview": {
-    "manualReviewEntered": "Manual review entered",
-    "outcome": "Outcome",
-    "0x": "0x…",
-    "reasonOptional": "Reason (optional)",
-    "resolvePayment": "Resolve payment"
   },
   "MarketplaceUsdtPaymentSummary": {
     "payExactly": "Pay exactly"
@@ -3654,12 +3650,7 @@
     "yourReviewIsPublicTiedToYourPubkyAnd": "Your review is public, tied to your Pubky, and shows you bought this item.",
     "yourReviewIsPublicTiedToYourPubkyAnd2": "Your review is public, tied to your Pubky, and shows this buyer ordered from you.",
     "yourAddressIsEncryptedOnThisDeviceToThe": "Your address is encrypted on this device to the seller who ships your order. The marketplace service stores only the encrypted copy, cannot read it, and deletes it when the order ends.",
-    "resolveUsdtPaymentReview": "Resolve USDT payment review",
-    "thisPaymentIsHeldForManualReviewChooseAn": "This payment is held for manual review. Choose an outcome; the marketplace remains the authority. Nothing here is checked on Arbitrum: a refund is what you record.",
     "orderTotal": "Order total",
-    "paid": "Paid",
-    "refunded": "Refunded",
-    "abandoned": "Abandoned",
     "refundToSend": "Refund to send",
     "buyerRefundAddress": "Buyer refund address",
     "theRefundIsRecordedByTheSellerWithThis": "The refund is recorded by the seller with this transaction hash. The Shop does not check it on Arbitrum.",

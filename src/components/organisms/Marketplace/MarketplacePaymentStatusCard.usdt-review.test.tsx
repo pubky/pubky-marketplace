@@ -12,6 +12,7 @@ import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commer
 import { createUsdtOrderFixture } from '@/test/fixtures/commerce/usdt-orders';
 import { USDT_RESOLVE_TX_HASH } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
+import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 's'.repeat(52) }));
@@ -145,6 +146,8 @@ async function chooseOutcome(outcome: 'paid' | 'refunded' | 'abandoned') {
 }
 
 describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in manual review', () => {
+  setupFixedDateLocale();
+
   beforeEach(() => {
     vi.mocked(CommerceController.resolveBitcoinPayment).mockReset();
   });
@@ -218,9 +221,11 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
           const view = renderCard(reviewFixtures({ destination }), { isBuyer: false }, wrapper);
           await userEvent
             .setup()
-            .selectOptions(screen.getByLabelText(messages.MarketplaceUsdtPaymentReview.outcome), 'refunded');
+            .selectOptions(screen.getByLabelText(messages.MarketplacePaymentStatusCard.outcome), 'refunded');
           const panel = screen.getByTestId('seller-usdt-resolution');
-          expect(panel).toHaveTextContent(messages.ProductCopy.thisPaymentIsHeldForManualReviewChooseAn);
+          expect(panel).toHaveTextContent(
+            `${messages.MarketplacePaymentStatusCard.thisPaymentIsHeldForManualReviewChoose} ${messages.MarketplacePaymentStatusCard.nothingHereIsCheckedOnArbitrum}`,
+          );
           expect(panel).not.toHaveTextContent(falseClaim);
           expect(panel).not.toHaveTextContent(/verified|confirmed on Arbitrum|bitcoin|\bsats\b/i);
           expect(screen.getByTestId('usdt-resolution-recorded-note')).toHaveTextContent(recorded);
@@ -302,24 +307,55 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.queryByTestId('seller-usdt-resolution')).not.toBeInTheDocument();
   });
 
-  it('leaves a Bitcoin payment on its own panel, unchanged', () => {
-    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', confirmations: 0 });
-    const order = createOrderFixture('pending_payment', { paymentId: payment.id, paymentMethod: 'bitcoin' });
-    auth.currentUserPubky = order.sellerPubky;
-    const { container } = render(
-      <MarketplacePaymentStatusCard
-        order={order}
-        payment={payment}
-        isBuyer={false}
-        adapterMode="transaction-service"
-        advancePayment={async () => false}
-        onPaymentChanged={() => {}}
-      />,
-    );
+  it('resolves a Bitcoin payment in the same form, with nothing about USDT', async () => {
+    vi.mocked(CommerceController.resolveBitcoinPayment).mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      confirmations: 0,
+      manualReviewEnteredAt: '2026-10-09T15:00:00.000Z',
+    });
+    const order = createOrderFixture('pending_payment', {
+      paymentId: payment.id,
+      paymentMethod: 'bitcoin',
+      paykitObservation: { disappeared: true },
+    });
+    const { container } = renderCard({ order, payment });
 
-    expect(screen.getByText('Resolve Bitcoin payment review')).toBeInTheDocument();
-    expect(screen.queryByTestId('seller-usdt-resolution')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resolve Bitcoin payment review' })).toHaveTextContent(
+      'This payment is held for manual review. Choose an outcome; the marketplace remains the authority.',
+    );
+    expect(screen.getByText('Manual review entered').nextElementSibling).toHaveTextContent('Oct 9, 2026, 3:00 PM');
+    // The service keeps this mark current only for USDT.
+    expect(screen.queryByText('Payment disappeared')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+
+    await chooseOutcome('refunded');
+    expect(screen.getByTestId('bitcoin-resolution-refund')).toContainElement(
+      screen.getByText('Enter a printable ASCII refund reference from 1 to 64 characters.'),
+    );
+    const resolve = screen.getByRole('button', { name: 'Resolve payment' });
+    expect(resolve).toBeDisabled();
+    // The submitted reference is trimmed, so one of only spaces is none.
+    await user.type(screen.getByLabelText('External refund reference (required)'), '   ');
+    expect(screen.getByTestId('bitcoin-resolution-reference-error')).toBeInTheDocument();
+    expect(resolve).toBeDisabled();
+
+    await user.type(screen.getByLabelText('External refund reference (required)'), 'refund-1');
+    expect(screen.queryByTestId('bitcoin-resolution-reference-error')).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent(/USDT|Arbitrum/);
+    await user.click(resolve);
+
+    await waitFor(() => expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledTimes(1));
+    expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledWith(
+      order.id,
+      { outcome: 'refunded', reason: '', externalRefundReference: 'refund-1' },
+      expect.any(String),
+    );
   });
 
   it('hides Paid when the seller must return the money', () => {

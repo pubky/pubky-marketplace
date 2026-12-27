@@ -1135,6 +1135,27 @@ describe('Marketplace payment status card — USDT orders', () => {
       view.locks.enabled = true;
     });
 
+    it.each([
+      ['desktop', undefined],
+      ['mobile', VRT_VIEWPORT_MOBILE],
+    ])('renders a Bitcoin refund that still needs its reference at %s viewport', async (name, viewport) => {
+      view.locks = { ...view.locks, enabled: false, correlation: null, delivery: null, error: null };
+      const screen = await renderCard('manual_review', 'transaction-service', {
+        adapter: 'paykit',
+        deployEnv: 'production',
+        isBuyer: false,
+        viewport,
+        orderOverrides: { paymentMethod: 'paykit', paymentAsset: 'BTC' },
+        paymentOverrides: { reviewReason: 'amount_mismatch', manualReviewEnteredAt: REVIEW_ENTERED_AT },
+      });
+      await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refunded');
+      await expect.element(screen.getByLabelText('External refund reference (required)')).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        `payment-status-bitcoin-resolve-refund-${name}`,
+      );
+      view.locks.enabled = true;
+    });
+
     it('renders a USDT refund while the buyer has not confirmed an address at desktop viewport', async () => {
       const screen = await renderSellerReview({ destination: false });
       await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refunded');

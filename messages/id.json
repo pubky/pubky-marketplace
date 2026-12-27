@@ -1911,6 +1911,8 @@
     "thisPaymentWasConfirmedByTheSellerReporting": "Penjual menyatakan telah menerima pembayaran ini di akun PayPal miliknya. Konfirmasi ini merupakan pernyataan penjual dan tidak melalui verifikasi otomatis.",
     "theMarketplacePaymentWindowElapsedBeforeAVerified": "Batas waktu pembayaran berakhir sebelum marketplace menerima pembayaran terverifikasi, sehingga checkout tidak selesai. Pembayaran yang baru terverifikasi setelah batas waktu akan dicocokkan secara manual, tanpa diterapkan atau diabaikan secara otomatis.",
     "resolvePaymentReview": "Selesaikan pemeriksaan pembayaran",
+    "resolveMethodPaymentReview": "Selesaikan pemeriksaan pembayaran {method}",
+    "0x": "0x…",
     "simulateDetected": "Simulasikan deteksi pembayaran",
     "simulateConfirmation": "Simulasikan konfirmasi",
     "simulatedDetectionARealDeploymentNeverShowsUnconfirmed": "Deteksi simulasi. Di lingkungan produksi, transaksi yang terdeteksi tetapi belum dikonfirmasi tidak akan ditandai sebagai pembayaran.",
@@ -1963,7 +1965,8 @@
     "confirmBy": "Konfirmasikan paling lambat",
     "notProvided": "Tidak disediakan",
     "sellerNoteOptional": "Catatan penjual (opsional)",
-    "thisPaymentIsHeldForManualReviewChoose": "Pembayaran ini ditahan untuk diperiksa secara manual. Pilih hasil yang telah divalidasi oleh server. Keputusan akhir tetap berada pada marketplace.",
+    "thisPaymentIsHeldForManualReviewChoose": "Pembayaran ini ditahan untuk diperiksa secara manual. Pilih hasil pemeriksaan. Keputusan akhir tetap berada pada marketplace.",
+    "nothingHereIsCheckedOnArbitrum": "Informasi ini tidak diperiksa di Arbitrum. Pengembalian dana hanya didasarkan pada catatan Anda.",
     "manualReviewEntered": "Mulai ditinjau secara manual",
     "alsoPaidIn": "Juga dibayar dalam",
     "amountPaidThere": "Jumlah pembayaran tersebut",
@@ -2394,13 +2397,6 @@
     "doesnT": "tidak",
     "donT": "tidak",
     "acceptUsdt": "menerima USDT."
-  },
-  "MarketplaceUsdtPaymentReview": {
-    "manualReviewEntered": "Mulai ditinjau secara manual",
-    "outcome": "Hasil",
-    "0x": "0x…",
-    "reasonOptional": "Alasan (opsional)",
-    "resolvePayment": "Tuntaskan pemeriksaan pembayaran"
   },
   "MarketplaceUsdtPaymentSummary": {
     "payExactly": "Bayar tepat sebesar"
@@ -3654,12 +3650,7 @@
     "yourReviewIsPublicTiedToYourPubkyAnd": "Ulasan Anda dapat dilihat publik, tertaut ke Pubky Anda, dan menunjukkan bahwa Anda membeli barang ini.",
     "yourReviewIsPublicTiedToYourPubkyAnd2": "Ulasan Anda dapat dilihat publik, tertaut ke Pubky Anda, dan menunjukkan bahwa pembeli ini memesan dari Anda.",
     "yourAddressIsEncryptedOnThisDeviceToThe": "Alamat Anda dienkripsi di perangkat ini agar hanya penjual yang mengirimkan pesanan yang dapat membacanya. Layanan lokapasar hanya menyimpan salinan terenkripsi, tidak dapat membacanya, dan menghapusnya saat pesanan berakhir.",
-    "resolveUsdtPaymentReview": "Selesaikan pemeriksaan pembayaran USDT",
-    "thisPaymentIsHeldForManualReviewChooseAn": "Pembayaran ini ditahan untuk diperiksa secara manual. Pilih hasil pemeriksaan. Keputusan akhir tetap berada pada marketplace. Informasi ini tidak diperiksa di Arbitrum. Pengembalian dana hanya didasarkan pada catatan Anda.",
     "orderTotal": "Total pesanan",
-    "paid": "Dibayar",
-    "refunded": "Dana dikembalikan",
-    "abandoned": "Ditinggalkan",
     "refundToSend": "Dana yang harus dikembalikan",
     "buyerRefundAddress": "Alamat pengembalian dana pembeli",
     "theRefundIsRecordedByTheSellerWithThis": "Penjual mencatat pengembalian dana dengan hash transaksi ini. Shop tidak memverifikasinya di Arbitrum.",

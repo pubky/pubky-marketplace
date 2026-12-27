@@ -1911,6 +1911,8 @@
     "thisPaymentWasConfirmedByTheSellerReporting": "El vendedor ha declarado que recibió el pago en su cuenta de PayPal. La confirmación se basa en su declaración. No hubo verificación automática.",
     "theMarketplacePaymentWindowElapsedBeforeAVerified": "El plazo para pagar venció sin que se verificara ningún pago. La compra no se completó. Los pagos verificados fuera de plazo se revisan manualmente. No se aplican ni se descartan de forma automática.",
     "resolvePaymentReview": "Resolver la revisión del pago",
+    "resolveMethodPaymentReview": "Resolver la revisión del pago en {method}",
+    "0x": "0x…",
     "simulateDetected": "Simular la detección del pago",
     "simulateConfirmation": "Simulación de confirmación",
     "simulatedDetectionARealDeploymentNeverShowsUnconfirmed": "Detección simulada. En producción, un pago detectado solo se muestra como pagado tras su confirmación.",
@@ -1963,7 +1965,8 @@
     "confirmBy": "Plazo para confirmar",
     "notProvided": "No proporcionado",
     "sellerNoteOptional": "Nota del vendedor (opcional)",
-    "thisPaymentIsHeldForManualReviewChoose": "El pago está pendiente de revisión manual. Elige un resultado validado por el servidor. El mercado conserva la decisión final.",
+    "thisPaymentIsHeldForManualReviewChoose": "El pago está pendiente de revisión manual. Elige un resultado. La decisión final corresponde al mercado.",
+    "nothingHereIsCheckedOnArbitrum": "Aquí no se comprueba ninguna transacción en Arbitrum: el reembolso que constará es el que registres.",
     "manualReviewEntered": "Inicio de la revisión manual",
     "alsoPaidIn": "También pagado en",
     "amountPaidThere": "Importe pagado por ese medio",
@@ -2394,13 +2397,6 @@
     "doesnT": "no acepta",
     "donT": "no aceptan",
     "acceptUsdt": "USDT."
-  },
-  "MarketplaceUsdtPaymentReview": {
-    "manualReviewEntered": "Inicio de la revisión manual",
-    "outcome": "Resultado",
-    "0x": "0x…",
-    "reasonOptional": "Motivo (opcional)",
-    "resolvePayment": "Resolver el pago"
   },
   "MarketplaceUsdtPaymentSummary": {
     "payExactly": "Paga exactamente"
@@ -3654,12 +3650,7 @@
     "yourReviewIsPublicTiedToYourPubkyAnd": "Tu reseña es pública, está vinculada a tu identidad de Pubky y muestra que compraste este artículo.",
     "yourReviewIsPublicTiedToYourPubkyAnd2": "Tu reseña es pública, está vinculada a tu identidad de Pubky y muestra que este comprador te hizo un pedido.",
     "yourAddressIsEncryptedOnThisDeviceToThe": "Tu dirección se cifra en este dispositivo para que solo pueda leerla el vendedor que envía tu pedido. El servicio del mercado solo guarda la copia cifrada, no puede leerla y la borra cuando termina el pedido.",
-    "resolveUsdtPaymentReview": "Resolver la revisión del pago en USDT",
-    "thisPaymentIsHeldForManualReviewChooseAn": "El pago está pendiente de revisión manual. Elige un resultado. La decisión final corresponde al mercado. Aquí no se comprueba ninguna transacción en Arbitrum: el reembolso que constará es el que registres.",
     "orderTotal": "Total del pedido",
-    "paid": "Pagado",
-    "refunded": "Reembolsado",
-    "abandoned": "Abandonado",
     "refundToSend": "Reembolso a enviar",
     "buyerRefundAddress": "Dirección de reembolso del comprador",
     "theRefundIsRecordedByTheSellerWithThis": "El vendedor ha registrado el reembolso con este hash de transacción. Shop no lo comprueba en Arbitrum.",
