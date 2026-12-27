@@ -264,7 +264,7 @@ describe('Marketplace payment settings — visual regression', () => {
     const frame = screen.getByTitle('Connect Bitkit');
     await expect(frame).toBeVisible();
     await expect(await waitForPaykitSetupPage('Connect Bitkit')).toBe(view.touch ? 'bitkit-button' : 'qr');
-    await expect.element(frame).toHaveStyle({ height: view.touch ? '60px' : '192px' });
+    await expect.element(frame).toHaveStyle({ height: view.touch ? '40px' : '192px' });
     await expect
       .element(screen.getByText(view.touch ? 'Tap Continue with Bitkit' : 'Scan the code with Bitkit'))
       .toBeVisible();
@@ -317,7 +317,7 @@ describe('Marketplace payment settings — visual regression', () => {
     const frame = screen.getByTitle('Add USDT in Bitkit');
     await expect(frame).toBeVisible();
     await expect(await waitForPaykitSetupPage('Add USDT in Bitkit')).toBe(view.touch ? 'bitkit-button' : 'qr');
-    await expect.element(frame).toHaveStyle({ height: view.touch ? '60px' : '192px' });
+    await expect.element(frame).toHaveStyle({ height: view.touch ? '40px' : '192px' });
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(baseline);
   });
 });

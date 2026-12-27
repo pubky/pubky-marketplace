@@ -469,7 +469,7 @@ describe('MarketplaceGetPaidSettings USDT', () => {
       expect(mocked.getPaykitSetupUrl).toHaveBeenCalledTimes(1);
       expect(iframe).not.toHaveAttribute('scrolling', 'no');
       expect(iframe).toHaveAttribute('allow', 'clipboard-write');
-      expect(iframe).toHaveClass('h-48', 'w-full');
+      expect(iframe).toHaveClass('h-48', 'w-full', 'pointer-coarse:h-10');
       expect(iframe).not.toHaveClass('h-[40rem]');
       const url = new URL(iframe.getAttribute('src')!);
       expect(url.origin + url.pathname).toBe('https://paykit.example/setup');

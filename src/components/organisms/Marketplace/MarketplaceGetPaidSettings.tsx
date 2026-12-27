@@ -826,8 +826,9 @@ export function MarketplaceGetPaidSettings({ onSaved }: MarketplaceGetPaidSettin
                 allow="clipboard-write"
                 referrerPolicy="no-referrer"
                 className={
-                  // Upstream Paykit's page is only its 192px QR panel (a 60px Bitkit button on touch screens).
-                  upstreamPaykit ? 'h-48 w-full pointer-coarse:h-15' : 'h-[40rem] w-full rounded-lg border bg-popover'
+                  // Upstream Paykit's page is only its 192px QR panel. On touch screens it is a Bitkit button that
+                  // fills the frame, so the frame has the height of the button below it.
+                  upstreamPaykit ? 'h-48 w-full pointer-coarse:h-10' : 'h-[40rem] w-full rounded-lg border bg-popover'
                 }
               />
             )
