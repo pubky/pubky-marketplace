@@ -8,6 +8,7 @@ import { usePaykitOutage } from '@/hooks/usePaykitOutage/usePaykitOutage';
 import { useUsdtPaymentsCapability } from '@/hooks/useUsdtPaymentsCapability/useUsdtPaymentsCapability';
 import { hasInstantDigitalLines } from '@/libs/commerce/digital';
 import {
+  isBuyerWalletRequired,
   isPaykitUnavailableRefusal,
   MARKETPLACE_FAILURE_MESSAGES,
   marketplaceErrorCode,
@@ -125,7 +126,8 @@ export function useMarketplaceOrderPayment({
           if (isPaykitUnavailableRefusal(error)) markPaykitRefused();
           setRailRefresh((refresh) => refresh + 1);
         }
-        const canRetry = onRetry !== undefined && paykitOrder.current === order.id;
+        // Only the missing-wallet message has a Try again. Every other message stays for its normal time.
+        const canRetry = onRetry !== undefined && isBuyerWalletRequired(error) && paykitOrder.current === order.id;
         const message = showPaymentMethodRefusalToast({
           error,
           fallback: 'The payment action could not be completed.',
