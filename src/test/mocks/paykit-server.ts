@@ -20,7 +20,7 @@ main{width:100%;display:flex;align-items:center;justify-content:center}
 .qr{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:192px;height:192px;padding:12px;border-radius:8px;background:#fff}
 .qr svg{display:block;width:100%;height:100%}
 .bitkit-btn{display:none}
-@media (pointer:coarse){.qr{display:none}.bitkit-btn{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:min(60px,100vh);padding:0 32px;border-radius:9999px;background:#303034;color:#d4d4db;text-decoration:none}}
+@media (pointer:coarse){main{height:100%}.qr{display:none}.bitkit-btn{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:100%;max-height:60px;padding:0 12px;white-space:nowrap;border-radius:9999px;background:#303034;color:#d4d4db;text-decoration:none}}
 `;
 
 function escapeHtml(value: string) {
