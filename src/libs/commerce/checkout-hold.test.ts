@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createOrderFixture, ORDER_FIXTURE_BUYER } from '@/test/fixtures/commerce/orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import {
+  approvalEndsBeforeHold,
   APPROVE_IN_BITKIT_FALLBACK_COPY,
   approveInBitkitCopy,
   approveInBitkitDeadline,
@@ -79,6 +80,12 @@ describe('approveInBitkitCopy', () => {
       expect(holderBoundCopy(buyerPayByDeadline(ordinary))).toContain('Pay by 19 Oct 2026, 13:05.');
     },
   );
+
+  it('ends before the hold only when it has a time of its own', () => {
+    expect(approvalEndsBeforeHold(ordinary, 'upstream', NOW)).toBe(true);
+    expect(approvalEndsBeforeHold({ ...ordinary, paykitApprovalExpiresAt: HOLD }, 'upstream', NOW)).toBe(false);
+    expect(approvalEndsBeforeHold({}, 'upstream', NOW)).toBe(false);
+  });
 
   describe('on the fork Paykit server', () => {
     it('is never later than half of the payment window', () => {

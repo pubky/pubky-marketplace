@@ -308,10 +308,17 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       createdAt: '2026-08-20T20:46:00.000Z',
       holdExpiresAt: '2026-08-20T21:45:00.000Z',
     });
-    renderCard(order, payment, true);
+    const { container } = renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(screen.getByTestId('usdt-accept-by')).not.toHaveTextContent(/minutes/);
+    const approveBy = screen.getByTestId('usdt-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+    expect(approveBy).not.toHaveTextContent(/minutes/);
+    // The approval comes first, then the hold as what it is.
+    expect(screen.getByTestId('usdt-payment-awaiting').firstElementChild).toBe(approveBy);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+    );
+    expect(container).not.toHaveTextContent(/pay by/i);
   });
 
   it('leaves the finality note off a digital USDT order, which releases at inclusion', () => {

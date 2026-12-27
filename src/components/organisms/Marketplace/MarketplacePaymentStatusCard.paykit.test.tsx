@@ -258,14 +258,37 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     });
   });
 
-  it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
-    renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', holdExpiresAt: '2026-08-20T21:45:00.000Z' });
+  it('leads with the approval deadline, then names the hold as what it is', () => {
+    const { container } = renderPhase('unpaid', true, {
+      createdAt: '2026-08-20T20:46:00.000Z',
+      holdExpiresAt: '2026-08-20T21:45:00.000Z',
+    });
 
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(screen.getByTestId('paykit-accept-by')).not.toHaveTextContent(/minutes/);
-    expect(
-      screen.getByText('Pay by Aug 20, 2026, 9:45 PM. If the window ends, the item restocks.'),
-    ).toBeInTheDocument();
+    const approveBy = screen.getByTestId('paykit-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+    expect(approveBy).not.toHaveTextContent(/minutes/);
+    expect(screen.getByTestId('paykit-payment-awaiting').firstElementChild).toBe(approveBy);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+    );
+    expect(container).not.toHaveTextContent(/pay by/i);
+  });
+
+  it.each([
+    ['the request is not in Bitkit yet', { paykitDeliveryState: 'waiting_for_buyer' }],
+    ['the delivery failed', { paykitDeliveryState: 'failed' }],
+    ['the approval ends with the hold', { paykitApprovalExpiresAt: '2026-08-20T21:15:00.000Z' }],
+  ])('keeps the time to pay by when %s', (_when, overrides) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
+      const { container } = renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', ...overrides });
+
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/held for you/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names no window once the order carries no deadline', () => {

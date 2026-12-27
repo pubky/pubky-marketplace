@@ -192,6 +192,12 @@ export function approveInBitkitCopy(
   return time ? `Approve in Bitkit by ${time}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
 }
 
+/** The approval in Bitkit ends at a known time before the item's hold does, so the buyer reads it first. */
+export function approvalEndsBeforeHold(order: PayByOrder, api: PaykitServerApi, nowMs: number): boolean {
+  const approvalEnd = approveInBitkitDeadline(order, api, nowMs);
+  return approvalEnd !== null && Date.parse(approvalEnd) < Date.parse(buyerPayByDeadline(order) ?? '');
+}
+
 export function holderUnboundCopy(holdExpiresAt: string | null | undefined, t?: BitcoinText, locale?: string): string {
   const time = formatHoldDeadline(holdExpiresAt, locale);
   if (t) return time ? t('heldUntil', { time }) : t('heldOnStart');
