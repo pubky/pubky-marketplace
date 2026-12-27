@@ -241,6 +241,40 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     }
   });
 
+  it.each([
+    ['delivered', null],
+    ['delivered', '2026-08-20T21:16:00.000Z'],
+    ['waiting_for_buyer', null],
+    ['failed', null],
+  ])(
+    'asks for no payment once the hold is over on an open page (delivery: %s, approval end: %s)',
+    (paykitDeliveryState, paykitApprovalExpiresAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitDeliveryState,
+        paykitApprovalExpiresAt,
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(container).toHaveTextContent('Pay exactly 137.000000 USDT');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('usdt-order-total')).toHaveTextContent('Order total 137.000000 USDT');
+      expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve|pay exactly|keep bitkit open|held for you/i);
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      if (paykitDeliveryState === 'failed') {
+        expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      } else {
+        expect(container).toHaveTextContent('If a payment is still pending in Bitkit, another wallet');
+      }
+    },
+  );
+
   describe('at the payment deadline on an open page', () => {
     beforeEach(() => {
       vi.useFakeTimers();

@@ -326,21 +326,37 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     );
   });
 
-  it.each([null, '2026-08-20T21:16:00.000Z'])(
-    'asks for no approval once the hold is over on an open page (approval end: %s)',
-    (paykitApprovalExpiresAt) => {
+  it.each([
+    ['delivered', null],
+    ['delivered', '2026-08-20T21:16:00.000Z'],
+    ['pending', null],
+    [null, null],
+    ['waiting_for_buyer', null],
+  ])(
+    'asks for no payment once the hold is over on an open page (delivery: %s, approval end: %s)',
+    (paykitDeliveryState, paykitApprovalExpiresAt) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
       const { container } = renderPhase('unpaid', true, {
         createdAt: '2026-08-20T20:46:00.000Z',
+        paykitDeliveryState,
         paykitApprovalExpiresAt,
       });
-      expect(screen.getByTestId('paykit-accept-by')).toBeInTheDocument();
+      const status = screen.getByTestId('paykit-awaiting-status');
+      expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+      expect(status).toHaveTextContent(
+        paykitDeliveryState === 'waiting_for_buyer' ? 'Keep Bitkit open' : 'approve the payment request',
+      );
+      expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
 
       act(() => vi.advanceTimersByTime(3_000));
 
+      expect(status).toHaveTextContent(
+        /^Awaiting paymentIf a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+      );
       expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
-      expect(container).not.toHaveTextContent(/held for you|approve in bitkit/i);
+      expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve|pay in bitkit|keep bitkit open|held for you/i);
       expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
     },
   );

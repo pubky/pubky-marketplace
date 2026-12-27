@@ -184,6 +184,14 @@ export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolea
   return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
 }
 
+/**
+ * The page asks the buyer of a Paykit or USDT order for no payment any more: Bitkit takes no approval, or the item's
+ * hold has ended. The hold decides when the order carries neither the request's deadline nor the end of its approval.
+ */
+export function isPaykitPaymentTimeOver(order: PayByOrder, nowMs: number): boolean {
+  return isApprovalInBitkitOver(order, nowMs) || nowMs >= Date.parse(order.holdExpiresAt ?? '');
+}
+
 export function approveInBitkitCopy(
   order: PayByOrder,
   api: PaykitServerApi,
