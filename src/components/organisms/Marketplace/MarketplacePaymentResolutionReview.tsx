@@ -66,7 +66,7 @@ export function SellerPaymentResolutionReview({
   const totalLine = usdtReviewTotalLine(order, locale);
   const validRefundReference = isUsdt
     ? isUsdtResolutionReferenceInput(refundReference)
-    : /^[\x20-\x7E]{1,64}$/.test(refundReference);
+    : /^[\x20-\x7E]{1,64}$/.test(refundReference.trim());
   const refundBlocked = outcome === 'refunded' && (!validRefundReference || (isUsdt && refundAddress === null));
   const canResolve = !isSubmitting && (allowPaid || outcome !== 'paid') && !refundBlocked;
   return (
