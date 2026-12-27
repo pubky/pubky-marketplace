@@ -91,6 +91,8 @@ function renderPhase(phase: UsdtOrderPhase, isBuyer: boolean) {
 }
 
 beforeEach(() => {
+  // A minute after the fixtures' orders were created: their holds and approval times are still ahead.
+  vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
   runtime.paykitServerApi = 'fork';
   methodPayment.bind.mockReset();
   methodPayment.availableMethods = null;
@@ -107,6 +109,10 @@ beforeEach(() => {
     markPaid: vi.fn(),
     confirmReceived: vi.fn(),
   }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('MarketplacePaymentStatusCard — USDT orders', () => {
@@ -274,7 +280,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       const { container } = renderUntilDeadline('delivered');
       translateTextNodes(screen.getByTestId('usdt-payment-summary'));
       translateTextNodes(screen.getByTestId('usdt-payment-awaiting'));
-      expect(container).toHaveTextContent('PT(Approve in Bitkit by');
+      expect(container).toHaveTextContent('PT(Approve in Bitkit soon');
 
       act(() => vi.advanceTimersByTime(3_000));
 

@@ -81,13 +81,24 @@ describe('approveInBitkitCopy', () => {
     },
   );
 
-  it('ends before the hold only when it has a time of its own', () => {
+  it('ends before the hold only when both times are known and the hold is the time named', () => {
     expect(approvalEndsBeforeHold(ordinary, 'upstream', NOW)).toBe(true);
     expect(approvalEndsBeforeHold({ ...ordinary, paykitApprovalExpiresAt: HOLD }, 'upstream', NOW)).toBe(false);
     expect(approvalEndsBeforeHold({}, 'upstream', NOW)).toBe(false);
+    const auction = {
+      ...ordinary,
+      auctionAggregateId: 'auction-1',
+      paykitApprovalExpiresAt: '2026-10-19T13:03:58.080Z',
+    };
+    expect(approvalEndsBeforeHold(auction, 'upstream', NOW)).toBe(false);
   });
 
   describe('on the fork Paykit server', () => {
+    it('names no time once half of the payment window has passed', () => {
+      expect(approveInBitkitDeadline(ordinary, 'fork', Date.parse('2026-10-19T12:49:58.080Z'))).toBeNull();
+      expect(approvalEndsBeforeHold(ordinary, 'fork', Date.parse('2026-10-19T12:49:58.080Z'))).toBe(false);
+    });
+
     it('is never later than half of the payment window', () => {
       // The safe side: the fork sets proposal_expires_at to the payment deadline itself, and
       // pubky/paykit-server before v0.2 to activated_at + min(acceptance window, payment window / 2).

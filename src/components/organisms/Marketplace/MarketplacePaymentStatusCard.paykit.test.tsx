@@ -104,6 +104,8 @@ function renderPhase(phase: PaykitOrderPhase, isBuyer: boolean, overrides = {}) 
 }
 
 beforeEach(() => {
+  // A minute after the fixtures' orders were created: their holds and approval times are still ahead.
+  vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
   runtime.paykitServerApi = 'fork';
   clipboardMocks.copyToClipboard.mockReset();
   clipboardMocks.toast.mockReset();
@@ -119,6 +121,10 @@ beforeEach(() => {
     markPaid: vi.fn(),
     confirmReceived: vi.fn(),
   }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('MarketplacePaymentStatusCard — one Paykit order before payment', () => {
@@ -258,38 +264,86 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     });
   });
 
-  it('leads with the approval deadline, then names the hold as what it is', () => {
-    const { container } = renderPhase('unpaid', true, {
-      createdAt: '2026-08-20T20:46:00.000Z',
-      holdExpiresAt: '2026-08-20T21:45:00.000Z',
-    });
+  it.each(['delivered', 'pending', null])(
+    'leads with the approval deadline, then names the hold as what it is (delivery: %s)',
+    (paykitDeliveryState) => {
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        holdExpiresAt: '2026-08-20T21:45:00.000Z',
+        paykitDeliveryState,
+      });
 
-    const approveBy = screen.getByTestId('paykit-accept-by');
-    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(approveBy).not.toHaveTextContent(/minutes/);
-    expect(screen.getByTestId('paykit-payment-awaiting').firstElementChild).toBe(approveBy);
-    expect(approveBy.nextElementSibling).toHaveTextContent(
-      /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
-    );
-    expect(container).not.toHaveTextContent(/pay by/i);
-  });
+      const approveBy = screen.getByTestId('paykit-accept-by');
+      expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+      expect(approveBy).not.toHaveTextContent(/minutes/);
+      expect(screen.getByTestId('paykit-payment-awaiting').firstElementChild).toBe(approveBy);
+      expect(approveBy.nextElementSibling).toHaveTextContent(
+        /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+      );
+      expect(container).not.toHaveTextContent(/pay by/i);
+    },
+  );
 
   it.each([
     ['the request is not in Bitkit yet', { paykitDeliveryState: 'waiting_for_buyer' }],
     ['the delivery failed', { paykitDeliveryState: 'failed' }],
     ['the approval ends with the hold', { paykitApprovalExpiresAt: '2026-08-20T21:15:00.000Z' }],
   ])('keeps the time to pay by when %s', (_when, overrides) => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
-      const { container } = renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', ...overrides });
+    const { container } = renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', ...overrides });
 
-      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
-      expect(container).not.toHaveTextContent(/held for you/);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+    expect(container).not.toHaveTextContent(/held for you/);
   });
+
+  it("names an auction winner's payment deadline as the time to pay by, not as the end of the hold", () => {
+    renderPhase('unpaid', true, {
+      auctionAggregateId: 'auction-1',
+      createdAt: '2026-08-20T20:46:00.000Z',
+      paykitApprovalExpiresAt: '2026-08-20T21:06:00.000Z',
+      paykitExpiresAt: '2026-08-20T21:07:00.000Z',
+      holdExpiresAt: '2026-08-20T21:15:00.000Z',
+    });
+
+    const approveBy = screen.getByTestId('paykit-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:06 PM.');
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^Pay by Aug 20, 2026, 9:07 PM\. If the window ends, the item restocks\.$/,
+    );
+  });
+
+  it('stops naming an estimated approval time once it has passed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-20T20:59:58.000Z'));
+    renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z' });
+    const approveBy = screen.getByTestId('paykit-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
+
+    act(() => vi.advanceTimersByTime(3_000));
+
+    expect(approveBy).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^Pay by Aug 20, 2026, 9:15 PM\. If the window ends, the item restocks\.$/,
+    );
+  });
+
+  it.each([null, '2026-08-20T21:16:00.000Z'])(
+    'asks for no approval once the hold is over on an open page (approval end: %s)',
+    (paykitApprovalExpiresAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitApprovalExpiresAt,
+      });
+      expect(screen.getByTestId('paykit-accept-by')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/held for you|approve in bitkit/i);
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+    },
+  );
 
   it('names no window once the order carries no deadline', () => {
     renderPhase('unpaid', true, { holdExpiresAt: null });

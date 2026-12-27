@@ -1144,8 +1144,8 @@ function BuyerBitcoinPaymentProgress({
 
 /**
  * The times of a request that is not paid yet. Bitkit stops taking the approval before the item's hold ends, so the
- * approval comes first, and the hold is then named as what it is. Without a time for the approval the buyer reads
- * "Pay by".
+ * approval comes first, and the hold is then named as what it is. Without a time for the approval, or when the payment
+ * itself has to be there before the hold ends, the buyer reads "Pay by".
  */
 function BuyerDeadlines({
   order,
@@ -1160,8 +1160,12 @@ function BuyerDeadlines({
   const locale = useLocale();
   const deadline = buyerPayByDeadline(order);
   const approvalOver = isApprovalInBitkitOver(order, nowMs);
+  const holdOver = nowMs >= Date.parse(order.holdExpiresAt ?? '');
   const asksForApproval =
-    !approvalOver && order.paykitDeliveryState !== 'failed' && order.paykitDeliveryState !== 'waiting_for_buyer';
+    !approvalOver &&
+    !holdOver &&
+    order.paykitDeliveryState !== 'failed' &&
+    order.paykitDeliveryState !== 'waiting_for_buyer';
   return (
     <>
       {asksForApproval && (
