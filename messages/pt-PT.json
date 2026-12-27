@@ -1911,6 +1911,8 @@
     "thisPaymentWasConfirmedByTheSellerReporting": "O próprio vendedor confirmou que recebeu o dinheiro na sua conta PayPal. A confirmação é uma declaração do vendedor. Não houve verificação automática.",
     "theMarketplacePaymentWindowElapsedBeforeAVerified": "O prazo terminou antes de o mercado receber um pagamento verificado e a compra não foi concluída. Se o pagamento for verificado após o prazo, será analisado manualmente. Nunca será aplicado nem descartado sem aviso.",
     "resolvePaymentReview": "Concluir análise do pagamento",
+    "resolveMethodPaymentReview": "Concluir análise do pagamento em {method}",
+    "0x": "0x…",
     "simulateDetected": "Simular deteção",
     "simulateConfirmation": "Simular confirmação",
     "simulatedDetectionARealDeploymentNeverShowsUnconfirmed": "Deteção simulada. Em produção, uma transação detetada mas ainda não confirmada nunca é apresentada como pagamento.",
@@ -1963,7 +1965,8 @@
     "confirmBy": "Confirmar até",
     "notProvided": "Não fornecido",
     "sellerNoteOptional": "Nota do vendedor (opcional)",
-    "thisPaymentIsHeldForManualReviewChoose": "Este pagamento aguarda análise manual. Escolha o resultado validado pelo servidor. A decisão final cabe ao mercado.",
+    "thisPaymentIsHeldForManualReviewChoose": "Este pagamento aguarda análise manual. Selecione o resultado. A decisão final cabe ao mercado.",
+    "nothingHereIsCheckedOnArbitrum": "Não há verificação na rede Arbitrum: o reembolso corresponde ao valor que registar.",
     "manualReviewEntered": "Encaminhado para análise manual",
     "alsoPaidIn": "Também pago em",
     "amountPaidThere": "Valor pago nesse serviço",
@@ -2394,13 +2397,6 @@
     "doesnT": "não aceita",
     "donT": "não aceitam",
     "acceptUsdt": "USDT."
-  },
-  "MarketplaceUsdtPaymentReview": {
-    "manualReviewEntered": "Encaminhado para análise manual",
-    "outcome": "Resultado",
-    "0x": "0x…",
-    "reasonOptional": "Motivo (opcional)",
-    "resolvePayment": "Resolver pagamento"
   },
   "MarketplaceUsdtPaymentSummary": {
     "payExactly": "Pagar exatamente"
@@ -3654,12 +3650,7 @@
     "yourReviewIsPublicTiedToYourPubkyAnd": "A sua avaliação é pública, está associada à sua pubky e mostra que comprou este produto.",
     "yourReviewIsPublicTiedToYourPubkyAnd2": "A sua avaliação é pública, está associada à sua pubky e mostra que este comprador comprou na sua loja.",
     "yourAddressIsEncryptedOnThisDeviceToThe": "A sua morada é cifrada neste dispositivo para que apenas o vendedor que envia a encomenda a possa ler. O serviço do marketplace guarda apenas a cópia cifrada, não a consegue ler e apaga-a quando a encomenda termina.",
-    "resolveUsdtPaymentReview": "Concluir análise do pagamento em USDT",
-    "thisPaymentIsHeldForManualReviewChooseAn": "Este pagamento aguarda análise manual. Selecione o resultado. A decisão final cabe ao mercado. Não há verificação na rede Arbitrum: o reembolso corresponde ao valor que registar.",
     "orderTotal": "Total da encomenda",
-    "paid": "Pago",
-    "refunded": "Reembolsado",
-    "abandoned": "Abandonado",
     "refundToSend": "Valor a reembolsar",
     "buyerRefundAddress": "Endereço do comprador para reembolso",
     "theRefundIsRecordedByTheSellerWithThis": "O vendedor regista o reembolso com este hash de transação. A loja não verifica o reembolso na rede Arbitrum.",

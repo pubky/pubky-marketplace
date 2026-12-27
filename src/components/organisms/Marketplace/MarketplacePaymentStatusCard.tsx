@@ -21,7 +21,6 @@ import { Button } from '@/atoms/Button/Button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/atoms/Collapsible/Collapsible';
 import { Input } from '@/atoms/Input/Input';
 import { Label } from '@/atoms/Label/Label';
-import { secondarySelectClasses } from '@/atoms/Select/Select.variants';
 import { Typography } from '@/atoms/Typography/Typography';
 import {
   type CommerceAdapterMode,
@@ -36,8 +35,6 @@ import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/u
 import {
   type SellerPaymentConfirmationForm,
   type SellerPaymentConfirmationSubmission,
-  type SellerPaymentResolutionForm,
-  type SellerPaymentResolutionSubmission,
   useMarketplaceSellerPaymentReviewForm,
 } from '@/hooks/useMarketplaceSellerPaymentReview/useMarketplaceSellerPaymentReviewForm';
 import { useNowMs } from '@/hooks/useNowMs/useNowMs';
@@ -111,7 +108,7 @@ import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplac
 import { useAuthStore } from '@/stores/auth/auth.store';
 import { MarketplaceAuctionDeliveryAddress } from './MarketplaceAuctionDeliveryAddress';
 import { MarketplaceBitcoinAmountBreakdown } from './MarketplaceBitcoinAmountBreakdown';
-import { SellerUsdtResolutionReview } from './MarketplaceUsdtPaymentReview';
+import { ReviewFact, SellerPaymentResolutionReview } from './MarketplacePaymentResolutionReview';
 import { MarketplaceUsdtPaymentSummary } from './MarketplaceUsdtPaymentSummary';
 
 // A failed delivery state can be wrong when the service crashed near the deadline after the
@@ -510,27 +507,10 @@ export function MarketplacePaymentStatusCard({
 
       {isDurable &&
         isSeller &&
-        mayPayInBitcoin(order) &&
+        (mayPayInBitcoin(order) || reviewRail === 'usdt') &&
         payment.adapter === 'paykit' &&
         payment.state === 'manual_review' && (
-          <SellerBitcoinResolutionReview
-            title={rail === null ? ui('resolvePaymentReview') : undefined}
-            observation={order.paykitObservation ?? null}
-            enteredAt={payment.manualReviewEnteredAt}
-            form={sellerReview.resolveForm}
-            isSubmitting={sellerReview.isSubmitting}
-            error={sellerReview.error}
-            allowPaid={!refundRequired}
-            onResolve={() => void sellerReview.submitResolve()}
-          />
-        )}
-
-      {isDurable &&
-        isSeller &&
-        reviewRail === 'usdt' &&
-        payment.adapter === 'paykit' &&
-        payment.state === 'manual_review' && (
-          <SellerUsdtResolutionReview
+          <SellerPaymentResolutionReview
             order={order}
             bothRails={<BothRailsFacts observation={order.paykitObservation ?? null} />}
             enteredAt={payment.manualReviewEnteredAt}
@@ -1531,114 +1511,6 @@ function SellerBitcoinConfirmationReview({
   );
 }
 
-function SellerBitcoinResolutionReview({
-  title = 'Resolve Bitcoin payment review',
-  observation = null,
-  enteredAt,
-  form,
-  isSubmitting,
-  error,
-  onResolve,
-  allowPaid = true,
-}: {
-  /** Neutral when no rail was observed on the order (a payment on both rails). */
-  title?: string;
-  /** Names both payments when the buyer paid on both rails. */
-  observation?: MarketplaceOrder['paykitObservation'] | null;
-  enteredAt?: string | null;
-  form: UseFormReturn<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>;
-  isSubmitting: boolean;
-  error: string | null;
-  onResolve: () => void;
-  allowPaid?: boolean;
-}) {
-  const ui = useTranslations('MarketplacePaymentStatusCard');
-  const outcome = form.watch('outcome');
-  const refundReference = form.watch('externalRefundReference') ?? '';
-  const validRefundReference = /^[\x20-\x7E]{1,64}$/.test(refundReference);
-  const canResolve =
-    !isSubmitting && (allowPaid || outcome !== 'paid') && (outcome !== 'refunded' || validRefundReference);
-  return (
-    <section className="grid gap-3 rounded-md bg-amber-500/5 p-4" aria-labelledby="bitcoin-resolution-title">
-      <Typography
-        as="h3"
-        id="bitcoin-resolution-title"
-        className="font-semibold"
-        data-testid="seller-bitcoin-resolve-prompt"
-      >
-        {title}
-      </Typography>
-      <Typography as="p" className="text-sm text-muted-foreground">
-        {ui('thisPaymentIsHeldForManualReviewChoose')}
-      </Typography>
-      <dl className="grid gap-2 text-sm sm:grid-cols-2">
-        <ReviewFact label={ui('manualReviewEntered')} value={enteredAt ?? ui('notProvided')} />
-        <BothRailsFacts observation={observation} />
-      </dl>
-      <label className="grid gap-1 text-sm" htmlFor="bitcoin-resolution-outcome">
-        {ui('outcome')}
-        <Controller
-          control={form.control}
-          name="outcome"
-          render={({ field }) => (
-            <select {...field} id="bitcoin-resolution-outcome" className={`${secondarySelectClasses()} w-full`}>
-              {allowPaid && <option value="paid">{ui('paid')}</option>}
-              <option value="refunded">{ui('refunded')}</option>
-              <option value="abandoned">{ui('abandoned')}</option>
-            </select>
-          )}
-        />
-      </label>
-      {outcome === 'refunded' && (
-        <Controller
-          control={form.control}
-          name="externalRefundReference"
-          render={({ field, fieldState }) => (
-            <label className="grid gap-1 text-sm" htmlFor="bitcoin-refund-reference">
-              {ui('externalRefundReferenceRequired')}
-              <Input
-                theme="dashed"
-                {...field}
-                id="bitcoin-refund-reference"
-                maxLength={64}
-                aria-describedby="bitcoin-resolution-reference-error bitcoin-resolution-error"
-                aria-invalid={!validRefundReference}
-                inputMode="text"
-              />
-              {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
-            </label>
-          )}
-        />
-      )}
-      <Controller
-        control={form.control}
-        name="reason"
-        render={({ field, fieldState }) => (
-          <label className="grid gap-1 text-sm" htmlFor="bitcoin-resolution-reason">
-            {ui('reasonOptional')}
-            <Input theme="dashed" {...field} id="bitcoin-resolution-reason" maxLength={500} />
-            {fieldState.error && <span className="text-warning-foreground">{fieldState.error.message}</span>}
-          </label>
-        )}
-      />
-      {outcome === 'refunded' && !validRefundReference && (
-        <Typography id="bitcoin-resolution-reference-error" role="alert" className="text-sm text-warning-foreground">
-          {ui('enterAPrintableAsciiRefundReferenceFrom1')}
-        </Typography>
-      )}
-      {error && (
-        <Typography id="bitcoin-resolution-error" role="alert" className="text-sm text-warning-foreground">
-          {error}
-        </Typography>
-      )}
-      <Button className="w-fit rounded-full" disabled={!canResolve} onClick={onResolve}>
-        {isSubmitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-        {ui('resolvePayment')}
-      </Button>
-    </section>
-  );
-}
-
 /** Both payments of an order paid on both rails, since the seller has to return each one; nothing for a single rail. */
 function BothRailsFacts({ observation }: { observation: MarketplaceOrder['paykitObservation'] | null }) {
   const ui = useTranslations('MarketplacePaymentStatusCard');
@@ -1655,17 +1527,5 @@ function BothRailsFacts({ observation }: { observation: MarketplaceOrder['paykit
       />
       <ReviewFact label={ui('referenceThere')} value={observation.otherRailReference} />
     </>
-  );
-}
-
-function ReviewFact({ label, value }: { label: string; value: string | number | boolean | null | undefined }) {
-  const ui = useTranslations('MarketplacePaymentStatusCard');
-  return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-all">
-        {typeof value === 'boolean' ? ui(value ? 'yes' : 'no') : (value ?? ui('notProvided'))}
-      </dd>
-    </div>
   );
 }

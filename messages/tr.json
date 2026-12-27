@@ -1911,6 +1911,8 @@
     "thisPaymentWasConfirmedByTheSellerReporting": "Satıcı, paranın kendi PayPal hesabına ulaştığını bildirdi. Ödeme onayı otomatik doğrulamaya değil, satıcının bu beyanına dayanır.",
     "theMarketplacePaymentWindowElapsedBeforeAVerified": "Ödeme doğrulanmadan pazar yerinin tanıdığı süre dolduğu için işlem tamamlanmadı. Süre dolduktan sonra doğrulanan ödeme elle incelenip mutabakata bağlanır. Ödeme sessizce uygulanmaz veya yok sayılmaz.",
     "resolvePaymentReview": "Ödeme incelemesini sonuçlandır",
+    "resolveMethodPaymentReview": "{method} ödeme incelemesini sonuçlandır",
+    "0x": "0x…",
     "simulateDetected": "Ödeme algılamasını simüle et",
     "simulateConfirmation": "Ödeme onayını simüle et",
     "simulatedDetectionARealDeploymentNeverShowsUnconfirmed": "Bu bir algılama simülasyonudur. Canlı ortamda doğrulanmamış bir işlem ödeme olarak gösterilmez.",
@@ -1963,7 +1965,8 @@
     "confirmBy": "Son onay zamanı",
     "notProvided": "Verilmedi",
     "sellerNoteOptional": "Satıcı notu (isteğe bağlı)",
-    "thisPaymentIsHeldForManualReviewChoose": "Bu ödeme elle incelenmek üzere bekletiliyor. Sunucunun doğruladığı sonucu seçin. Nihai karar pazar yerine aittir.",
+    "thisPaymentIsHeldForManualReviewChoose": "Bu ödeme elle incelenmek üzere bekletiliyor. Sonucu seçin. Nihai karar pazar yerine aittir.",
+    "nothingHereIsCheckedOnArbitrum": "Burada Arbitrum üzerinden kontrol yapılmaz; iade, sizin kaydettiğiniz beyana dayanır.",
     "manualReviewEntered": "Elle incelemeye alındı",
     "alsoPaidIn": "Ödeme yapılan diğer yöntem",
     "amountPaidThere": "Diğer yöntemle ödenen tutar",
@@ -2394,13 +2397,6 @@
     "doesnT": "ödeme yöntemi olarak",
     "donT": "ödeme yöntemi olarak",
     "acceptUsdt": "USDT kabul etmiyor."
-  },
-  "MarketplaceUsdtPaymentReview": {
-    "manualReviewEntered": "Elle incelemeye alındı",
-    "outcome": "Sonuç",
-    "0x": "0x…",
-    "reasonOptional": "Neden (isteğe bağlı)",
-    "resolvePayment": "Ödemeyi sonuçlandır"
   },
   "MarketplaceUsdtPaymentSummary": {
     "payExactly": "Ödenecek tam tutar:"
@@ -3654,12 +3650,7 @@
     "yourReviewIsPublicTiedToYourPubkyAnd": "Değerlendirmeniz herkese açıktır, Pubky anahtarınızla ilişkilidir ve bu ürünü satın aldığınızı gösterir.",
     "yourReviewIsPublicTiedToYourPubkyAnd2": "Değerlendirmeniz herkese açıktır, Pubky anahtarınızla ilişkilidir ve bu alıcının sizden sipariş verdiğini gösterir.",
     "yourAddressIsEncryptedOnThisDeviceToThe": "Adresiniz bu cihazda yalnızca siparişinizi gönderen satıcının okuyabileceği şekilde şifrelenir. Pazar yeri hizmeti yalnızca şifreli kopyayı saklar, içeriğini okuyamaz ve sipariş sona erdiğinde kopyayı siler.",
-    "resolveUsdtPaymentReview": "USDT ödeme incelemesini sonuçlandır",
-    "thisPaymentIsHeldForManualReviewChooseAn": "Bu ödeme elle incelenmek üzere bekletiliyor. Sonucu seçin. Nihai karar pazar yerine aittir. Burada Arbitrum üzerinden kontrol yapılmaz; iade, sizin kaydettiğiniz beyana dayanır.",
     "orderTotal": "Sipariş toplamı",
-    "paid": "Ödendi",
-    "refunded": "İade edildi",
-    "abandoned": "Vazgeçildi",
     "refundToSend": "Gönderilecek geri ödeme",
     "buyerRefundAddress": "Alıcının iade adresi",
     "theRefundIsRecordedByTheSellerWithThis": "Satıcı, para iadesini bu işlem kimliğiyle (hash) kaydeder. Mağaza iade işlemini Arbitrum üzerinden kontrol etmez.",
