@@ -49,6 +49,7 @@ import {
 } from '@/libs/commerce/bitcoin-buyer-status';
 import { hasBitcoinPaymentCode } from '@/libs/commerce/bitcoin-payment-code';
 import {
+  approvalEndsBeforeHold,
   approveInBitkitCopy,
   buyerPayByDeadline,
   formatOrderInstant,
@@ -58,6 +59,7 @@ import {
   isBuyerCancelledUnpaid,
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
+  isPaykitPaymentTimeOver,
   isRefundOutstanding,
   isRefundRequiredPayment,
   refundRequiredCopyForRole,
@@ -1121,6 +1123,43 @@ function BuyerBitcoinPaymentProgress({
   );
 }
 
+/**
+ * The times of a request that is not paid yet. Bitkit stops taking the approval before the item's hold ends, so the
+ * approval comes first, and the hold is then named as what it is. Without a time for the approval, or when the payment
+ * itself has to be there before the hold ends, the buyer reads "Pay by".
+ */
+function BuyerDeadlines({
+  order,
+  nowMs,
+  approvalTestId,
+}: {
+  order: MarketplaceOrder;
+  nowMs: number;
+  approvalTestId: string;
+}) {
+  const tStatus = useTranslations('BitcoinStatus');
+  const locale = useLocale();
+  const deadline = buyerPayByDeadline(order);
+  const asksForApproval =
+    !isPaykitPaymentTimeOver(order, nowMs) &&
+    order.paykitDeliveryState !== 'failed' &&
+    order.paykitDeliveryState !== 'waiting_for_buyer';
+  return (
+    <>
+      {asksForApproval && (
+        <Typography as="p" className="text-sm font-medium" data-testid={approvalTestId}>
+          {approveInBitkitCopy(order, getPaykitServerApi(), nowMs, tStatus, locale)}
+        </Typography>
+      )}
+      <Typography as="p" className="text-sm text-muted-foreground">
+        {asksForApproval && approvalEndsBeforeHold(order, getPaykitServerApi(), nowMs)
+          ? `${holderUnboundCopy(deadline, tStatus, locale)} ${holderBoundCopy(null, tStatus, locale)}`
+          : holderBoundCopy(isApprovalInBitkitOver(order, nowMs) ? null : deadline, tStatus, locale)}
+      </Typography>
+    </>
+  );
+}
+
 function BuyerPaykitPaymentProgress({
   order,
   checkoutActions,
@@ -1135,14 +1174,12 @@ function BuyerPaykitPaymentProgress({
   const offersUsdt = assets.includes('USDT');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const nowMs = useNowMs(true);
-  const approvalOver = isApprovalInBitkitOver(order, nowMs);
-  const title = approvalOver ? tStatus('awaiting') : paykitAwaitingTitle(assets, tStatus, locale);
+  const paymentTimeOver = isPaykitPaymentTimeOver(order, nowMs);
+  const title = paymentTimeOver ? tStatus('awaiting') : paykitAwaitingTitle(assets, tStatus, locale);
 
   return (
     <div className="grid gap-3" data-testid="paykit-payment-awaiting">
-      <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(approvalOver ? null : buyerPayByDeadline(order), tStatus, locale)}
-      </Typography>
+      <BuyerDeadlines order={order} nowMs={nowMs} approvalTestId="paykit-accept-by" />
       {deliveryFailed ? (
         <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
       ) : (
@@ -1153,23 +1190,18 @@ function BuyerPaykitPaymentProgress({
               {title}
             </div>
             <Typography as="p" className="text-sm text-muted-foreground">
-              {approvalOver
+              {paymentTimeOver
                 ? productText('ifAPaymentIsStillPendingInBitkitAnother')
                 : order.paykitDeliveryState === 'waiting_for_buyer'
                   ? tStatus('walletWait')
                   : paykitAwaitingBody(assets, tStatus, locale)}
             </Typography>
-            {!approvalOver && order.paykitDeliveryState !== 'waiting_for_buyer' && (
-              <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-accept-by">
-                {approveInBitkitCopy(order, getPaykitServerApi(), nowMs, tStatus, locale)}
-              </Typography>
-            )}
           </div>
           <PaykitSellerContactStep sellerPubky={order.sellerPubky} stalled={isPaykitAwaitingStalled(order, nowMs)} />
           {checkoutActions}
         </>
       )}
-      {offersUsdt && !approvalOver && (
+      {offersUsdt && !paymentTimeOver && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="paykit-usdt-wallet-hint">
           {productText('payWithABitkitVersionThatSupportsUsdt')} {productText('ifYourWalletCanTCoverTheAmountPlus')}
         </Typography>
@@ -1234,27 +1266,19 @@ function BuyerUsdtPaymentProgress({
   checkoutActions?: ReactNode;
 }) {
   const tStatus = useTranslations('BitcoinStatus');
-  const locale = useLocale();
   const paymentDetails = useTranslations('PaymentDetails');
   const productText = useTranslations('ProductCopy');
   const deliveryFailed = order.paykitDeliveryState === 'failed';
   const nowMs = useNowMs(true);
-  const approvalOver = isApprovalInBitkitOver(order, nowMs);
+  const paymentTimeOver = isPaykitPaymentTimeOver(order, nowMs);
   return (
     <div className="grid gap-2" data-testid="usdt-payment-awaiting">
-      <Typography as="p" className="text-sm text-muted-foreground">
-        {holderBoundCopy(approvalOver ? null : buyerPayByDeadline(order), tStatus, locale)}
-      </Typography>
-      {!deliveryFailed &&
-        (approvalOver || order.paykitDeliveryState === 'waiting_for_buyer' ? (
-          <Typography as="p" className="text-xs text-muted-foreground">
-            {approvalOver ? productText('ifAPaymentIsStillPendingInBitkitAnother') : tStatus('walletWait')}
-          </Typography>
-        ) : (
-          <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-accept-by">
-            {approveInBitkitCopy(order, getPaykitServerApi(), nowMs, tStatus, locale)}
-          </Typography>
-        ))}
+      <BuyerDeadlines order={order} nowMs={nowMs} approvalTestId="usdt-accept-by" />
+      {!deliveryFailed && (paymentTimeOver || order.paykitDeliveryState === 'waiting_for_buyer') && (
+        <Typography as="p" className="text-xs text-muted-foreground">
+          {paymentTimeOver ? productText('ifAPaymentIsStillPendingInBitkitAnother') : tStatus('walletWait')}
+        </Typography>
+      )}
       {deliveryFailed ? (
         <PaykitDeliveryFailed key="delivery-failed" sellerPubky={order.sellerPubky} checkoutActions={checkoutActions} />
       ) : (
@@ -1267,7 +1291,7 @@ function BuyerUsdtPaymentProgress({
           {checkoutActions}
         </>
       )}
-      {!approvalOver && (
+      {!paymentTimeOver && (
         <Typography as="p" className="text-xs text-muted-foreground" data-testid="usdt-wallet-hint">
           {productText('payWithABitkitVersionThatSupportsUsdt')} {productText('ifYourWalletCanTCoverTheAmountPlus')}
         </Typography>

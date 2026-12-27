@@ -145,7 +145,8 @@ const orderApprovalEnd = (order: PayByOrder): number => Date.parse(order.paykitA
  *  - `fork` sets it to the payment deadline itself. This takes the midpoint of
  *    order creation and that deadline (or its hold, less the hold's 60 s
  *    margin), which is earlier than it has to be and never later than the
- *    wallet's own.
+ *    wallet's own. Once it has passed, the order gets no time, as Bitkit may
+ *    still take the approval.
  *
  * An auction order is created at close and may activate much later, so it gets
  * no such time, as does any order bound long after creation.
@@ -162,7 +163,10 @@ export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi,
       : NaN;
   if (!Number.isFinite(created) || !Number.isFinite(deadline) || deadline <= created) return null;
   if (deadline - created > MAX_TIMED_APPROVAL_SPAN_MS) return null;
-  if (api === 'fork') return new Date(created + (deadline - created) / 2).toISOString();
+  if (api === 'fork') {
+    const midpoint = created + (deadline - created) / 2;
+    return midpoint > nowMs ? new Date(midpoint).toISOString() : null;
+  }
   if (deadline - nowMs < 2 * PROPOSAL_END_MARGIN_MS) return null;
   return new Date(deadline - PROPOSAL_END_MARGIN_MS).toISOString();
 }
@@ -180,6 +184,14 @@ export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolea
   return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
 }
 
+/**
+ * The page asks the buyer of a Paykit or USDT order for no payment any more: Bitkit takes no approval, or the item's
+ * hold has ended. The hold decides when the order carries neither the request's deadline nor the end of its approval.
+ */
+export function isPaykitPaymentTimeOver(order: PayByOrder, nowMs: number): boolean {
+  return isApprovalInBitkitOver(order, nowMs) || nowMs >= Date.parse(order.holdExpiresAt ?? '');
+}
+
 export function approveInBitkitCopy(
   order: PayByOrder,
   api: PaykitServerApi,
@@ -190,6 +202,15 @@ export function approveInBitkitCopy(
   const time = formatOrderInstant(approveInBitkitDeadline(order, api, nowMs), locale);
   if (t) return time ? t('approveTimed', { time }) : t('approveSoon');
   return time ? `Approve in Bitkit by ${time}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
+}
+
+/**
+ * The approval in Bitkit ends at a known time and the item is held for longer, until the time {@link buyerPayByDeadline}
+ * names. That time can instead be an auction winner's payment deadline, which says nothing about the hold.
+ */
+export function approvalEndsBeforeHold(order: PayByOrder, api: PaykitServerApi, nowMs: number): boolean {
+  if (!order.holdExpiresAt || buyerPayByDeadline(order) !== order.holdExpiresAt) return false;
+  return Date.parse(approveInBitkitDeadline(order, api, nowMs) ?? '') < Date.parse(order.holdExpiresAt);
 }
 
 export function holderUnboundCopy(holdExpiresAt: string | null | undefined, t?: BitcoinText, locale?: string): string {

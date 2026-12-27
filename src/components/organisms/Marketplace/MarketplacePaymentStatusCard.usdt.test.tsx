@@ -91,6 +91,8 @@ function renderPhase(phase: UsdtOrderPhase, isBuyer: boolean) {
 }
 
 beforeEach(() => {
+  // A minute after the fixtures' orders were created: their holds and approval times are still ahead.
+  vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
   runtime.paykitServerApi = 'fork';
   methodPayment.bind.mockReset();
   methodPayment.availableMethods = null;
@@ -107,6 +109,10 @@ beforeEach(() => {
     markPaid: vi.fn(),
     confirmReceived: vi.fn(),
   }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('MarketplacePaymentStatusCard — USDT orders', () => {
@@ -235,6 +241,40 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     }
   });
 
+  it.each([
+    ['delivered', null],
+    ['delivered', '2026-08-20T21:16:00.000Z'],
+    ['waiting_for_buyer', null],
+    ['failed', null],
+  ])(
+    'asks for no payment once the hold is over on an open page (delivery: %s, approval end: %s)',
+    (paykitDeliveryState, paykitApprovalExpiresAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitDeliveryState,
+        paykitApprovalExpiresAt,
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(container).toHaveTextContent('Pay exactly 137.000000 USDT');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('usdt-order-total')).toHaveTextContent('Order total 137.000000 USDT');
+      expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve|pay exactly|keep bitkit open|held for you/i);
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      if (paykitDeliveryState === 'failed') {
+        expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      } else {
+        expect(container).toHaveTextContent('If a payment is still pending in Bitkit, another wallet');
+      }
+    },
+  );
+
   describe('at the payment deadline on an open page', () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -274,7 +314,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       const { container } = renderUntilDeadline('delivered');
       translateTextNodes(screen.getByTestId('usdt-payment-summary'));
       translateTextNodes(screen.getByTestId('usdt-payment-awaiting'));
-      expect(container).toHaveTextContent('PT(Approve in Bitkit by');
+      expect(container).toHaveTextContent('PT(Approve in Bitkit soon');
 
       act(() => vi.advanceTimersByTime(3_000));
 
@@ -308,10 +348,17 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
       createdAt: '2026-08-20T20:46:00.000Z',
       holdExpiresAt: '2026-08-20T21:45:00.000Z',
     });
-    renderCard(order, payment, true);
+    const { container } = renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(screen.getByTestId('usdt-accept-by')).not.toHaveTextContent(/minutes/);
+    const approveBy = screen.getByTestId('usdt-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+    expect(approveBy).not.toHaveTextContent(/minutes/);
+    // The approval comes first, then the hold as what it is.
+    expect(screen.getByTestId('usdt-payment-awaiting').firstElementChild).toBe(approveBy);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+    );
+    expect(container).not.toHaveTextContent(/pay by/i);
   });
 
   it('leaves the finality note off a digital USDT order, which releases at inclusion', () => {

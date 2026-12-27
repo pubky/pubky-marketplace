@@ -1,7 +1,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Typography } from '@/atoms/Typography/Typography';
 import { useNowMs } from '@/hooks/useNowMs/useNowMs';
-import { isApprovalInBitkitOver, isRefundRecorded } from '@/libs/commerce/checkout-hold';
+import { isPaykitPaymentTimeOver, isRefundRecorded } from '@/libs/commerce/checkout-hold';
 import {
   usdtAmountLabel,
   usdtPaidAsLine,
@@ -14,8 +14,8 @@ import type { MarketplaceOrder, MarketplacePayment } from '@/services/marketplac
 
 /**
  * What a USDT order is worth and where it stands, for the viewing party: the
- * exact USDT due while unpaid, which is just the order total once the payment
- * deadline has passed, "$25.00, paid as 25.000000 USDT" once paid, the
+ * exact USDT due while unpaid, which is just the order total once the time to
+ * pay is over, "$25.00, paid as 25.000000 USDT" once paid, the
  * network, and the received / final / re-checking sentence, which goes once a
  * refund is recorded. Renders nothing for an order that is not a USDT order,
  * so Bitcoin and PayPal surfaces are unchanged. It reads the order as the
@@ -42,7 +42,7 @@ export function MarketplaceUsdtPaymentSummary({
   if (phase === null) return null;
   const amount = usdtAmountLabel(order, paymentCopy.locale);
   const unpaidAmount = awaiting && isBuyer ? amount : null;
-  const approvalOver = isApprovalInBitkitOver(order, nowMs);
+  const paymentTimeOver = isPaykitPaymentTimeOver(order, nowMs);
   // Money never applied to the order is shown as what arrived, never as the quote.
   const unapplied = phase === 'review' || phase === 'abandoned' || phase === 'refunded';
   const paidAs = unapplied ? usdtReceivedLine(paymentCopy, order) : usdtPaidAsLine(paymentCopy, order);
@@ -54,12 +54,12 @@ export function MarketplaceUsdtPaymentSummary({
 
   return (
     <div className={cn('grid gap-1', className)} data-testid="usdt-payment-summary">
-      {unpaidAmount && !approvalOver ? (
+      {unpaidAmount && !paymentTimeOver ? (
         <Typography as="p" className="text-lg font-semibold text-brand" data-testid="usdt-amount-due">
           {ui('payExactly')} {unpaidAmount}
         </Typography>
       ) : null}
-      {unpaidAmount && approvalOver ? (
+      {unpaidAmount && paymentTimeOver ? (
         <Typography as="p" className="text-sm font-medium" data-testid="usdt-order-total">
           {productText('orderTotal')} {unpaidAmount}
         </Typography>
