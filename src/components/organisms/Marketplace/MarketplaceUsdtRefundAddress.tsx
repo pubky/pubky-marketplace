@@ -288,20 +288,20 @@ function SellerRefundAddress({
   const destination = order.refundDestination ?? null;
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
-  const copy =
-    phase === 'undecided'
-      ? destination
-        ? ui('sellerUnverifiedWithAddress')
-        : ui('sellerUnverifiedWithoutAddress')
-      : phase === 'recorded'
-        ? typeof order.externalRefund?.receivedUnits === 'number'
-          ? ui('sellerRecordedChecked')
-          : ui('sellerRecorded')
-        : phase === 'confirmed'
-          ? paymentInReview
-            ? ui('sellerConfirmedInReview')
-            : ui('sellerConfirmed')
-          : ui('sellerAwaitingBuyer');
+  // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
+  // once they choose Refunded.
+  const unsettled = phase === 'undecided' || (phase === 'confirmed' && paymentInReview);
+  const copy = unsettled
+    ? destination
+      ? ui('sellerUnverifiedWithAddress')
+      : ui('sellerUnverifiedWithoutAddress')
+    : phase === 'recorded'
+      ? typeof order.externalRefund?.receivedUnits === 'number'
+        ? ui('sellerRecordedChecked')
+        : ui('sellerRecorded')
+      : phase === 'confirmed'
+        ? ui('sellerConfirmed')
+        : ui('sellerAwaitingBuyer');
 
   return (
     <section
@@ -318,7 +318,7 @@ function SellerRefundAddress({
       {destination && (
         <>
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
-          {dueUsdt && phase !== 'recorded' && phase !== 'undecided' && (
+          {dueUsdt && phase !== 'recorded' && !unsettled && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
               {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>

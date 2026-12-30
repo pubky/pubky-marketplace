@@ -2416,7 +2416,6 @@
     "buyerRecorded": "Satıcı iadeyi kaydettiği için iade adresinizi artık değiştiremezsiniz.",
     "sellerAwaitingBuyer": "Alıcının iade adresini onaylaması bekleniyor. Adresi onayladığında iadeyi kaydedebilirsiniz.",
     "sellerConfirmed": "İade tutarını Bitkit’ten gönderin. Ardından “Ücret iadesini kaydet” seçeneğiyle Arbitrum işlem hash’ini kaydedin.",
-    "sellerConfirmedInReview": "İade tutarını Bitkit’ten gönderin. Ardından ödemeyi iade edildi olarak işaretlerken Arbitrum işlem hash’ini kaydedin.",
     "sellerRecorded": "Bu adrese yaptığınız iadeyi kaydettiniz. Mağaza işlemi Arbitrum ağında kontrol etmedi.",
     "sellerRecordedChecked": "Bu adrese yaptığınız iadeyi kaydettiniz. Mağaza işlemi Arbitrum ağında kontrol etti.",
     "referenceLabel": "Arbitrum işlem hash’i",
