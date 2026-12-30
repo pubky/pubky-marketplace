@@ -372,6 +372,45 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.getByTestId('usdt-resolution-refund')).toBeInTheDocument();
   });
 
+  const gone = { paykitObservation: { asset: 'USDT', disappeared: true } } as const;
+
+  it('does not ask for a refund by itself when the payment has disappeared', () => {
+    renderCard(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone }));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+    expect(screen.getByRole('option', { name: 'Refunded' })).toBeInTheDocument();
+    expect(screen.queryByTestId('usdt-resolution-refund')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['leaves Refunded, which it chose itself,', 'nothing', 'abandoned'],
+    ["keeps the seller's own Refunded", 'the outcome', 'refunded'],
+    ["keeps a Refunded that holds the seller's refund reference", 'a reference', 'refunded'],
+  ] as const)('%s when the payment disappears while the form is open', async (_case, filled, outcome) => {
+    const seen = reviewFixtures({ reviewReason: 'refund_required' });
+    const view = renderCard(seen);
+    if (filled === 'the outcome') {
+      await chooseOutcome('abandoned');
+      await chooseOutcome('refunded');
+    }
+    if (filled === 'a reference') {
+      await userEvent.type(screen.getByLabelText(/transaction hash/i), `0x${'ab'.repeat(32)}`);
+    }
+    const { order } = createUsdtOrderFixture('final', { refundDestination: CONFIRMED_DESTINATION, ...gone });
+    view.rerender(
+      <MarketplacePaymentStatusCard
+        order={order}
+        payment={seen.payment}
+        isBuyer={false}
+        adapterMode="transaction-service"
+        advancePayment={async () => false}
+        onPaymentChanged={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue(outcome);
+  });
+
   it.each([
     ['amount_mismatch', 'paid'],
     ['refund_required', 'abandoned'],

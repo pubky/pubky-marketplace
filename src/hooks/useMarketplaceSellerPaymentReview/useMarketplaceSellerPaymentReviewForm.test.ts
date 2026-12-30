@@ -46,6 +46,28 @@ describe('useMarketplaceSellerPaymentReviewForm', () => {
     expect(result.current.resolveForm.getFieldState('externalRefundReference').error?.message).toBeTruthy();
   });
 
+  it('keeps the outcome and the reason when a refresh names the rail, and drops the reference', () => {
+    const { result, rerender } = renderHook(
+      ({ rail }) => useMarketplaceSellerPaymentReviewForm('order-1', () => {}, rail),
+      { initialProps: { rail: 'bitcoin' as 'bitcoin' | 'usdt' } },
+    );
+    act(() => {
+      result.current.resolveForm.setValue('outcome', 'abandoned');
+      result.current.resolveForm.setValue('reason', 'returned by hand');
+      result.current.resolveForm.setValue('externalRefundReference', 'tx-1');
+    });
+    mutation.reset.mockClear();
+
+    rerender({ rail: 'usdt' });
+
+    expect(result.current.resolveForm.getValues()).toEqual({
+      outcome: 'abandoned',
+      reason: 'returned by hand',
+      externalRefundReference: '',
+    });
+    expect(mutation.reset).toHaveBeenCalled();
+  });
+
   it('excludes a refund reference for non-refund outcomes', async () => {
     const { result } = renderHook(() => useMarketplaceSellerPaymentReviewForm('order-1', () => {}));
     await act(async () => {

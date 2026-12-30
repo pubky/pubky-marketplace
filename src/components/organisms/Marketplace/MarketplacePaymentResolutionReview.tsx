@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Controller, type UseFormReturn } from 'react-hook-form';
+import { Controller, type UseFormReturn, useFormState } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
 import { secondarySelectClasses } from '@/atoms/Select/Select.variants';
@@ -73,10 +73,18 @@ export function SellerPaymentResolutionReview({
   const refundBlocked = outcome === 'refunded' && (!validRefundReference || (isUsdt && refundAddress === null));
   const notOffered = (!allowPaid && outcome === 'paid') || (!allowRefunded && outcome === 'refunded');
   const canResolve = !isSubmitting && !notOffered && !refundBlocked;
-  // The form starts at Paid. Where that isn't offered, move it to the outcome the list then shows first.
+  // Refunded asks the seller to send money, so the form doesn't go there by itself while the payment is gone.
+  const startOutcome = allowPaid
+    ? 'paid'
+    : allowRefunded && !order.paykitObservation?.disappeared
+      ? 'refunded'
+      : 'abandoned';
+  // A seller who picked an outcome, or typed a refund's reference, keeps it for as long as it is offered.
+  const { dirtyFields } = useFormState({ control: form.control });
+  const chosen = !!dirtyFields.outcome || refundReference !== '';
   useEffect(() => {
-    if (notOffered) form.setValue('outcome', allowRefunded ? 'refunded' : 'abandoned');
-  }, [notOffered, allowRefunded, form]);
+    if ((!chosen || notOffered) && outcome !== startOutcome) form.setValue('outcome', startOutcome);
+  }, [chosen, notOffered, outcome, startOutcome, form]);
   return (
     <section
       className="grid gap-3 rounded-md bg-amber-500/5 p-4"

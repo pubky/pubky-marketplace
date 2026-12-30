@@ -1,1 +1,1 @@
-A payment review that needs a refund starts at "Refunded", so the form can be sent. A payment made on both rails, where the Shop cannot tell which came first, offers no "Refunded".
+A payment review that needs a refund starts at "Refunded", so the form can be sent, or at "Abandoned" if the payment has disappeared. A payment made on both rails, where the Shop cannot tell which came first, offers no "Refunded". A refresh during a review no longer sets the chosen outcome back.
