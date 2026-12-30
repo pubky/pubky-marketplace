@@ -503,6 +503,33 @@ describe('MarketplaceOrders tabs', () => {
     expect(screen.queryByText('No orders yet')).not.toBeInTheDocument();
   });
 
+  it('shows a USDT transfer that waits for the seller as received, with nothing left to pay', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-15T10:00:00.000Z'));
+    ordersState.orders = [
+      orderView(
+        'pending_payment',
+        'Bought USDT boots',
+        'buyer',
+        {
+          holdExpiresAt: '2026-09-15T10:05:00.000Z',
+          paymentMethod: 'paykit',
+          paymentAsset: 'USDT',
+          paykitRequestState: 'awaiting_seller_confirmation',
+          nextActor: 'seller',
+        },
+        'awaiting_entitlement',
+      ),
+    ];
+    render(<MarketplaceOrders />);
+
+    expect(screen.getByRole('link', { name: 'View payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Continue checkout' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('USDT payment received. The seller confirms it, then your order is paid.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Awaiting payment|Item reserved/)).not.toBeInTheDocument();
+  });
+
   it('shows reserved checkout copy on Continue checkout, not a payment deadline on Orders', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-15T10:00:00.000Z'));
     ordersState.orders = [

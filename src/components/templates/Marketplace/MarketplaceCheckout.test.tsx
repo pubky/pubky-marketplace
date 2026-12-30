@@ -1067,6 +1067,25 @@ describe('MarketplaceCheckout', () => {
       render(<MarketplaceCheckout />);
     };
 
+    it('shows a USDT transfer that waits for the seller as received, with no countdown', () => {
+      const payment = createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' });
+      const order = createOrderFixture('pending_payment', {
+        paymentId: payment.id,
+        paymentMethod: 'paykit',
+        paymentAsset: 'USDT',
+        paykitRequestState: 'awaiting_seller_confirmation',
+        holdExpiresAt: '2099-01-01T00:00:00.000Z',
+      });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(
+        screen.getAllByText('USDT payment received. The seller confirms it, then your order is paid.').length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/Awaiting payment|Item reserved/)).not.toBeInTheDocument();
+    });
+
     // #292: Next carries `#<id>` from a document load of `/marketplace/checkout#<id>` onto
     // the cart's later Checkout link, so a fragment must never pick the order to show.
     it('starts a fresh checkout from the cart while an earlier order awaits payment, whatever the fragment', () => {
