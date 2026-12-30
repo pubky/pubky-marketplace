@@ -520,6 +520,7 @@ export function MarketplacePaymentStatusCard({
             isSubmitting={sellerReview.isSubmitting}
             error={sellerReview.error}
             allowPaid={!refundRequired}
+            allowRefunded={!order.paykitObservation?.paidRailUnknown}
             onResolve={() => void sellerReview.submitResolve()}
           />
         )}

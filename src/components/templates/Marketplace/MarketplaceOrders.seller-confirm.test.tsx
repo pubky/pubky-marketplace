@@ -249,7 +249,7 @@ describe('MarketplaceOrders: the seller confirms a payment that waits on a reser
 
 describe('MarketplaceOrders: the seller resolves a payment on both rails', () => {
   // The service's order when neither payment qualified: it names no rail as paid first.
-  const paidOnBothRails = () =>
+  const paidOnBothRails = ({ paidRailUnknown = true } = {}) =>
     parseMarketplaceOrderList({
       orders: [
         {
@@ -274,7 +274,7 @@ describe('MarketplaceOrders: the seller resolves a payment on both rails', () =>
               other_rail_asset: 'USDT',
               other_rail_amount: 5_000_000,
               other_rail_reference: `0x${'cd'.repeat(32)}`,
-              paid_rail_unknown: true,
+              paid_rail_unknown: paidRailUnknown,
             },
           }) as Record<string, unknown>),
           payment: createPaymentFixture('manual_review', {
@@ -288,8 +288,19 @@ describe('MarketplaceOrders: the seller resolves a payment on both rails', () =>
       ],
     });
 
+  it('offers no refund while nobody knows which rail was paid first', async () => {
+    const { orders } = paidOnBothRails();
+    ordersState.orders = orders.map((order) => ({ order, payment: order.payment, receipt: null }));
+    render(<MarketplaceOrders />);
+    const review = await screen.findByTestId('seller-bitcoin-resolution');
+
+    expect(within(review).queryByRole('option', { name: 'Refunded' })).not.toBeInTheDocument();
+    expect(within(review).getByRole('option', { name: 'Abandoned' })).toBeInTheDocument();
+  });
+
   it.each(['paid', 'abandoned'])('says why a refund is refused and then takes the outcome %s', async (outcome) => {
-    const { orders, parseErrors } = paidOnBothRails();
+    // The order as read before the service noticed that it cannot name the rail paid first.
+    const { orders, parseErrors } = paidOnBothRails({ paidRailUnknown: false });
     expect(parseErrors).toEqual([]);
     ordersState.orders = orders.map((order) => ({ order, payment: order.payment, receipt: null }));
     const resolve = vi.spyOn(CommerceController, 'resolveBitcoinPayment').mockResolvedValue(undefined as never);

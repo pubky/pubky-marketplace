@@ -1,8 +1,8 @@
 'use client';
 
+import { type ReactNode, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -43,6 +43,7 @@ export function SellerPaymentResolutionReview({
   error,
   onResolve,
   allowPaid = true,
+  allowRefunded = true,
 }: {
   order: MarketplaceOrder;
   /** Names both payments when the buyer paid on both rails. */
@@ -53,6 +54,8 @@ export function SellerPaymentResolutionReview({
   error: string | null;
   onResolve: () => void;
   allowPaid?: boolean;
+  /** False when the service would refuse a refund: paid on both rails, and nobody knows which came first. */
+  allowRefunded?: boolean;
 }) {
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const productText = useTranslations('ProductCopy');
@@ -68,7 +71,12 @@ export function SellerPaymentResolutionReview({
     ? isUsdtResolutionReferenceInput(refundReference)
     : /^[\x20-\x7E]{1,64}$/.test(refundReference.trim());
   const refundBlocked = outcome === 'refunded' && (!validRefundReference || (isUsdt && refundAddress === null));
-  const canResolve = !isSubmitting && (allowPaid || outcome !== 'paid') && !refundBlocked;
+  const notOffered = (!allowPaid && outcome === 'paid') || (!allowRefunded && outcome === 'refunded');
+  const canResolve = !isSubmitting && !notOffered && !refundBlocked;
+  // The form starts at Paid. Where that isn't offered, move it to the outcome the list then shows first.
+  useEffect(() => {
+    if (notOffered) form.setValue('outcome', allowRefunded ? 'refunded' : 'abandoned');
+  }, [notOffered, allowRefunded, form]);
   return (
     <section
       className="grid gap-3 rounded-md bg-amber-500/5 p-4"
@@ -105,13 +113,13 @@ export function SellerPaymentResolutionReview({
           render={({ field }) => (
             <select {...field} id={`${rail}-resolution-outcome`} className={`${secondarySelectClasses()} w-full`}>
               {allowPaid && <option value="paid">{ui('paid')}</option>}
-              <option value="refunded">{ui('refunded')}</option>
+              {allowRefunded && <option value="refunded">{ui('refunded')}</option>}
               <option value="abandoned">{ui('abandoned')}</option>
             </select>
           )}
         />
       </label>
-      {outcome === 'refunded' && (
+      {outcome === 'refunded' && allowRefunded && (
         <div className="grid gap-3" data-testid={`${rail}-resolution-refund`}>
           {isUsdt &&
             (refundAddress ? (

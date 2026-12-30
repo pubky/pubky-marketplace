@@ -365,6 +365,29 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.getByRole('option', { name: 'Refunded' })).toBeInTheDocument();
   });
 
+  it('starts a mandatory refund at Refunded, with its fields open', () => {
+    renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
+    expect(screen.getByTestId('usdt-resolution-refund')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['amount_mismatch', 'paid'],
+    ['refund_required', 'abandoned'],
+  ] as const)('offers no refund for a %s payment made on both rails, and starts at %s', (reviewReason, outcome) => {
+    renderCard(
+      reviewFixtures({
+        reviewReason,
+        orderOverrides: { paykitObservation: { asset: 'USDT', paidRailUnknown: true } },
+      }),
+    );
+
+    expect(screen.queryByRole('option', { name: 'Refunded' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Outcome')).toHaveValue(outcome);
+    expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeEnabled();
+  });
+
   it('shows the refund amount and the buyer address, and says the refund is recorded by the seller', async () => {
     renderCard(reviewFixtures());
     await chooseOutcome('refunded');
