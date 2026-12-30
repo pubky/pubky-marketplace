@@ -382,6 +382,37 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.queryByTestId('usdt-resolution-refund')).not.toBeInTheDocument();
   });
 
+  const asksForMoney = /Return the received USDT|Send it from Bitkit|Send this refund|Send the refund/;
+  const abandoned = { state: 'expired', resolutionOutcome: 'abandoned' } as const;
+
+  it.each([
+    ['in review', {}],
+    ['closed as abandoned', abandoned],
+  ])('asks the seller for no money while the payment is gone (%s)', (_case, closed) => {
+    const { order, payment } = reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone });
+    const { container } = renderCard({ order, payment: { ...payment, ...closed } });
+
+    expect(container).not.toHaveTextContent(asksForMoney);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['in review', {}],
+    ['closed as abandoned', abandoned],
+  ])('still asks the seller to return a payment that is there (%s)', (_case, closed) => {
+    const { order, payment } = reviewFixtures({ reviewReason: 'refund_required' });
+    const { container } = renderCard({ order, payment: { ...payment, ...closed } });
+
+    expect(container).toHaveTextContent('Return the received USDT');
+  });
+
+  it("keeps the buyer's sentence while the payment is gone", () => {
+    const fixtures = reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone });
+    const { container } = renderCard(fixtures, { isBuyer: true });
+
+    expect(container).toHaveTextContent('The seller must return your funds');
+  });
+
   it.each([
     ['leaves Refunded, which it chose itself,', 'nothing', 'abandoned'],
     ["keeps the seller's own Refunded", 'the outcome', 'refunded'],

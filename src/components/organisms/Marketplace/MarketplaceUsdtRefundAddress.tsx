@@ -12,7 +12,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useConfirmRefundDestination } from '@/hooks/useConfirmRefundDestination/useConfirmRefundDestination';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard/useCopyToClipboard';
-import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
+import { formatOrderInstant, isPaymentGone } from '@/libs/commerce/checkout-hold';
 import {
   formatUsdtRefundAmount,
   isUsdtRefundOrder,
@@ -289,8 +289,8 @@ function SellerRefundAddress({
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
-  // once they choose Refunded.
-  const unsettled = phase === 'undecided' || (phase === 'confirmed' && paymentInReview);
+  // once they choose Refunded. Nor while it is gone, after the review too.
+  const unsettled = phase === 'undecided' || (phase === 'confirmed' && (paymentInReview || isPaymentGone(order)));
   const copy = unsettled
     ? destination
       ? ui('sellerUnverifiedWithAddress')

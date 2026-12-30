@@ -60,6 +60,7 @@ import {
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
   isPaykitPaymentTimeOver,
+  isPaymentGone,
   isRefundOutstanding,
   isRefundRequiredPayment,
   refundRequiredCopyForRole,
@@ -411,7 +412,7 @@ export function MarketplacePaymentStatusCard({
             : productText('aLatePaymentCompletedThisOrderTheItemIs')}
         </Typography>
       )}
-      {isRefundOutstanding(order, payment) && (
+      {isRefundOutstanding(order, payment) && (isBuyer || !isPaymentGone(order)) && (
         <Typography as="p" className="text-sm text-muted-foreground">
           {refundRequiredCopyForRole(isBuyer, rail ?? order.paymentMethod, tStatus)}
         </Typography>

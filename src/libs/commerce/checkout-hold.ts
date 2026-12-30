@@ -282,6 +282,11 @@ export function isHoldExpiredNoLateMoney(
   );
 }
 
+/** The watcher no longer sees the payment, so nothing asks the seller to send its money back. */
+export function isPaymentGone(order: { paykitObservation?: { disappeared?: boolean | null } | null }): boolean {
+  return order.paykitObservation?.disappeared === true;
+}
+
 export function refundRequiredSellerCopy(paymentMethod: string | null | undefined): string {
   if (paymentMethod === 'paypal') return CHECKOUT_HOLD_COPY.refundRequiredPaypalSeller;
   if (paymentMethod === 'usdt') return CHECKOUT_HOLD_COPY.refundRequiredUsdtSeller;
