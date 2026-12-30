@@ -14,6 +14,7 @@ import { USDT_RESOLVE_TX_HASH } from '@/test/fixtures/commerce/usdt-payment-revi
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
+import { MarketplaceUsdtRefundAddress } from './MarketplaceUsdtRefundAddress';
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 's'.repeat(52) }));
 
@@ -382,28 +383,68 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.queryByTestId('usdt-resolution-refund')).not.toBeInTheDocument();
   });
 
-  const asksForMoney = /Return the received USDT|Send it from Bitkit|Send this refund|Send the refund/;
-  const abandoned = { state: 'expired', resolutionOutcome: 'abandoned' } as const;
+  const asksForMoney = /Return the received USDT|Return it|Send it from Bitkit|Send this refund|Send the refund/;
+  const closedFixtures = (orderOverrides: Partial<ReturnType<typeof createOrderFixture>>) => {
+    const { order, payment } = abandonedFixtures('seller_unresponsive', {
+      refundDestination: CONFIRMED_DESTINATION,
+      ...orderOverrides,
+    });
+    return { order, payment: { ...payment, reviewReason: 'refund_required' as const } };
+  };
 
-  it.each([
-    ['in review', {}],
-    ['closed as abandoned', abandoned],
-  ])('asks the seller for no money while the payment is gone (%s)', (_case, closed) => {
-    const { order, payment } = reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone });
-    const { container } = renderCard({ order, payment: { ...payment, ...closed } });
+  // The seller's order page shows the card with the refund address panel under it.
+  const renderBoth = (fixtures: ReturnType<typeof reviewFixtures>) =>
+    renderCard(fixtures, {}, ({ children }) => (
+      <>
+        {children}
+        <MarketplaceUsdtRefundAddress {...fixtures} isBuyer={false} actOnOrder={vi.fn(async () => true)} />
+      </>
+    ));
 
+  it('asks the seller for no money while the payment in review is gone', () => {
+    const { container } = renderBoth(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone }));
+
+    expect(screen.getByTestId('usdt-refund-seller')).toBeInTheDocument();
     expect(container).not.toHaveTextContent(asksForMoney);
     expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['in review', {}],
-    ['closed as abandoned', abandoned],
-  ])('still asks the seller to return a payment that is there (%s)', (_case, closed) => {
-    const { order, payment } = reviewFixtures({ reviewReason: 'refund_required' });
-    const { container } = renderCard({ order, payment: { ...payment, ...closed } });
+  it('asks the seller for no money once the review of a gone payment closed as abandoned', () => {
+    const { container } = renderBoth(closedFixtures(gone));
+
+    expect(screen.getByTestId('usdt-payment-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('usdt-refund-seller')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('Check your wallet for a transfer');
+    expect(container).not.toHaveTextContent(asksForMoney);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+  });
+
+  it('still asks the seller to return a payment in review that is there', () => {
+    const { container } = renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
 
     expect(container).toHaveTextContent('Return the received USDT');
+  });
+
+  it('still asks the seller to return a payment that is there once its review closed', () => {
+    const { container } = renderBoth(closedFixtures({}));
+
+    expect(screen.getByTestId('usdt-phase-copy')).toHaveTextContent('Return it to the refund address');
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('Return it to the buyer');
+    expect(screen.getByTestId('usdt-refund-amount')).toBeInTheDocument();
+    expect(container).toHaveTextContent('Send this refund from Bitkit');
+  });
+
+  it('keeps asking for a Bitcoin refund, whatever an old disappeared mark says', () => {
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      reviewReason: 'refund_required',
+      manualReviewEnteredAt: '2026-10-09T15:00:00.000Z',
+    });
+    const order = createOrderFixture('pending_payment', { paymentId: payment.id, paymentMethod: 'bitcoin', ...gone });
+    const { container } = renderCard({ order, payment });
+
+    expect(container).toHaveTextContent('Return the observed bitcoin');
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
   });
 
   it("keeps the buyer's sentence while the payment is gone", () => {
@@ -411,6 +452,13 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     const { container } = renderCard(fixtures, { isBuyer: true });
 
     expect(container).toHaveTextContent('The seller must return your funds');
+  });
+
+  it("keeps the buyer's sentences after the review of a gone payment closed", () => {
+    renderCard(closedFixtures(gone), { isBuyer: true });
+
+    expect(screen.getByTestId('usdt-phase-copy')).toHaveTextContent('The seller returns it');
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('The seller owes it back to you');
   });
 
   it.each([

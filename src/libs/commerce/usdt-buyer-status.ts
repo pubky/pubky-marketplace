@@ -1,3 +1,4 @@
+import { isPaymentGone } from './checkout-hold';
 import type { CommerceFlowContext } from './flow-copy';
 import { formatCommerceMoney } from './format';
 import { isUnverifiedUpstreamPayment, observedPaymentRail } from './paykit-rail';
@@ -50,7 +51,11 @@ type UsdtStatusOrder = {
   total?: CommerceMoney;
   externalRefund?: unknown;
   refundDestination?: unknown;
-  paykitObservation?: { asset?: string | null; observedUnits?: number | string | null } | null;
+  paykitObservation?: {
+    asset?: string | null;
+    observedUnits?: number | string | null;
+    disappeared?: boolean | null;
+  } | null;
 };
 
 type UsdtStatusPayment = {
@@ -205,6 +210,8 @@ export function usdtPhaseCopy(
         return text('BitcoinStatus.reviewReceived');
     }
   }
+  // Both of the seller's sentences here ask for the money back. The buyer's stay.
+  if (phase === 'abandoned' && !isBuyer && isPaymentGone(order)) return null;
   if (phase === 'abandoned' && order.refundDestination) {
     return text(isBuyer ? 'PaymentDetails.confirmedBuyer' : 'PaymentDetails.confirmedSeller');
   }

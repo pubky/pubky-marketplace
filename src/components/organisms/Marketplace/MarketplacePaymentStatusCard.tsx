@@ -1252,11 +1252,13 @@ function abandonedReviewCopy(
   isBuyer: boolean,
   text: ReturnType<typeof useTranslations>,
 ): string {
-  const key = isUnverifiedUpstreamPayment(order, payment)
-    ? 'PaymentDetails.abandonedUnverified'
-    : isBuyer
-      ? 'PaymentDetails.abandonedBuyer'
-      : 'PaymentDetails.abandonedSeller';
+  // For the seller of a payment that is gone, the same as one never confirmed: check the wallet, send nothing.
+  const key =
+    isUnverifiedUpstreamPayment(order, payment) || (!isBuyer && isPaymentGone(order))
+      ? 'PaymentDetails.abandonedUnverified'
+      : isBuyer
+        ? 'PaymentDetails.abandonedBuyer'
+        : 'PaymentDetails.abandonedSeller';
   return text(key, { basis: payment.resolutionBasis ?? 'other' });
 }
 

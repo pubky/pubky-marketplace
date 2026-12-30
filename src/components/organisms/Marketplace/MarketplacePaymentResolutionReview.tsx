@@ -12,7 +12,7 @@ import type {
   SellerPaymentResolutionForm,
   SellerPaymentResolutionSubmission,
 } from '@/hooks/useMarketplaceSellerPaymentReview/useMarketplaceSellerPaymentReviewForm';
-import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
+import { formatOrderInstant, isPaymentGone } from '@/libs/commerce/checkout-hold';
 import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import {
   isUsdtResolutionReferenceInput,
@@ -74,11 +74,7 @@ export function SellerPaymentResolutionReview({
   const notOffered = (!allowPaid && outcome === 'paid') || (!allowRefunded && outcome === 'refunded');
   const canResolve = !isSubmitting && !notOffered && !refundBlocked;
   // Refunded asks the seller to send money, so the form doesn't go there by itself while the payment is gone.
-  const startOutcome = allowPaid
-    ? 'paid'
-    : allowRefunded && !order.paykitObservation?.disappeared
-      ? 'refunded'
-      : 'abandoned';
+  const startOutcome = allowPaid ? 'paid' : allowRefunded && !isPaymentGone(order) ? 'refunded' : 'abandoned';
   // A seller who picked an outcome, or typed a refund's reference, keeps it for as long as it is offered.
   const { dirtyFields } = useFormState({ control: form.control });
   const chosen = !!dirtyFields.outcome || refundReference !== '';
