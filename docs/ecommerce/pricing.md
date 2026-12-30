@@ -66,8 +66,8 @@ price). Honest treatment, enforced in code (`src/core/pipes/money/money.convert.
 
 - **Marked approximate.** Always prefixed "≈", with a tooltip: "At current rate,
   indicative only".
-- **Rate source.** Blocktank's bitcoin rate feed at the runtime config's `exchangeRateApi`
-  (default `https://api1.blocktank.to/api/fx/rates/btc`), the feed Bitkit shows, through the
+- **Rate source.** Bitkit's bitcoin rate feed at the runtime config's `exchangeRateApi`
+  (default `https://rates.bitkit.to/api/fx/rates/btc`), through the
   same-origin `/api/fx-rate` route (the upstream sends no CORS headers). It carries a
   `BTC<CCY>` ticker for every listing currency. One response is one snapshot: fiat-to-fiat
   hints are two tickers of the same snapshot (EUR→BTC→CHF), never rates from different
