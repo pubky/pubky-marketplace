@@ -264,6 +264,97 @@ describe('useMarketplaceSellerPaymentConfig', () => {
     });
   });
 
+  describe('a load overtaken by a newer answer', () => {
+    const stored = { ...config, bitcoinSetup: 'setup_required' as const };
+
+    /** Loads once, then starts a second load whose answer the test controls. */
+    async function reloadInFlight() {
+      let answer: (value: SellerPaymentConfigOwnView) => void = () => {};
+      let fail: (reason: Error) => void = () => {};
+      vi.mocked(CommerceController.getMyPaymentConfig)
+        .mockReset()
+        .mockResolvedValueOnce(stored)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              answer = resolve;
+              fail = reject;
+            }),
+        );
+      const { result } = renderHook(() => useMarketplaceSellerPaymentConfig());
+      await waitFor(() => expect(result.current.config).toEqual(stored));
+      let reload: Promise<unknown> = Promise.resolve();
+      act(() => {
+        reload = result.current.refresh();
+      });
+      expect(result.current.isLoading).toBe(true);
+      const settle = (finish: () => void) =>
+        act(async () => {
+          finish();
+          await reload;
+        });
+      return { result, answer: () => settle(() => answer(stored)), fail: () => settle(() => fail(error('load'))) };
+    }
+
+    it('ends loading and keeps a Bitkit confirmation made meanwhile', async () => {
+      const { result, answer } = await reloadInFlight();
+      act(() => result.current.commitAccountClaimed(true));
+
+      await answer();
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.accountClaimed).toBe(true);
+    });
+
+    it('ends loading and keeps a configuration saved meanwhile', async () => {
+      const saved = { ...config, paypalMerchantEmail: 'seller@example.com' };
+      vi.mocked(CommerceController.putMyPaymentConfig).mockReset().mockResolvedValue(saved);
+      const { result, answer } = await reloadInFlight();
+      await act(async () => {
+        await result.current.save({ bitcoinEnabled: true, paypalMerchantEmail: 'seller@example.com' });
+      });
+
+      await answer();
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.config).toEqual(saved);
+      expect(result.current.accountClaimed).toBe(true);
+    });
+
+    it('ends loading without an error when it fails after a Bitkit confirmation', async () => {
+      const { result, fail } = await reloadInFlight();
+      act(() => result.current.commitAccountClaimed(true));
+
+      await fail();
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.loadError).toBeNull();
+      expect(result.current.accountClaimed).toBe(true);
+    });
+
+    it('keeps loading until the newest load ends', async () => {
+      const { result, answer } = await reloadInFlight();
+      let answerNewest: (value: SellerPaymentConfigOwnView) => void = () => {};
+      vi.mocked(CommerceController.getMyPaymentConfig).mockImplementationOnce(
+        () => new Promise((resolve) => (answerNewest = resolve)),
+      );
+      let newest: Promise<unknown> = Promise.resolve();
+      act(() => {
+        newest = result.current.refresh();
+      });
+
+      await answer();
+      expect(result.current.isLoading).toBe(true);
+
+      await act(async () => {
+        answerNewest(config);
+        await newest;
+      });
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.config).toEqual(config);
+    });
+  });
+
   describe('Bitkit setup from bitcoin_setup', () => {
     it.each([
       ['ready', true],

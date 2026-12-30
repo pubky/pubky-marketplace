@@ -37,13 +37,13 @@ describe('API Route: /api/fx-rate', () => {
     vi.resetAllMocks();
   });
 
-  it('reads the Blocktank bitcoin rate feed', async () => {
+  it('reads the Bitkit bitcoin rate feed', async () => {
     mockFetch.mockResolvedValue(Response.json(FEED));
 
     await GET();
 
-    expect(getExchangeRateApi()).toBe('https://api1.blocktank.to/api/fx/rates/btc');
-    expect(mockFetch).toHaveBeenCalledWith('https://api1.blocktank.to/api/fx/rates/btc', {
+    expect(getExchangeRateApi()).toBe('https://rates.bitkit.to/api/fx/rates/btc');
+    expect(mockFetch).toHaveBeenCalledWith('https://rates.bitkit.to/api/fx/rates/btc', {
       method: 'GET',
       signal: expect.any(AbortSignal),
     });
