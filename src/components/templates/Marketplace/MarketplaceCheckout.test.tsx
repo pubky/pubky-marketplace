@@ -1086,6 +1086,16 @@ describe('MarketplaceCheckout', () => {
       expect(screen.queryByText(/Awaiting payment|Item reserved/)).not.toBeInTheDocument();
     });
 
+    it('does not mark the checkout complete once the seller refunded the payment', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: 'refunded' });
+      const order = createOrderFixture('refunded_external', { paymentId: payment.id, paymentMethod: 'paykit' });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
+
     // #292: Next carries `#<id>` from a document load of `/marketplace/checkout#<id>` onto
     // the cart's later Checkout link, so a fragment must never pick the order to show.
     it('starts a fresh checkout from the cart while an earlier order awaits payment, whatever the fragment', () => {
