@@ -246,10 +246,12 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
 
     const panel = screen.getByTestId('usdt-refund-seller');
     expect(panel).toHaveTextContent(REFUND_FIXTURE_ADDRESS);
+    // The transfer can still disappear, so the card asks for nothing: the review form does, under Refunded.
     expect(panel).toHaveTextContent(
-      'Send this refund from Bitkit, then record the Arbitrum transaction hash when you resolve this payment as refunded.',
+      'If you verify a transfer in your wallet and need to return it, use the address the buyer confirmed.',
     );
-    expect(panel).not.toHaveTextContent('Record refund');
+    expect(panel).not.toHaveTextContent(/Send this refund|Record refund/);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
   });
 
   it.each([

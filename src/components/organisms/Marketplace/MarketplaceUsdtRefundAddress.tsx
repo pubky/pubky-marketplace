@@ -12,7 +12,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useConfirmRefundDestination } from '@/hooks/useConfirmRefundDestination/useConfirmRefundDestination';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard/useCopyToClipboard';
-import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
+import { formatOrderInstant, isPaymentGone } from '@/libs/commerce/checkout-hold';
 import {
   formatUsdtRefundAmount,
   isUsdtRefundOrder,
@@ -59,7 +59,12 @@ export function MarketplaceUsdtRefundAddress({
       actOnOrder={actOnOrder}
     />
   ) : (
-    <SellerRefundAddress order={order} phase={surface.phase} paymentInReview={payment?.state === 'manual_review'} />
+    <SellerRefundAddress
+      order={order}
+      phase={surface.phase}
+      paymentInReview={payment?.state === 'manual_review'}
+      reviewAbandoned={payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned'}
+    />
   );
 }
 
@@ -272,10 +277,12 @@ function SellerRefundAddress({
   order,
   phase,
   paymentInReview,
+  reviewAbandoned,
 }: {
   order: MarketplaceOrder;
   phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided';
   paymentInReview: boolean;
+  reviewAbandoned: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtRefundAddress');
@@ -288,20 +295,22 @@ function SellerRefundAddress({
   const destination = order.refundDestination ?? null;
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
-  const copy =
-    phase === 'undecided'
-      ? destination
-        ? ui('sellerUnverifiedWithAddress')
-        : ui('sellerUnverifiedWithoutAddress')
-      : phase === 'recorded'
-        ? typeof order.externalRefund?.receivedUnits === 'number'
-          ? ui('sellerRecordedChecked')
-          : ui('sellerRecorded')
-        : phase === 'confirmed'
-          ? paymentInReview
-            ? ui('sellerConfirmedInReview')
-            : ui('sellerConfirmed')
-          : ui('sellerAwaitingBuyer');
+  // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
+  // once they choose Refunded. Nor for a gone one whose review closed as Abandoned. A paid order's refund is owed
+  // whatever an old mark says: the service stops keeping it once the payment is confirmed.
+  const unsettled =
+    phase === 'undecided' || (phase === 'confirmed' && (paymentInReview || (reviewAbandoned && isPaymentGone(order))));
+  const copy = unsettled
+    ? destination
+      ? ui('sellerUnverifiedWithAddress')
+      : ui('sellerUnverifiedWithoutAddress')
+    : phase === 'recorded'
+      ? typeof order.externalRefund?.receivedUnits === 'number'
+        ? ui('sellerRecordedChecked')
+        : ui('sellerRecorded')
+      : phase === 'confirmed'
+        ? ui('sellerConfirmed')
+        : ui('sellerAwaitingBuyer');
 
   return (
     <section
@@ -318,7 +327,7 @@ function SellerRefundAddress({
       {destination && (
         <>
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
-          {dueUsdt && phase !== 'recorded' && phase !== 'undecided' && (
+          {dueUsdt && phase !== 'recorded' && !unsettled && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
               {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>

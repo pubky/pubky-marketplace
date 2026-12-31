@@ -2416,7 +2416,6 @@
     "buyerRecorded": "Your refund address is locked in because the seller has recorded a refund.",
     "sellerAwaitingBuyer": "Waiting for the buyer's refund address. You can record the refund once they confirm it.",
     "sellerConfirmed": "Send this refund from Bitkit, then record the Arbitrum transaction hash with Record refund.",
-    "sellerConfirmedInReview": "Send this refund from Bitkit, then record the Arbitrum transaction hash when you resolve this payment as refunded.",
     "sellerRecorded": "You recorded a refund to this address. The Shop has not checked it on Arbitrum.",
     "sellerRecordedChecked": "You recorded a refund to this address. The Shop checked it on Arbitrum.",
     "referenceLabel": "Arbitrum transaction hash",

@@ -52,7 +52,14 @@ export function useMarketplaceSellerPaymentReviewForm(
       resolveForm.reset();
       reset();
     };
-  }, [orderId, rail, confirmForm, resolveForm, reset]);
+  }, [orderId, confirmForm, resolveForm, reset]);
+  // A refresh can name the rail while the seller fills the form: their outcome and reason stay. The reference and
+  // any refusal belonged to the other rail's rules.
+  useEffect(() => {
+    resolveForm.setValue('externalRefundReference', '');
+    resolveForm.clearErrors('externalRefundReference');
+    reset();
+  }, [rail, resolveForm, reset]);
 
   const submitConfirm = async (): Promise<boolean> => {
     let submitted = false;

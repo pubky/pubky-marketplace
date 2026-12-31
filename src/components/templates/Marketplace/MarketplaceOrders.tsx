@@ -361,14 +361,16 @@ export function MarketplaceOrders() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         {order.paymentMethod && (
                           <Typography as="p" className="text-sm text-muted-foreground">
-                            {usdtSettlementPhase(order, payment) === 'review'
+                            {['review', 'seen'].includes(usdtSettlementPhase(order, payment) ?? '')
                               ? usdtPhaseCopy(paymentCopy.text, order, payment, true)
                               : buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)}
                           </Typography>
                         )}
                         <Button asChild size="default" className="ml-auto rounded-full">
                           <Link href={getMarketplaceCheckoutRoute(order.id)} overrideDefaults>
-                            {payment?.state === 'manual_review' || bitcoinPaymentHasBeenSeen(order, payment)
+                            {payment?.state === 'manual_review' ||
+                            usdtSettlementPhase(order, payment) === 'seen' ||
+                            bitcoinPaymentHasBeenSeen(order, payment)
                               ? ui('viewPayment')
                               : ui('continueCheckout')}
                           </Link>
@@ -507,7 +509,9 @@ export function MarketplaceOrders() {
                             <Badge variant="outline">
                               {isPendingPaymentState(order.state)
                                 ? isBuyer
-                                  ? buyerCheckoutBadgeLabel(order, payment, bitcoin)
+                                  ? usdtSettlementPhase(order, payment) === 'seen'
+                                    ? productText('paymentSeen')
+                                    : buyerCheckoutBadgeLabel(order, payment, bitcoin)
                                   : ui('held')
                                 : orderStateLabel(order, copy)}
                             </Badge>
@@ -574,7 +578,9 @@ export function MarketplaceOrders() {
                                 )) && (
                                 <Typography as="p" className="mt-2 text-sm text-muted-foreground">
                                   {isBuyer
-                                    ? buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)
+                                    ? usdtSettlementPhase(order, payment) === 'seen'
+                                      ? usdtPhaseCopy(paymentCopy.text, order, payment, true)
+                                      : buyerCheckoutProgressCopy(order, payment, nowMs, bitcoin, displayLocale)
                                     : sellerReservationCopy(copy, order.holdExpiresAt)}
                                 </Typography>
                               )}

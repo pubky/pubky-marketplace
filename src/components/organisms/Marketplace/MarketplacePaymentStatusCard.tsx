@@ -60,6 +60,7 @@ import {
   isHoldExpiredNoLateMoney,
   isLateCompletionOrder,
   isPaykitPaymentTimeOver,
+  isPaymentGone,
   isRefundOutstanding,
   isRefundRequiredPayment,
   refundRequiredCopyForRole,
@@ -411,7 +412,7 @@ export function MarketplacePaymentStatusCard({
             : productText('aLatePaymentCompletedThisOrderTheItemIs')}
         </Typography>
       )}
-      {isRefundOutstanding(order, payment) && (
+      {isRefundOutstanding(order, payment) && (isBuyer || !isPaymentGone(order)) && (
         <Typography as="p" className="text-sm text-muted-foreground">
           {refundRequiredCopyForRole(isBuyer, rail ?? order.paymentMethod, tStatus)}
         </Typography>
@@ -520,6 +521,7 @@ export function MarketplacePaymentStatusCard({
             isSubmitting={sellerReview.isSubmitting}
             error={sellerReview.error}
             allowPaid={!refundRequired}
+            allowRefunded={!order.paykitObservation?.paidRailUnknown}
             onResolve={() => void sellerReview.submitResolve()}
           />
         )}
@@ -1250,11 +1252,13 @@ function abandonedReviewCopy(
   isBuyer: boolean,
   text: ReturnType<typeof useTranslations>,
 ): string {
-  const key = isUnverifiedUpstreamPayment(order, payment)
-    ? 'PaymentDetails.abandonedUnverified'
-    : isBuyer
-      ? 'PaymentDetails.abandonedBuyer'
-      : 'PaymentDetails.abandonedSeller';
+  // For the seller of a payment that is gone, the same as one never confirmed: check the wallet, send nothing.
+  const key =
+    isUnverifiedUpstreamPayment(order, payment) || (!isBuyer && isPaymentGone(order))
+      ? 'PaymentDetails.abandonedUnverified'
+      : isBuyer
+        ? 'PaymentDetails.abandonedBuyer'
+        : 'PaymentDetails.abandonedSeller';
   return text(key, { basis: payment.resolutionBasis ?? 'other' });
 }
 

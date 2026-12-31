@@ -2416,7 +2416,6 @@
     "buyerRecorded": "Ya no puedes cambiar la dirección de reembolso porque el vendedor ha registrado un reembolso.",
     "sellerAwaitingBuyer": "A la espera de la dirección de reembolso del comprador. Podrás registrar el reembolso en cuanto el comprador confirme la dirección.",
     "sellerConfirmed": "Envía el reembolso desde Bitkit. Después, selecciona «Registrar reembolso» e introduce el hash de la transacción en Arbitrum.",
-    "sellerConfirmedInReview": "Envía el reembolso desde Bitkit. Después, al marcar este pago como reembolsado, registra el hash de la transacción en Arbitrum.",
     "sellerRecorded": "Has registrado un reembolso a esta dirección. La tienda todavía no ha comprobado la transacción en Arbitrum.",
     "sellerRecordedChecked": "Has registrado un reembolso a esta dirección. La tienda ha comprobado la transacción en Arbitrum.",
     "referenceLabel": "Hash de la transacción en Arbitrum",

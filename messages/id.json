@@ -2416,7 +2416,6 @@
     "buyerRecorded": "Alamat pengembalian dana Anda tidak bisa diubah lagi karena penjual sudah mencatat pengembalian dana.",
     "sellerAwaitingBuyer": "Menunggu pembeli mengonfirmasi alamat pengembalian dana. Setelah alamat dikonfirmasi, Anda dapat mencatat pengembalian dana.",
     "sellerConfirmed": "Kirim dana dari Bitkit, lalu pilih “Catat pengembalian dana” untuk mencatat hash transaksi Arbitrum.",
-    "sellerConfirmedInReview": "Kirim dana dari Bitkit, lalu catat hash transaksi Arbitrum saat Anda menandai pembayaran ini sebagai sudah dikembalikan.",
     "sellerRecorded": "Anda sudah mencatat pengembalian dana ke alamat ini. Toko belum memeriksa transaksinya di jaringan Arbitrum.",
     "sellerRecordedChecked": "Anda sudah mencatat pengembalian dana ke alamat ini. Toko sudah memeriksa transaksinya di jaringan Arbitrum.",
     "referenceLabel": "Hash transaksi Arbitrum",

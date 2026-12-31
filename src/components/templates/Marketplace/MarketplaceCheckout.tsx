@@ -516,12 +516,13 @@ function MarketplaceCartCheckout() {
   const allPaymentsConfirmed =
     targetPayingIds.length > 0 &&
     focusedPaying.length === targetPayingIds.length &&
-    focusedPaying.every(({ payment }) => payment?.state === 'confirmed');
+    focusedPaying.every(({ payment }) => payment?.state === 'confirmed' && payment.resolutionOutcome !== 'refunded');
   const headerView = focusedPaying.find(({ order }) => isPendingPaymentState(order.state));
   const headerOrder = headerView?.order;
+  const headerUsdtPhase = headerOrder ? usdtSettlementPhase(headerOrder, headerView.payment) : null;
   const holdCopy = !headerOrder
     ? null
-    : usdtSettlementPhase(headerOrder, headerView.payment) === 'review'
+    : headerUsdtPhase === 'review' || headerUsdtPhase === 'seen'
       ? usdtPhaseCopy(text, headerOrder, headerView.payment, true)
       : buyerCheckoutProgressCopy(headerOrder, headerView.payment, nowMs, bitcoin, displayLocale);
 

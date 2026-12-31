@@ -1,5 +1,6 @@
 /** Exact Shop copy for exclusive checkout holds (issue #50). */
 import type { BitcoinText } from '@/libs/commerce/bitcoin-buyer-status';
+import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import type { PaykitServerApi } from '@/libs/runtime-config/runtime-config.schema';
 import { formatDateTime } from '@/libs/utils/dateTime';
 
@@ -280,6 +281,18 @@ export function isHoldExpiredNoLateMoney(
     payment?.reviewReason !== 'unknown' &&
     !isLateCompletionOrder(order)
   );
+}
+
+/**
+ * The watcher no longer sees the payment, so nothing asks the seller to send its money back. USDT only: the service
+ * keeps the mark current for no other rail, and a stale one must not hide a buyer's refund.
+ */
+export function isPaymentGone(order: {
+  paymentMethod?: string | null;
+  paymentAsset?: string | null;
+  paykitObservation?: { disappeared?: boolean | null } | null;
+}): boolean {
+  return observedPaymentRail(order) === 'usdt' && order.paykitObservation?.disappeared === true;
 }
 
 export function refundRequiredSellerCopy(paymentMethod: string | null | undefined): string {

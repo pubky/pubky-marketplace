@@ -1,8 +1,8 @@
 'use client';
 
+import { type ReactNode, useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
@@ -12,7 +12,7 @@ import type {
   SellerPaymentResolutionForm,
   SellerPaymentResolutionSubmission,
 } from '@/hooks/useMarketplaceSellerPaymentReview/useMarketplaceSellerPaymentReviewForm';
-import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
+import { formatOrderInstant, isPaymentGone } from '@/libs/commerce/checkout-hold';
 import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
 import {
   isUsdtResolutionReferenceInput,
@@ -43,6 +43,7 @@ export function SellerPaymentResolutionReview({
   error,
   onResolve,
   allowPaid = true,
+  allowRefunded = true,
 }: {
   order: MarketplaceOrder;
   /** Names both payments when the buyer paid on both rails. */
@@ -53,6 +54,8 @@ export function SellerPaymentResolutionReview({
   error: string | null;
   onResolve: () => void;
   allowPaid?: boolean;
+  /** False when the service would refuse a refund: paid on both rails, and nobody knows which came first. */
+  allowRefunded?: boolean;
 }) {
   const ui = useTranslations('MarketplacePaymentStatusCard');
   const productText = useTranslations('ProductCopy');
@@ -68,7 +71,23 @@ export function SellerPaymentResolutionReview({
     ? isUsdtResolutionReferenceInput(refundReference)
     : /^[\x20-\x7E]{1,64}$/.test(refundReference.trim());
   const refundBlocked = outcome === 'refunded' && (!validRefundReference || (isUsdt && refundAddress === null));
-  const canResolve = !isSubmitting && (allowPaid || outcome !== 'paid') && !refundBlocked;
+  const notOffered = (!allowPaid && outcome === 'paid') || (!allowRefunded && outcome === 'refunded');
+  const canResolve = !isSubmitting && !!outcome && !notOffered && !refundBlocked;
+  // Refunded asks the seller to send money, so the form doesn't go there by itself while the payment is gone.
+  const startOutcome = allowPaid ? 'paid' : allowRefunded && !isPaymentGone(order) ? 'refunded' : 'abandoned';
+  // A seller who picked an outcome, or typed a refund's reference, keeps it for as long as it is offered. An
+  // untouched form follows the start. Once the seller has entered anything, a refresh that takes their outcome away
+  // leaves none, so nothing they didn't pick can be sent.
+  const reason = form.watch('reason') ?? '';
+  // Remembered for this order: picking the default leaves the form clean, and an erased reference is still an entry.
+  const [enteredFor, setEnteredFor] = useState<string | null>(null);
+  const chosen = enteredFor === order.id || refundReference !== '';
+  const stale = chosen ? notOffered : outcome !== startOutcome;
+  useEffect(() => {
+    if (!outcome || !stale) return;
+    const next = chosen || reason !== '' ? '' : startOutcome;
+    form.setValue('outcome', next as SellerPaymentResolutionForm['outcome']);
+  }, [outcome, stale, chosen, reason, startOutcome, form]);
   return (
     <section
       className="grid gap-3 rounded-md bg-amber-500/5 p-4"
@@ -103,15 +122,24 @@ export function SellerPaymentResolutionReview({
           control={form.control}
           name="outcome"
           render={({ field }) => (
-            <select {...field} id={`${rail}-resolution-outcome`} className={`${secondarySelectClasses()} w-full`}>
+            <select
+              {...field}
+              onChange={(event) => {
+                setEnteredFor(order.id);
+                field.onChange(event);
+              }}
+              id={`${rail}-resolution-outcome`}
+              className={`${secondarySelectClasses()} w-full`}
+            >
+              {!field.value && <option value="" disabled />}
               {allowPaid && <option value="paid">{ui('paid')}</option>}
-              <option value="refunded">{ui('refunded')}</option>
+              {allowRefunded && <option value="refunded">{ui('refunded')}</option>}
               <option value="abandoned">{ui('abandoned')}</option>
             </select>
           )}
         />
       </label>
-      {outcome === 'refunded' && (
+      {outcome === 'refunded' && allowRefunded && (
         <div className="grid gap-3" data-testid={`${rail}-resolution-refund`}>
           {isUsdt &&
             (refundAddress ? (
@@ -150,6 +178,10 @@ export function SellerPaymentResolutionReview({
                 <Input
                   theme="dashed"
                   {...field}
+                  onChange={(event) => {
+                    setEnteredFor(order.id);
+                    field.onChange(event);
+                  }}
                   id={`${rail}-refund-reference`}
                   maxLength={isUsdt ? 66 : 64}
                   placeholder={isUsdt ? ui('0x') : undefined}

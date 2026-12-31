@@ -8,8 +8,8 @@ import {
 
 /**
  * Minimum storage permissions needed to open Shop with an existing grant.
- * Nothing under `/pub/paykit/`: the Shop only reads there (App Registry,
- * reader authorization, refund endpoint), and public reads need no capability.
+ * Nothing under `/pub/paykit/`: the Shop only reads there (App Registry and
+ * refund endpoint), and public reads need no capability.
  */
 export const CORE_CAPABILITIES = '/pub/pubky.app/:rw,/priv/pubky.app/:rw';
 
