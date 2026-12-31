@@ -59,7 +59,12 @@ export function MarketplaceUsdtRefundAddress({
       actOnOrder={actOnOrder}
     />
   ) : (
-    <SellerRefundAddress order={order} phase={surface.phase} paymentInReview={payment?.state === 'manual_review'} />
+    <SellerRefundAddress
+      order={order}
+      phase={surface.phase}
+      paymentInReview={payment?.state === 'manual_review'}
+      reviewAbandoned={payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned'}
+    />
   );
 }
 
@@ -272,10 +277,12 @@ function SellerRefundAddress({
   order,
   phase,
   paymentInReview,
+  reviewAbandoned,
 }: {
   order: MarketplaceOrder;
   phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided';
   paymentInReview: boolean;
+  reviewAbandoned: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtRefundAddress');
@@ -289,8 +296,10 @@ function SellerRefundAddress({
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
-  // once they choose Refunded. Nor while it is gone, after the review too.
-  const unsettled = phase === 'undecided' || (phase === 'confirmed' && (paymentInReview || isPaymentGone(order)));
+  // once they choose Refunded. Nor for a gone one whose review closed as Abandoned. A paid order's refund is owed
+  // whatever an old mark says: the service stops keeping it once the payment is confirmed.
+  const unsettled =
+    phase === 'undecided' || (phase === 'confirmed' && (paymentInReview || (reviewAbandoned && isPaymentGone(order))));
   const copy = unsettled
     ? destination
       ? ui('sellerUnverifiedWithAddress')

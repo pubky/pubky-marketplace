@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
 import { bitcoinPaidConfirmation, bitcoinSeenBadgeLabel } from '@/libs/commerce/bitcoin-buyer-status';
-import { isCancelledNotLapsed, isRefundRecorded } from '@/libs/commerce/checkout-hold';
+import { isCancelledNotLapsed, isPaymentGone, isRefundRecorded } from '@/libs/commerce/checkout-hold';
 import { type BuyerVisiblePaymentStatus, buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import { isPaykitOrder, observedPaymentRail, PAYMENT_RAIL_BADGE } from '@/libs/commerce/paykit-rail';
 import { type UsdtSettlementPhase, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
@@ -100,9 +100,11 @@ export function MarketplacePaymentStatusLabels({
   const ui = useTranslations('MarketplacePaymentStatusBadge');
   const visibleStatus = buyerVisiblePaymentStatus(payment.state);
   const paidBitcoin = bitcoinPaidConfirmation(order, payment);
+  // "Refund due" would ask the seller for money the watcher no longer sees.
+  const noRefundBadge = !isBuyer && isPaymentGone(order) && usdtSettlementPhase(order, payment) === 'abandoned';
   return (
     <>
-      <MarketplacePaymentStatusBadge order={order} payment={payment} />
+      {!noRefundBadge && <MarketplacePaymentStatusBadge order={order} payment={payment} />}
       {statusHint}
       {paidBitcoin?.sellerConfirmed && paidBitcoin.onChain && (
         <Badge variant="outline" data-testid="bitcoin-on-chain-badge">

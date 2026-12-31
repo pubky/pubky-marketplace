@@ -1,9 +1,9 @@
 'use client';
 
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Controller, type UseFormReturn, useFormState } from 'react-hook-form';
+import { Controller, type UseFormReturn } from 'react-hook-form';
 import { Button } from '@/atoms/Button/Button';
 import { Input } from '@/atoms/Input/Input';
 import { secondarySelectClasses } from '@/atoms/Select/Select.variants';
@@ -72,15 +72,22 @@ export function SellerPaymentResolutionReview({
     : /^[\x20-\x7E]{1,64}$/.test(refundReference.trim());
   const refundBlocked = outcome === 'refunded' && (!validRefundReference || (isUsdt && refundAddress === null));
   const notOffered = (!allowPaid && outcome === 'paid') || (!allowRefunded && outcome === 'refunded');
-  const canResolve = !isSubmitting && !notOffered && !refundBlocked;
+  const canResolve = !isSubmitting && !!outcome && !notOffered && !refundBlocked;
   // Refunded asks the seller to send money, so the form doesn't go there by itself while the payment is gone.
   const startOutcome = allowPaid ? 'paid' : allowRefunded && !isPaymentGone(order) ? 'refunded' : 'abandoned';
-  // A seller who picked an outcome, or typed a refund's reference, keeps it for as long as it is offered.
-  const { dirtyFields } = useFormState({ control: form.control });
-  const chosen = !!dirtyFields.outcome || refundReference !== '';
+  // A seller who picked an outcome, or typed a refund's reference, keeps it for as long as it is offered. An
+  // untouched form follows the start. Once the seller has entered anything, a refresh that takes their outcome away
+  // leaves none, so nothing they didn't pick can be sent.
+  const reason = form.watch('reason') ?? '';
+  // Picking the form's default again leaves it clean, so the pick is remembered here, for this order.
+  const [pickedFor, setPickedFor] = useState<string | null>(null);
+  const chosen = pickedFor === order.id || refundReference !== '';
+  const stale = chosen ? notOffered : outcome !== startOutcome;
   useEffect(() => {
-    if ((!chosen || notOffered) && outcome !== startOutcome) form.setValue('outcome', startOutcome);
-  }, [chosen, notOffered, outcome, startOutcome, form]);
+    if (!outcome || !stale) return;
+    const next = chosen || reason !== '' ? '' : startOutcome;
+    form.setValue('outcome', next as SellerPaymentResolutionForm['outcome']);
+  }, [outcome, stale, chosen, reason, startOutcome, form]);
   return (
     <section
       className="grid gap-3 rounded-md bg-amber-500/5 p-4"
@@ -115,7 +122,16 @@ export function SellerPaymentResolutionReview({
           control={form.control}
           name="outcome"
           render={({ field }) => (
-            <select {...field} id={`${rail}-resolution-outcome`} className={`${secondarySelectClasses()} w-full`}>
+            <select
+              {...field}
+              onChange={(event) => {
+                setPickedFor(order.id);
+                field.onChange(event);
+              }}
+              id={`${rail}-resolution-outcome`}
+              className={`${secondarySelectClasses()} w-full`}
+            >
+              {!field.value && <option value="" disabled />}
               {allowPaid && <option value="paid">{ui('paid')}</option>}
               {allowRefunded && <option value="refunded">{ui('refunded')}</option>}
               <option value="abandoned">{ui('abandoned')}</option>
