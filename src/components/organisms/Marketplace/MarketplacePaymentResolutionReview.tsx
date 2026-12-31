@@ -79,9 +79,9 @@ export function SellerPaymentResolutionReview({
   // untouched form follows the start. Once the seller has entered anything, a refresh that takes their outcome away
   // leaves none, so nothing they didn't pick can be sent.
   const reason = form.watch('reason') ?? '';
-  // Picking the form's default again leaves it clean, so the pick is remembered here, for this order.
-  const [pickedFor, setPickedFor] = useState<string | null>(null);
-  const chosen = pickedFor === order.id || refundReference !== '';
+  // Remembered for this order: picking the default leaves the form clean, and an erased reference is still an entry.
+  const [enteredFor, setEnteredFor] = useState<string | null>(null);
+  const chosen = enteredFor === order.id || refundReference !== '';
   const stale = chosen ? notOffered : outcome !== startOutcome;
   useEffect(() => {
     if (!outcome || !stale) return;
@@ -125,7 +125,7 @@ export function SellerPaymentResolutionReview({
             <select
               {...field}
               onChange={(event) => {
-                setPickedFor(order.id);
+                setEnteredFor(order.id);
                 field.onChange(event);
               }}
               id={`${rail}-resolution-outcome`}
@@ -178,6 +178,10 @@ export function SellerPaymentResolutionReview({
                 <Input
                   theme="dashed"
                   {...field}
+                  onChange={(event) => {
+                    setEnteredFor(order.id);
+                    field.onChange(event);
+                  }}
                   id={`${rail}-refund-reference`}
                   maxLength={isUsdt ? 66 : 64}
                   placeholder={isUsdt ? ui('0x') : undefined}

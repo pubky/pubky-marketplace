@@ -560,6 +560,18 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeDisabled();
   });
 
+  it('keeps Refunded while the seller retypes a reference for a payment that has disappeared', async () => {
+    const user = userEvent.setup();
+    const view = renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
+    await user.type(screen.getByLabelText(/transaction hash/i), '0xab');
+
+    view.rerender(card(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone })));
+    await user.clear(screen.getByLabelText(/transaction hash/i));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
+    expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeDisabled();
+  });
+
   it.each([
     ['amount_mismatch', 'paid'],
     ['refund_required', 'abandoned'],
