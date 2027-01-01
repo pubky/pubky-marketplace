@@ -176,6 +176,7 @@ describe('usdtRefundSurface', () => {
     expect(usdtRefundSurface(abandoned, false, { state: 'expired', resolutionOutcome: 'abandoned' })).toEqual({
       kind: 'seller',
       phase: 'waiting',
+      refundDue: true,
     });
     expect(
       usdtRefundSurface({ ...abandoned, refundDestination: destination }, false, {
@@ -185,6 +186,7 @@ describe('usdtRefundSurface', () => {
     ).toEqual({
       kind: 'seller',
       phase: 'confirmed',
+      refundDue: true,
     });
   });
 
@@ -204,15 +206,32 @@ describe('usdtRefundSurface', () => {
     ).toMatchObject({ phase: 'recorded' });
   });
 
-  it('shows the seller nothing on a plain paid order, and the waiting or confirmed state once a refund is due', () => {
+  it('shows the seller nothing on a plain paid order, neutral on a paid order with a saved address, and refundDue once a refund is due', () => {
     expect(usdtRefundSurface(order(), false)).toEqual({ kind: 'hidden' });
     expect(usdtRefundSurface(order({ state: 'return_received' }), false)).toEqual({
       kind: 'seller',
       phase: 'waiting',
+      refundDue: true,
     });
-    expect(usdtRefundSurface(order({ refundDestination: destination }), false)).toEqual({
+    expect(
+      usdtRefundSurface(order({ refundDestination: destination }), false, {
+        state: 'confirmed',
+        resolutionOutcome: 'paid',
+      }),
+    ).toEqual({
       kind: 'seller',
       phase: 'confirmed',
+      refundDue: false,
+    });
+    expect(
+      usdtRefundSurface(order({ state: 'return_received', refundDestination: destination }), false, {
+        state: 'confirmed',
+        resolutionOutcome: 'paid',
+      }),
+    ).toEqual({
+      kind: 'seller',
+      phase: 'confirmed',
+      refundDue: true,
     });
   });
 });
@@ -258,9 +277,21 @@ describe('a USDT refund of what was received', () => {
     expect(usdtRefundCapMinor(order())).toBe(2_500);
   });
 
+  it.each([
+    [0, 0],
+    [1, 0],
+    [9_999, 0],
+    [10_000, 1],
+  ])('never turns %i received millionths into the order total', (millionths, cents) => {
+    expect(usdtRefundCapMinor(received(millionths))).toBe(cents);
+    expect(usdtRefundDueMoney(received(millionths))).toEqual(usd(cents));
+  });
+
   it('caps an order recorded in USDT at the millionths received', () => {
     const sat = { amountMinor: 30_000, currency: 'SAT', exponent: 0 };
     expect(usdtRefundCapMinor(received(24_999_999, { total: sat }))).toBe(24_999_999);
+    expect(usdtRefundCapMinor(received(1, { total: sat }))).toBe(1);
+    expect(usdtRefundCapMinor(received(0, { total: sat }))).toBe(0);
   });
 
   it('has no cap for an order paid another way', () => {

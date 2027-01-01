@@ -21,6 +21,7 @@ import { usePickupOrderActions } from '@/hooks/usePickupOrderActions/usePickupOr
 import { reviewAttestationIssuedAt } from '@/libs/commerce/attestation';
 import { bitcoinRefundReceivedSats, orderRefundEntry, orderReturnEntry } from '@/libs/commerce/bitcoin-payment-code';
 import { OTHER_CARRIER_ID } from '@/libs/commerce/carriers';
+import { isPaymentGone } from '@/libs/commerce/checkout-hold';
 import { isInstantDigitalDeliveryKind } from '@/libs/commerce/digital';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { orderReturnClosure } from '@/libs/commerce/order-returns';
@@ -230,6 +231,9 @@ export function MarketplaceOrderActions({
   // A Paykit payment in review is refunded through its resolve form: a record made here would end the
   // order and leave a review nobody can close. PayPal has no such form, so its record stays.
   const unverifiedUpstreamPayment = isUnverifiedUpstreamPayment(order, payment);
+  const reviewAbandonedGone =
+    payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned' && isPaymentGone(order);
+  const unverifiedRefund = unverifiedUpstreamPayment || reviewAbandonedGone;
   const canRecordRefund =
     !isBuyer &&
     !(payment?.state === 'manual_review' && payment.adapter === 'paykit') &&
@@ -324,6 +328,20 @@ export function MarketplaceOrderActions({
     if (open && takenAway) setOpen(false);
     wasOffered.current = { cancel: cancelOffered, refund: canRecordRefund };
   }, [cancelOffered, canRecordRefund, open, action.form]);
+
+  const wasUnverifiedRefund = useRef(unverifiedRefund);
+  useEffect(() => {
+    if (
+      open &&
+      action.form.getValues('action') === 'refund' &&
+      unverifiedRefund &&
+      !wasUnverifiedRefund.current &&
+      !action.form.getFieldState('amount').isDirty
+    ) {
+      action.form.setValue('amount', '', { shouldDirty: false });
+    }
+    wasUnverifiedRefund.current = unverifiedRefund;
+  }, [open, unverifiedRefund, action.form]);
 
   const confirmHandover = async () => {
     const outcome = await pickup.confirmHandover();
@@ -432,7 +450,7 @@ export function MarketplaceOrderActions({
             size="default"
             className="rounded-full sm:order-last"
             disabled={awaitingUsdtRefundAddress}
-            onClick={() => begin('refund')}
+            onClick={() => begin('refund', unverifiedRefund ? { amount: '' } : undefined)}
           >
             {ui('recordRefund')}
           </Button>
@@ -523,7 +541,7 @@ export function MarketplaceOrderActions({
           {ui('pressWhenTheBuyerHasBroughtItBack')}
         </p>
       )}
-      {awaitingUsdtRefundAddress && !unverifiedUpstreamPayment && (
+      {awaitingUsdtRefundAddress && !unverifiedRefund && (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="usdt-refund-address-hint">
           {productText('askTheBuyerToConfirmARefundAddressFirst')}
         </p>
@@ -642,8 +660,8 @@ export function MarketplaceOrderActions({
               {ui('alreadyRefundedOnPaypal', { refunded: refundedMoney })}
             </Typography>
           )}
-          {actionType === 'refund' && <MarketplaceBitcoinAmountBreakdown order={order} />}
-          {actionType === 'refund' && bitcoinReceived !== null && (
+          {actionType === 'refund' && !unverifiedRefund && <MarketplaceBitcoinAmountBreakdown order={order} />}
+          {actionType === 'refund' && !unverifiedRefund && bitcoinReceived !== null && (
             <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-bitcoin-received">
               {ui('bitcoinReceived', { amount: formatBitcoinAmount(bitcoinReceived, displayLocale) })}
             </Typography>
@@ -662,20 +680,24 @@ export function MarketplaceOrderActions({
           {actionType === 'refund' && usdtRefundAddress && (
             <div className="grid gap-1" data-testid="refund-usdt-destination">
               <Typography as="p" className="text-sm text-muted-foreground">
-                {productText('sendTheRefundFromBitkitToThisAddressFirst')}
+                {unverifiedRefund
+                  ? refundAddress('sellerUnverifiedWithAddress')
+                  : productText('sendTheRefundFromBitkitToThisAddressFirst')}
               </Typography>
               <Typography as="p" className="font-mono text-sm break-all" data-sentry-mask>
                 {usdtRefundAddress}
               </Typography>
               <ArbiscanLookupLink kind="address" value={usdtRefundAddress} />
-              {usdtRefundAmount && (
+              {!unverifiedRefund && usdtRefundAmount && (
                 <Typography as="p" className="text-sm text-muted-foreground">
                   {ui('usdtAmountToSend', { amount: usdtRefundAmount })}
                 </Typography>
               )}
-              <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-usdt-fee-hint">
-                {productText('bitkitCanTakeTheNetworkFeeInUsdtKeep')}
-              </Typography>
+              {!unverifiedRefund && (
+                <Typography as="p" className="text-sm text-muted-foreground" data-testid="refund-usdt-fee-hint">
+                  {productText('bitkitCanTakeTheNetworkFeeInUsdtKeep')}
+                </Typography>
+              )}
             </div>
           )}
           {actionType === 'refund' && (

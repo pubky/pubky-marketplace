@@ -342,6 +342,63 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
     );
     expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
   });
+
+  it('keeps a retained refund address neutral after review resolves as Paid, then asks once return_received', () => {
+    const paidFromReview = createUsdtOrderFixture('paid', {
+      paymentMethod: 'paykit',
+      refundDestination: destination,
+    });
+    const paidPayment = createPaymentFixture('confirmed', {
+      adapter: 'paykit',
+      reviewReason: 'amount_mismatch',
+      resolutionOutcome: 'paid',
+    });
+    const { rerender } = render(
+      <MarketplaceUsdtRefundAddress
+        order={paidFromReview}
+        payment={paidPayment}
+        isBuyer={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+
+    const paidPanel = screen.getByTestId('usdt-refund-seller');
+    expect(paidPanel).toHaveTextContent(REFUND_FIXTURE_ADDRESS);
+    expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+    expect(paidPanel).not.toHaveTextContent(/Send this refund|Record refund/);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+
+    rerender(
+      <MarketplaceUsdtRefundAddress
+        order={{ ...paidFromReview, state: 'return_received' }}
+        payment={paidPayment}
+        isBuyer={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+
+    const returnPanel = screen.getByTestId('usdt-refund-seller');
+    expect(returnPanel).toHaveTextContent('Send this refund from Bitkit, then record the Arbitrum transaction hash');
+    expect(screen.getByTestId('usdt-refund-amount')).toHaveTextContent('Refund amount: 137.000000 USDT');
+  });
+
+  it('uses the unverified-transfer prompt when a disappeared abandoned review has no confirmed address yet', () => {
+    renderPanel(
+      createUsdtOrderFixture('cancelled', {
+        paymentMethod: 'paykit',
+        receiptId: null,
+        refundDestination: null,
+        paykitObservation: { disappeared: true },
+      }),
+      { isBuyer: false, reviewAbandoned: true },
+    );
+
+    const panel = screen.getByTestId('usdt-refund-seller');
+    expect(panel).toHaveTextContent(
+      'If you verify a transfer in your wallet and need to return it, ask the buyer to confirm their refund address.',
+    );
+    expect(panel).not.toHaveTextContent(/Waiting for the buyer's refund address/);
+  });
 });
 
 describe('MarketplaceUsdtRefundAddress — Paykit endpoint', () => {

@@ -1733,6 +1733,216 @@ describe('MarketplaceOrderActions USDT refund recording', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('withholds send instructions and suggested amount in Record refund for a disappeared abandoned USDT review, while still letting the seller record a verified refund', async () => {
+    const order = createUsdtOrderFixture('cancelled', {
+      paymentMethod: 'paykit',
+      receiptId: null,
+      refundDestination: destination,
+      paykitObservation: { disappeared: true },
+    });
+    const payment = createPaymentFixture('expired', {
+      adapter: 'paykit',
+      reviewReason: 'amount_mismatch',
+      resolutionOutcome: 'abandoned',
+    });
+    const actOnOrder = vi.fn(async () => true);
+    render(
+      <MarketplaceOrderActions
+        order={order}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={actOnOrder}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue('');
+    const destinationBlock = within(dialog).getByTestId('refund-usdt-destination');
+    expect(destinationBlock).toHaveTextContent(REFUND_FIXTURE_ADDRESS);
+    expect(destinationBlock).toHaveTextContent(
+      'If you verify a transfer in your wallet and need to return it, use the address the buyer confirmed.',
+    );
+    expect(destinationBlock).not.toHaveTextContent(/Send the refund from Bitkit|Amount to send:/);
+    expect(within(dialog).queryByTestId('refund-usdt-fee-hint')).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Amount (USD)'), '137.00');
+    await user.type(within(dialog).getByLabelText('Arbitrum transaction hash'), REFUND_FIXTURE_TX_HASH);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(actOnOrder).toHaveBeenCalledWith(order, 'refund.record_external', {
+        amountMinor: 13_700,
+        transactionId: REFUND_FIXTURE_TX_HASH,
+      }),
+    );
+  });
+
+  it('preserves send instructions and suggested amount for a later return on an order resolved as Paid', async () => {
+    const order = createUsdtOrderFixture('return_received', {
+      paymentMethod: 'paykit',
+      refundDestination: destination,
+      paykitObservation: { disappeared: true },
+    });
+    const payment = createPaymentFixture('confirmed', {
+      adapter: 'paykit',
+      reviewReason: 'amount_mismatch',
+      resolutionOutcome: 'paid',
+    });
+    render(
+      <MarketplaceOrderActions
+        order={order}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue('137.00');
+    const destinationBlock = within(dialog).getByTestId('refund-usdt-destination');
+    expect(destinationBlock).toHaveTextContent('Send the refund from Bitkit to this address first');
+    expect(destinationBlock).toHaveTextContent('Amount to send: 137.000000 USDT');
+    expect(within(dialog).getByTestId('refund-usdt-fee-hint')).toBeInTheDocument();
+  });
+
+  it('withholds the address request hint and send instructions for an abandoned unverified upstream USDT review', async () => {
+    const baseOrder = createUsdtOrderFixture('cancelled', {
+      paymentMethod: 'paykit',
+      paymentFinality: null,
+      receiptId: null,
+    });
+    const payment = createPaymentFixture('expired', {
+      adapter: 'paykit',
+      reviewReason: 'upstream_inconsistent',
+      resolutionOutcome: 'abandoned',
+    });
+    const { rerender } = render(
+      <MarketplaceOrderActions
+        order={{ ...baseOrder, refundDestination: null }}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+    expect(screen.queryByTestId('usdt-refund-address-hint')).not.toBeInTheDocument();
+
+    rerender(
+      <MarketplaceOrderActions
+        order={{ ...baseOrder, refundDestination: destination }}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={vi.fn(async () => true)}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue('');
+    expect(within(dialog).getByTestId('refund-usdt-destination')).not.toHaveTextContent(
+      /Send the refund from Bitkit|Amount to send:/,
+    );
+    expect(within(dialog).queryByTestId('refund-usdt-fee-hint')).not.toBeInTheDocument();
+  });
+
+  it('clears an untouched prefilled amount when the payment disappears while open, and still records a refund the seller verified', async () => {
+    const payment = createPaymentFixture('expired', {
+      adapter: 'paykit',
+      reviewReason: 'amount_mismatch',
+      resolutionOutcome: 'abandoned',
+    });
+    const order = createUsdtOrderFixture('cancelled', {
+      paymentMethod: 'paykit',
+      receiptId: null,
+      refundDestination: destination,
+      paykitObservation: { disappeared: false },
+    });
+    const actOnOrder = vi.fn(async () => true);
+    const { rerender } = render(
+      <MarketplaceOrderActions
+        order={order}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={actOnOrder}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue('137.00');
+
+    const disappearedOrder = { ...order, paykitObservation: { disappeared: true } };
+    rerender(
+      <MarketplaceOrderActions
+        order={disappearedOrder}
+        payment={payment}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={actOnOrder}
+      />,
+    );
+    await waitFor(() => expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue(''));
+    expect(within(dialog).getByTestId('refund-usdt-destination')).not.toHaveTextContent(
+      /Send the refund from Bitkit|Amount to send:/,
+    );
+
+    await user.type(within(dialog).getByLabelText('Amount (USD)'), '137.00');
+    await user.type(within(dialog).getByLabelText('Arbitrum transaction hash'), REFUND_FIXTURE_TX_HASH);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(actOnOrder).toHaveBeenCalledWith(disappearedOrder, 'refund.record_external', {
+        amountMinor: 13_700,
+        transactionId: REFUND_FIXTURE_TX_HASH,
+      }),
+    );
+  });
+
+  it.each([
+    ['nothing arrived', 0],
+    ['less than a cent arrived', 9_999],
+  ])('never offers or records the order total when %s', async (_name, paymentAmountMinor) => {
+    const actOnOrder = vi.fn(async () => true);
+    render(
+      <MarketplaceOrderActions
+        order={createUsdtOrderFixture('cancelled', {
+          paymentMethod: 'paykit',
+          receiptId: null,
+          paymentAmountMinor,
+          refundDestination: destination,
+        })}
+        payment={createPaymentFixture('expired', {
+          adapter: 'paykit',
+          reviewReason: 'amount_mismatch',
+          resolutionOutcome: 'abandoned',
+        })}
+        isBuyer={false}
+        canEditReview={false}
+        actOnOrder={actOnOrder}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    const amount = within(dialog).getByLabelText('Amount (USD)');
+    expect(amount).toHaveValue('0.00');
+    expect(dialog).not.toHaveTextContent('137.000000 USDT');
+
+    await user.clear(amount);
+    await user.type(amount, '137.00');
+    await user.type(within(dialog).getByLabelText('Arbitrum transaction hash'), REFUND_FIXTURE_TX_HASH);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByText('Enter a refund up to the USDT received.')).toBeInTheDocument();
+    expect(actOnOrder).not.toHaveBeenCalled();
+  });
+
   it('does not touch a Bitcoin refund: no hold, free-form evidence', () => {
     render(
       <MarketplaceOrderActions

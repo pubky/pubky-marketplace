@@ -10,6 +10,11 @@
 //      SERVED_CHECKS_USDT=on).
 //   5. service-health: the marketplace service the config names answers /health with `usdt_payments` when USDT is
 //      expected on, and without it otherwise.
+//   6. Paykit rollout preflight (when SERVED_CHECKS_PAYKIT_API=upstream|fork is set): verifies the served
+//      `paykitServerApi` matches the target API (preventing accidental rollout on the `fork` default), that the
+//      served `marketplaceUrl` matches `SERVICE_URL` with healthy Paykit availability, that `paykitSetupUrl`
+//      points at a Paykit server of the expected flavor (`/health/ready` without `stack_id` for `upstream`),
+//      and — for `upstream` — that `SERVED_CHECKS_PAYKIT_DRAINED=1` confirms older fork requests have drained.
 //
 // Set the expectation to the seat's real state. John Prod has had USDT on since 2026-10-16, so its target file
 // (`proof/targets/production.env` in pubky-dev-hosting) sets SERVED_CHECKS_USDT=on; run prod checks with it loaded.
@@ -19,7 +24,9 @@
 // (the deployment id or the `/api/build` commit) and the git tag. Do not add one back.
 //
 // Env: PROOF_ORIGIN (required; with the Shop's mount path when it is mounted, e.g. https://pubky.app/shop-embed), EXPECTED_DPL or EXPECTED_COMMIT, LOCKS_WASM_SHA256 (default: the wasm in this
-// checkout's node_modules), SERVICE_URL (default: the marketplaceUrl in the served config), SERVED_CHECKS_USDT=on to expect USDT on (John Prod).
+// checkout's node_modules), SERVICE_URL (default: the marketplaceUrl in the served config), SERVED_CHECKS_USDT=on to expect USDT on (John Prod),
+// SERVED_CHECKS_PAYKIT_API=upstream|fork (optional Paykit rollout preflight), SERVED_CHECKS_PAYKIT_SETUP_URL (optional expected paykitSetupUrl),
+// SERVED_CHECKS_PAYKIT_DRAINED=1 (required when SERVED_CHECKS_PAYKIT_API=upstream).
 // Exit 0 only when every check passed.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,7 +36,11 @@ import { proofTarget, REPO_ROOT } from './seats.mjs';
 import {
   assetRoot,
   chunkPathsFromRuntime,
+  evaluatePaykitRolloutPreflight,
   locksWasmPaths,
+  parsePaykitApiExpectation,
+  paykitHealthReadyUrl,
+  runtimeConfigFromHtml,
   runtimeSource,
   scriptSources,
 } from './served-checks-lib.mjs';
@@ -51,22 +62,13 @@ async function get(url) {
   };
 }
 
-function runtimeConfig(html) {
-  const start = html.indexOf('__PUBKY_CONFIG__=Object.freeze(');
-  if (start < 0) return null;
-  const open = html.indexOf('{', start);
-  let depth = 0;
-  let quoted = false;
-  for (let i = open; i < html.length; i += 1) {
-    const c = html[i];
-    if (quoted) {
-      if (c === '\\') i += 1;
-      else if (c === '"') quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === '{') depth += 1;
-    else if (c === '}' && --depth === 0) return JSON.parse(html.slice(open, i + 1));
+function parseJsonBody(response) {
+  if (!response) return null;
+  try {
+    return JSON.parse(response.body.toString('utf8') || '{}');
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function expectedWasmSha() {
@@ -133,7 +135,7 @@ if (wasmPath) {
   check('wasm-served', false, 'no wasm path to fetch');
 }
 
-const config = runtimeConfig(html);
+const config = runtimeConfigFromHtml(html);
 const usdtExpected = process.env.SERVED_CHECKS_USDT === 'on';
 check(
   'usdt-config',
@@ -142,16 +144,54 @@ check(
 );
 
 const service = (process.env.SERVICE_URL ?? config?.marketplaceUrl ?? '').replace(/\/+$/, '');
+let serviceHealthResult = null;
 if (service) {
   const health = await get(`${service}/health`).catch(() => null);
-  const body = health ? JSON.parse(health.body.toString('utf8') || '{}') : {};
+  // An answer that isn't JSON, like a proxy's own page, is no healthy service.
+  const parsed = parseJsonBody(health);
+  const body = parsed ?? {};
+  serviceHealthResult = health ? { status: health.status, body } : null;
   check(
     'service-health',
-    health?.status === 200 && 'usdt_payments' in body === usdtExpected,
+    health?.status === 200 && parsed !== null && 'usdt_payments' in body === usdtExpected,
     `${service}/health ${health?.status ?? 'unreachable'}, usdt_payments ${'usdt_payments' in body ? 'present' : 'absent'}`,
   );
 } else {
   check('service-health', false, 'no marketplace service URL in the served config; set SERVICE_URL');
+}
+
+const paykitExpectation = parsePaykitApiExpectation(process.env.SERVED_CHECKS_PAYKIT_API);
+if (paykitExpectation.error) {
+  check('paykit-server-api', false, paykitExpectation.error);
+} else if (paykitExpectation.enabled) {
+  const servedServiceUrl = String(config?.marketplaceUrl ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  let servedServiceHealth = servedServiceUrl && servedServiceUrl === service ? serviceHealthResult : null;
+  if (servedServiceUrl && servedServiceUrl !== service) {
+    const health = await get(`${servedServiceUrl}/health`).catch(() => null);
+    servedServiceHealth = health ? { status: health.status, body: parseJsonBody(health) ?? {} } : null;
+  }
+  const readyUrl = paykitHealthReadyUrl(config?.paykitSetupUrl);
+  const readyResponse = readyUrl ? await get(readyUrl).catch(() => null) : null;
+  const paykitReady = readyResponse ? { status: readyResponse.status, body: parseJsonBody(readyResponse) } : null;
+  const drainedOldRequests = ['1', 'true', 'yes'].includes(
+    String(process.env.SERVED_CHECKS_PAYKIT_DRAINED ?? '')
+      .trim()
+      .toLowerCase(),
+  );
+  for (const row of evaluatePaykitRolloutPreflight({
+    config,
+    proofOrigin: pageUrl,
+    expectedApi: paykitExpectation.expected,
+    expectedServiceUrl: process.env.SERVICE_URL,
+    expectedPaykitSetupUrl: process.env.SERVED_CHECKS_PAYKIT_SETUP_URL,
+    serviceHealth: servedServiceHealth,
+    paykitReady,
+    drainedOldRequests,
+  })) {
+    check(row.id, row.ok, row.detail);
+  }
 }
 
 const failed = results.filter((row) => !row.ok).length;

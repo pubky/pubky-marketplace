@@ -46,6 +46,7 @@ import { useUsdtPaymentsCapability } from '@/hooks/useUsdtPaymentsCapability/use
 import { getMarketplaceOrderViewRoute } from '@/libs/commerce/activity-links';
 import { buyerCheckoutProgressCopy } from '@/libs/commerce/bitcoin-buyer-status';
 import { hasBitcoinPaymentCode } from '@/libs/commerce/bitcoin-payment-code';
+import { isRefundClosed } from '@/libs/commerce/checkout-hold';
 import {
   getMarketplaceCheckoutRoute,
   intersectPaymentMethods,
@@ -516,7 +517,10 @@ function MarketplaceCartCheckout() {
   const allPaymentsConfirmed =
     targetPayingIds.length > 0 &&
     focusedPaying.length === targetPayingIds.length &&
-    focusedPaying.every(({ payment }) => payment?.state === 'confirmed' && payment.resolutionOutcome !== 'refunded');
+    focusedPaying.every(
+      ({ order, payment }) =>
+        payment?.state === 'confirmed' && payment.resolutionOutcome !== 'refunded' && !isRefundClosed(order),
+    );
   const headerView = focusedPaying.find(({ order }) => isPendingPaymentState(order.state));
   const headerOrder = headerView?.order;
   const headerUsdtPhase = headerOrder ? usdtSettlementPhase(headerOrder, headerView.payment) : null;

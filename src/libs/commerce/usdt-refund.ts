@@ -166,7 +166,7 @@ export type UsdtRefundSurface =
       refundDue: boolean;
     }
   /** `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. */
-  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided' };
+  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided'; refundDue: boolean };
 
 /** Preserve the buyer's ability to register a destination while the seller verifies the transfer. */
 export function usdtRefundSurface(
@@ -183,7 +183,7 @@ export function usdtRefundSurface(
     if (observedPaymentRail(order) !== 'usdt') return { kind: 'hidden' };
     return isBuyer
       ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, undecided: true }
-      : { kind: 'seller', phase: 'undecided' };
+      : { kind: 'seller', phase: 'undecided', refundDue: false };
   }
   const paymentInReview = payment?.state === 'manual_review';
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
@@ -203,7 +203,11 @@ export function usdtRefundSurface(
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
-  return { kind: 'seller', phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting' };
+  return {
+    kind: 'seller',
+    phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting',
+    refundDue,
+  };
 }
 
 /**

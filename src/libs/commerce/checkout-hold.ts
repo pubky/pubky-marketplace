@@ -251,8 +251,8 @@ type RefundableOrder = {
  * whatever its amount. PayPal's own notifications add up on `externalRefund`
  * instead, and the order keeps its state until they reach the total.
  */
-function isRefundClosed(order: RefundableOrder): boolean {
-  if (order.state === 'refunded_external') return true;
+export function isRefundClosed(order: RefundableOrder): boolean {
+  if (order.state === 'refunded_external' || order.state === 'refunded_partial') return true;
   if (!order.externalRefund) return false;
   return order.paymentMethod !== 'paypal' || order.externalRefund.amountMinor >= order.total.amountMinor;
 }

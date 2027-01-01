@@ -1096,6 +1096,77 @@ describe('MarketplaceCheckout', () => {
       expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
     });
 
+    it('does not mark the checkout complete once an order was externally refunded outside manual review', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: null });
+      const order = createOrderFixture('refunded_external', {
+        paymentId: payment.id,
+        paymentMethod: 'paykit',
+        externalRefund: {
+          amountMinor: 13_700,
+          transactionId: `0x${'ab'.repeat(32)}`,
+          recordedAt: '2026-10-28T19:00:00.000Z',
+        },
+      });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
+
+    it('keeps a running partial PayPal refund distinct from a full refund when reopening checkout', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paypal', resolutionOutcome: null });
+      const partial = createOrderFixture('paid', {
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 2_500,
+          transactionId: '5GD88465XN6147422',
+          recordedAt: '2026-10-28T19:00:00.000Z',
+        },
+      });
+      view.orders = [{ order: partial, payment }];
+      searchParams.current = new URLSearchParams({ order: partial.id });
+      const { unmount } = render(<MarketplaceCheckout />);
+
+      expect(screen.getByRole('group', { name: 'Checkout complete' })).toBeInTheDocument();
+      unmount();
+
+      const full = createOrderFixture('paid', {
+        id: partial.id,
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 13_700,
+          transactionId: '5GD88465XN6147423',
+          recordedAt: '2026-10-28T19:10:00.000Z',
+        },
+      });
+      view.orders = [{ order: full, payment }];
+      const { unmount: unmountFull } = render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+      unmountFull();
+
+      const closedPartial = createOrderFixture('refunded_partial', {
+        id: partial.id,
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 2_500,
+          transactionId: '5GD88465XN6147424',
+          recordedAt: '2026-10-28T19:20:00.000Z',
+        },
+      });
+      view.orders = [{ order: closedPartial, payment }];
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
+
     // #292: Next carries `#<id>` from a document load of `/marketplace/checkout#<id>` onto
     // the cart's later Checkout link, so a fragment must never pick the order to show.
     it('starts a fresh checkout from the cart while an earlier order awaits payment, whatever the fragment', () => {

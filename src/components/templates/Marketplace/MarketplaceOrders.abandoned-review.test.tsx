@@ -650,3 +650,60 @@ describe('MarketplaceOrders with the real payment card: a reservation whose paym
     },
   );
 });
+
+describe('MarketplaceOrders with the real payment card: seller refund guards', () => {
+  it('keeps a retained USDT refund address neutral once review resolves as Paid, then shows amount on return_received', async () => {
+    const { order, payment } = abandonedUsdtReview({
+      state: 'paid',
+      receiptId: 'receipt-paid-after-review',
+      cancellationReason: null,
+      refundDestination: CONFIRMED_ADDRESS,
+    });
+    const paidPayment = {
+      ...payment,
+      state: 'confirmed' as const,
+      resolutionOutcome: 'paid' as const,
+    };
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [{ order, payment: paidPayment, receipt: null }];
+    const { unmount } = render(<MarketplaceOrders />);
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /^All/ }));
+    await waitFor(() => expect(screen.getByText('Abandoned USDT boots')).toBeInTheDocument());
+
+    const paidPanel = screen.getByTestId('usdt-refund-seller');
+    expect(paidPanel).toHaveTextContent(CONFIRMED_ADDRESS.address);
+    expect(paidPanel).not.toHaveTextContent(/Send this refund|Record refund/);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+    unmount();
+
+    ordersState.orders = [{ order: { ...order, state: 'return_received' }, payment: paidPayment, receipt: null }];
+    await openOrder();
+
+    expect(screen.getByTestId('usdt-refund-seller')).toHaveTextContent(
+      'Send this refund from Bitkit, then record the Arbitrum transaction hash',
+    );
+    expect(screen.getByTestId('usdt-refund-amount')).toHaveTextContent('Refund amount: 137.000000 USDT');
+  });
+
+  it('withholds send instructions and suggested amount in Record refund for a disappeared abandoned USDT review', async () => {
+    ordersState.currentUserPubky = ORDER_FIXTURE_SELLER;
+    ordersState.orders = [
+      abandonedUsdtReview({
+        refundDestination: CONFIRMED_ADDRESS,
+        paykitObservation: { disappeared: true },
+      }),
+    ];
+    await openOrder();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Record refund' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Amount (USD)')).toHaveValue('');
+    expect(within(dialog).getByTestId('refund-usdt-destination')).toHaveTextContent(CONFIRMED_ADDRESS.address);
+    expect(within(dialog).getByTestId('refund-usdt-destination')).not.toHaveTextContent(
+      /Send the refund from Bitkit|Amount to send:/,
+    );
+    expect(within(dialog).queryByTestId('refund-usdt-fee-hint')).not.toBeInTheDocument();
+  });
+});

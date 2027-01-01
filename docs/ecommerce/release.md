@@ -160,14 +160,16 @@ At most one or two Shop releases a day. An extra cut runs only for a production 
 
    ```bash
    curl -fsS <origin>/marketplace \
-     | grep -oE '"(marketplaceNexusUrl|marketplaceUrl|locksUrl|paykitSetupUrl|homeserverUrl|commerceAdapterMode)":"[^"]*"'
+     | grep -oE '"(marketplaceNexusUrl|marketplaceUrl|locksUrl|paykitSetupUrl|paykitServerApi|homeserverUrl|commerceAdapterMode)":"[^"]*"'
    ```
 
    Repeat for every origin the release will reach. `NEXT_PUBLIC_VIBE_SESSION_BRIDGE_ORIGIN` and `NEXT_PUBLIC_VIBE_ID`
    must not be set in any deployment's environment: they no longer enable cookie-based sign-in, and obsolete
    configuration can be mistaken for the supported same-origin integration. Runtime values are read from the
    process environment and memoized; restart after changing them. Build-time `NEXT_PUBLIC_*` values still require a
-   rebuild. See [the non-Docker startup example](../launch/shop-embedding.md#running-with-next-start-without-docker).
+   rebuild. Merging code does not switch a deployment's Paykit API: `PUBKY_RUNTIME_PAYKIT_SERVER_API` defaults to
+   `fork` until deployment sets `upstream` alongside the matching service (`PAYKIT_SERVER_API=upstream`), setup URL
+   and drained in-flight requests. See [the non-Docker startup example](../launch/shop-embedding.md#running-with-next-start-without-docker).
 
 6. **Deploy** (next section), **prove** (the section after), then **tag and publish notes**.
 
@@ -205,6 +207,25 @@ The USDT checks expect USDT off unless `SERVED_CHECKS_USDT=on`; then the served 
 true and `/health` must list `usdt_payments`. Set it to the target's real state: John Prod has had USDT on since
 2026-10-16, so its target file (`proof/targets/production.env` in pubky-dev-hosting) sets `SERVED_CHECKS_USDT=on`.
 Without it, the two USDT checks fail on John Prod by design.
+
+For a **Paykit v0.2 rollout** (`pubky/paykit-server` with Bitkit 3.3 or later), merging keeps the runtime default
+`paykitServerApi: "fork"`, so deployment must explicitly set `PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream` together with
+the matching marketplace service (`PAYKIT_SERVER_API=upstream`) and `PUBKY_RUNTIME_PAYKIT_SETUP_URL` after older
+requests drain (one payment window, 30 minutes by default). Run the release preflight with:
+
+```bash
+PROOF_ORIGIN=<origin> EXPECTED_COMMIT=<sha> \
+SERVICE_URL=<v0.2-service-url> \
+SERVED_CHECKS_PAYKIT_API=upstream \
+SERVED_CHECKS_PAYKIT_SETUP_URL=<v0.2-paykit-url>/setup \
+SERVED_CHECKS_PAYKIT_DRAINED=1 \
+node scripts/release/served-checks.mjs
+```
+
+This fails closed if the served page still exposes `paykitServerApi: "fork"`, if `marketplaceUrl` does not match the
+target service or its `/health` does not report Paykit available, if `paykitSetupUrl` still points at a fork server
+(`/health/ready` carrying `stack_id`), or if `SERVED_CHECKS_PAYKIT_DRAINED=1` is omitted. When running install
+verification against a v0.2 rollout, also set `EXPECT_PAYKIT_SERVER_API=upstream` so a matching fork pair is rejected.
 
 ## Signed-in production proof
 

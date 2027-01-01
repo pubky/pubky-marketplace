@@ -105,6 +105,15 @@ if (ENV !== 'staging' && ENV !== 'production') {
   console.error('MIV_ENV must be "staging" or "production"');
   process.exit(2);
 }
+const EXPECT_PAYKIT_SERVER_API = get('EXPECT_PAYKIT_SERVER_API');
+if (
+  EXPECT_PAYKIT_SERVER_API !== undefined &&
+  EXPECT_PAYKIT_SERVER_API !== 'fork' &&
+  EXPECT_PAYKIT_SERVER_API !== 'upstream'
+) {
+  console.error('EXPECT_PAYKIT_SERVER_API must be "fork" or "upstream"');
+  process.exit(2);
+}
 const PRODUCTION = ENV === 'production';
 const wants = (section) => {
   if (args.skip.includes(section)) return false;
@@ -507,6 +516,16 @@ async function sectionShop() {
         `set ${envName}=${expected} on the Shop`,
       );
     }
+    if (EXPECT_PAYKIT_SERVER_API !== undefined) {
+      const actualPaykitApi = runtime.paykitServerApi ?? 'fork';
+      check(
+        `shop.runtime.${host}.paykitServerApi`,
+        actualPaykitApi === EXPECT_PAYKIT_SERVER_API,
+        `paykitServerApi is ${EXPECT_PAYKIT_SERVER_API}`,
+        actualPaykitApi,
+        `set PUBKY_RUNTIME_PAYKIT_SERVER_API=${EXPECT_PAYKIT_SERVER_API} on the Shop (omitting it selects fork)`,
+      );
+    }
     const serialized = JSON.stringify(runtime).toLowerCase();
     const leftovers = FORBIDDEN_HOSTS.filter((h) => serialized.includes(h));
     if (FORBIDDEN_HOSTS.length)
@@ -587,9 +606,28 @@ async function sectionPaykit() {
   const live = await http(`${PAYKIT}/health/live`);
   check('paykit.live', live.status === 200 && jsonOf(live)?.status === 'live', '/health/live', describe(live), 'the process is not serving; read its log');
   const ready = await http(`${PAYKIT}/health/ready`);
-  const body = jsonOf(ready) ?? {};
-  state.paykitFlavor = 'stack_id' in body ? 'fork' : 'upstream';
-  info('paykit.flavor', `${state.paykitFlavor} server`, state.paykitFlavor === 'fork' ? 'BitcoinErrorLog fork (stack_id present)' : 'upstream pubky/paykit-server');
+  const parsedReady = jsonOf(ready);
+  const body = parsedReady ?? {};
+  const isPaykitReadyBody = Boolean(
+    ready.status === 200 &&
+      parsedReady &&
+      typeof parsedReady === 'object' &&
+      'paykit_delivery' in parsedReady &&
+      'outbox' in parsedReady,
+  );
+  state.paykitFlavor = isPaykitReadyBody ? ('stack_id' in body ? 'fork' : 'upstream') : null;
+  if (state.paykitFlavor) {
+    info('paykit.flavor', `${state.paykitFlavor} server`, state.paykitFlavor === 'fork' ? 'BitcoinErrorLog fork (stack_id present)' : 'upstream pubky/paykit-server');
+  }
+  if (EXPECT_PAYKIT_SERVER_API !== undefined) {
+    check(
+      'paykit.expected-flavor',
+      state.paykitFlavor === EXPECT_PAYKIT_SERVER_API,
+      `Paykit server flavor is ${EXPECT_PAYKIT_SERVER_API}`,
+      state.paykitFlavor ?? `unknown (${describe(ready)})`,
+      `deploy the ${EXPECT_PAYKIT_SERVER_API} Paykit server at PAYKIT_URL before rolling out ${EXPECT_PAYKIT_SERVER_API}`,
+    );
+  }
   const electrum = typeof body.electrum === 'object' ? body.electrum?.state : body.electrum;
   const parts = ['postgres', 'paykit_delivery', 'outbox'].map((k) => `${k} ${body[k]}`).concat(`electrum ${electrum}`);
   if (body.status === 'ready') pass('paykit.ready', '/health/ready', parts.join(', '));

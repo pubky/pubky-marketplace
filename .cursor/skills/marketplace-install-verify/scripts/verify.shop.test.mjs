@@ -103,3 +103,134 @@ test('Shop verifier reads the social CDN from the framed build', async (t) => {
     });
   }
 });
+
+test('Shop verifier enforces EXPECT_PAYKIT_SERVER_API for a Paykit v0.2 rollout', async (t) => {
+  let runtime;
+  const server = createServer((req, res) => {
+    res.setHeader('strict-transport-security', 'max-age=63072000');
+    if (req.url === '/marketplace') {
+      return res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(`<script>window.__PUBKY_CONFIG__=Object.freeze(${JSON.stringify(runtime)})</script>`);
+    }
+    if (req.url === '/llms.txt') return res.end(`INDEX = ${market}\n`);
+    if (req.method === 'OPTIONS') {
+      return res
+        .writeHead(204, {
+          'access-control-allow-origin': '*',
+          'access-control-allow-headers': 'content-type,authorization',
+        })
+        .end();
+    }
+    res.writeHead(req.url === '/v1/pings' ? 401 : 404).end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const dir = await mkdtemp(join(tmpdir(), 'shop-paykit-api-verify-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = join(dir, 'stack.env');
+
+  for (const { name, actual, fails } of [
+    { name: 'rejects the fork default when upstream is expected', actual: 'fork', fails: true },
+    { name: 'rejects an omitted field as fork when upstream is expected', actual: undefined, fails: true },
+    { name: 'accepts upstream when served', actual: 'upstream', fails: false },
+  ]) {
+    await t.test(name, async () => {
+      runtime = {
+        nexusUrl: market,
+        inboxUrl: origin,
+        ...(actual !== undefined ? { paykitServerApi: actual } : {}),
+      };
+      await writeFile(
+        config,
+        [
+          'MIV_ENV=staging',
+          `SHOP_ORIGINS=${origin}`,
+          `NEXUS_URL=${market}`,
+          'EXPECT_PAYKIT_SERVER_API=upstream',
+        ].join('\n'),
+      );
+      const result = await run(
+        process.execPath,
+        [verifier, '--config', config, '--only', 'shop', '--strict', '--json'],
+        { env: {} },
+      ).catch((error) => error);
+      const report = JSON.parse(result.stdout);
+      assert.equal(result.code ?? 0, fails ? 1 : 0);
+      const failed = report.results.filter((check) => check.status === 'FAIL').map((check) => check.id);
+      assert.deepEqual(failed, fails ? [`shop.runtime.${new URL(origin).host}.paykitServerApi`] : []);
+    });
+  }
+});
+
+test('Paykit verifier rejects a fork server when EXPECT_PAYKIT_SERVER_API=upstream', async (t) => {
+  let readyStatus = 200;
+  let readyBody;
+  const server = createServer((req, res) => {
+    if (req.url === '/health/live') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'live' }));
+    if (req.url === '/health/ready') return res.writeHead(readyStatus, { 'content-type': 'application/json' }).end(JSON.stringify(readyBody));
+    return res.writeHead(401).end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const paykitOrigin = `http://127.0.0.1:${server.address().port}`;
+  const dir = await mkdtemp(join(tmpdir(), 'paykit-flavor-verify-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = join(dir, 'stack.env');
+  await writeFile(
+    config,
+    [
+      'MIV_ENV=staging',
+      `PAYKIT_URL=${paykitOrigin}`,
+      'EXPECT_PAYKIT_SERVER_API=upstream',
+      'PAYKIT_INSTANCE_COUNT_CMD=echo 1',
+    ].join('\n'),
+  );
+
+  for (const { name, status, body, expectedFailures } of [
+    {
+      name: 'fails when /health/ready reports fork stack_id',
+      status: 200,
+      body: { status: 'ready', postgres: 'ready', electrum: 'ready', paykit_delivery: 'ready', outbox: 'ready', stack_id: 'fork' },
+      expectedFailures: ['paykit.expected-flavor'],
+    },
+    {
+      name: 'fails paykit.expected-flavor when /health/ready is unreachable or non-Paykit',
+      status: 502,
+      body: {},
+      expectedFailures: ['paykit.expected-flavor', 'paykit.ready'],
+    },
+    {
+      name: 'passes when /health/ready reports upstream without stack_id',
+      status: 200,
+      body: { status: 'ready', postgres: 'ready', electrum: 'ready', paykit_delivery: 'ready', outbox: 'ready' },
+      expectedFailures: [],
+    },
+  ]) {
+    await t.test(name, async () => {
+      readyStatus = status;
+      readyBody = body;
+      const result = await run(
+        process.execPath,
+        [verifier, '--config', config, '--only', 'paykit', '--strict', '--json'],
+        { env: {} },
+      ).catch((error) => error);
+      const report = JSON.parse(result.stdout);
+      const failed = report.results.filter((check) => check.status === 'FAIL').map((check) => check.id);
+      assert.equal(result.code ?? 0, expectedFailures.length ? 1 : 0);
+      assert.deepEqual(failed, expectedFailures);
+    });
+  }
+
+  await t.test('exits with config error 2 on an invalid EXPECT_PAYKIT_SERVER_API value', async () => {
+    const badConfig = join(dir, 'bad-stack.env');
+    await writeFile(badConfig, ['MIV_ENV=staging', `PAYKIT_URL=${paykitOrigin}`, 'EXPECT_PAYKIT_SERVER_API=v0.2'].join('\n'));
+    const result = await run(
+      process.execPath,
+      [verifier, '--config', badConfig, '--only', 'paykit', '--json'],
+      { env: {} },
+    ).catch((error) => error);
+    assert.equal(result.code, 2);
+  });
+});
