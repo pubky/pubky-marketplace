@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { Badge } from '@/atoms/Badge/Badge';
 import { bitcoinPaidConfirmation, bitcoinSeenBadgeLabel } from '@/libs/commerce/bitcoin-buyer-status';
-import { isCancelledNotLapsed } from '@/libs/commerce/checkout-hold';
+import { isCancelledNotLapsed, isPaymentGone, isRefundRecorded } from '@/libs/commerce/checkout-hold';
 import { type BuyerVisiblePaymentStatus, buyerVisiblePaymentStatus } from '@/libs/commerce/locks-payment';
 import { isPaykitOrder, observedPaymentRail, PAYMENT_RAIL_BADGE } from '@/libs/commerce/paykit-rail';
 import { type UsdtSettlementPhase, usdtSettlementPhase } from '@/libs/commerce/usdt-buyer-status';
@@ -44,20 +44,27 @@ export function MarketplacePaymentStatusBadge({
   const seenBadge =
     visibleStatus === 'awaiting_entitlement' && !isTerminal ? bitcoinSeenBadgeLabel(order, payment, tStatus) : null;
   const paidBitcoin = bitcoinPaidConfirmation(order, payment);
-  const paidBitcoinBadge = paidBitcoin
-    ? paidBitcoin.sellerConfirmed
-      ? tStatus('sellerBadge')
-      : tStatus('chainBadge')
-    : null;
+  const paidBitcoinBadge = paidBitcoin?.sellerConfirmed
+    ? tStatus('sellerBadge')
+    : paidBitcoin?.onChain
+      ? tStatus('chainBadge')
+      : null;
   const usdtPhase = usdtSettlementPhase(order, payment);
   const usdtBadge = usdtPhase !== null && usdtPhase !== 'awaiting' ? paymentMessage(USDT_BADGE_KEYS[usdtPhase]) : null;
+  // A review resolved as Refunded ends `confirmed` too, on every rail. Once a refund is recorded, nobody waits for
+  // the re-check of a reorged USDT payment.
+  const refundedBadge =
+    payment.resolutionOutcome === 'refunded' || (usdtPhase === 'rechecking' && isRefundRecorded(order))
+      ? paymentMessage('ReviewDetails.refunded')
+      : null;
   // A reorged USDT payment stays paid but is not settled, so it never wears the confirmed check.
-  const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking';
+  const settled = visibleStatus === 'confirmed' && usdtPhase !== 'rechecking' && refundedBadge === null;
   // A cancel expires the payment too: a stated reason other than a lapse the service
   // applied (Pay by, an idle checkout) reads as cancelled; an order with no reason
   // keeps the expired window it always showed (#359).
   const buyerCancelledUnpaid = visibleStatus === 'expired' && isCancelledNotLapsed(order);
   const visibleStatusLabel =
+    refundedBadge ??
     seenBadge ??
     paidBitcoinBadge ??
     usdtBadge ??
@@ -93,9 +100,11 @@ export function MarketplacePaymentStatusLabels({
   const ui = useTranslations('MarketplacePaymentStatusBadge');
   const visibleStatus = buyerVisiblePaymentStatus(payment.state);
   const paidBitcoin = bitcoinPaidConfirmation(order, payment);
+  // "Refund due" would ask the seller for money the watcher no longer sees.
+  const noRefundBadge = !isBuyer && isPaymentGone(order) && usdtSettlementPhase(order, payment) === 'abandoned';
   return (
     <>
-      <MarketplacePaymentStatusBadge order={order} payment={payment} />
+      {!noRefundBadge && <MarketplacePaymentStatusBadge order={order} payment={payment} />}
       {statusHint}
       {paidBitcoin?.sellerConfirmed && paidBitcoin.onChain && (
         <Badge variant="outline" data-testid="bitcoin-on-chain-badge">

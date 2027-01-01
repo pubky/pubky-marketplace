@@ -255,14 +255,6 @@ async function checkPinnedStore() {
       `status ${health.status}`,
     );
 
-    // The handler refuses a missing creator before any Paykit read, so this needs no Paykit Server.
-    const paykitCreator = await get('/api/paykit-creator', { 'Sec-Fetch-Site': 'same-origin' });
-    check(
-      'kept /api/paykit-creator',
-      paykitCreator.status === 400 && paykitCreator.body.includes('Invalid creator'),
-      `status ${paykitCreator.status}`,
-    );
-
     const home = await get('/marketplace');
     const shop = `/marketplace/shop/${STORE_SELLER}`;
     check(

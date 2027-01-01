@@ -385,7 +385,7 @@ describe('StoreClaimFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Claim this shop' }));
 
     expect(
-      await screen.findByText('This sign-in cannot claim the shop. Sign in again with Pubky Ring.'),
+      await screen.findByText('This sign-in cannot claim the shop. Sign in again with Pubky Ring or Bitkit.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/grant sessions must be enabled/)).toBeInTheDocument();
   });

@@ -14,7 +14,6 @@ import { USDT_ORDER_FIELDS } from '@/test/fixtures/commerce/usdt-orders';
 import { USDT_RESOLVE_TX_HASH } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
 import { userEvent } from 'vitest/browser';
-import type { BuyerPaykitWalletState } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
 
 setupFixedDateLocale('en-US');
 
@@ -57,14 +56,6 @@ const view = vi.hoisted(() => ({
     paypalAvailable: true,
   } as Record<string, boolean>,
   usdtAvailable: false,
-  buyerWalletState: 'payable' as BuyerPaykitWalletState,
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (_pubky: string | null, enabled: boolean) => ({
-    state: enabled ? view.buyerWalletState : 'idle',
-    recheck: vi.fn(),
-  }),
 }));
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -196,26 +187,12 @@ async function renderCard(
 describe('Marketplace payment status card — visual regression', () => {
   afterEach(() => {
     view.locks = { ...view.locks, admission: null };
-    view.buyerWalletState = 'payable';
   });
 
   for (const [name, viewport] of [
     ['desktop', VRT_VIEWPORT_DESKTOP],
     ['mobile', VRT_VIEWPORT_MOBILE],
   ] as const) {
-    it(`guides a returning buyer with a missing wallet on ${name}`, async () => {
-      view.buyerWalletState = 'not_payable';
-      const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
-        viewport,
-        currentUserPubky: (await fixtures).buyer,
-        paykitServerApi: 'upstream',
-        orderOverrides: { holdExpiresAt: HOLD_DEADLINE },
-      });
-      await expect.element(screen.getByTestId('order-payment-bitkit-required')).toBeVisible();
-      await expect.element(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeDisabled();
-      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(`payment-status-bitkit-required-${name}`);
-    });
-
     it(`keeps the contact hint visible while waiting on ${name}`, async () => {
       const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
         viewport,
@@ -988,6 +965,24 @@ describe('Marketplace payment status card — USDT orders', () => {
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-awaiting-desktop');
   });
 
+  it('renders a single-bind Paykit order after its payment deadline, while the item is still held, at desktop viewport', async () => {
+    const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
+      adapter: 'paykit',
+      deployEnv: 'production',
+      orderOverrides: paykit({
+        paykitRequestState: 'pending',
+        createdAt: new Date(VRT_FROZEN_NOW_MS - 30.5 * 60_000).toISOString(),
+        paykitExpiresAt: new Date(VRT_FROZEN_NOW_MS - 30_000).toISOString(),
+        holdExpiresAt: new Date(VRT_FROZEN_NOW_MS + 30_000).toISOString(),
+      }),
+    });
+    await expect.element(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting payment/);
+    await expect.element(screen.getByTestId('paykit-accept-by')).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
+    await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-approval-over-desktop');
+  });
+
   it('renders a single-bind Paykit order before any payment at mobile viewport', async () => {
     const screen = await renderCard('awaiting_entitlement', 'transaction-service', {
       adapter: 'paykit',
@@ -999,6 +994,39 @@ describe('Marketplace payment status card — USDT orders', () => {
     await expect.element(screen.getByTestId('paykit-handshake-qr')).toBeVisible();
     await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-paykit-awaiting-mobile');
   });
+
+  for (const [name, viewport] of [
+    ['desktop', VRT_VIEWPORT_DESKTOP],
+    ['mobile', VRT_VIEWPORT_MOBILE],
+  ] as const) {
+    it(`names both payments to the seller of an order paid on both rails on ${name}`, async () => {
+      const screen = await renderCard('manual_review', 'transaction-service', {
+        adapter: 'paykit',
+        deployEnv: 'production',
+        isBuyer: false,
+        viewport,
+        paymentOverrides: { reviewReason: 'amount_mismatch', manualReviewEnteredAt: ORDER_CREATED_AT },
+        orderOverrides: paykit({
+          paykitRequestState: 'confirmed',
+          paykitObservation: {
+            txid: 'ab'.repeat(32),
+            observedSats: 6173,
+            confirmations: 3,
+            amountMatched: false,
+            disappeared: false,
+            otherRailAsset: 'USDT',
+            otherRailAmount: 5_250_000,
+            otherRailReference: `0x${'cd'.repeat(32)}`,
+            paidRailUnknown: true,
+          },
+        }),
+      });
+      await expect.element(screen.getByText('5.250000 USDT')).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        `payment-status-seller-both-rails-review-${name}`,
+      );
+    });
+  }
 
   for (const [name, viewport] of [
     ['desktop', VRT_VIEWPORT_DESKTOP],
@@ -1058,7 +1086,12 @@ describe('Marketplace payment status card — USDT orders', () => {
     };
 
     async function renderSellerReview(
-      options: { destination?: boolean; viewport?: object; refundRequired?: boolean } = {},
+      options: {
+        destination?: boolean;
+        viewport?: object;
+        refundRequired?: boolean;
+        reviewReason?: 'late_settlement';
+      } = {},
     ) {
       view.locks = { ...view.locks, enabled: false, correlation: null, delivery: null, error: null };
       const screen = await renderCard('manual_review', 'transaction-service', {
@@ -1072,7 +1105,7 @@ describe('Marketplace payment status card — USDT orders', () => {
           ...(options.refundRequired ? { cancellationReason: 'payment window elapsed' } : {}),
         }),
         paymentOverrides: {
-          reviewReason: options.refundRequired ? 'refund_required' : 'amount_mismatch',
+          reviewReason: options.reviewReason ?? (options.refundRequired ? 'refund_required' : 'amount_mismatch'),
           manualReviewEnteredAt: REVIEW_ENTERED_AT,
         },
       });
@@ -1086,12 +1119,40 @@ describe('Marketplace payment status card — USDT orders', () => {
       view.locks.enabled = true;
     });
 
+    it('tells the seller why a late USDT payment needs a decision at desktop viewport', async () => {
+      const screen = await renderSellerReview({ reviewReason: 'late_settlement' });
+      await expect.element(screen.getByText(/could no longer be paid automatically/)).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-usdt-late-seller-desktop');
+      view.locks.enabled = true;
+    });
+
     it('renders a USDT refund with the buyer address and its transaction hash at desktop viewport', async () => {
       const screen = await renderSellerReview();
       await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refunded');
       await userEvent.type(screen.getByLabelText(/Arbitrum transaction hash/), USDT_RESOLVE_TX_HASH);
       await expect.element(screen.getByText(REFUND_FIXTURE_ADDRESS)).toBeInTheDocument();
       await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot('payment-status-usdt-resolve-refund-desktop');
+      view.locks.enabled = true;
+    });
+
+    it.each([
+      ['desktop', undefined],
+      ['mobile', VRT_VIEWPORT_MOBILE],
+    ])('renders a Bitcoin refund that still needs its reference at %s viewport', async (name, viewport) => {
+      view.locks = { ...view.locks, enabled: false, correlation: null, delivery: null, error: null };
+      const screen = await renderCard('manual_review', 'transaction-service', {
+        adapter: 'paykit',
+        deployEnv: 'production',
+        isBuyer: false,
+        viewport,
+        orderOverrides: { paymentMethod: 'paykit', paymentAsset: 'BTC' },
+        paymentOverrides: { reviewReason: 'amount_mismatch', manualReviewEnteredAt: REVIEW_ENTERED_AT },
+      });
+      await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refunded');
+      await expect.element(screen.getByLabelText('External refund reference (required)')).toBeInTheDocument();
+      await expect(screen.getByTestId(VRT_ROOT_TESTID)).toMatchScreenshot(
+        `payment-status-bitcoin-resolve-refund-${name}`,
+      );
       view.locks.enabled = true;
     });
 

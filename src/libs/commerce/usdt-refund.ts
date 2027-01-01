@@ -55,10 +55,9 @@ export type RefundDestination = z.infer<typeof refundDestinationSchema>;
  * display-only payment fields: a value the Shop cannot read is dropped for
  * that order and never fails the order parse.
  *
- * `paymentAddress` is the buyer's own paying address when the service knows
- * it. The S6 slice does not send it (rc10 status exposes no payer address,
- * plan §2.6 / N2), so the "send it back to the address I paid from" choice
- * stays hidden until a service starts sending it.
+ * `paymentAddress` is the address the buyer paid from. The service sends it
+ * when Paykit names it, and the "send it back to the address I paid from"
+ * choice shows only then.
  */
 export const refundDestinationFieldsShape = {
   refundDestination: refundDestinationSchema.nullish().catch(undefined),
@@ -156,16 +155,27 @@ const REFUND_DUE_STATES = new Set([
   'return_received',
 ]);
 
+/**
+ * States from which the seller can record a refund. Before them a cancellation can still be declined and a return
+ * still has to arrive, so nothing asks the seller to send money yet.
+ */
+const SELLER_REFUND_STATES = new Set(['cancelled', 'return_received']);
+
 export type UsdtRefundSurface =
   | { kind: 'hidden' }
   | {
       kind: 'buyer';
       /** `recorded` once the seller recorded the refund; the address can no longer change. */
       phase: 'needed' | 'confirmed' | 'recorded';
-      unverified?: true;
+      /** Nobody knows yet whether a refund follows, because no transfer is proven. */
+      undecided?: true;
       refundDue: boolean;
     }
-  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified' };
+  /**
+   * `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. `refundDue`
+   * once the seller has to send the refund, which is later than the buyer's.
+   */
+  | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided'; refundDue: boolean };
 
 /** Preserve the buyer's ability to register a destination while the seller verifies the transfer. */
 export function usdtRefundSurface(
@@ -181,8 +191,8 @@ export function usdtRefundSurface(
   if (isUnverifiedUpstreamPayment(order, payment)) {
     if (observedPaymentRail(order) !== 'usdt') return { kind: 'hidden' };
     return isBuyer
-      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, unverified: true }
-      : { kind: 'seller', phase: 'unverified' };
+      ? { kind: 'buyer', phase: order.refundDestination ? 'confirmed' : 'needed', refundDue: false, undecided: true }
+      : { kind: 'seller', phase: 'undecided', refundDue: false };
   }
   const paymentInReview = payment?.state === 'manual_review';
   const reviewAbandoned = payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned';
@@ -202,7 +212,11 @@ export function usdtRefundSurface(
     };
   }
   if (!order.refundDestination && !refundDue && !recorded) return { kind: 'hidden' };
-  return { kind: 'seller', phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting' };
+  return {
+    kind: 'seller',
+    phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting',
+    refundDue: SELLER_REFUND_STATES.has(order.state) || paymentInReview || reviewAbandoned,
+  };
 }
 
 /**

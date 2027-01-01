@@ -76,6 +76,7 @@ describe('Marketplace seller payment review transport for a USDT order', () => {
   it.each([
     ['invalid_refund_reference', ClientErrorCode.BAD_REQUEST],
     ['refund_destination_required', ClientErrorCode.CONFLICT],
+    ['refund_payment_unknown', ClientErrorCode.CONFLICT],
   ] as const)('maps the %s refusal to its static reason, never the service text', async (reason, code) => {
     await establishSession();
     const wire = USDT_RESOLVE_REFUSAL_WIRES[reason];

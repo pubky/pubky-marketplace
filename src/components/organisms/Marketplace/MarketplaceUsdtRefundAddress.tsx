@@ -12,7 +12,7 @@ import { Typography } from '@/atoms/Typography/Typography';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useConfirmRefundDestination } from '@/hooks/useConfirmRefundDestination/useConfirmRefundDestination';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard/useCopyToClipboard';
-import { formatOrderInstant } from '@/libs/commerce/checkout-hold';
+import { formatOrderInstant, isPaymentGone } from '@/libs/commerce/checkout-hold';
 import {
   formatUsdtRefundAmount,
   isUsdtRefundOrder,
@@ -55,11 +55,17 @@ export function MarketplaceUsdtRefundAddress({
       order={order}
       phase={surface.phase}
       refundDue={surface.refundDue}
-      unverified={surface.unverified}
+      undecided={surface.undecided}
       actOnOrder={actOnOrder}
     />
   ) : (
-    <SellerRefundAddress order={order} phase={surface.phase} paymentInReview={payment?.state === 'manual_review'} />
+    <SellerRefundAddress
+      order={order}
+      phase={surface.phase}
+      refundDue={surface.refundDue}
+      paymentInReview={payment?.state === 'manual_review'}
+      reviewAbandoned={payment?.state === 'expired' && payment.resolutionOutcome === 'abandoned'}
+    />
   );
 }
 
@@ -84,13 +90,13 @@ function BuyerRefundAddress({
   order,
   phase,
   refundDue,
-  unverified,
+  undecided,
   actOnOrder,
 }: {
   order: MarketplaceOrder;
   phase: 'needed' | 'confirmed' | 'recorded';
   refundDue: boolean;
-  unverified?: boolean;
+  undecided?: boolean;
   actOnOrder: ActOnOrder;
 }) {
   const productText = useTranslations('ProductCopy');
@@ -134,7 +140,7 @@ function BuyerRefundAddress({
     phase === 'recorded'
       ? ui('buyerRecorded')
       : phase === 'confirmed'
-        ? unverified
+        ? undecided
           ? ui('buyerConfirmedUnverified')
           : ui('buyerConfirmed')
         : refundDue
@@ -271,11 +277,15 @@ function BuyerRefundAddress({
 function SellerRefundAddress({
   order,
   phase,
+  refundDue,
   paymentInReview,
+  reviewAbandoned,
 }: {
   order: MarketplaceOrder;
-  phase: 'waiting' | 'confirmed' | 'recorded' | 'unverified';
+  phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided';
+  refundDue: boolean;
   paymentInReview: boolean;
+  reviewAbandoned: boolean;
 }) {
   const productText = useTranslations('ProductCopy');
   const ui = useTranslations('MarketplaceUsdtRefundAddress');
@@ -288,20 +298,24 @@ function SellerRefundAddress({
   const destination = order.refundDestination ?? null;
   const due = usdtRefundDueMoney(order);
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
-  const copy =
-    phase === 'unverified'
-      ? destination
-        ? ui('sellerUnverifiedWithAddress')
-        : ui('sellerUnverifiedWithoutAddress')
-      : phase === 'recorded'
-        ? typeof order.externalRefund?.receivedUnits === 'number'
-          ? ui('sellerRecordedChecked')
-          : ui('sellerRecorded')
-        : phase === 'confirmed'
-          ? paymentInReview
-            ? ui('sellerConfirmedInReview')
-            : ui('sellerConfirmed')
-          : ui('sellerAwaitingBuyer');
+  // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
+  // once they choose Refunded. Nor for a gone one whose review closed as Abandoned. A paid order's refund is owed
+  // once the order is cancelled or the return is received; until then a retained address stays neutral.
+  const unsettled =
+    phase === 'undecided' || (phase !== 'recorded' && (paymentInReview || (reviewAbandoned && isPaymentGone(order))));
+  const copy = unsettled
+    ? destination
+      ? ui('sellerUnverifiedWithAddress')
+      : ui('sellerUnverifiedWithoutAddress')
+    : phase === 'recorded'
+      ? typeof order.externalRefund?.receivedUnits === 'number'
+        ? ui('sellerRecordedChecked')
+        : ui('sellerRecorded')
+      : phase === 'confirmed'
+        ? refundDue
+          ? ui('sellerConfirmed')
+          : null
+        : ui('sellerAwaitingBuyer');
 
   return (
     <section
@@ -312,13 +326,15 @@ function SellerRefundAddress({
       <Heading level={3} size="sm" className="text-base font-semibold">
         {productText('buyerRefundAddress')}
       </Heading>
-      <Typography as="p" className="text-sm text-muted-foreground">
-        {copy}
-      </Typography>
+      {copy && (
+        <Typography as="p" className="text-sm text-muted-foreground">
+          {copy}
+        </Typography>
+      )}
       {destination && (
         <>
           <AddressLine address={destination.address} confirmedAt={destination.confirmedAt} />
-          {dueUsdt && phase !== 'recorded' && phase !== 'unverified' && (
+          {dueUsdt && phase !== 'recorded' && !unsettled && refundDue && (
             <Typography as="p" className="text-sm" data-testid="usdt-refund-amount">
               {ui('refundAmountValue', { amount: dueUsdt })}
             </Typography>

@@ -8,6 +8,7 @@ import { getMarketplaceOrderViewRoute } from '@/libs/commerce/activity-links';
 import { DELIVERY_KEY_COPY } from '@/libs/commerce/delivery-key-copy';
 import { formatCommerceMoney } from '@/libs/commerce/format';
 import { variantIdentityKey } from '@/libs/commerce/listing-variants';
+import { CONFIRM_REFUND_DESTINATION_KIND } from '@/libs/commerce/usdt-refund';
 import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture } from '@/test/fixtures/commerce/paykit-orders';
 import { setHeavySuiteBudgets } from '@/test-utils/load-budget';
@@ -125,21 +126,6 @@ const secondSellerListing = {
 };
 
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
-
-const buyerWallet = vi.hoisted(() => ({
-  state: 'payable' as 'idle' | 'checking' | 'payable' | 'not_payable' | 'unsupported' | 'unverified' | 'unknown',
-  recheck: vi.fn(),
-  enabledCalls: [] as boolean[],
-  watchCalls: [] as boolean[],
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (_buyerPubky: string | null, enabled: boolean, watch = false) => {
-    buyerWallet.enabledCalls.push(enabled);
-    buyerWallet.watchCalls.push(watch);
-    return { state: enabled ? buyerWallet.state : 'idle', recheck: buyerWallet.recheck };
-  },
-}));
 
 const navigation = vi.hoisted(() => ({ navigateTop: vi.fn() }));
 
@@ -441,10 +427,6 @@ function resetCheckoutView() {
   offerState.submit.mockResolvedValue(offerState.outcome);
   searchParams.current = new URLSearchParams();
   window.history.replaceState(null, '', '/marketplace/checkout');
-  buyerWallet.state = 'payable';
-  buyerWallet.recheck.mockClear();
-  buyerWallet.enabledCalls = [];
-  buyerWallet.watchCalls = [];
   auth.currentUserPubky = 'b'.repeat(52);
 }
 
@@ -739,57 +721,19 @@ describe('MarketplaceCheckout', () => {
     );
   });
 
-  it('asks a buyer without a Paykit wallet to connect Bitkit instead of letting Paykit Pay fail', async () => {
+  it('lets the buyer pay with Paykit without a wallet check', async () => {
     const user = userEvent.setup();
     seededCart();
     view.adapterMode = 'transaction-service';
     view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
     view.paykitServerApi = 'upstream';
-
-    render(<MarketplaceCheckout />);
-
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await fillValidDelivery(user);
-    const notice = await screen.findByTestId('marketplace-checkout-bitkit-required');
-    expect(notice).toHaveTextContent('Connect Bitkit to pay with Paykit');
-    expect(notice).toHaveTextContent('Use your marketplace pubky in Bitkit to receive a payment request.');
-    expect(pay).toBeDisabled();
-    expect(pay).toHaveAttribute('aria-describedby', 'checkout-pay-reason');
-    expect(document.getElementById('checkout-pay-reason')).toHaveTextContent('A compatible Bitkit wallet is required');
-
-    await user.click(screen.getByTestId('marketplace-checkout-bitkit-recheck'));
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-
-    // Another rail stays payable.
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
-    await waitFor(() => expect(pay).toBeEnabled());
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-required')).not.toBeInTheDocument();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('does not offer incompatible downloads or the connection guide on fork checkout', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
-    view.paykitServerApi = 'fork';
     render(<MarketplaceCheckout />);
     await fillValidDelivery(user);
-    const notice = screen.getByTestId('marketplace-checkout-bitkit-required');
-    expect(notice).toHaveTextContent('does not support Bitkit 2.6 or later yet');
-    expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-connect')).not.toBeInTheDocument();
+
     const pay = screen.getByTestId('marketplace-checkout-pay');
-    expect(pay).toBeDisabled();
-    expect(pay).toHaveAttribute('aria-describedby', 'checkout-pay-reason');
-    await user.click(screen.getByTestId('marketplace-checkout-bitkit-recheck'));
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
     await waitFor(() => expect(pay).toBeEnabled());
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
+    await user.click(pay);
+    expect(checkoutActions.pay).toHaveBeenCalledTimes(1);
   });
 
   it.each(['fork', 'upstream'] as const)(
@@ -825,183 +769,6 @@ describe('MarketplaceCheckout', () => {
     expect(screen.queryByTestId('marketplace-checkout-payment-notice')).not.toBeInTheDocument();
   });
 
-  it('connects the buyer’s account through the guide and real recheck without paying automatically', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
-    view.paykitServerApi = 'upstream';
-    const { rerender } = render(<MarketplaceCheckout />);
-    await fillValidDelivery(user);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-
-    await user.click(await screen.findByTestId('marketplace-checkout-bitkit-connect'));
-    expect(screen.getByRole('dialog', { name: 'Connect Bitkit' })).toBeVisible();
-    expect(screen.getByTestId('buyer-bitkit-account')).toHaveTextContent(auth.currentUserPubky);
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-    expect(buyerWallet.watchCalls.at(-1)).toBe(true);
-
-    buyerWallet.state = 'checking';
-    rerender(<MarketplaceCheckout />);
-    expect(screen.getByRole('dialog', { name: 'Connect Bitkit' })).toBeVisible();
-    expect(pay).toBeDisabled();
-    buyerWallet.state = 'payable';
-    rerender(<MarketplaceCheckout />);
-    await user.click(screen.getByRole('button', { name: 'Continue checkout' }));
-    expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-    expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-    expect(pay).toBeEnabled();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('keeps a known missing wallet blocked after a failed connection check, including after closing', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
-    view.paykitServerApi = 'upstream';
-    const { rerender } = render(<MarketplaceCheckout />);
-    await fillValidDelivery(user);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await user.click(await screen.findByTestId('marketplace-checkout-bitkit-connect'));
-    buyerWallet.state = 'unknown';
-    rerender(<MarketplaceCheckout />);
-    expect(pay).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Continue checkout' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(pay).toBeDisabled();
-    expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-    expect(screen.getByTestId('marketplace-checkout-bitkit-unverified')).toBeInTheDocument();
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
-    await waitFor(() => expect(pay).toBeEnabled());
-    await user.click(screen.getByTestId('marketplace-checkout-method-paykit'));
-    expect(pay).toBeDisabled();
-    expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('keeps Pay blocked after an inline connection check fails until the wallet is verified', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
-    view.paykitServerApi = 'upstream';
-    const { rerender } = render(<MarketplaceCheckout />);
-    await fillValidDelivery(user);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-
-    await user.click(await screen.findByTestId('marketplace-checkout-bitkit-recheck'));
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-    buyerWallet.state = 'unknown';
-    rerender(<MarketplaceCheckout />);
-    expect(pay).toBeDisabled();
-    expect(screen.getByTestId('marketplace-checkout-bitkit-unverified')).toBeInTheDocument();
-
-    buyerWallet.state = 'payable';
-    rerender(<MarketplaceCheckout />);
-    expect(pay).toBeEnabled();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('closes the buyer guide if the signed-in account changes', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'not_payable';
-    view.paykitServerApi = 'upstream';
-    const { rerender } = render(<MarketplaceCheckout />);
-    await user.click(await screen.findByTestId('marketplace-checkout-bitkit-connect'));
-    auth.currentUserPubky = 'c'.repeat(52);
-    rerender(<MarketplaceCheckout />);
-    expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-    expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-    await user.click(screen.getByTestId('marketplace-checkout-bitkit-connect'));
-    expect(screen.getByTestId('buyer-bitkit-account')).toHaveTextContent(auth.currentUserPubky);
-  });
-
-  it('tells a Bitkit 2.6 buyer Bitcoin checkout is not supported yet and keeps PayPal payable', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'unsupported';
-
-    render(<MarketplaceCheckout />);
-
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await fillValidDelivery(user);
-    const notice = await screen.findByTestId('marketplace-checkout-bitkit-unsupported');
-    expect(notice).toHaveAttribute('role', 'alert');
-    expect(notice).toHaveTextContent('Bitcoin checkout does not support Bitkit 2.6 yet');
-    expect(notice).toHaveTextContent('This pubky uses Bitkit 2.6 or later.');
-    expect(notice).toHaveTextContent('You can pay with PayPal instead.');
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-required')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-recheck')).not.toBeInTheDocument();
-    expect(pay).toBeDisabled();
-    expect(
-      screen.getByText('Bitcoin checkout does not support Bitkit 2.6 yet. Choose PayPal to pay now.'),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
-    await waitFor(() => expect(pay).toBeEnabled());
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-unsupported')).not.toBeInTheDocument();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('holds Bitcoin Pay when the wallet could not be verified, and offers a recheck', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'unverified';
-
-    render(<MarketplaceCheckout />);
-
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await fillValidDelivery(user);
-    const notice = await screen.findByTestId('marketplace-checkout-bitkit-unverified');
-    expect(notice).toHaveAttribute('role', 'alert');
-    expect(notice).toHaveTextContent("Couldn't verify your Bitcoin wallet");
-    expect(notice).toHaveTextContent('You can also pay with PayPal.');
-    expect(pay).toBeDisabled();
-    expect(
-      screen.getByText('Check your Bitcoin wallet again to pay with Bitcoin, or choose PayPal.'),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('marketplace-checkout-bitkit-unverified-recheck'));
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
-    await waitFor(() => expect(pay).toBeEnabled());
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-unverified')).not.toBeInTheDocument();
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
-  });
-
-  it('keeps Bitcoin Pay available while the wallet check is inconclusive, and holds it while checking', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-    buyerWallet.state = 'checking';
-
-    const { rerender } = render(<MarketplaceCheckout />);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await fillValidDelivery(user);
-    expect(await screen.findByText('Checking your Bitkit wallet…')).toBeInTheDocument();
-    expect(pay).toBeDisabled();
-
-    buyerWallet.state = 'unknown';
-    rerender(<MarketplaceCheckout />);
-    await waitFor(() => expect(pay).toBeEnabled());
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-required')).not.toBeInTheDocument();
-    expect(buyerWallet.enabledCalls).toContain(true);
-  });
-
   it.each(['paykit', 'paypal'] as const)('uses simulated sandbox payment with %s selected', async (method) => {
     const user = userEvent.setup();
     seededCart();
@@ -1013,7 +780,7 @@ describe('MarketplaceCheckout', () => {
     await fillValidDelivery(user);
     await user.click(screen.getByTestId('marketplace-checkout-pay'));
 
-    expect(checkoutActions.pay).toHaveBeenCalledWith(null, expect.any(Function));
+    expect(checkoutActions.pay).toHaveBeenCalledWith(null);
     await waitFor(() => expect(window.location.search).toBe('?order=018f47d2-6a27-7c23-a49d-000000000001'));
   });
 
@@ -1030,51 +797,7 @@ describe('MarketplaceCheckout', () => {
     await waitFor(() => expect(pay).toBeEnabled());
     await user.click(pay);
 
-    expect(checkoutActions.pay).toHaveBeenCalledWith(method, expect.any(Function));
-  });
-
-  it('runs the latest pay, with the rail now selected, when an old Try again action is clicked', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-
-    render(<MarketplaceCheckout />);
-    await user.click(await screen.findByTestId('marketplace-checkout-method-paykit'));
-    await fillValidDelivery(user);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await waitFor(() => expect(pay).toBeEnabled());
-    await user.click(pay);
-    const staleRetry = (checkoutActions.pay.mock.calls as unknown[][])[0]?.[1] as (() => void) | undefined;
-    expect(staleRetry).toBeInstanceOf(Function);
-
-    await user.click(screen.getByTestId('marketplace-checkout-method-paypal'));
-    checkoutActions.pay.mockClear();
-    await act(async () => staleRetry?.());
-
-    expect(checkoutActions.pay).toHaveBeenCalledWith('paypal', expect.any(Function));
-  });
-
-  it('does nothing when an old Try again action is clicked after the checkout unmounted', async () => {
-    const user = userEvent.setup();
-    seededCart();
-    view.adapterMode = 'transaction-service';
-    view.hasMarketplaceSession = true;
-
-    const { unmount } = render(<MarketplaceCheckout />);
-    await user.click(await screen.findByTestId('marketplace-checkout-method-paykit'));
-    await fillValidDelivery(user);
-    const pay = screen.getByTestId('marketplace-checkout-pay');
-    await waitFor(() => expect(pay).toBeEnabled());
-    await user.click(pay);
-    const staleRetry = (checkoutActions.pay.mock.calls as unknown[][])[0]?.[1] as (() => void) | undefined;
-    expect(staleRetry).toBeInstanceOf(Function);
-
-    unmount();
-    checkoutActions.pay.mockClear();
-    await act(async () => staleRetry?.());
-
-    expect(checkoutActions.pay).not.toHaveBeenCalled();
+    expect(checkoutActions.pay).toHaveBeenCalledWith(method);
   });
 
   describe('sold-out items', () => {
@@ -1343,6 +1066,106 @@ describe('MarketplaceCheckout', () => {
       searchParams.current = new URLSearchParams({ order: order.id });
       render(<MarketplaceCheckout />);
     };
+
+    it('shows a USDT transfer that waits for the seller as received, with no countdown', () => {
+      const payment = createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' });
+      const order = createOrderFixture('pending_payment', {
+        paymentId: payment.id,
+        paymentMethod: 'paykit',
+        paymentAsset: 'USDT',
+        paykitRequestState: 'awaiting_seller_confirmation',
+        holdExpiresAt: '2099-01-01T00:00:00.000Z',
+      });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(
+        screen.getAllByText('USDT payment received. The seller confirms it, then your order is paid.').length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/Awaiting payment|Item reserved/)).not.toBeInTheDocument();
+    });
+
+    it('does not mark the checkout complete once the seller refunded the payment', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: 'refunded' });
+      const order = createOrderFixture('refunded_external', { paymentId: payment.id, paymentMethod: 'paykit' });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
+
+    it('does not mark the checkout complete once an order was externally refunded outside manual review', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: null });
+      const order = createOrderFixture('refunded_external', {
+        paymentId: payment.id,
+        paymentMethod: 'paykit',
+        externalRefund: {
+          amountMinor: 13_700,
+          transactionId: `0x${'ab'.repeat(32)}`,
+          recordedAt: '2026-10-28T19:00:00.000Z',
+        },
+      });
+      view.orders = [{ order, payment }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
+
+    it('keeps a running partial PayPal refund distinct from a full refund when reopening checkout', () => {
+      const payment = createPaymentFixture('confirmed', { adapter: 'paypal', resolutionOutcome: null });
+      const partial = createOrderFixture('paid', {
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 2_500,
+          transactionId: '5GD88465XN6147422',
+          recordedAt: '2026-10-28T19:00:00.000Z',
+        },
+      });
+      view.orders = [{ order: partial, payment }];
+      searchParams.current = new URLSearchParams({ order: partial.id });
+      const { unmount } = render(<MarketplaceCheckout />);
+
+      expect(screen.getByRole('group', { name: 'Checkout complete' })).toBeInTheDocument();
+      unmount();
+
+      const full = createOrderFixture('paid', {
+        id: partial.id,
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 13_700,
+          transactionId: '5GD88465XN6147423',
+          recordedAt: '2026-10-28T19:10:00.000Z',
+        },
+      });
+      view.orders = [{ order: full, payment }];
+      const { unmount: unmountFull } = render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+      unmountFull();
+
+      const closedPartial = createOrderFixture('refunded_partial', {
+        id: partial.id,
+        paymentId: payment.id,
+        paymentMethod: 'paypal',
+        total: { amountMinor: 13_700, currency: 'USD', exponent: 2 },
+        externalRefund: {
+          amountMinor: 2_500,
+          transactionId: '5GD88465XN6147424',
+          recordedAt: '2026-10-28T19:20:00.000Z',
+        },
+      });
+      view.orders = [{ order: closedPartial, payment }];
+      render(<MarketplaceCheckout />);
+
+      expect(screen.queryByRole('group', { name: 'Checkout complete' })).not.toBeInTheDocument();
+    });
 
     // #292: Next carries `#<id>` from a document load of `/marketplace/checkout#<id>` onto
     // the cart's later Checkout link, so a fragment must never pick the order to show.
@@ -2685,18 +2508,6 @@ describe('MarketplaceCheckout Paykit option (Bitcoin or USDT)', () => {
     expect(screen.queryByTestId('marketplace-checkout-usdt-missing-note')).not.toBeInTheDocument();
   });
 
-  it('keeps Pay enabled when buyer Paykit wallet verification returns unknown after a transient read error', async () => {
-    seededCart();
-    view.adapterMode = 'locks-paykit';
-    buyerWallet.state = 'unknown';
-
-    render(<MarketplaceCheckout />);
-
-    await screen.findByTestId('marketplace-checkout-method-paykit');
-    expect(screen.getByTestId('marketplace-checkout-pay')).toBeEnabled();
-    expect(screen.queryByTestId('marketplace-checkout-bitkit-unverified')).not.toBeInTheDocument();
-  });
-
   it('explains nothing when no seller takes USDT, when USDT is named, or when the gate is off', async () => {
     seededCart();
     vi.mocked(CommerceController.getSellerPaymentConfig).mockImplementation(async () => ({
@@ -2888,7 +2699,7 @@ describe('MarketplaceCheckout Paykit option (Bitcoin or USDT)', () => {
     await waitFor(() => expect(pay).toBeEnabled());
     await user.click(pay);
 
-    expect(checkoutActions.pay).toHaveBeenCalledWith('paykit', expect.any(Function));
+    expect(checkoutActions.pay).toHaveBeenCalledWith('paykit');
   });
 });
 
@@ -2975,22 +2786,6 @@ describe('MarketplaceCheckout accepted-offer path', () => {
     expect(checkoutActions.remove).toHaveBeenCalledWith('s:boots', 'variant_42', 'award-1', false);
     expect(offerState.refresh).toHaveBeenCalledTimes(1);
     expect(checkoutActions.rememberAddress).toHaveBeenCalled();
-  });
-
-  it('retries an accepted offer from the latest render, not the one the old action was raised in', async () => {
-    const user = userEvent.setup();
-    offerState.submit.mockResolvedValue({ ok: false, code: 'PAYMENT_BIND_FAILED' });
-    const { rerender } = render(<MarketplaceCheckout />);
-    await fillAndPay(user);
-    const staleRetry = (offerState.submit.mock.calls as unknown[][])[0]?.[3] as (() => void) | undefined;
-    expect(staleRetry).toBeInstanceOf(Function);
-
-    offerState.offers = [{ ...acceptedOffer, award: { ...acceptedOffer.award, quantity: 2 } }];
-    rerender(<MarketplaceCheckout />);
-    offerState.submit.mockClear();
-    await act(async () => staleRetry?.());
-
-    expect((offerState.submit.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ award: { quantity: 2 } });
   });
 
   it('hands an accepted offer to PayPal through the top window', async () => {
@@ -3319,6 +3114,108 @@ describe('MarketplaceCheckout paying view parse resilience (#581)', () => {
     const panel = within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('usdt-refund-buyer');
     expect(panel).toHaveTextContent(/if you are ever refunded/i);
     expect(within(panel).getByRole('button', { name: 'Confirm refund address' })).toBeInTheDocument();
+  });
+
+  it.each(['late_settlement', 'amount_mismatch', 'refund_required'] as const)(
+    'lets a buyer confirm the refund address the seller needs during a %s USDT review',
+    async (reviewReason) => {
+      const user = userEvent.setup();
+      const address = `0x${'ab'.repeat(20)}`;
+      const order = createOrderFixture('pending_payment', {
+        paymentMethod: 'paykit',
+        paymentAsset: 'USDT',
+        receiptId: null,
+        refundDestination: null,
+      });
+      const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason });
+      view.orders = [{ order, payment, receipt: null }];
+      searchParams.current = new URLSearchParams({ order: order.id });
+      checkoutActions.actOnOrder.mockClear();
+      render(<MarketplaceCheckout />);
+
+      const panel = within(within(screen.getByTestId('marketplace-checkout-paying')).getByTestId('usdt-refund-buyer'));
+      await user.type(panel.getByLabelText('Arbitrum One USDT address'), address);
+      await user.click(panel.getByRole('checkbox'));
+      await user.click(panel.getByRole('button', { name: 'Confirm refund address' }));
+
+      await waitFor(() =>
+        expect(checkoutActions.actOnOrder).toHaveBeenCalledWith(order, CONFIRM_REFUND_DESTINATION_KIND, { address }),
+      );
+    },
+  );
+
+  it.each([
+    ['late_settlement', 'Payment received — the seller is reviewing it.'],
+    ['amount_mismatch', 'The USDT amount does not match. The seller is reviewing it.'],
+    ['refund_required', /^Your payment arrived after another buyer took this item\./],
+    ['upstream_inconsistent', /^The payment provider reported an inconsistent payment status\./],
+    ['unknown', 'The seller is reviewing this payment.'],
+    [null, 'Payment received — the seller is reviewing it.'],
+  ] as const)('counts down no payment time over a USDT payment in review (%s)', (reviewReason, copy) => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paykit',
+      paymentAsset: 'USDT',
+      receiptId: null,
+      holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByText(copy)).toBeInTheDocument();
+    expect(paying.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
+  it('counts down no payment time over a PayPal payment in review', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paypal',
+      receiptId: null,
+      holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paypal' });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByText('Payment received — the seller is reviewing it.')).toBeInTheDocument();
+    expect(paying.queryByText(/Awaiting payment/)).not.toBeInTheDocument();
+  });
+
+  it('claims no receipt and counts down no payment time over a Locks payment in review', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: null,
+      receiptId: null,
+      holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'locks', reviewReason: null });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    // The line above the order, and the payment's badge.
+    expect(paying.getAllByText('Under manual review')).toHaveLength(2);
+    expect(paying.queryByText(/Payment received/)).not.toBeInTheDocument();
+    expect(paying.queryByText(/Awaiting payment|Pay by|\d+:\d{2}/)).not.toBeInTheDocument();
+  });
+
+  it('asks for no refund address during a Bitcoin payment review', () => {
+    const order = createOrderFixture('pending_payment', {
+      paymentMethod: 'paykit',
+      paymentAsset: 'BTC',
+      receiptId: null,
+    });
+    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' });
+    view.orders = [{ order, payment, receipt: null }];
+    searchParams.current = new URLSearchParams({ order: order.id });
+    render(<MarketplaceCheckout />);
+
+    const paying = within(screen.getByTestId('marketplace-checkout-paying'));
+    expect(paying.getByTestId('order-reference')).toBeInTheDocument();
+    expect(paying.queryByTestId('usdt-refund-buyer')).not.toBeInTheDocument();
   });
 
   it('finds and displays a valid paying order when another unrelated order in the list is malformed', () => {

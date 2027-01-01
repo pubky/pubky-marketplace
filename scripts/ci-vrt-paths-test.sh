@@ -43,7 +43,7 @@ matches() {
 
 for file in \
   src/components/Card.tsx src/test/vrt/marketplace/Card.vrt.test.tsx \
-  public/images/logo.png vendor/paykit-wasm/index.js src/app/globals.css \
+  public/images/logo.png vendor/pubky-market-specs/index.js src/app/globals.css \
   package.json package-lock.json .nvmrc \
   tsconfig.json tsconfig.test.json \
   vitest.config.ts vitest.config.mts vite.config.ts vite.config.mjs \

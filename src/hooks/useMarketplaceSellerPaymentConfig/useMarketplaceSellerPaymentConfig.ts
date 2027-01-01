@@ -1,6 +1,6 @@
 'use client';
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import {
@@ -15,26 +15,39 @@ import { Logger } from '@/libs/logger/logger';
 import { toast } from '@/molecules/Toaster/toast';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
 
+const currentSession = () => useCommerceStore.getState().marketplaceSession;
+
 /**
- * A definite `bitcoin_setup` from a later read or save replaces the claim and
- * supersedes an older full load; `unavailable` keeps what is shown.
+ * Shows the configuration of a later read or save. Its definite Bitcoin answer
+ * replaces the claim and supersedes an older full load. An `unavailable`, or a
+ * `setup_required` that can't say what the seller has to do, does that too, but
+ * only ends a shown connection: a known missing setup and its action stay. From
+ * a service that omits the field, the claim and the action stay as shown.
  */
-function adoptBitcoinSetup(
+function adoptConfig(
   next: SellerPaymentConfigOwnView | null,
   loadGeneration: RefObject<number>,
-  setAccountClaimed: (claimed: boolean) => void,
+  setConfig: Dispatch<SetStateAction<SellerPaymentConfigOwnView | null>>,
+  setAccountClaimed: Dispatch<SetStateAction<boolean | null>>,
 ) {
   const claimed = bitcoinSetupClaim(next);
-  if (claimed === null) return;
+  if (claimed === null) {
+    setConfig((shown) => next && { ...next, bitcoinSetupAction: shown?.bitcoinSetupAction });
+    if (!next?.bitcoinSetup) return;
+  } else {
+    setConfig(next);
+  }
   loadGeneration.current += 1;
-  setAccountClaimed(claimed);
+  setAccountClaimed((shown) => claimed ?? (shown === false ? false : null));
 }
 
 /**
  * The seller's "Get paid" configuration: stored rails (loaded from the
  * durable service) and the save action. Watch-only registration is the
  * Bitkit setup grant; `accountClaimed` is the service's uncached
- * `bitcoin_setup` from the same own-config read and save.
+ * `bitcoin_setup` from the same own-config read and save. A new marketplace
+ * session, of this seller or another, loads its own configuration, so an
+ * answer to a request of the session before counts for nothing.
  */
 export function useMarketplaceSellerPaymentConfig() {
   const ui = useTranslations('useMarketplaceSellerPaymentConfig');
@@ -47,17 +60,19 @@ export function useMarketplaceSellerPaymentConfig() {
   // Reads overlap: a session refresh can still be in flight when the Bitkit
   // step's read returns. The older read must not put the claim back.
   const loadGeneration = useRef(0);
-  // A save or a Bitkit confirmation makes a running load's answer outdated, but loading still ends with that load.
   const latestLoad = useRef(0);
   const ownConfigGeneration = useRef(0);
 
+  /** Resolves whether Bitkit is connected, or null without an answer for the current session. */
   const load = useCallback(async (): Promise<boolean | null> => {
+    const startedSession = currentSession();
     const generation = ++loadGeneration.current;
-    const thisLoad = ++latestLoad.current;
+    latestLoad.current = generation;
     setIsLoading(true);
     setLoadError(null);
     try {
       const loaded = await CommerceController.getMyPaymentConfig();
+      if (startedSession !== currentSession()) return null;
       const claimed = bitcoinSetupClaim(loaded);
       if (generation === loadGeneration.current) {
         setConfig(loaded);
@@ -65,35 +80,37 @@ export function useMarketplaceSellerPaymentConfig() {
       }
       return claimed;
     } catch (error) {
-      if (generation !== loadGeneration.current) return null;
-      Logger.error('Failed to load the payment configuration', { error });
-      setLoadError(
-        marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettings, error),
-      );
-      setAccountClaimed(null);
+      if (generation === loadGeneration.current) {
+        Logger.error('Failed to load the payment configuration', { error });
+        setLoadError(
+          marketplaceFailureMessage(marketplaceErrorCode(error), MARKETPLACE_FAILURE_MESSAGES.paymentSettings, error),
+        );
+        setAccountClaimed(null);
+      }
       return null;
     } finally {
-      if (thisLoad === latestLoad.current) setIsLoading(false);
+      // A save or a refresh can supersede this load's answer, but only a newer load keeps loading.
+      if (generation === latestLoad.current) setIsLoading(false);
     }
   }, []);
 
   /**
    * Re-reads only the stored configuration (no loading state), so a USDT
    * reconnect or a "can't be checked" retry can see the service's fresh
-   * readiness without blanking the page. Resolves null when the read fails or
-   * a newer config-only read superseded it. When a full load, a save or a
-   * Bitkit confirmation started after it, it resolves its read without
-   * applying it, so an older answer never replaces a newer one.
+   * readiness without blanking the page. Resolves null when the read fails, a
+   * newer config-only read superseded it or its session ended. When a full
+   * load, a save or a Bitkit confirmation started after it, it resolves its
+   * read without applying it, so an older answer never replaces a newer one.
    */
   const refreshOwnConfig = useCallback(async (): Promise<SellerPaymentConfigOwnView | null> => {
+    const startedSession = currentSession();
     const generation = ++ownConfigGeneration.current;
     const loadAtStart = loadGeneration.current;
     try {
       const next = await CommerceController.getMyPaymentConfig();
-      if (generation !== ownConfigGeneration.current) return null;
+      if (generation !== ownConfigGeneration.current || startedSession !== currentSession()) return null;
       if (loadAtStart !== loadGeneration.current) return next;
-      setConfig(next);
-      adoptBitcoinSetup(next, loadGeneration, setAccountClaimed);
+      adoptConfig(next, loadGeneration, setConfig, setAccountClaimed);
       return next;
     } catch (error) {
       Logger.error('Failed to refresh the payment configuration', { error });
@@ -123,6 +140,7 @@ export function useMarketplaceSellerPaymentConfig() {
       /** Sent only when the service reports USDT; omitted keeps the request unchanged. */
       usdtEnabled?: boolean;
     }): Promise<SellerPaymentConfigOwnView | false> => {
+      const startedSession = currentSession();
       const paypalMerchantEmail = input.paypalMerchantEmail.trim();
       setIsSaving(true);
       try {
@@ -131,9 +149,9 @@ export function useMarketplaceSellerPaymentConfig() {
           paypalMerchantEmail: paypalMerchantEmail || null,
           ...(input.usdtEnabled === undefined ? {} : { usdtEnabled: input.usdtEnabled }),
         });
+        if (startedSession !== currentSession()) return false;
         loadGeneration.current += 1;
-        setConfig(saved);
-        adoptBitcoinSetup(saved, loadGeneration, setAccountClaimed);
+        adoptConfig(saved, loadGeneration, setConfig, setAccountClaimed);
         toast({ title: ui('paymentSettingsSaved') });
         return saved;
       } catch (error) {

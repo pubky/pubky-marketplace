@@ -324,6 +324,21 @@ describe('refund amount entry for a Bitcoin payment', () => {
     expect(orderRefundEntry(order)).toEqual({ amountMinor: 13_800, exponent: 2, unitLabel: 'USD' });
   });
 
+  it.each([
+    ['cents', 'order', 2, 'USD', usd(13_700)],
+    ['millionths', 'usdt0', 6, 'USDT', { amountMinor: 3_800, currency: 'EUR', exponent: 2 }],
+    ['sats', 'sat', 0, '₿', usd(13_700)],
+  ] as const)('keeps a cap of zero in %s instead of the order total', (_name, unit, exponent, unitLabel, total) => {
+    const order = createOrderFixture('cancelled', {
+      paymentMethod: 'paykit',
+      paymentAsset: unit === 'sat' ? 'BTC' : 'USDT',
+      paymentAmountMinor: 0,
+      total,
+      refundCap: { amountMinor: 0, unit, exponent },
+    });
+    expect(orderRefundEntry(order)).toEqual({ amountMinor: 0, exponent, unitLabel });
+  });
+
   it('keeps the earlier entry without a projected cap', () => {
     const bitcoin = createOrderFixture('cancelled', usdPriced);
     expect(orderRefundEntry(bitcoin)).toEqual(orderAmountEntry(bitcoin));

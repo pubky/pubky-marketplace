@@ -1303,11 +1303,6 @@ export class CommerceController {
     return await CommerceApplication.fetchBuyerPaykitUsdtAddress(CommerceRecordNormalizer.pubky(buyerPubky));
   }
 
-  /** Whether the buyer's Paykit wallet can receive a Bitcoin payment request from the Shop. */
-  static async fetchBuyerPaykitWallet(buyerPubky: unknown) {
-    return await CommerceApplication.fetchBuyerPaykitWallet(CommerceRecordNormalizer.pubky(buyerPubky));
-  }
-
   /** The current user's own stored payment configuration, or null. */
   static async getMyPaymentConfig() {
     const ownerPubky = this.sellerPubky();
@@ -2325,42 +2320,18 @@ export class CommerceController {
 
   static getPaykitSetupUrl(returnTo: unknown, state: unknown, creator: unknown): string {
     this.assertSellsHere();
-    return CommerceApplication.getPaykitSetupUrl(
-      ...this.paykitSetupArguments('getPaykitSetupUrl', 'setup', returnTo, state, creator),
-    );
-  }
-
-  /**
-   * Bitkit reconnect URL for an existing Paykit account. `asset: 'USDT'` adds a
-   * USDT address alone; without it the reconnect also shares a Bitcoin account.
-   */
-  static getPaykitReconnectUrl(returnTo: unknown, state: unknown, creator: unknown, asset?: unknown): string {
-    this.assertSellsHere();
-    return CommerceApplication.getPaykitReconnectUrl(
-      ...this.paykitSetupArguments('getPaykitReconnectUrl', 'reconnect', returnTo, state, creator),
-      asset === 'USDT' ? asset : undefined,
-    );
-  }
-
-  private static paykitSetupArguments(
-    operation: string,
-    flow: 'setup' | 'reconnect',
-    returnTo: unknown,
-    state: unknown,
-    creator: unknown,
-  ): [returnTo: string, state: string, creator: string] {
     const parsedReturnTo = typeof returnTo === 'string' ? URL.parse(returnTo) : null;
     if (!parsedReturnTo || !['http:', 'https:'].includes(parsedReturnTo.protocol)) {
-      throw Err.validation(ValidationErrorCode.INVALID_INPUT, `Paykit ${flow} return URL is invalid.`, {
+      throw Err.validation(ValidationErrorCode.INVALID_INPUT, 'Paykit setup return URL is invalid.', {
         service: ErrorService.Local,
-        operation,
+        operation: 'getPaykitSetupUrl',
       });
     }
-    return [
+    return CommerceApplication.getPaykitSetupUrl(
       parsedReturnTo.toString(),
       CommerceRecordNormalizer.entityId(state),
       CommerceRecordNormalizer.pubky(creator),
-    ];
+    );
   }
 
   static async getIndicativeBtcRate() {

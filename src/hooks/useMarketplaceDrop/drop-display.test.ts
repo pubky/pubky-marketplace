@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePublicDrop } from '@/services/marketplace/marketplace';
+import { englishTranslations } from '@/test-utils/english-messages';
 import {
   deriveDropDisplayState,
   deriveDropReadyCheck,
@@ -80,34 +81,42 @@ describe('deriveDropStockDisplay', () => {
 });
 
 describe('deriveDropReadyCheck', () => {
+  const ui = englishTranslations('DropReadyCheckPanel');
+
   it('is all green with a session, an address, and a positive allowance', () => {
-    const view = deriveDropReadyCheck({
-      hasSession: true,
-      hasAddress: true,
-      readyCheck: { purchased: 0, perBuyerLimit: 2, remainingAllowance: 2 },
-    });
+    const view = deriveDropReadyCheck(
+      {
+        hasSession: true,
+        hasAddress: true,
+        readyCheck: { purchased: 0, perBuyerLimit: 2, remainingAllowance: 2 },
+      },
+      ui,
+    );
     expect(view.allReady).toBe(true);
     expect(view.items.map(({ ready }) => ready)).toEqual([true, true, true]);
     expect(view.items[2].detail).toBe('You can buy 2 in this drop.');
   });
 
   it('renders the pinned per-buyer-limit copy verbatim at zero allowance', () => {
-    const view = deriveDropReadyCheck({
-      hasSession: true,
-      hasAddress: true,
-      readyCheck: { purchased: 2, perBuyerLimit: 2, remainingAllowance: 0 },
-    });
+    const view = deriveDropReadyCheck(
+      {
+        hasSession: true,
+        hasAddress: true,
+        readyCheck: { purchased: 2, perBuyerLimit: 2, remainingAllowance: 0 },
+      },
+      ui,
+    );
     expect(view.allReady).toBe(false);
     expect(view.items[2].ready).toBe(false);
     expect(view.items[2].detail).toBe("You have reached this drop's per-buyer limit.");
   });
 
   it('is honestly not-ready while the allowance is unavailable', () => {
-    const withoutSession = deriveDropReadyCheck({ hasSession: false, hasAddress: false, readyCheck: null });
+    const withoutSession = deriveDropReadyCheck({ hasSession: false, hasAddress: false, readyCheck: null }, ui);
     expect(withoutSession.allReady).toBe(false);
     expect(withoutSession.items.every(({ ready }) => !ready)).toBe(true);
 
-    const sessionButUnloaded = deriveDropReadyCheck({ hasSession: true, hasAddress: true, readyCheck: null });
+    const sessionButUnloaded = deriveDropReadyCheck({ hasSession: true, hasAddress: true, readyCheck: null }, ui);
     expect(sessionButUnloaded.items[2].ready).toBe(false);
     expect(sessionButUnloaded.allReady).toBe(false);
   });

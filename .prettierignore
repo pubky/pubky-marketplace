@@ -66,8 +66,4 @@ docs/spec-feedback/*-team-brief.md
 docs/spec-feedback/ring-consent-upstream-proposal.md
 payments-env/
 
-# Vendored verbatim wasm-pack output of the paykit-wasm messaging binding;
-# kept byte-identical to the recorded build (see docs/ecommerce/paykit-wasm-provenance.md)
-vendor/paykit-wasm/
-
 tsconfig.json

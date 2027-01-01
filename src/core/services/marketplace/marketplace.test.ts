@@ -569,7 +569,7 @@ describe('MarketplaceGatewayService sandbox order-list resilience (#581)', () =>
       ...createOrderFixture('cancelled', { id: '470c02d8-9326-4d89-98f6-199df5a2ffcb' }),
       payment: {
         ...createPaymentFixture('manual_review', { orderId: '470c02d8-9326-4d89-98f6-199df5a2ffcb' }),
-        reviewReason: 'unexpected_sandbox_reason',
+        state: 'unexpected_sandbox_state',
       },
     };
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { orders: [valid, malformed] }));
@@ -586,8 +586,8 @@ describe('MarketplaceGatewayService sandbox order-list resilience (#581)', () =>
         orderId: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
         issues: [
           expect.objectContaining({
-            path: 'orders[1].payment.reviewReason',
-            message: expect.stringContaining('invalid value "unexpected_sandbox_reason"'),
+            path: 'orders[1].payment.state',
+            message: expect.stringContaining('invalid value "unexpected_sandbox_state"'),
           }),
         ],
       }),
@@ -596,13 +596,13 @@ describe('MarketplaceGatewayService sandbox order-list resilience (#581)', () =>
 
   it('reports the invalid sandbox payment field without participant identifiers or wire values', async () => {
     const payment = createPaymentFixture('manual_review');
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { ...payment, reviewReason: 'private rejected text' }));
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { ...payment, state: 'private rejected text' }));
     using loggerError = vi.spyOn(Logger, 'error');
     await expect(MarketplaceGatewayService.getPayment(SELLER, payment.id)).rejects.toMatchObject({
       code: 'INVALID_RESPONSE',
     });
     expect(loggerError.mock.calls.map(([, , context]) => context)).toStrictEqual([
-      { statusCode: 200, parseIssues: ['payment.reviewReason: invalid_value'] },
+      { statusCode: 200, parseIssues: ['payment.state: invalid_value'] },
     ]);
   });
 

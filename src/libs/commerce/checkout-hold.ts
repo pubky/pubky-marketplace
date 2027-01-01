@@ -1,5 +1,7 @@
 /** Exact Shop copy for exclusive checkout holds (issue #50). */
 import type { BitcoinText } from '@/libs/commerce/bitcoin-buyer-status';
+import { observedPaymentRail } from '@/libs/commerce/paykit-rail';
+import type { PaykitServerApi } from '@/libs/runtime-config/runtime-config.schema';
 import { formatDateTime } from '@/libs/utils/dateTime';
 
 export const PAYMENT_WINDOW_ELAPSED_REASON = 'payment window elapsed';
@@ -84,6 +86,7 @@ type PayByOrder = {
   createdAt?: string | null;
   holdExpiresAt?: string | null;
   paykitExpiresAt?: string | null;
+  paykitApprovalExpiresAt?: string | null;
   paykitRequestState?: string | null;
   auctionAggregateId?: string | null;
 };
@@ -107,47 +110,108 @@ export const APPROVE_IN_BITKIT_FALLBACK_COPY =
   'Approve in Bitkit soon: Bitkit expires a request you have not approved before the payment window ends.';
 
 /**
- * The midpoint stays at or after activation only while the buyer bound the
- * request within one payment window of creating the order, so the span from
+ * The fork's midpoint stays at or after activation only while the buyer bound
+ * the request within one payment window of creating the order, so the span from
  * creation to the deadline is at most two windows. Past twice the Shop's
  * 30-minute Bitcoin window (`BITCOIN_PAYMENT_WINDOW_SECONDS`), the request was
  * bound late (a re-bind, a long hold) and the line names no time.
  */
 const MAX_TIMED_APPROVAL_SPAN_MS = 60 * 60 * 1000;
 
-/** The margin an upstream hold runs past its Paykit deadline (pubky-marketplace-service #150). */
+/** The margin a hold can run past its Paykit deadline (pubky-marketplace-service #150). */
 const HOLD_SKEW_MARGIN_MS = 60 * 1000;
 
 /**
- * The latest instant the buyer can approve the request in Bitkit, or null when
- * the Shop cannot tell. Bitkit expires a request the buyer has not approved at
- * its `proposal_expires_at`, which paykit-server sets at activation to at most
- * half the payment window, well before Pay by (issue #358). The order carries
- * only the payment deadline (or its hold, less the hold's 60 s margin), so this takes the
- * midpoint of order creation and that deadline: activation never precedes
- * creation, so it is not later than the wallet's own. An auction order is
- * created at close and may activate much later, so it gets no time, as does
- * any order bound long after creation. Replace with the request's own
- * `proposal_expires_at` once the service projects it.
+ * How long before its payment deadline paykit-server v0.2 ends a request's
+ * proposal. A payment window under two minutes keeps half of itself instead.
  */
-export function approveInBitkitDeadline(order: PayByOrder): string | null {
+const PROPOSAL_END_MARGIN_MS = 60 * 1000;
+
+/** The end of the approval that the order itself carries, or NaN. */
+const orderApprovalEnd = (order: PayByOrder): number => Date.parse(order.paykitApprovalExpiresAt ?? '');
+
+/**
+ * The latest instant the buyer can approve the request in Bitkit, or null when
+ * the Shop names none. Bitkit expires a request the buyer has not approved at
+ * its `proposal_expires_at` (issue #358), which an active `upstream` order
+ * carries as `paykitApprovalExpiresAt`. For any other order, and from a service
+ * that does not send it, the Shop works it out:
+ *  - `upstream` sets it to a minute before the payment deadline, or to half
+ *    the payment window when that is under two minutes. The order does not
+ *    carry the window, but it is at least as long as the time left: while two
+ *    minutes are left the margin is a minute, and after that the order gets no
+ *    time. The order has the deadline (`paykitExpiresAt`) once the request is
+ *    active. Until then it has only the hold from the bind, which can end up
+ *    to 15 minutes later, so it gets no time either.
+ *  - `fork` sets it to the payment deadline itself. This takes the midpoint of
+ *    order creation and that deadline (or its hold, less the hold's 60 s
+ *    margin), which is earlier than it has to be and never later than the
+ *    wallet's own. Once it has passed, the order gets no time, as Bitkit may
+ *    still take the approval.
+ *
+ * An auction order is created at close and may activate much later, so it gets
+ * no such time, as does any order bound long after creation.
+ */
+export function approveInBitkitDeadline(order: PayByOrder, api: PaykitServerApi, nowMs: number): string | null {
+  const approvalEnd = orderApprovalEnd(order);
+  if (Number.isFinite(approvalEnd)) return new Date(approvalEnd).toISOString();
   if (order.auctionAggregateId) return null;
   const created = order.createdAt ? new Date(order.createdAt).getTime() : NaN;
-  // The service ends an upstream hold 60 s after the request's deadline.
   const deadline = order.paykitExpiresAt
     ? new Date(order.paykitExpiresAt).getTime()
-    : order.holdExpiresAt
+    : api === 'fork' && order.holdExpiresAt
       ? new Date(order.holdExpiresAt).getTime() - HOLD_SKEW_MARGIN_MS
       : NaN;
   if (!Number.isFinite(created) || !Number.isFinite(deadline) || deadline <= created) return null;
   if (deadline - created > MAX_TIMED_APPROVAL_SPAN_MS) return null;
-  return new Date(created + (deadline - created) / 2).toISOString();
+  if (api === 'fork') {
+    const midpoint = created + (deadline - created) / 2;
+    return midpoint > nowMs ? new Date(midpoint).toISOString() : null;
+  }
+  if (deadline - nowMs < 2 * PROPOSAL_END_MARGIN_MS) return null;
+  return new Date(deadline - PROPOSAL_END_MARGIN_MS).toISOString();
 }
 
-export function approveInBitkitCopy(order: PayByOrder, t?: BitcoinText, locale?: string): string {
-  const time = formatOrderInstant(approveInBitkitDeadline(order), locale);
+/**
+ * Bitkit takes no approval of the request any more, although one given in time
+ * can still pay while the hold lasts. An order without the end of the approval
+ * asks for it until the request's payment deadline, up to a minute longer than
+ * `upstream` takes it (see {@link approveInBitkitDeadline}).
+ */
+export function isApprovalInBitkitOver(order: PayByOrder, nowMs: number): boolean {
+  const approvalEnd = orderApprovalEnd(order);
+  if (Number.isFinite(approvalEnd)) return nowMs >= approvalEnd;
+  const deadline = Date.parse(order.paykitExpiresAt ?? '');
+  return deadline > Date.parse(order.createdAt ?? '') && nowMs >= deadline;
+}
+
+/**
+ * The page asks the buyer of a Paykit or USDT order for no payment any more: Bitkit takes no approval, or the item's
+ * hold has ended. The hold decides when the order carries neither the request's deadline nor the end of its approval.
+ */
+export function isPaykitPaymentTimeOver(order: PayByOrder, nowMs: number): boolean {
+  return isApprovalInBitkitOver(order, nowMs) || nowMs >= Date.parse(order.holdExpiresAt ?? '');
+}
+
+export function approveInBitkitCopy(
+  order: PayByOrder,
+  api: PaykitServerApi,
+  nowMs: number,
+  t?: BitcoinText,
+  locale?: string,
+): string {
+  const time = formatOrderInstant(approveInBitkitDeadline(order, api, nowMs), locale);
   if (t) return time ? t('approveTimed', { time }) : t('approveSoon');
   return time ? `Approve in Bitkit by ${time}.` : APPROVE_IN_BITKIT_FALLBACK_COPY;
+}
+
+/**
+ * The approval in Bitkit ends at a known time and the item is held for longer, until the time {@link buyerPayByDeadline}
+ * names. That time can instead be an auction winner's payment deadline, which says nothing about the hold.
+ */
+export function approvalEndsBeforeHold(order: PayByOrder, api: PaykitServerApi, nowMs: number): boolean {
+  if (!order.holdExpiresAt || buyerPayByDeadline(order) !== order.holdExpiresAt) return false;
+  return Date.parse(approveInBitkitDeadline(order, api, nowMs) ?? '') < Date.parse(order.holdExpiresAt);
 }
 
 export function holderUnboundCopy(holdExpiresAt: string | null | undefined, t?: BitcoinText, locale?: string): string {
@@ -170,17 +234,65 @@ export function isRefundRequiredPayment(payment: { reviewReason?: string | null 
   return payment?.reviewReason === 'refund_required';
 }
 
+/** The seller, or PayPal, recorded that money went back, in full or in part. */
+export function isRefundRecorded(order: { state: string; externalRefund?: unknown }): boolean {
+  return Boolean(order.externalRefund) || order.state === 'refunded_external';
+}
+
+type RefundableOrder = {
+  state: string;
+  paymentMethod?: string | null;
+  total: { amountMinor: number };
+  externalRefund?: { amountMinor: number } | null;
+};
+
+/**
+ * Nothing is left to return. A refund the seller records ends the order,
+ * whatever its amount. PayPal's own notifications add up on `externalRefund`
+ * instead, and the order keeps its state until they reach the total.
+ */
+export function isRefundClosed(order: RefundableOrder): boolean {
+  if (order.state === 'refunded_external' || order.state === 'refunded_partial') return true;
+  if (!order.externalRefund) return false;
+  return order.paymentMethod !== 'paypal' || order.externalRefund.amountMinor >= order.total.amountMinor;
+}
+
+/** The payment has to go back, in full or what a partial refund left. The reason itself stays after the refund. */
+export function isRefundOutstanding(
+  order: RefundableOrder,
+  payment: { reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
+): boolean {
+  return isRefundRequiredPayment(payment) && payment?.resolutionOutcome !== 'refunded' && !isRefundClosed(order);
+}
+
 export function isHoldExpiredNoLateMoney(
-  order: { state: string; cancellationReason?: string | null },
-  payment: { state: string; reviewReason?: string | null } | null | undefined,
+  order: { state: string; cancellationReason?: string | null; externalRefund?: unknown },
+  payment: { state: string; reviewReason?: string | null; resolutionOutcome?: string | null } | null | undefined,
 ): boolean {
   return (
     (order.state === 'cancelled' || payment?.state === 'expired') &&
     order.cancellationReason === PAYMENT_WINDOW_ELAPSED_REASON &&
+    // A payment in review waits for the seller, whatever the reason, and one whose review closed has its own outcome.
+    payment?.state !== 'manual_review' &&
+    payment?.resolutionOutcome !== 'abandoned' &&
+    !isRefundRecorded(order) &&
     payment?.reviewReason !== 'refund_required' &&
     payment?.reviewReason !== 'upstream_inconsistent' &&
+    payment?.reviewReason !== 'unknown' &&
     !isLateCompletionOrder(order)
   );
+}
+
+/**
+ * The watcher no longer sees the payment, so nothing asks the seller to send its money back. USDT only: the service
+ * keeps the mark current for no other rail, and a stale one must not hide a buyer's refund.
+ */
+export function isPaymentGone(order: {
+  paymentMethod?: string | null;
+  paymentAsset?: string | null;
+  paykitObservation?: { disappeared?: boolean | null } | null;
+}): boolean {
+  return observedPaymentRail(order) === 'usdt' && order.paykitObservation?.disappeared === true;
 }
 
 export function refundRequiredSellerCopy(paymentMethod: string | null | undefined): string {

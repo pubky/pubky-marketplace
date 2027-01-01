@@ -32,13 +32,6 @@ const runtime = vi.hoisted(() => ({
   locksUrl: 'https://locks.example.com' as string | null,
 }));
 const auth = vi.hoisted(() => ({ currentUserPubky: 's'.repeat(52) }));
-const buyerWallet = vi.hoisted(() => ({
-  state: 'payable' as 'checking' | 'payable' | 'not_payable' | 'unsupported' | 'unverified' | 'unknown',
-  calls: [] as { buyerPubky: string | null; enabled: boolean }[],
-  watchCalls: [] as boolean[],
-  recheck: vi.fn(),
-}));
-
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
   return {
@@ -65,14 +58,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
     admission: null,
     ...locksView.overrides,
   })),
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (buyerPubky: string | null, enabled: boolean, watch = false) => {
-    buyerWallet.calls.push({ buyerPubky, enabled });
-    buyerWallet.watchCalls.push(watch);
-    return { state: enabled ? buyerWallet.state : 'idle', recheck: buyerWallet.recheck };
-  },
 }));
 
 vi.mock('@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment', () => ({
@@ -110,10 +95,6 @@ describe('MarketplacePaymentStatusCard', () => {
     runtime.paykitServerApi = 'fork';
     runtime.locksUrl = 'https://locks.example.com';
     auth.currentUserPubky = 's'.repeat(52);
-    buyerWallet.state = 'payable';
-    buyerWallet.calls = [];
-    buyerWallet.watchCalls = [];
-    buyerWallet.recheck.mockReset();
     vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
       availableMethods: null,
       paykitAssets: [],
@@ -940,7 +921,6 @@ describe('MarketplacePaymentStatusCard', () => {
     expect(screen.getByTestId('order-payment-locks-loading')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /PayPal|Bitkit/i })).not.toBeInTheDocument();
     expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
-    expect(buyerWallet.calls.at(-1)).toMatchObject({ enabled: false });
 
     await act(async () => {
       resolveListing(
@@ -952,7 +932,6 @@ describe('MarketplacePaymentStatusCard', () => {
 
     expect(await screen.findByRole('button', { name: /Request payment in your wallet/ })).toBeInTheDocument();
     expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
-    expect(buyerWallet.calls.every((call) => call.enabled === false)).toBe(true);
   });
 
   it('pauses method-bind controls with retry when listing metadata cannot be read in locks-paykit mode', async () => {
@@ -1205,7 +1184,6 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('order-payment-method-paykit')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /PayPal|Paykit/i })).not.toBeInTheDocument();
       expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.every(([args]) => args.enabled === false)).toBe(true);
-      expect(buyerWallet.calls.every((call) => call.enabled === false)).toBe(true);
 
       fireEvent.click(screen.getByTestId('order-payment-locks-retry'));
 
@@ -1363,7 +1341,7 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByTestId('locks-admission-stalled')).toBeInTheDocument();
     });
 
-    it('keeps the sent-request line, with no action, for a pending task that is not stalled', () => {
+    it('shows how to add the seller in Bitkit, with no new request action, while the request waits', () => {
       locksView.overrides = {
         correlation: registered,
         admission: { kind: 'in_flight', readerWalletSetupNeeded: false, stalled: false },
@@ -1371,7 +1349,8 @@ describe('MarketplacePaymentStatusCard', () => {
       renderAwaiting();
 
       expect(screen.getByText(/Payment request sent/)).toBeInTheDocument();
-      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.getByTestId('paykit-seller-contact')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Request payment|Retry registration/ })).toBeNull();
       expect(screen.queryByTestId('locks-admission-stalled')).toBeNull();
     });
 
@@ -1386,6 +1365,7 @@ describe('MarketplacePaymentStatusCard', () => {
       renderAwaiting();
 
       expect(screen.getByTestId('locks-admission-failed')).toHaveTextContent(copy);
+      expect(screen.queryByTestId('paykit-seller-contact')).toBeNull();
       expect(screen.queryByText(/Payment request sent/)).toBeNull();
       expect(screen.queryByTestId('locks-reader-wallet-setup')).toBeNull();
       expect(screen.queryByRole('button', { name: /Request payment|Retry|Check again/ })).toBeNull();
@@ -1571,10 +1551,9 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
-  it('keeps a Bitkit 2.6 buyer off Bitcoin on the method picker and leaves PayPal open', () => {
-    const buyer = 'b'.repeat(52);
-    auth.currentUserPubky = buyer;
-    buyerWallet.state = 'unsupported';
+  it.each(['fork', 'upstream'] as const)('starts Paykit from the method picker without a wallet check (%s)', (api) => {
+    runtime.paykitServerApi = api;
+    const bind = vi.fn();
     vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
       availableMethods: ['paykit', 'paypal'],
       paykitAssets: ['BTC'],
@@ -1583,7 +1562,7 @@ describe('MarketplacePaymentStatusCard', () => {
       configError: null,
       deliveryAddress: null,
       pendingAction: null,
-      bind: vi.fn(),
+      bind,
       markPaid: vi.fn(),
       confirmReceived: vi.fn(),
     });
@@ -1598,227 +1577,12 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
 
-    expect(buyerWallet.calls).toContainEqual({ buyerPubky: buyer, enabled: true });
-    const notice = screen.getByTestId('order-payment-bitkit-unsupported');
-    expect(notice).toHaveAttribute('role', 'alert');
-    expect(notice).toHaveTextContent('Bitcoin checkout does not support Bitkit 2.6 yet');
-    expect(notice).toHaveTextContent('You can pay with PayPal instead.');
-    expect(screen.getByRole('button', { name: /Paykit/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /PayPal/ })).toBeEnabled();
-  });
-
-  it('holds Bitcoin on the method picker until an unverified wallet is checked again', () => {
-    buyerWallet.state = 'unverified';
-    vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
-      availableMethods: ['paykit', 'paypal'],
-      paykitAssets: ['BTC'],
-      bitcoinOfferUnavailable: false,
-      paykitOutage: false,
-      configError: null,
-      deliveryAddress: null,
-      pendingAction: null,
-      bind: vi.fn(),
-      markPaid: vi.fn(),
-      confirmReceived: vi.fn(),
-    });
-    render(
-      <MarketplacePaymentStatusCard
-        order={createOrderFixture('pending_payment', { holdSource: 'checkout' })}
-        payment={createPaymentFixture('awaiting_entitlement')}
-        isBuyer
-        adapterMode="transaction-service"
-        advancePayment={async () => false}
-        onPaymentChanged={() => {}}
-      />,
-    );
-
-    const notice = screen.getByTestId('order-payment-bitkit-unverified');
-    expect(notice).toHaveAttribute('role', 'alert');
-    expect(notice).toHaveTextContent("Couldn't verify your Bitcoin wallet");
-    expect(screen.getByRole('button', { name: /Paykit/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /PayPal/ })).toBeEnabled();
-    fireEvent.click(screen.getByTestId('order-payment-bitkit-unverified-recheck'));
-    expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds Bitcoin on the method picker while checking, then leaves it open for a payable or unchecked wallet', () => {
-    vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
-      availableMethods: ['paykit', 'paypal'],
-      paykitAssets: ['BTC'],
-      bitcoinOfferUnavailable: false,
-      paykitOutage: false,
-      configError: null,
-      deliveryAddress: null,
-      pendingAction: null,
-      bind: vi.fn(),
-      markPaid: vi.fn(),
-      confirmReceived: vi.fn(),
-    });
-    const props = {
-      order: createOrderFixture('pending_payment', { holdSource: 'checkout' }),
-      payment: createPaymentFixture('awaiting_entitlement'),
-      adapterMode: 'transaction-service' as const,
-      advancePayment: async () => false,
-      onPaymentChanged: () => {},
-    };
-    buyerWallet.state = 'checking';
-    const { rerender } = render(<MarketplacePaymentStatusCard {...props} isBuyer />);
-    expect(screen.getByRole('button', { name: /Paykit/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /PayPal/ })).toBeEnabled();
-    expect(screen.getByText('Checking your Bitkit wallet…')).toBeInTheDocument();
-
-    buyerWallet.state = 'payable';
-    rerender(<MarketplacePaymentStatusCard {...props} isBuyer />);
-    expect(screen.getByRole('button', { name: /Paykit/ })).toBeEnabled();
-    expect(screen.queryByText('Checking your Bitkit wallet…')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('order-payment-bitkit-unsupported')).not.toBeInTheDocument();
-
-    buyerWallet.state = 'unknown';
-    rerender(<MarketplacePaymentStatusCard {...props} isBuyer />);
-    expect(screen.getByRole('button', { name: /Paykit/ })).toBeEnabled();
-
-    // A seller viewing the order never triggers the buyer wallet read.
-    buyerWallet.calls = [];
-    buyerWallet.state = 'unsupported';
-    rerender(<MarketplacePaymentStatusCard {...props} isBuyer={false} />);
-    expect(buyerWallet.calls.every((call) => !call.enabled)).toBe(true);
-    expect(screen.queryByTestId('order-payment-bitkit-unsupported')).not.toBeInTheDocument();
-  });
-
-  describe('resumed Paykit connection', () => {
-    const renderResumed = (api: 'fork' | 'upstream' = 'upstream') => {
-      runtime.paykitServerApi = api;
-      auth.currentUserPubky = 'b'.repeat(52);
-      buyerWallet.state = 'not_payable';
-      const bind = vi.fn();
-      vi.mocked(useMarketplaceOrderPayment).mockReturnValue({
-        availableMethods: ['paykit', 'paypal'],
-        paykitAssets: ['BTC'],
-        bitcoinOfferUnavailable: false,
-        paykitOutage: false,
-        configError: null,
-        deliveryAddress: null,
-        pendingAction: null,
-        bind,
-        markPaid: vi.fn(),
-        confirmReceived: vi.fn(),
-      });
-      const props = {
-        order: createOrderFixture('pending_payment', {
-          holdSource: 'checkout',
-          holdExpiresAt: '2030-08-20T21:15:00.000Z',
-        }),
-        payment: createPaymentFixture('awaiting_entitlement'),
-        isBuyer: true,
-        adapterMode: 'transaction-service' as const,
-        advancePayment: vi.fn(async () => false),
-        onPaymentChanged: vi.fn(),
-      };
-      return { ...render(<MarketplacePaymentStatusCard {...props} />), props, bind };
-    };
-
-    it('keeps the incompatible download guide out of fork checkout and explains the code before binding', () => {
-      const { bind } = renderResumed('fork');
-      const notice = screen.getByTestId('order-payment-bitkit-required');
-      expect(notice).toHaveTextContent('does not support Bitkit 2.6 or later yet');
-      expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-      expect(screen.getByTestId('bitcoin-payment-code-note')).toHaveTextContent('₿1–₿999');
-      expect(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Continue with PayPal' })).toBeEnabled();
-      fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
-      expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(bind).not.toHaveBeenCalled();
-    });
-
-    it('verifies the pubky before continuing the same order, without paying from the guide', () => {
-      const { rerender, props, bind } = renderResumed();
-      const next = screen.getByRole('button', { name: 'Continue with Paykit' });
-      expect(next).toBeDisabled();
-      fireEvent.click(next);
-      expect(bind).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Continue with PayPal' })).toBeEnabled();
-      expect(screen.getByTestId('order-payment-bitkit-required')).toHaveTextContent(
-        'Use your marketplace pubky in Bitkit to receive a payment request.',
-      );
-
-      fireEvent.click(screen.getByRole('button', { name: 'Connect Bitkit' }));
-      expect(screen.getByRole('dialog', { name: 'Connect Bitkit' })).toBeVisible();
-      expect(screen.getByTestId('buyer-bitkit-account')).toHaveTextContent(props.order.buyerPubky);
-      expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-      expect(buyerWallet.watchCalls.at(-1)).toBe(true);
-
-      buyerWallet.state = 'checking';
-      rerender(<MarketplacePaymentStatusCard {...props} />);
-      expect(next).toBeDisabled();
-      buyerWallet.state = 'payable';
-      rerender(<MarketplacePaymentStatusCard {...props} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Continue checkout' }));
-      expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-      expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-      expect(bind).not.toHaveBeenCalled();
-      expect(next).toBeEnabled();
-      expect(screen.getByText(holderUnboundCopy(props.order.holdExpiresAt), { exact: false })).toBeInTheDocument();
-      expect(vi.mocked(useMarketplaceOrderPayment).mock.calls.at(-1)?.[0].order).toBe(props.order);
-      fireEvent.click(next);
-      expect(bind).toHaveBeenCalledExactlyOnceWith('paykit');
-      expect(props.advancePayment).not.toHaveBeenCalled();
-    });
-
-    it('keeps a failed setup check blocked after closing while PayPal stays available', () => {
-      const { rerender, props, bind } = renderResumed();
-      fireEvent.click(screen.getByRole('button', { name: 'Connect Bitkit' }));
-      buyerWallet.state = 'unknown';
-      rerender(<MarketplacePaymentStatusCard {...props} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeDisabled();
-      expect(screen.getByTestId('order-payment-bitkit-unverified')).toBeInTheDocument();
-      expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Continue with PayPal' }));
-      expect(bind).toHaveBeenCalledExactlyOnceWith('paypal');
-    });
-
-    it('requires verification after checking a missing wallet without opening the guide', () => {
-      const { rerender, props, bind } = renderResumed();
-      fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
-      expect(buyerWallet.recheck).toHaveBeenCalledTimes(1);
-      buyerWallet.state = 'unknown';
-      rerender(<MarketplacePaymentStatusCard {...props} />);
-      expect(screen.getByRole('button', { name: 'Continue with Paykit' })).toBeDisabled();
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(bind).not.toHaveBeenCalled();
-    });
-
-    it.each(['pubky', 'order', 'bound', 'expired', 'seller'] as const)(
-      'closes the guide and stops checks when the %s context changes',
-      (change) => {
-        const { rerender, props, bind } = renderResumed();
-        fireEvent.click(screen.getByRole('button', { name: 'Connect Bitkit' }));
-        expect(buyerWallet.watchCalls.at(-1)).toBe(true);
-        if (change === 'pubky') auth.currentUserPubky = 'c'.repeat(52);
-        const order =
-          change === 'order'
-            ? { ...props.order, id: '00000000-0000-4000-8000-000000000987' }
-            : change === 'bound'
-              ? { ...props.order, paymentMethod: 'bitcoin' as const }
-              : props.order;
-        rerender(
-          <MarketplacePaymentStatusCard
-            {...props}
-            order={order}
-            payment={change === 'expired' ? { ...props.payment, state: 'expired' } : props.payment}
-            isBuyer={change !== 'seller'}
-          />,
-        );
-        expect(screen.queryByRole('dialog', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-        expect(buyerWallet.watchCalls.at(-1)).toBe(false);
-        expect(bind).not.toHaveBeenCalled();
-        if (change === 'expired' || change === 'bound' || change === 'seller') {
-          expect(screen.queryByRole('button', { name: 'Connect Bitkit' })).not.toBeInTheDocument();
-        }
-      },
-    );
+    // The old server adds a payment code to the amount, so the buyer hears of it before the request.
+    const note = screen.queryByTestId('bitcoin-payment-code-note');
+    if (api === 'fork') expect(note).toHaveTextContent('₿1–₿999');
+    else expect(note).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Paykit' }));
+    expect(bind).toHaveBeenCalledExactlyOnceWith('paykit');
   });
 
   it('keeps the payment deadline visible while waiting for the wallet', () => {
@@ -1899,6 +1663,92 @@ describe('MarketplacePaymentStatusCard', () => {
     unmount();
   });
 
+  describe('at the payment deadline of a Bitcoin request', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const renderRequest = (paykitDeliveryState: string | null, paykitApprovalExpiresAt?: string) =>
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            createdAt: '2026-08-20T20:44:00.000Z',
+            holdExpiresAt: '2026-08-20T21:15:00.000Z',
+            holdSource: 'bind',
+            paymentMethod: 'bitcoin',
+            paykitRequestState: 'pending',
+            paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+            paykitApprovalExpiresAt,
+            paykitDeliveryState,
+          })}
+          payment={createPaymentFixture('awaiting_entitlement', { adapter: 'paykit' })}
+          isBuyer
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+
+    it.each(['delivered', null])(
+      'asks for the approval until then, and for none after it (delivery: %s)',
+      (paykitDeliveryState) => {
+        const { container } = renderRequest(paykitDeliveryState);
+        expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(/pay by Aug 20, 2026, 9:15 PM\.$/i);
+
+        act(() => vi.advanceTimersByTime(3_000));
+
+        expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
+          /^If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+        );
+        expect(container).toHaveTextContent('If the payment window ends, the item returns to stock.');
+        expect(container).not.toHaveTextContent(/open bitkit to approve|pay by/i);
+      },
+    );
+
+    it.each([
+      [
+        'delivered',
+        /Payment request sent\. Open Bitkit to approve and pay\. Approve in Bitkit by Aug 20, 2026, 9:13 PM\. Pay by Aug 20, 2026, 9:15 PM\./,
+      ],
+      [null, /Keep Bitkit open to receive the payment request\. Pay by Aug 20, 2026, 9:15 PM\./],
+      ['failed', /Pay by Aug 20, 2026, 9:15 PM\./],
+    ])(
+      'keeps the end of the approval that the order names apart from the time to pay by (delivery: %s)',
+      (paykitDeliveryState, copy) => {
+        vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+        const { container } = renderRequest(paykitDeliveryState, '2026-08-20T21:13:00.000Z');
+        expect(container).toHaveTextContent(copy);
+
+        act(() => vi.advanceTimersByTime(3_000));
+
+        expect(container).not.toHaveTextContent(/approve|pay by/i);
+      },
+    );
+
+    it('keeps the old sentence when the end of the approval is not a date', () => {
+      renderRequest('delivered', 'not a date');
+      expect(screen.getByTestId('paykit-delivery-status')).toHaveTextContent(
+        'Payment request sent. Open Bitkit to approve and pay by Aug 20, 2026, 9:15 PM.',
+      );
+    });
+
+    it('names no time to pay by after it when the delivery failed', () => {
+      const { container } = renderRequest('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
+  });
+
   it('replaces translated Bitcoin instructions when a request arrives or delivery fails', () => {
     const card = (delivery: 'pending' | 'delivered' | 'failed') => (
       <MarketplacePaymentStatusCard
@@ -1936,6 +1786,16 @@ describe('MarketplacePaymentStatusCard', () => {
   describe('auction winner pay-by deadline', () => {
     const HOLD = '2026-08-20T21:15:00.000Z';
     const REQUEST = '2026-08-20T21:07:00.000Z';
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-08-20T21:00:00.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     const renderAuction = (overrides: Record<string, unknown>) =>
       render(
         <MarketplacePaymentStatusCard
@@ -2028,12 +1888,14 @@ describe('MarketplacePaymentStatusCard', () => {
       confirmations = 0,
       sats = 1_303,
       createdAt,
+      order = {},
     }: {
       requestState: 'pending' | 'detected' | 'awaiting_seller_confirmation';
       isBuyer?: boolean;
       confirmations?: number;
       sats?: number;
       createdAt?: string;
+      order?: Parameters<typeof createOrderFixture>[1];
     }) =>
       render(
         <MarketplacePaymentStatusCard
@@ -2049,6 +1911,7 @@ describe('MarketplacePaymentStatusCard', () => {
             bitcoinPayable: { amountMinor: sats, currency: 'SAT', exponent: 0 },
             total: { amountMinor: sats, currency: 'BTC', exponent: 8 },
             ...bitcoinAmounts,
+            ...order,
           })}
           payment={createPaymentFixture('awaiting_entitlement', { adapter: 'paykit', confirmations })}
           isBuyer={isBuyer}
@@ -2140,6 +2003,19 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.getByTestId('bitcoin-hold-countdown')).toHaveTextContent('23:55:41 left');
     });
 
+    it('promises no seller confirmation on an order that a matching payment pays by itself', () => {
+      renderBitcoin({
+        requestState: 'detected',
+        order: { paymentConfirmation: 'automatic', paykitSellerConfirmationDeadline: null },
+      });
+      expect(screen.getByText('Payment seen')).toBeInTheDocument();
+      expect(screen.getByTestId('bitcoin-payment-seen')).toHaveTextContent(
+        /^Payment seen — waiting for confirmation\. You don't need to do anything else\.$/,
+      );
+      // Nothing counts down here, so nothing ticks.
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('keeps H:MM:SS under one hour', () => {
       vi.setSystemTime(new Date('2026-09-29T10:56:40.000Z'));
       renderBitcoin({ requestState: 'awaiting_seller_confirmation' });
@@ -2177,7 +2053,10 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
-  it('tells the buyer a confirmed payment in review is with the seller', () => {
+  it.each([
+    [0, 'Payment received — the seller is reviewing it.'],
+    [1, 'Payment confirmed on-chain. The seller is reviewing it.'],
+  ])('tells the buyer a late payment in review is with the seller (%i confirmations)', (confirmations, copy) => {
     render(
       <MarketplacePaymentStatusCard
         order={createOrderFixture('pending_payment', {
@@ -2185,7 +2064,11 @@ describe('MarketplacePaymentStatusCard', () => {
           paykitRequestState: 'confirmed',
           paykitDeliveryState: 'delivered',
         })}
-        payment={createPaymentFixture('manual_review', { adapter: 'paykit', reviewReason: 'late_settlement' })}
+        payment={createPaymentFixture('manual_review', {
+          adapter: 'paykit',
+          reviewReason: 'late_settlement',
+          confirmations,
+        })}
         isBuyer
         adapterMode="transaction-service"
         advancePayment={async () => false}
@@ -2193,9 +2076,7 @@ describe('MarketplacePaymentStatusCard', () => {
       />,
     );
 
-    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
-      'Payment confirmed on-chain. The seller is reviewing it.',
-    );
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(copy);
     expect(screen.queryByText(/Open Bitkit to (?:approve and )?pay/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay exactly/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
@@ -2740,18 +2621,65 @@ describe('MarketplacePaymentStatusCard', () => {
       expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
 
-    it('counts a resolved late settlement as on-chain even with 0 recorded confirmations', () => {
-      renderPaid({ payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' } });
-      expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
-      expect(screen.getByTestId('bitcoin-on-chain-badge')).toHaveTextContent('Confirmed on-chain');
-    });
-
-    it('does not credit the seller for late money that completed the order on its own', () => {
-      renderPaid({ order: { cancellationReason: 'payment window elapsed' } });
+    it.each([true, false])('credits the chain, not the seller, on an automatic order (buyer: %s)', (isBuyer) => {
+      renderPaid({ isBuyer, order: { paymentConfirmation: 'automatic' }, payment: { confirmations: 1 } });
       expect(screen.getByText('Confirmed on-chain')).toBeInTheDocument();
       expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
-      expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
+      expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
     });
+
+    it.each([true, false])('names nobody on an automatic order with a stored count of 0 (buyer: %s)', (isBuyer) => {
+      renderPaid({
+        isBuyer,
+        order: { paymentMethod: 'paykit', paymentAsset: 'BTC', paymentConfirmation: 'automatic' },
+        payment: { confirmations: 0, resolutionOutcome: null },
+      });
+      expect(screen.getByText('Payment confirmed')).toBeInTheDocument();
+      expect(screen.queryByText(/seller confirmed/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/on-chain/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['buyer', undefined],
+      ['seller', undefined],
+      [
+        'seller, whose own evidence has 2 confirmations',
+        {
+          txid: 'c'.repeat(64),
+          observedSats: 1_753,
+          confirmations: 2,
+          amountMatched: true,
+          disappeared: false,
+          observedAt: '2026-10-01T09:28:54.000Z',
+        },
+      ],
+    ])(
+      'does not say who was first, the seller or the chain, on a review resolved with a stored count of 0 (%s)',
+      (viewer, paykitObservation) => {
+        renderPaid({
+          isBuyer: viewer === 'buyer',
+          order: { paykitObservation },
+          payment: { reviewReason: 'late_settlement', resolutionOutcome: 'paid' },
+        });
+        expect(screen.getByText('Seller confirmed payment')).toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-on-chain-badge')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('bitcoin-seller-confirmed-before-chain')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      [0, 'Payment confirmed'],
+      [1, 'Confirmed on-chain'],
+    ])(
+      'does not credit the seller for late money that completed the order (%i confirmations)',
+      (confirmations, badge) => {
+        renderPaid({ order: { cancellationReason: 'payment window elapsed' }, payment: { confirmations } });
+        expect(screen.getByText(badge)).toBeInTheDocument();
+        expect(screen.queryByText('Seller confirmed payment')).not.toBeInTheDocument();
+        expect(screen.getByText(CHECKOUT_HOLD_COPY.lateCompleteBuyer)).toBeInTheDocument();
+      },
+    );
 
     it('keeps the generic label on a paid PayPal order', () => {
       renderPaid({
@@ -2825,11 +2753,89 @@ describe('MarketplacePaymentStatusCard', () => {
     });
   });
 
+  it('tells the buyer of an unconfirmed Bitcoin payment only that the seller reviews it when the reason is unknown', () => {
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      reviewReason: 'unknown',
+      confirmations: 0,
+    });
+    render(
+      <MarketplacePaymentStatusCard
+        order={createOrderFixture('pending_payment', {
+          paymentId: payment.id,
+          paymentMethod: 'paykit',
+          paymentAsset: 'BTC',
+          paykitRequestState: 'confirmed',
+          receiptId: null,
+        })}
+        payment={payment}
+        isBuyer
+        adapterMode="transaction-service"
+        advancePayment={async () => false}
+        onPaymentChanged={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+      /^The seller is reviewing this payment\.$/,
+    );
+    expect(screen.queryByText(/payment received/i)).not.toBeInTheDocument();
+  });
+
+  describe('a review for a reason the Shop does not know, before any asset was seen', () => {
+    const renderReview = (isBuyer: boolean) => {
+      const payment = createPaymentFixture('manual_review', {
+        adapter: 'paykit',
+        reviewReason: 'unknown',
+        confirmations: 0,
+      });
+      auth.currentUserPubky = isBuyer ? payment.buyerPubky : payment.sellerPubky;
+      render(
+        <MarketplacePaymentStatusCard
+          order={createOrderFixture('pending_payment', {
+            paymentId: payment.id,
+            paymentMethod: 'paykit',
+            paymentAsset: null,
+            paykitRequestState: 'confirmed',
+            receiptId: null,
+          })}
+          payment={payment}
+          isBuyer={isBuyer}
+          adapterMode="transaction-service"
+          advancePayment={async () => false}
+          onPaymentChanged={() => {}}
+        />,
+      );
+    };
+
+    it('tells the buyer only that the seller reviews the payment', () => {
+      renderReview(true);
+
+      expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(
+        /^The seller is reviewing this payment\.$/,
+      );
+      expect(screen.queryByText(/verified event/)).not.toBeInTheDocument();
+    });
+
+    it('leaves the seller to the resolve form, without claiming a verified payment', () => {
+      renderReview(false);
+
+      expect(screen.queryByText(/verified event/)).not.toBeInTheDocument();
+      expect(screen.getByText('Resolve payment review')).toBeInTheDocument();
+      expect(screen.getByText(/^This payment is held for manual review\./)).toBeInTheDocument();
+    });
+  });
+
   describe('upstream_inconsistent manual review (#581)', () => {
-    it.each([true, false])('does not promise a refund when an unverified review closes (buyer %s)', (isBuyer) => {
+    it.each([
+      ['upstream_inconsistent', true],
+      ['upstream_inconsistent', false],
+      ['unknown', true],
+      ['unknown', false],
+    ] as const)('does not promise a refund when an unverified %s review closes (buyer %s)', (reviewReason, isBuyer) => {
       const payment = createPaymentFixture('expired', {
         adapter: 'paykit',
-        reviewReason: 'upstream_inconsistent',
+        reviewReason,
         resolutionOutcome: 'abandoned',
         resolutionBasis: 'seller_unresponsive',
         confirmations: 0,

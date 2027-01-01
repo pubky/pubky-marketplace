@@ -1,8 +1,8 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMarketplaceOrderPayment } from '@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment';
-import { CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
+import { APPROVE_IN_BITKIT_FALLBACK_COPY, CHECKOUT_HOLD_COPY } from '@/libs/commerce/checkout-hold';
 import type { PaymentMethodKind } from '@/libs/commerce/payment-methods';
 import type { PaymentAsset } from '@/libs/commerce/payment-options';
 import {
@@ -30,9 +30,10 @@ const methodPayment = vi.hoisted(() => ({
   paykitAssets: [] as PaymentAsset[],
 }));
 
+const runtime = vi.hoisted(() => ({ paykitServerApi: 'fork' as 'fork' | 'upstream' }));
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => 'production' };
+  return { ...actual, getDeployEnv: () => 'production', getPaykitServerApi: () => runtime.paykitServerApi };
 });
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -48,10 +49,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
     resumePolling: vi.fn(),
     admission: null,
   }),
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: () => ({ state: 'payable', recheck: vi.fn() }),
 }));
 
 vi.mock('@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment', () => ({
@@ -94,6 +91,9 @@ function renderPhase(phase: UsdtOrderPhase, isBuyer: boolean) {
 }
 
 beforeEach(() => {
+  // A minute after the fixtures' orders were created: their holds and approval times are still ahead.
+  vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
+  runtime.paykitServerApi = 'fork';
   methodPayment.bind.mockReset();
   methodPayment.availableMethods = null;
   methodPayment.paykitAssets = [];
@@ -109,6 +109,10 @@ beforeEach(() => {
     markPaid: vi.fn(),
     confirmReceived: vi.fn(),
   }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('MarketplacePaymentStatusCard — USDT orders', () => {
@@ -159,15 +163,202 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('usdt-finality-note')).toHaveTextContent(USDT_FINALITY_EXPECTATION_COPY);
   });
 
+  it('names the approval deadline of the upstream Paykit server until two minutes are left', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:11:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
+      renderCard(order, payment, true);
+
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for the approval until the payment deadline, and for none after it', () => {
+    vi.useFakeTimers();
+    try {
+      // A window of one minute that began a minute after the order was created.
+      vi.setSystemTime(new Date('2026-08-20T21:13:00.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T21:12:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+
+      act(() => vi.advanceTimersByTime(58_000));
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+      expect(screen.getByTestId('usdt-amount-due')).toHaveTextContent('Pay exactly 137.000000 USDT');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
+      expect(screen.getByTestId('usdt-awaiting-status')).toHaveTextContent(USDT_BUYER_PHASE_COPY.awaiting);
+      expect(screen.getByTestId('usdt-payment-awaiting')).toHaveTextContent(
+        'If a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again.',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops asking for the approval at the end the order names', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitApprovalExpiresAt: '2026-08-20T21:13:00.000Z',
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('usdt-payment-awaiting')).toHaveTextContent('If a payment is still pending in Bitkit');
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['delivered', null],
+    ['delivered', '2026-08-20T21:16:00.000Z'],
+    ['waiting_for_buyer', null],
+    ['failed', null],
+  ])(
+    'asks for no payment once the hold is over on an open page (delivery: %s, approval end: %s)',
+    (paykitDeliveryState, paykitApprovalExpiresAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitDeliveryState,
+        paykitApprovalExpiresAt,
+      });
+      const { container } = renderCard(order, payment, true);
+      expect(container).toHaveTextContent('Pay exactly 137.000000 USDT');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('usdt-order-total')).toHaveTextContent('Order total 137.000000 USDT');
+      expect(screen.queryByTestId('usdt-accept-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve|pay exactly|keep bitkit open|held for you/i);
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      if (paykitDeliveryState === 'failed') {
+        expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      } else {
+        expect(container).toHaveTextContent('If a payment is still pending in Bitkit, another wallet');
+      }
+    },
+  );
+
+  describe('at the payment deadline on an open page', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      uninstallTranslatorDomGuard();
+      vi.useRealTimers();
+    });
+
+    const renderUntilDeadline = (paykitDeliveryState: string) => {
+      const { order, payment } = createUsdtOrderFixture('awaiting', {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitDeliveryState,
+      });
+      return renderCard(order, payment, true);
+    };
+
+    it('drops the time to pay by and the wallet hint when the delivery failed', () => {
+      const { container } = renderUntilDeadline('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(screen.getByTestId('usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(screen.queryByTestId('usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
+
+    it('replaces the translated instructions', () => {
+      installTranslatorDomGuard();
+      const { container } = renderUntilDeadline('delivered');
+      translateTextNodes(screen.getByTestId('usdt-payment-summary'));
+      translateTextNodes(screen.getByTestId('usdt-payment-awaiting'));
+      expect(container).toHaveTextContent('PT(Approve in Bitkit soon');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(container).toHaveTextContent('Order total 137.000000 USDT');
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).toHaveTextContent('If a payment is still pending in Bitkit');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay exactly/i);
+    });
+  });
+
+  it('asks for approval only once the request can be in Bitkit', () => {
+    const renderDelivery = (paykitDeliveryState: string) => {
+      const { order, payment } = createUsdtOrderFixture('awaiting', { paykitDeliveryState });
+      return renderCard(order, payment, true);
+    };
+    const { unmount } = renderDelivery('waiting_for_buyer');
+
+    const panel = screen.getByTestId('usdt-payment-awaiting');
+    expect(panel).toHaveTextContent('Waiting for Bitkit. Keep Bitkit open to receive the payment request.');
+    expect(panel).toHaveTextContent('Pay by');
+    expect(panel).not.toHaveTextContent(/approve/i);
+
+    unmount();
+    renderDelivery('delivered');
+    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit');
+    expect(screen.getByTestId('usdt-payment-awaiting')).not.toHaveTextContent('Waiting for Bitkit');
+  });
+
   it('states the window the order carries, not a fixed length', () => {
     const { order, payment } = createUsdtOrderFixture('awaiting', {
       createdAt: '2026-08-20T20:46:00.000Z',
       holdExpiresAt: '2026-08-20T21:45:00.000Z',
     });
-    renderCard(order, payment, true);
+    const { container } = renderCard(order, payment, true);
 
-    expect(screen.getByTestId('usdt-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(screen.getByTestId('usdt-accept-by')).not.toHaveTextContent(/minutes/);
+    const approveBy = screen.getByTestId('usdt-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+    expect(approveBy).not.toHaveTextContent(/minutes/);
+    // The approval comes first, then the hold as what it is.
+    expect(screen.getByTestId('usdt-payment-awaiting').firstElementChild).toBe(approveBy);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+    );
+    expect(container).not.toHaveTextContent(/pay by/i);
   });
 
   it('leaves the finality note off a digital USDT order, which releases at inclusion', () => {
@@ -386,7 +577,7 @@ describe('MarketplacePaymentStatusCard — USDT orders', () => {
     expect(screen.getByTestId('payment-manual-review-copy')).not.toHaveTextContent(/verified event/);
   });
 
-  it.each(['unpinned_legacy', null] as const)(
+  it.each(['unpinned_legacy', 'unknown', null] as const)(
     'keeps the generic review line for the seller when the reason is %s',
     (reviewReason) => {
       const { order } = createUsdtOrderFixture('final');

@@ -208,7 +208,6 @@ describe('MarketplaceCheckout session expiry (real checkout hook)', () => {
       ok: true,
       keys: new Map(sellers.map((seller) => [seller, { keyId: 'a'.repeat(32), publicKey: new Uint8Array(32) }])),
     }));
-    vi.spyOn(CommerceApplication, 'fetchBuyerPaykitWallet').mockResolvedValue('payable');
     vi.spyOn(CommerceApplication, 'getMarketplaceListingProjection').mockResolvedValue({
       aggregateId: `listing:${BUYER}_boots`,
       sellerPubky: BUYER,

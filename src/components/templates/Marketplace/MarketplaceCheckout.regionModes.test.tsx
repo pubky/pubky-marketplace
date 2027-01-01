@@ -101,21 +101,6 @@ const listing = {
 
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
 
-const buyerWallet = vi.hoisted(() => ({
-  state: 'payable' as 'idle' | 'checking' | 'payable' | 'not_payable' | 'unsupported' | 'unverified' | 'unknown',
-  recheck: vi.fn(),
-  enabledCalls: [] as boolean[],
-  watchCalls: [] as boolean[],
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (_buyerPubky: string | null, enabled: boolean, watch = false) => {
-    buyerWallet.enabledCalls.push(enabled);
-    buyerWallet.watchCalls.push(watch);
-    return { state: enabled ? buyerWallet.state : 'idle', recheck: buyerWallet.recheck };
-  },
-}));
-
 const navigation = vi.hoisted(() => ({ navigateTop: vi.fn() }));
 
 vi.mock('@/libs/navigation/navigate-top', () => ({ navigateTop: navigation.navigateTop }));
@@ -404,10 +389,6 @@ function resetCheckoutView() {
   offerState.submit.mockResolvedValue(offerState.outcome);
   searchParams.current = new URLSearchParams();
   window.history.replaceState(null, '', '/marketplace/checkout');
-  buyerWallet.state = 'payable';
-  buyerWallet.recheck.mockClear();
-  buyerWallet.enabledCalls = [];
-  buyerWallet.watchCalls = [];
   auth.currentUserPubky = 'b'.repeat(52);
 }
 

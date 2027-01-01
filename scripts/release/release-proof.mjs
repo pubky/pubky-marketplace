@@ -15,7 +15,7 @@
 //      in the shared navigation at desktop and mobile width, seller Bitcoin availability.
 //   8. Seller seat: cart, checkout, orders, My shop and storefront render without an error page
 //      at desktop and mobile width; no command is sent.
-//   9. Buyer seat: Bitcoin wallet state at checkout (no Bitkit 2.6 / unverified notice for a 2.5 wallet).
+//   9. Buyer seat: Paykit is offered and selectable at checkout; whether the wallet takes the request stays unverified.
 //  10. Seller seat: payment settings and My shop show no USDT, and no request mentions USDT (flag off).
 //  11. Opt-in only (PROOF_STEPS=11): the service lists WooCommerce and the seller sees its connect form.
 // Afterwards every marketplace session the seat gained during the run is revoked and the
@@ -1179,7 +1179,7 @@ try {
       };
       note(
         '7',
-        'Bitcoin checkout reachable on this environment (needed for the #128 wallet states)',
+        'Bitcoin checkout reachable on this environment (needed for step 9)',
         grantBuyer.sellerBitcoin.bitcoinAvailable === true && grantBuyer.sellerBitcoin.serviceOffer === true,
         JSON.stringify(grantBuyer.sellerBitcoin),
       );
@@ -1244,9 +1244,9 @@ try {
     }
   }
 
-  // Step 9: the buyer seat's Bitcoin wallet state at checkout, read-only (#128). A buyer whose pubky
-  // has Paykit receiver markers and no App Registry (Bitkit 2.5) must not see the Bitkit 2.6 or
-  // "Couldn't verify" notice. PROOF_BITCOIN_LISTING_URL is tried first.
+  // Step 9: Paykit at checkout, read-only (#128): the buyer can choose it and its Pay control renders.
+  // Whether the buyer's wallet takes the request is known only once it is sent, so this step can't
+  // prove it. PROOF_BITCOIN_LISTING_URL is tried first.
   // Pay is never clicked; the cart is emptied.
   if (runs('9')) {
     const net = [];
@@ -1256,9 +1256,6 @@ try {
     const btc = {};
     try {
       const buyerPubky = buyerSeat.publicKey.z32();
-      btc.registry = await new Pubky().publicStorage
-        .exists(`pubky://${buyerPubky}/pub/paykit/v0/app-registry.json`)
-        .catch(() => null);
       const items = await (await fetch(`${NEXUS}/v0/stream/listings?limit=100`)).json().catch(() => []);
       const configs = new Map();
       const hrefs = process.env.PROOF_BITCOIN_LISTING_URL ? [process.env.PROOF_BITCOIN_LISTING_URL] : [];
@@ -1424,11 +1421,14 @@ try {
           }
           if (btc.offered) {
             await method.click();
-            await page.waitForTimeout(6000);
-            const count = async (id) => await page.getByTestId(id).count();
-            btc.unsupported = await count('marketplace-checkout-bitkit-unsupported');
-            btc.unverified = await count('marketplace-checkout-bitkit-unverified');
-            btc.required = await count('marketplace-checkout-bitkit-required');
+            await page
+              .getByTestId('marketplace-checkout-paykit-requirement')
+              .waitFor({ state: 'visible', timeout: 15_000 })
+              .catch(() => {});
+            btc.selected = (await method.getAttribute('aria-pressed')) === 'true';
+            const payControl = page.getByTestId('marketplace-checkout-pay').first();
+            btc.payVisible = await payControl.isVisible();
+            btc.payLabel = btc.payVisible ? (await payControl.innerText()).slice(0, 60) : null;
             btc.reason =
               (
                 (await page
@@ -1438,13 +1438,12 @@ try {
                   .catch(() => '')) || ''
               ).slice(0, 120) || null;
             await shot(page, '18-checkout-bitcoin.png');
-            check('9', 'no Bitkit 2.6 notice for this buyer', btc.unsupported === 0, JSON.stringify(btc));
-            check('9', 'no "Couldn\'t verify your Bitcoin wallet" notice', btc.unverified === 0);
+            check('9', 'selecting Paykit marks it as the chosen method', btc.selected, JSON.stringify(btc));
+            check('9', 'the Pay control renders for Paykit (never clicked)', btc.payVisible, JSON.stringify(btc));
             note(
               '9',
-              'buyer wallet takes Bitcoin payment requests (no "Connect Bitkit")',
-              btc.required === 0,
-              `registry=${btc.registry}`,
+              "unverified: whether the buyer's wallet takes the payment request (known only once it is sent)",
+              false,
             );
           }
           check(
@@ -1464,12 +1463,7 @@ try {
       }
     } catch (error) {
       await shot(page, 'bitcoin-journey-error.png').catch(() => {});
-      check(
-        '9',
-        'Bitcoin wallet-state journey ran to completion',
-        false,
-        String(error?.message ?? error).slice(0, 240),
-      );
+      check('9', 'Bitcoin checkout journey ran to completion', false, String(error?.message ?? error).slice(0, 240));
     } finally {
       summary.bitcoin = btc;
       await context.close();

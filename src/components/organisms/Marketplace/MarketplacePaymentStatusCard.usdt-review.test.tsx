@@ -12,7 +12,9 @@ import { createOrderFixture, createPaymentFixture } from '@/test/fixtures/commer
 import { createUsdtOrderFixture } from '@/test/fixtures/commerce/usdt-orders';
 import { USDT_RESOLVE_TX_HASH } from '@/test/fixtures/commerce/usdt-payment-review.wire';
 import { REFUND_FIXTURE_ADDRESS } from '@/test/fixtures/commerce/usdt-refund.wire';
+import { setupFixedDateLocale } from '@/test-utils/date-locale';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
+import { MarketplaceUsdtRefundAddress } from './MarketplaceUsdtRefundAddress';
 
 const auth = vi.hoisted(() => ({ currentUserPubky: 's'.repeat(52) }));
 
@@ -34,10 +36,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
     resumePolling: vi.fn(),
     admission: null,
   }),
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: () => ({ state: 'payable', recheck: vi.fn() }),
 }));
 
 vi.mock('@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment', () => ({
@@ -88,6 +86,7 @@ function reviewFixtures(
       | 'amount_mismatch'
       | 'unpinned_legacy'
       | 'upstream_inconsistent'
+      | 'unknown'
       | null;
     orderOverrides?: Partial<ReturnType<typeof createOrderFixture>>;
   } = {},
@@ -148,6 +147,8 @@ async function chooseOutcome(outcome: 'paid' | 'refunded' | 'abandoned') {
 }
 
 describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in manual review', () => {
+  setupFixedDateLocale();
+
   beforeEach(() => {
     vi.mocked(CommerceController.resolveBitcoinPayment).mockReset();
   });
@@ -221,9 +222,11 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
           const view = renderCard(reviewFixtures({ destination }), { isBuyer: false }, wrapper);
           await userEvent
             .setup()
-            .selectOptions(screen.getByLabelText(messages.MarketplaceUsdtPaymentReview.outcome), 'refunded');
+            .selectOptions(screen.getByLabelText(messages.MarketplacePaymentStatusCard.outcome), 'refunded');
           const panel = screen.getByTestId('seller-usdt-resolution');
-          expect(panel).toHaveTextContent(messages.ProductCopy.thisPaymentIsHeldForManualReviewChooseAn);
+          expect(panel).toHaveTextContent(
+            `${messages.MarketplacePaymentStatusCard.thisPaymentIsHeldForManualReviewChoose} ${messages.MarketplacePaymentStatusCard.nothingHereIsCheckedOnArbitrum}`,
+          );
           expect(panel).not.toHaveTextContent(falseClaim);
           expect(panel).not.toHaveTextContent(/verified|confirmed on Arbitrum|bitcoin|\bsats\b/i);
           expect(screen.getByTestId('usdt-resolution-recorded-note')).toHaveTextContent(recorded);
@@ -253,6 +256,26 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.getByRole('option', { name: 'Abandoned' })).toBeInTheDocument();
     expect(screen.queryByText('Resolve Bitcoin payment review')).not.toBeInTheDocument();
   });
+
+  it('says that the payment disappeared, and still offers every outcome', () => {
+    renderCard(reviewFixtures({ orderOverrides: { paykitObservation: { asset: 'USDT', disappeared: true } } }));
+
+    expect(screen.getByText('Payment disappeared').nextElementSibling).toHaveTextContent(/^Yes$/);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+  });
+
+  it.each([{ asset: 'USDT', disappeared: false }, null])(
+    'says nothing about a payment that is still there (%o)',
+    (paykitObservation) => {
+      renderCard(reviewFixtures({ orderOverrides: { paykitObservation } }));
+
+      expect(screen.queryByText('Payment disappeared')).not.toBeInTheDocument();
+    },
+  );
 
   it('keys on the order asset: a USDT order stays resolvable whatever the new-offer flag says', () => {
     renderCard(reviewFixtures({ orderOverrides: { paymentMethod: null } }));
@@ -285,24 +308,55 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
     expect(screen.queryByTestId('seller-usdt-resolution')).not.toBeInTheDocument();
   });
 
-  it('leaves a Bitcoin payment on its own panel, unchanged', () => {
-    const payment = createPaymentFixture('manual_review', { adapter: 'paykit', confirmations: 0 });
-    const order = createOrderFixture('pending_payment', { paymentId: payment.id, paymentMethod: 'bitcoin' });
-    auth.currentUserPubky = order.sellerPubky;
-    const { container } = render(
-      <MarketplacePaymentStatusCard
-        order={order}
-        payment={payment}
-        isBuyer={false}
-        adapterMode="transaction-service"
-        advancePayment={async () => false}
-        onPaymentChanged={() => {}}
-      />,
-    );
+  it('resolves a Bitcoin payment in the same form, with nothing about USDT', async () => {
+    vi.mocked(CommerceController.resolveBitcoinPayment).mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      confirmations: 0,
+      manualReviewEnteredAt: '2026-10-09T15:00:00.000Z',
+    });
+    const order = createOrderFixture('pending_payment', {
+      paymentId: payment.id,
+      paymentMethod: 'bitcoin',
+      paykitObservation: { disappeared: true },
+    });
+    const { container } = renderCard({ order, payment });
 
-    expect(screen.getByText('Resolve Bitcoin payment review')).toBeInTheDocument();
-    expect(screen.queryByTestId('seller-usdt-resolution')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resolve Bitcoin payment review' })).toHaveTextContent(
+      'This payment is held for manual review. Choose an outcome; the marketplace remains the authority.',
+    );
+    expect(screen.getByText('Manual review entered').nextElementSibling).toHaveTextContent('Oct 9, 2026, 3:00 PM');
+    // The service keeps this mark current only for USDT.
+    expect(screen.queryByText('Payment disappeared')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Paid',
+      'Refunded',
+      'Abandoned',
+    ]);
+
+    await chooseOutcome('refunded');
+    expect(screen.getByTestId('bitcoin-resolution-refund')).toContainElement(
+      screen.getByText('Enter a printable ASCII refund reference from 1 to 64 characters.'),
+    );
+    const resolve = screen.getByRole('button', { name: 'Resolve payment' });
+    expect(resolve).toBeDisabled();
+    // The submitted reference is trimmed, so one of only spaces is none.
+    await user.type(screen.getByLabelText('External refund reference (required)'), '   ');
+    expect(screen.getByTestId('bitcoin-resolution-reference-error')).toBeInTheDocument();
+    expect(resolve).toBeDisabled();
+
+    await user.type(screen.getByLabelText('External refund reference (required)'), 'refund-1');
+    expect(screen.queryByTestId('bitcoin-resolution-reference-error')).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent(/USDT|Arbitrum/);
+    await user.click(resolve);
+
+    await waitFor(() => expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledTimes(1));
+    expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledWith(
+      order.id,
+      { outcome: 'refunded', reason: '', externalRefundReference: 'refund-1' },
+      expect.any(String),
+    );
   });
 
   it('hides Paid when the seller must return the money', () => {
@@ -310,6 +364,228 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
 
     expect(screen.queryByRole('option', { name: 'Paid' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Refunded' })).toBeInTheDocument();
+  });
+
+  it('starts a mandatory refund at Refunded, with its fields open', () => {
+    renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
+    expect(screen.getByTestId('usdt-resolution-refund')).toBeInTheDocument();
+  });
+
+  const gone = { paykitObservation: { asset: 'USDT', disappeared: true } } as const;
+
+  it('does not ask for a refund by itself when the payment has disappeared', () => {
+    renderCard(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone }));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('abandoned');
+    expect(screen.getByRole('option', { name: 'Refunded' })).toBeInTheDocument();
+    expect(screen.queryByTestId('usdt-resolution-refund')).not.toBeInTheDocument();
+  });
+
+  const asksForMoney = /Return the received USDT|Return it|Send it from Bitkit|Send this refund|Send the refund/;
+  const closedFixtures = (orderOverrides: Partial<ReturnType<typeof createOrderFixture>>) => {
+    const { order, payment } = abandonedFixtures('seller_unresponsive', {
+      refundDestination: CONFIRMED_DESTINATION,
+      ...orderOverrides,
+    });
+    return { order, payment: { ...payment, reviewReason: 'refund_required' as const } };
+  };
+
+  // The seller's order page shows the card with the refund address panel under it.
+  const renderBoth = (fixtures: ReturnType<typeof reviewFixtures>) =>
+    renderCard(fixtures, {}, ({ children }) => (
+      <>
+        {children}
+        <MarketplaceUsdtRefundAddress {...fixtures} isBuyer={false} actOnOrder={vi.fn(async () => true)} />
+      </>
+    ));
+
+  it('asks the seller for no money while the payment in review is gone', () => {
+    const { container } = renderBoth(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone }));
+
+    expect(screen.getByTestId('usdt-refund-seller')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(asksForMoney);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+  });
+
+  it('asks the seller for no money once the review of a gone payment closed as abandoned', () => {
+    const { container } = renderBoth(closedFixtures(gone));
+
+    expect(screen.getByTestId('usdt-payment-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('usdt-refund-seller')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('Check your wallet for a transfer');
+    expect(screen.queryByText('Refund due')).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent(asksForMoney);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+  });
+
+  it('still asks the seller to return a payment in review that is there', () => {
+    const { container } = renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
+
+    expect(container).toHaveTextContent('Return the received USDT');
+  });
+
+  it('still asks the seller to return a payment that is there once its review closed', () => {
+    const { container } = renderBoth(closedFixtures({}));
+
+    expect(screen.getByTestId('usdt-phase-copy')).toHaveTextContent('Return it to the refund address');
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('Return it to the buyer');
+    expect(screen.getByTestId('usdt-refund-amount')).toBeInTheDocument();
+    expect(container).toHaveTextContent('Send this refund from Bitkit');
+    expect(screen.getByText('Refund due')).toBeInTheDocument();
+  });
+
+  it('shows the refund of a paid order that is returned later, whatever an old disappeared mark says', () => {
+    const { order } = createUsdtOrderFixture('final', {
+      state: 'return_received',
+      refundDestination: CONFIRMED_DESTINATION,
+      ...gone,
+    });
+    const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: 'paid' });
+    const { container } = renderBoth({ order, payment });
+
+    expect(screen.getByTestId('usdt-refund-amount')).toBeInTheDocument();
+    expect(container).toHaveTextContent('Send this refund from Bitkit');
+  });
+
+  it('keeps asking for a Bitcoin refund, whatever an old disappeared mark says', () => {
+    const payment = createPaymentFixture('manual_review', {
+      adapter: 'paykit',
+      reviewReason: 'refund_required',
+      manualReviewEnteredAt: '2026-10-09T15:00:00.000Z',
+    });
+    const order = createOrderFixture('pending_payment', { paymentId: payment.id, paymentMethod: 'bitcoin', ...gone });
+    const { container } = renderCard({ order, payment });
+
+    expect(container).toHaveTextContent('Return the observed bitcoin');
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
+  });
+
+  it("keeps the buyer's sentence while the payment is gone", () => {
+    const fixtures = reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone });
+    const { container } = renderCard(fixtures, { isBuyer: true });
+
+    expect(container).toHaveTextContent('The seller must return your funds');
+  });
+
+  it("keeps the buyer's sentences after the review of a gone payment closed", () => {
+    renderCard(closedFixtures(gone), { isBuyer: true });
+
+    expect(screen.getByTestId('usdt-phase-copy')).toHaveTextContent('The seller returns it');
+    expect(screen.getByTestId('payment-review-abandoned')).toHaveTextContent('The seller owes it back to you');
+    expect(screen.getByText('Refund due')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['leaves Refunded, which it chose itself,', 'nothing', 'abandoned'],
+    ["keeps the seller's own Refunded", 'the outcome', 'refunded'],
+    ["keeps a Refunded that holds the seller's refund reference", 'a reference', 'refunded'],
+  ] as const)('%s when the payment disappears while the form is open', async (_case, filled, outcome) => {
+    const seen = reviewFixtures({ reviewReason: 'refund_required' });
+    const view = renderCard(seen);
+    if (filled === 'the outcome') {
+      await chooseOutcome('abandoned');
+      await chooseOutcome('refunded');
+    }
+    if (filled === 'a reference') {
+      await userEvent.type(screen.getByLabelText(/transaction hash/i), `0x${'ab'.repeat(32)}`);
+    }
+    const { order } = createUsdtOrderFixture('final', { refundDestination: CONFIRMED_DESTINATION, ...gone });
+    view.rerender(
+      <MarketplacePaymentStatusCard
+        order={order}
+        payment={seen.payment}
+        isBuyer={false}
+        adapterMode="transaction-service"
+        advancePayment={async () => false}
+        onPaymentChanged={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue(outcome);
+  });
+
+  const card = (fixtures: ReturnType<typeof reviewFixtures>) => (
+    <MarketplacePaymentStatusCard
+      {...fixtures}
+      isBuyer={false}
+      adapterMode="transaction-service"
+      advancePayment={async () => false}
+      onPaymentChanged={vi.fn()}
+    />
+  );
+  const bothRailsUnknown = {
+    paykitObservation: { asset: 'USDT', paidRails: ['BTC', 'USDT'], paidRailUnknown: true },
+  };
+
+  it('sends nothing for a chosen Refunded that a refresh takes away, until the seller picks again', async () => {
+    vi.mocked(CommerceController.resolveBitcoinPayment).mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    const view = renderCard(reviewFixtures());
+    await chooseOutcome('refunded');
+    await user.type(screen.getByLabelText(/transaction hash/i), `0x${'ab'.repeat(32)}`);
+    await user.type(screen.getByLabelText('Reason (optional)'), 'Payment returned to buyer');
+
+    view.rerender(card(reviewFixtures({ orderOverrides: bothRailsUnknown })));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+    expect(CommerceController.resolveBitcoinPayment).not.toHaveBeenCalled();
+
+    await chooseOutcome('paid');
+    await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+    expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledWith(
+      expect.any(String),
+      { outcome: 'paid', reason: 'Payment returned to buyer' },
+      expect.any(String),
+    );
+  });
+
+  it.each([
+    ['a Paid the seller picked', true, {}],
+    ['the Paid the form showed beside a typed reason', false, {}],
+  ])('leaves no outcome when a refresh takes away %s', async (_case, picks) => {
+    const view = renderCard(reviewFixtures());
+    if (picks) {
+      await chooseOutcome('abandoned');
+      await chooseOutcome('paid');
+    } else {
+      await userEvent.type(screen.getByLabelText('Reason (optional)'), 'Checked in Bitkit');
+    }
+
+    view.rerender(card(reviewFixtures({ reviewReason: 'refund_required' })));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeDisabled();
+  });
+
+  it('keeps Refunded while the seller retypes a reference for a payment that has disappeared', async () => {
+    const user = userEvent.setup();
+    const view = renderCard(reviewFixtures({ reviewReason: 'refund_required' }));
+    await user.type(screen.getByLabelText(/transaction hash/i), '0xab');
+
+    view.rerender(card(reviewFixtures({ reviewReason: 'refund_required', orderOverrides: gone })));
+    await user.clear(screen.getByLabelText(/transaction hash/i));
+
+    expect(screen.getByLabelText('Outcome')).toHaveValue('refunded');
+    expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeDisabled();
+  });
+
+  it.each([
+    ['amount_mismatch', 'paid'],
+    ['refund_required', 'abandoned'],
+  ] as const)('offers no refund for a %s payment made on both rails, and starts at %s', (reviewReason, outcome) => {
+    renderCard(
+      reviewFixtures({
+        reviewReason,
+        orderOverrides: { paykitObservation: { asset: 'USDT', paidRailUnknown: true } },
+      }),
+    );
+
+    expect(screen.queryByRole('option', { name: 'Refunded' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Outcome')).toHaveValue(outcome);
+    expect(screen.getByRole('button', { name: 'Resolve payment' })).toBeEnabled();
   });
 
   it('shows the refund amount and the buyer address, and says the refund is recorded by the seller', async () => {
@@ -424,6 +700,50 @@ describe('MarketplacePaymentStatusCard: seller resolution of a USDT payment in m
 
     expect(await screen.findByText(NO_ADDRESS_COPY, { selector: '#usdt-resolution-error' })).toBeInTheDocument();
   });
+
+  it.each([
+    ['USDT', {}, /Arbitrum transaction hash/, USDT_RESOLVE_TX_HASH],
+    [
+      'Paykit without a known asset',
+      { paymentAsset: null, paymentMethod: 'paykit' },
+      /External refund reference/,
+      'tx-1',
+    ],
+  ] as const)(
+    'takes Abandoned right after a refused refund of a payment the Shop has no record of (%s)',
+    async (_name, orderOverrides, referenceLabel, reference) => {
+      vi.mocked(CommerceController.resolveBitcoinPayment)
+        .mockResolvedValue({} as never)
+        .mockRejectedValueOnce(
+          Err.client(ClientErrorCode.CONFLICT, 'static', {
+            service: ErrorService.Marketplace,
+            operation: 'resolveBitcoinPayment',
+            context: { statusCode: 409, reason: 'refund_payment_unknown' },
+          }),
+        );
+      const user = userEvent.setup();
+      renderCard(reviewFixtures({ orderOverrides }));
+      await chooseOutcome('refunded');
+      await user.type(screen.getByLabelText(referenceLabel), reference);
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      expect(
+        await screen.findByText(
+          "The Shop has no record of this payment, so it can't record a refund. If you received it and haven't returned it yet, return it from your own wallet and choose Abandoned.",
+        ),
+      ).toBeInTheDocument();
+
+      await chooseOutcome('abandoned');
+      await user.click(screen.getByRole('button', { name: 'Resolve payment' }));
+
+      await waitFor(() => expect(CommerceController.resolveBitcoinPayment).toHaveBeenCalledTimes(2));
+      expect(CommerceController.resolveBitcoinPayment).toHaveBeenLastCalledWith(
+        expect.any(String),
+        { outcome: 'abandoned', reason: '', externalRefundReference: undefined },
+        expect.any(String),
+      );
+    },
+  );
 });
 
 describe('MarketplacePaymentStatusCard: a USDT review that ended abandoned', () => {

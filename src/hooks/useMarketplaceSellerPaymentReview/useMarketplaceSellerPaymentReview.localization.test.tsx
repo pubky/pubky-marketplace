@@ -13,7 +13,7 @@ import { useMarketplaceSellerPaymentReview } from './useMarketplaceSellerPayment
 vi.unmock('next-intl');
 vi.mock('@/molecules/Toaster/toast', () => ({ toast: vi.fn() }));
 
-it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
+it.each(['en-US', 'pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
   'shows seller refund errors in %s for invalid hashes and service refusals',
   async (locale) => {
     const { default: messages } = await import(`../../../messages/${locale}.json`);
@@ -28,6 +28,7 @@ it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
 
     for (const [reason, expected] of [
       ['refund_destination_required', messages.CheckoutFailures.refund_refund_destination_required],
+      ['refund_payment_unknown', messages.SellerPaymentReviewErrors.refund_payment_unknown],
       ['not_in_manual_review', messages.SellerPaymentReviewErrors.not_in_manual_review],
     ]) {
       vi.spyOn(CommerceController, 'resolveBitcoinPayment').mockRejectedValueOnce(
@@ -38,6 +39,7 @@ it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
         }),
       );
       await act(() => result.current.resolve('order', 'refunded', undefined, USDT_RESOLVE_TX_HASH));
+      expect(expected).toBeTypeOf('string');
       expect(result.current.error).toBe(expected);
       expect(toast).toHaveBeenCalledWith({ variant: 'error', description: expected });
     }

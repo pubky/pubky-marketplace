@@ -521,13 +521,21 @@ export function isMarketplaceAwardCheckoutEligible(
   );
 }
 
-const marketplacePaymentReviewReasonSchema = z.enum([
-  'late_settlement',
-  'refund_required',
-  'amount_mismatch',
-  'unpinned_legacy',
-  'upstream_inconsistent',
-]);
+/**
+ * Why a payment waits in review. A reason this version does not know reads as
+ * `unknown`: the order opens and still waits for the seller's decision, and
+ * nothing claims to know what happened to the money.
+ */
+const marketplacePaymentReviewReasonSchema = z
+  .enum([
+    'late_settlement',
+    'refund_required',
+    'amount_mismatch',
+    'unpinned_legacy',
+    'upstream_inconsistent',
+    'unknown',
+  ])
+  .catch('unknown');
 
 export const marketplacePaymentSchema = z
   .object({
@@ -863,7 +871,8 @@ export const marketplaceOrderProjectionSchema = z
       .nullable()
       .optional(),
     // Whether the Paykit payment request reached the buyer's wallet
-    // (`pending`, `delivered`, `failed`; null before the first poll). Typed
+    // (`pending`, `waiting_for_buyer` until the buyer adds the seller,
+    // `delivered`, `failed`; null before the first poll). Typed
     // as a string so a new service value never fails the order parse.
     paykitDeliveryState: z.string().nullable().optional(),
     // Seller-only evidence. The service omits these keys from buyer and
@@ -889,6 +898,10 @@ export const marketplaceOrderProjectionSchema = z
     // from the reservation-based hold). Tolerant: a malformed value reads as
     // absent so the hold deadline still shows.
     paykitExpiresAt: z.string().nullish().catch(null),
+    // When Bitkit stops taking the approval of that request, shortly before its
+    // deadline. Absent from a service that predates it and null on a fork
+    // order; tolerant like the deadline.
+    paykitApprovalExpiresAt: z.string().nullish().catch(null),
     // Merchandise before the per-invoice amount code, and the exact bitcoin
     // amount the buyer pays. A malformed value is dropped so one bad money
     // object cannot fail the order.

@@ -12,9 +12,9 @@ import type { GrantSigner } from '@/stores/auth/auth.types';
  * - `usdt_setup`: what the service learned from a signed Paykit
  *   `/setup/status {asset: "USDT"}`. `ready` only when the seller approved a USDT
  *   address in Bitkit. A Ring-only sign-in is never `ready`.
- * - `usdt_setup_action`: the Bitkit flow that would fix a `setup_required`
- *   seller. `setup` when the seller has no Paykit account yet; `reconnect` when
- *   the account exists and only the USDT address is missing. `null` when
+ * - `usdt_setup_action`: what a `setup_required` seller does in Bitkit. `setup`
+ *   when Paykit doesn't hold the seller yet; `reconnect` when it does, and they
+ *   approve again or add the missing USDT address. `null` when
  *   `ready`, and when `unavailable` (a caller must never turn `unavailable`
  *   into a new authorization flow).
  *

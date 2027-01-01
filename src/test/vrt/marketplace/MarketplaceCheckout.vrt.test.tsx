@@ -6,7 +6,6 @@ import { expectVrtSurface, parkVrtHover, renderForVRT, VRT_DENSE_CHROME_SCREENSH
 import { VRT_VIEWPORT_DESKTOP, VRT_VIEWPORT_MOBILE } from '@/test-utils/vrt.viewports';
 import { MarketplaceCheckout } from '@/templates/Marketplace/MarketplaceCheckout';
 import { useCommerceStore } from '@/stores/commerce/commerce.store';
-import type { BuyerPaykitWalletState } from '@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet';
 import { noZoneShipping } from '@/test-utils/zone-shipping';
 
 const VRT_VIEWPORT_LAPTOP = { width: 1280, height: 800 };
@@ -165,20 +164,12 @@ const view = vi.hoisted(() => ({
   usdtAvailable: false,
   usdtSellers: null as string[] | null,
   orders: [] as unknown[],
-  buyerWalletState: 'payable' as BuyerPaykitWalletState,
   availability: new Map<
     string,
     { state: 'available' | 'reserved' | 'sold'; variants?: Array<{ variantId: string; soldOut: boolean }> }
   >(),
   formValues: {} as Record<string, string>,
   payResult: { ok: false, orderIds: [] as string[], boundOrders: [] as unknown[] } as Record<string, unknown>,
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: (_pubky: string | null, enabled: boolean) => ({
-    state: enabled ? view.buyerWalletState : 'idle',
-    recheck: vi.fn(),
-  }),
 }));
 
 vi.mock('@/stores/auth/auth.store', () => ({
@@ -443,7 +434,6 @@ beforeEach(async () => {
   view.usdtAvailable = false;
   view.usdtSellers = null;
   view.orders = [];
-  view.buyerWalletState = 'payable';
   view.availability.clear();
   view.formValues = {};
   view.payResult = { ok: false, orderIds: [], boundOrders: [] };
@@ -590,70 +580,6 @@ describe('Marketplace checkout — visual regression', () => {
     await renderForVRT(<MarketplaceCheckout />, { viewport: VRT_VIEWPORT_MOBILE, theme: 'light' });
     await captureCheckout('checkout-single-seller-light-mobile');
   });
-
-  for (const [name, viewport] of [
-    ['desktop', VRT_VIEWPORT_DESKTOP],
-    ['mobile', VRT_VIEWPORT_MOBILE],
-  ] as const) {
-    it(`shows the missing-wallet guide on ${name}`, async () => {
-      const { singleSeller } = await fixtures;
-      view.items = singleSeller;
-      view.adapterMode = 'transaction-service';
-      view.deployEnv = 'production';
-      view.hasMarketplaceSession = true;
-      view.currentUserPubky = 'b'.repeat(52);
-      view.buyerWalletState = 'not_payable';
-      view.paykitServerApi = 'upstream';
-
-      const screen = await renderForVRT(<MarketplaceCheckout />, { viewport });
-      await expect.element(screen.getByTestId('marketplace-checkout-bitkit-required')).toBeVisible();
-      await expect.element(screen.getByTestId('marketplace-checkout-bitkit-connect')).toBeEnabled();
-      await expect.element(screen.getByTestId('marketplace-checkout-pay')).toBeDisabled();
-      const earlyNotice = screen.getByTestId('marketplace-checkout-bitkit-notice');
-      if (name === 'mobile') {
-        await expect.element(earlyNotice).toBeVisible();
-      } else {
-        await expect.element(earlyNotice).not.toBeVisible();
-      }
-      await captureCheckout(`checkout-bitkit-required-${name}`);
-    });
-
-    it(`keeps fork checkout free of incompatible downloads on ${name}`, async () => {
-      view.items = (await fixtures).singleSeller;
-      view.adapterMode = 'transaction-service';
-      view.deployEnv = 'production';
-      view.hasMarketplaceSession = true;
-      view.currentUserPubky = 'b'.repeat(52);
-      view.buyerWalletState = 'not_payable';
-      const screen = await renderForVRT(<MarketplaceCheckout />, { viewport });
-      await expect.element(screen.getByText('A compatible Bitkit wallet is required', { exact: true })).toBeVisible();
-      await expect.element(screen.getByRole('button', { name: 'Connect Bitkit', exact: true })).not.toBeInTheDocument();
-      await expect.element(screen.getByTestId('bitcoin-payment-code-note')).toBeVisible();
-      await captureCheckout(`checkout-bitkit-fork-${name}`);
-    });
-
-    it(`opens and closes the shared connection dialog on ${name}`, async () => {
-      const { singleSeller } = await fixtures;
-      view.items = singleSeller;
-      view.adapterMode = 'transaction-service';
-      view.deployEnv = 'production';
-      view.hasMarketplaceSession = true;
-      view.currentUserPubky = 'b'.repeat(52);
-      view.buyerWalletState = 'not_payable';
-      view.paykitServerApi = 'upstream';
-
-      const screen = await renderForVRT(<MarketplaceCheckout />, { viewport });
-      await expect.element(screen.getByTestId('marketplace-checkout-bitkit-required')).toBeVisible();
-      await expect.element(screen.getByTestId('marketplace-checkout-bitkit-connect')).toBeEnabled();
-      await screen.getByTestId('marketplace-checkout-bitkit-connect').click();
-      const dialog = screen.getByRole('dialog', { name: 'Connect Bitkit', exact: true });
-      await expect.element(dialog).toBeVisible();
-      await expect.element(screen.getByTestId('buyer-bitkit-account')).toHaveTextContent(view.currentUserPubky);
-      await expect(dialog).toMatchScreenshot(`checkout-bitkit-connect-dialog-${name}`);
-      await screen.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect.element(dialog).not.toBeInTheDocument();
-    });
-  }
 
   for (const state of ['awaiting_entitlement', 'confirmed'] as const) {
     for (const [name, viewport] of [

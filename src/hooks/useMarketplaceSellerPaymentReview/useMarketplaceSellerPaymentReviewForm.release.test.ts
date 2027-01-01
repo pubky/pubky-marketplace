@@ -18,7 +18,7 @@ describe('useMarketplaceSellerPaymentReviewForm → CommerceController (release 
   it.each([true, false])('hands releaseDigital=%s through to confirmBitcoinPayment', async (releaseDigital) => {
     const onChanged = vi.fn();
     const { result } = renderHook(() =>
-      useMarketplaceSellerPaymentReviewForm('order-1', onChanged, 'bitcoin', releaseDigital),
+      useMarketplaceSellerPaymentReviewForm('order-1', onChanged, 'bitcoin', { releaseDigital }),
     );
     await act(async () => {
       result.current.confirmForm.setValue('reason', 'Seen in Bitkit');

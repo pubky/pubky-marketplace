@@ -270,7 +270,7 @@ It needs three single-use staging signup tokens (`MARKETPLACE_STAGING_SIGNUP_TOK
 
 Real payments work end to end on regtest, with the wallet's protocol role exercised by the composed environment's real tooling (`paykit-companion-auth` approves the watch-only companion claim; `paykit-reader-demo` receives the private Paykit Payment Request). The real Bitkit wallet leg (companion claim, in-app Payment Request, swipe-to-pay, on-chain confirmation) was proven on regtest on 2026-08-22; production runs the same flow against mainnet Paykit — see [`status.md`](status.md).
 
-The Paykit server the Shop talks to is a runtime choice. The default, `PUBKY_RUNTIME_PAYKIT_SERVER_API=fork`, targets the `BitcoinErrorLog/paykit-server` fork (rc55), which production runs. `upstream` targets `pubky/paykit-server` (rc11) with `pubky/locks` (rc10) and also needs `PUBKY_RUNTIME_PAYKIT_SETUP_CREATOR_PARAM=false`; the marketplace service has the matching `PAYKIT_SERVER_API`. Switch the Shop, the service and the setup URL together. See [`../environment.md`](../environment.md#marketplace-and-payments-runtime).
+The Paykit server the Shop talks to is a runtime choice. Merging code keeps the runtime default at `PUBKY_RUNTIME_PAYKIT_SERVER_API=fork`, which targets the `BitcoinErrorLog/paykit-server` fork (rc55) that older deployments run. Deploying against `pubky/paykit-server` on Paykit v0.2 (Bitkit 3.3 or later) with `pubky/locks` (rc10) requires explicitly setting `PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream` on the Shop alongside `PAYKIT_SERVER_API=upstream` on the marketplace service and the matching `PUBKY_RUNTIME_PAYKIT_SETUP_URL`; omitting `PUBKY_RUNTIME_PAYKIT_SERVER_API` serves `paykitServerApi: "fork"`, creating holds for requests current Bitkit buyers cannot receive. Switch the Shop, the service and the setup URL together only once the v0.2 server runs and the requests the older server sent have drained (one payment window, 30 minutes by default): an older `pubky/paykit-server` ends a request after at most half of its window, and the order page would name a later time to approve it. See [`../environment.md`](../environment.md#marketplace-and-payments-runtime).
 
 Three pieces must run:
 
@@ -285,18 +285,20 @@ LOCKS_LOOKUP_HMAC_KEY="$(openssl rand -hex 32)" \
 DIGITAL_DELIVERY_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
 HOMESERVER_URL='http://localhost:6286' \
 NEXUS_URL='http://127.0.0.1:9' \
+PAYKIT_SERVER_API=upstream \
 cargo run -p marketplace-service --bin marketplace-service
 ```
 
 The service also refuses to boot without the refusal-audit settings (`REFUSAL_AUDIT_DATABASE_URL`, `REFUSAL_AUDIT_RETENTION_DATABASE_URL`, `REFUSAL_AUDIT_HMAC_ROOT_B64`, `REFUSAL_AUDIT_HMAC_KEY_EPOCH` and the three attestations); see the service README's _Run_ section. The audit logins are created by the service's migrations, so run the service once, then give them passwords with `ALTER ROLE marketplace_refusal_audit_writer_login PASSWORD '...'` and `ALTER ROLE marketplace_refusal_audit_retention PASSWORD '...'` (and `GRANT CONNECT ON DATABASE marketplace` to both) matching the URLs. `DIGITAL_DELIVERY_ENCRYPTION_KEY` is required because a Locks listing is digital and checkout refuses digital lines without it. The Nexus URL only needs to be a well-formed `http(s)` URL here: an unreachable index fails open. To use a port other than `8080` (the `creator-demo` container publishes `8080` by default), set `BIND_ADDR` and pass `MARKETPLACE_SERVICE_URL` to the test.
 
-3. **The app in `locks-paykit` mode.** Activation is validated fail-closed: every payment-rail URL must be EXPLICITLY set or the runtime config parse throws — the mode never activates on defaulted localhost URLs:
+3. **The app in `locks-paykit` mode.** Activation is validated fail-closed: every payment-rail URL must be EXPLICITLY set or the runtime config parse throws — the mode never activates on defaulted localhost URLs. For Paykit v0.2 (`pubky/paykit-server` with Bitkit 3.3 or later), pass `PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream` explicitly (omit it or set `fork` only when targeting the `BitcoinErrorLog/paykit-server` fork):
 
 ```bash
 PUBKY_RUNTIME_COMMERCE_ADAPTER_MODE=locks-paykit \
 PUBKY_RUNTIME_MARKETPLACE_URL=http://127.0.0.1:8080 \
 PUBKY_RUNTIME_LOCKS_URL=http://localhost:13000 \
 PUBKY_RUNTIME_PAYKIT_SETUP_URL=http://localhost:13001/setup \
+PUBKY_RUNTIME_PAYKIT_SERVER_API=upstream \
 npm run dev
 ```
 

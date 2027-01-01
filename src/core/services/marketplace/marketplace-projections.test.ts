@@ -219,28 +219,34 @@ describe('marketplace order projection — Bitcoin quote', () => {
     },
   );
 
-  it('carries the activated paykit request deadline from the wire', () => {
+  it('carries the deadlines of the activated paykit request from the wire', () => {
     const parsed = marketplaceOrderSchema.safeParse({
       ...createOrderFixture('pending_payment'),
-      ...(toCamelCaseWire({ paykit_expires_at: '2026-08-20T21:07:00.000Z' }) as Record<string, unknown>),
+      ...(toCamelCaseWire({
+        paykit_expires_at: '2026-08-20T21:07:00.000Z',
+        paykit_approval_expires_at: '2026-08-20T21:06:00.000Z',
+      }) as Record<string, unknown>),
     });
 
     expect(parsed.success).toBe(true);
-    if (parsed.success) expect(parsed.data.paykitExpiresAt).toBe('2026-08-20T21:07:00.000Z');
+    if (parsed.success) {
+      expect(parsed.data.paykitExpiresAt).toBe('2026-08-20T21:07:00.000Z');
+      expect(parsed.data.paykitApprovalExpiresAt).toBe('2026-08-20T21:06:00.000Z');
+    }
   });
 
-  it.each([undefined, null, 42])(
-    'reads paykit_expires_at=%s as no activated deadline without failing the order',
-    (value) => {
-      const parsed = marketplaceOrderSchema.safeParse({
-        ...createOrderFixture('pending_payment'),
-        ...(toCamelCaseWire({ paykit_expires_at: value }) as Record<string, unknown>),
-      });
+  it.each([undefined, null, 42])('reads request deadlines of %s as none without failing the order', (value) => {
+    const parsed = marketplaceOrderSchema.safeParse({
+      ...createOrderFixture('pending_payment'),
+      ...(toCamelCaseWire({ paykit_expires_at: value, paykit_approval_expires_at: value }) as Record<string, unknown>),
+    });
 
-      expect(parsed.success).toBe(true);
-      if (parsed.success) expect(parsed.data.paykitExpiresAt ?? null).toBeNull();
-    },
-  );
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.paykitExpiresAt ?? null).toBeNull();
+      expect(parsed.data.paykitApprovalExpiresAt ?? null).toBeNull();
+    }
+  });
 
   it.each([undefined, null])('accepts an order with bitcoin_quote %s', (bitcoinQuote) => {
     const parsed = marketplaceOrderSchema.safeParse({
@@ -974,6 +980,31 @@ describe('marketplace order projection — the single Paykit bind', () => {
     });
   });
 
+  it('keeps the order when the service cannot name the rail that paid first', () => {
+    const parsed = marketplaceOrderSchema.parse(
+      wire({
+        payment_method: 'paykit',
+        paykit_observation: {
+          txid: 'ab'.repeat(32),
+          observed_sats: 6173,
+          confirmations: 3,
+          amount_matched: false,
+          observed_at: '2026-12-22T09:00:00.000Z',
+          disappeared: false,
+          other_rail_asset: 'USDT',
+          other_rail_amount: 5_000_000,
+          other_rail_reference: `0x${'ab'.repeat(32)}`,
+          paid_rail_unknown: true,
+        },
+      }),
+    );
+    expect(parsed.paykitObservation).toMatchObject({
+      observedSats: 6173,
+      otherRailAsset: 'USDT',
+      paidRailUnknown: true,
+    });
+  });
+
   it('drops a malformed observation scalar but keeps the observation', () => {
     const parsed = marketplaceOrderSchema.parse(
       wire({ payment_method: 'paykit', paykit_observation: { asset: 7, other_rail_asset: {}, txid: 'abc' } }),
@@ -989,28 +1020,30 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
     id: '06cc87e9-60f8-4942-b1f2-1ca6c24b4535',
     paymentMethod: 'paykit',
   });
-  const upstreamInconsistentOrder = toCamelCaseWire({
-    ...createOrderFixture('cancelled', {
-      id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
-      cancellationReason: 'payment window elapsed',
-      receiptId: null,
-      paymentMethod: 'bitcoin',
-    }),
-    payment: {
-      id: '018f47d2-6a27-7c23-a49d-000000000801',
-      order_id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
-      buyer_pubky: validPendingOrder.buyerPubky,
-      seller_pubky: validPendingOrder.sellerPubky,
-      revision: 2,
-      adapter: 'paykit',
-      state: 'manual_review',
-      confirmations: 0,
-      review_reason: 'upstream_inconsistent',
-      amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
-      created_at: '2026-11-26T16:00:00.000Z',
-      updated_at: '2026-11-26T16:10:00.000Z',
-    },
-  });
+  const orderReviewedFor = (reviewReason: unknown) =>
+    toCamelCaseWire({
+      ...createOrderFixture('cancelled', {
+        id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
+        cancellationReason: 'payment window elapsed',
+        receiptId: null,
+        paymentMethod: 'bitcoin',
+      }),
+      payment: {
+        id: '018f47d2-6a27-7c23-a49d-000000000801',
+        order_id: '470c02d8-9326-4d89-98f6-199df5a2ffcb',
+        buyer_pubky: validPendingOrder.buyerPubky,
+        seller_pubky: validPendingOrder.sellerPubky,
+        revision: 2,
+        adapter: 'paykit',
+        state: 'manual_review',
+        confirmations: 0,
+        review_reason: reviewReason,
+        amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
+        created_at: '2026-11-26T16:00:00.000Z',
+        updated_at: '2026-11-26T16:10:00.000Z',
+      },
+    });
+  const upstreamInconsistentOrder = orderReviewedFor('upstream_inconsistent');
   const malformedOrder = toCamelCaseWire({
     ...createOrderFixture('cancelled', {
       id: '999c02d8-9326-4d89-98f6-199df5a2ffcb',
@@ -1023,9 +1056,9 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
       seller_pubky: validPendingOrder.sellerPubky,
       revision: 2,
       adapter: 'paykit',
-      state: 'manual_review',
+      state: 'brand_new_future_state',
       confirmations: 0,
-      review_reason: 'brand_new_future_reason',
+      review_reason: null,
       amount: { amount_minor: 13_700, currency: 'USD', exponent: 2 },
       created_at: '2026-11-26T16:00:00.000Z',
       updated_at: '2026-11-26T16:10:00.000Z',
@@ -1050,11 +1083,20 @@ describe('parseMarketplaceOrderList and upstream_inconsistent review_reason (#58
       index: 1,
       orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb',
     });
-    expect(result.parseErrors[0]?.issues[0]?.path).toBe('orders[1].payment.reviewReason');
-    expect(result.parseErrors[0]?.issues[0]?.message).toContain('invalid value "brand_new_future_reason"');
+    expect(result.parseErrors[0]?.issues[0]?.path).toBe('orders[1].payment.state');
+    expect(result.parseErrors[0]?.issues[0]?.message).toContain('invalid value "brand_new_future_state"');
     expect(reported).toEqual([
-      { orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb', issues: ['payment.reviewReason: invalid_value'] },
+      { orderId: '999c02d8-9326-4d89-98f6-199df5a2ffcb', issues: ['payment.state: invalid_value'] },
     ]);
+  });
+
+  it('keeps an order whose review reason it does not know, and reads the reason as unknown', () => {
+    const reasons = ['late_settlement', 'brand_new_future_reason', 7, null, undefined].map((reviewReason) => {
+      const result = parseMarketplaceOrderList({ orders: [orderReviewedFor(reviewReason)] });
+      expect(result.parseErrors).toEqual([]);
+      return result.orders[0]?.payment?.reviewReason;
+    });
+    expect(reasons).toEqual(['late_settlement', 'unknown', 'unknown', null, undefined]);
   });
 
   it('handles non-object malformed order rows with null orderId', () => {

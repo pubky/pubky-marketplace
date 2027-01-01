@@ -1,0 +1,1 @@
+The seller reads why a payment waits for a decision in words that fit every case: a payment that arrived when its order could no longer be paid automatically is no longer called late, or Bitcoin when it was USDT. Recording a refund for a payment the Shop has no record of now says so, instead of "This payment changed since you loaded it".

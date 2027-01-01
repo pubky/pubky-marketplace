@@ -95,4 +95,16 @@ export const USDT_RESOLVE_REFUSAL_WIRES = {
       },
     },
   },
+  refund_payment_unknown: {
+    status: 409,
+    body: {
+      ok: false,
+      error: {
+        code: 'INVALID_STATE',
+        message:
+          'The payment server recorded no amount for this order, so a refund cannot be recorded here. Return a payment you received from your own wallet and resolve this order as abandoned.',
+        reason: 'refund_payment_unknown',
+      },
+    },
+  },
 } as const;

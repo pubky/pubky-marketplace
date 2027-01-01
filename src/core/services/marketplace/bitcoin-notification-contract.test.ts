@@ -32,7 +32,7 @@ function notificationView(idTail: string, type: string, reviewReason: string | n
 }
 
 const REVIEW_SENTENCES = {
-  late_settlement: 'A Bitcoin payment settled late and needs your decision',
+  late_settlement: 'A payment for this order needs your decision',
   amount_mismatch: 'A Bitcoin payment amount does not match the invoice',
   confirmation_failed: 'Review the payment status for this order',
   seller_confirmation_window_elapsed: 'The confirmation window ended before you confirmed this payment',
@@ -56,11 +56,7 @@ describe('seller Bitcoin notification contract', () => {
     expect(quarantined).toEqual([expect.objectContaining({ kind: 'unrecognized', type: 'future_bitcoin_notice' })]);
     expect(recognized.map((entry) => entry.type)).toEqual([
       'bitcoin_payment_seen',
-      'bitcoin_manual_review',
-      'bitcoin_manual_review',
-      'bitcoin_manual_review',
-      'bitcoin_manual_review',
-      'bitcoin_manual_review',
+      ...Object.keys(REVIEW_SENTENCES).map(() => 'bitcoin_manual_review'),
     ]);
 
     const seen = recognized[0];

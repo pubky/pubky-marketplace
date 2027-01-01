@@ -101,7 +101,7 @@ export const isHomeserverWriteScopeError = (error: unknown): boolean => {
 
 /** The one honest remedy line for {@link isHomeserverWriteScopeError} surfaces. */
 export const HOMESERVER_WRITE_SCOPE_REMEDY =
-  'Your session no longer has write access (an older approval replaced it). Sign out and sign back in with Pubky Ring to restore it.';
+  'Your session no longer has write access (an older approval replaced it). Sign out and sign back in with Pubky Ring or Bitkit to restore it.';
 
 /**
  * Is this a "not found" error?

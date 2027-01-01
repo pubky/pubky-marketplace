@@ -20,8 +20,12 @@ export function useMarketplaceSellerPaymentReviewForm(
   orderId: string,
   onChanged: () => void | Promise<void>,
   rail: PaymentReviewRail = 'bitcoin',
-  /** Release the order's instant digital lines in the same step as the confirmation. */
-  releaseDigital = false,
+  {
+    releaseDigital = false,
+  }: {
+    /** Release the order's instant digital lines in the same step as the confirmation. */
+    releaseDigital?: boolean;
+  } = {},
 ): {
   confirmForm: UseFormReturn<SellerPaymentConfirmationForm, unknown, SellerPaymentConfirmationSubmission>;
   resolveForm: UseFormReturn<SellerPaymentResolutionForm, unknown, SellerPaymentResolutionSubmission>;
@@ -48,7 +52,14 @@ export function useMarketplaceSellerPaymentReviewForm(
       resolveForm.reset();
       reset();
     };
-  }, [orderId, rail, confirmForm, resolveForm, reset]);
+  }, [orderId, confirmForm, resolveForm, reset]);
+  // A refresh can name the rail while the seller fills the form: their outcome and reason stay. The reference and
+  // any refusal belonged to the other rail's rules.
+  useEffect(() => {
+    resolveForm.setValue('externalRefundReference', '');
+    resolveForm.clearErrors('externalRefundReference');
+    reset();
+  }, [rail, resolveForm, reset]);
 
   const submitConfirm = async (): Promise<boolean> => {
     let submitted = false;
@@ -63,6 +74,8 @@ export function useMarketplaceSellerPaymentReviewForm(
   const submitResolve = async (): Promise<boolean> => {
     let submitted = false;
     let succeeded = false;
+    // A reference typed for a refund stays in the form while its field is hidden, and the schema refuses it there.
+    if (resolveForm.getValues('outcome') !== 'refunded') resolveForm.setValue('externalRefundReference', '');
     await resolveForm.handleSubmit(async (input) => {
       submitted = true;
       succeeded = await mutation.resolve(

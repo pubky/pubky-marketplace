@@ -10,6 +10,7 @@ import {
   USDT_SELLER_PHASE_COPY,
   USDT_WALLET_HINT,
 } from '@/libs/commerce/usdt-buyer-status';
+import { installTranslatorDomGuard, uninstallTranslatorDomGuard } from '@/libs/dom/translator-dom-guard';
 import {
   PAYKIT_AWAITING_STALL_AFTER_MS,
   PAYKIT_STALL_PROMPT_COPY,
@@ -17,6 +18,7 @@ import {
 import { createPaymentFixture } from '@/test/fixtures/commerce/orders';
 import { createPaykitOrderFixture, type PaykitOrderPhase } from '@/test/fixtures/commerce/paykit-orders';
 import { setupFixedDateLocale } from '@/test-utils/date-locale';
+import { translateTextNodes } from '@/test-utils/page-translator';
 import { MarketplacePaymentStatusCard } from './MarketplacePaymentStatusCard';
 
 setupFixedDateLocale('en-US');
@@ -42,9 +44,10 @@ vi.mock('qrcode.react', () => ({
   ),
 }));
 
+const runtime = vi.hoisted(() => ({ paykitServerApi: 'fork' as 'fork' | 'upstream' }));
 vi.mock('@/libs/runtime-config/runtime-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/libs/runtime-config/runtime-config')>();
-  return { ...actual, getDeployEnv: () => 'production' };
+  return { ...actual, getDeployEnv: () => 'production', getPaykitServerApi: () => runtime.paykitServerApi };
 });
 
 vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => ({
@@ -60,10 +63,6 @@ vi.mock('@/hooks/useMarketplaceLocksPayment/useMarketplaceLocksPayment', () => (
     resumePolling: vi.fn(),
     admission: null,
   }),
-}));
-
-vi.mock('@/hooks/useBuyerPaykitWallet/useBuyerPaykitWallet', () => ({
-  useBuyerPaykitWallet: () => ({ state: 'payable', recheck: vi.fn() }),
 }));
 
 vi.mock('@/hooks/useMarketplaceOrderPayment/useMarketplaceOrderPayment', () => ({
@@ -105,6 +104,9 @@ function renderPhase(phase: PaykitOrderPhase, isBuyer: boolean, overrides = {}) 
 }
 
 beforeEach(() => {
+  // A minute after the fixtures' orders were created: their holds and approval times are still ahead.
+  vi.setSystemTime(new Date('2026-08-20T20:47:00.000Z'));
+  runtime.paykitServerApi = 'fork';
   clipboardMocks.copyToClipboard.mockReset();
   clipboardMocks.toast.mockReset();
   vi.mocked(useMarketplaceOrderPayment).mockImplementation(() => ({
@@ -119,6 +121,10 @@ beforeEach(() => {
     markPaid: vi.fn(),
     confirmReceived: vi.fn(),
   }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('MarketplacePaymentStatusCard — one Paykit order before payment', () => {
@@ -136,15 +142,224 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(screen.queryByTestId('bitcoin-payment-seen')).not.toBeInTheDocument();
   });
 
-  it('names an approval deadline before its Pay by line, as Bitkit expires an unapproved request first', () => {
-    renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', holdExpiresAt: '2026-08-20T21:45:00.000Z' });
+  it('names the approval deadline of the upstream Paykit server until two minutes are left', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:11:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+      });
 
-    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
-    expect(screen.getByTestId('paykit-accept-by')).not.toHaveTextContent(/minutes/);
-    expect(
-      screen.getByText('Pay by Aug 20, 2026, 9:45 PM. If the window ends, the item restocks.'),
-    ).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
+
+  it.each(['delivered', 'waiting_for_buyer', null])(
+    'asks for the approval until the payment deadline, and for none after it (delivery: %s)',
+    (paykitDeliveryState) => {
+      vi.useFakeTimers();
+      try {
+        // A window of one minute that began a minute after the order was created.
+        vi.setSystemTime(new Date('2026-08-20T21:13:00.000Z'));
+        runtime.paykitServerApi = 'upstream';
+        const { container } = renderPhase('unpaid', true, {
+          createdAt: '2026-08-20T21:12:00.000Z',
+          paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+          paykitDeliveryState,
+        });
+        const status = screen.getByTestId('paykit-awaiting-status');
+        expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+
+        act(() => vi.advanceTimersByTime(58_000));
+        expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+        expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+        expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
+
+        act(() => vi.advanceTimersByTime(3_000));
+
+        expect(status).toHaveTextContent(
+          /^Awaiting paymentIf a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+        );
+        expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+        expect(container).toHaveTextContent('If the window ends, the item restocks.');
+        expect(container).not.toHaveTextContent(/approve|pay by/i);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('stops asking for the approval at the end the order names', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-08-20T21:12:58.000Z'));
+      runtime.paykitServerApi = 'upstream';
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitApprovalExpiresAt: '2026-08-20T21:13:00.000Z',
+      });
+      expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:13 PM.');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting paymentIf a payment/);
+      expect(container).not.toHaveTextContent(/approve|pay by/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('at the payment deadline on an open page', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:13:58.000Z'));
+    });
+
+    afterEach(() => {
+      uninstallTranslatorDomGuard();
+      vi.useRealTimers();
+    });
+
+    const renderUntilDeadline = (paykitDeliveryState: string) =>
+      renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:44:00.000Z',
+        paykitExpiresAt: '2026-08-20T21:14:00.000Z',
+        paykitDeliveryState,
+      });
+
+    it('drops the time to pay by and the wallet hint when the delivery failed', () => {
+      const { container } = renderUntilDeadline('failed');
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+      expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-delivery-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('paykit-awaiting-stalled')).toBeEmptyDOMElement();
+      expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/pay by/i);
+    });
+
+    it('replaces the translated instructions', () => {
+      installTranslatorDomGuard();
+      const { container } = renderUntilDeadline('delivered');
+      translateTextNodes(screen.getByTestId('paykit-payment-awaiting'));
+      expect(container).toHaveTextContent('PT(Pay in Bitkit (Bitcoin or USDT))');
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent(/^Awaiting paymentIf a payment/);
+      expect(container).toHaveTextContent('If the window ends, the item restocks.');
+      expect(container).not.toHaveTextContent(/approve|pay by|pay in bitkit/i);
+    });
+  });
+
+  it.each(['delivered', 'pending', null])(
+    'leads with the approval deadline, then names the hold as what it is (delivery: %s)',
+    (paykitDeliveryState) => {
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        holdExpiresAt: '2026-08-20T21:45:00.000Z',
+        paykitDeliveryState,
+      });
+
+      const approveBy = screen.getByTestId('paykit-accept-by');
+      expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:15 PM.');
+      expect(approveBy).not.toHaveTextContent(/minutes/);
+      expect(screen.getByTestId('paykit-payment-awaiting').firstElementChild).toBe(approveBy);
+      expect(approveBy.nextElementSibling).toHaveTextContent(
+        /^The item is held for you until Aug 20, 2026, 9:45 PM\. If the window ends, the item restocks\.$/,
+      );
+      expect(container).not.toHaveTextContent(/pay by/i);
+    },
+  );
+
+  it.each([
+    ['the request is not in Bitkit yet', { paykitDeliveryState: 'waiting_for_buyer' }],
+    ['the delivery failed', { paykitDeliveryState: 'failed' }],
+    ['the approval ends with the hold', { paykitApprovalExpiresAt: '2026-08-20T21:15:00.000Z' }],
+  ])('keeps the time to pay by when %s', (_when, overrides) => {
+    const { container } = renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z', ...overrides });
+
+    expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+    expect(container).not.toHaveTextContent(/held for you/);
+  });
+
+  it("names an auction winner's payment deadline as the time to pay by, not as the end of the hold", () => {
+    renderPhase('unpaid', true, {
+      auctionAggregateId: 'auction-1',
+      createdAt: '2026-08-20T20:46:00.000Z',
+      paykitApprovalExpiresAt: '2026-08-20T21:06:00.000Z',
+      paykitExpiresAt: '2026-08-20T21:07:00.000Z',
+      holdExpiresAt: '2026-08-20T21:15:00.000Z',
+    });
+
+    const approveBy = screen.getByTestId('paykit-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:06 PM.');
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^Pay by Aug 20, 2026, 9:07 PM\. If the window ends, the item restocks\.$/,
+    );
+  });
+
+  it('stops naming an estimated approval time once it has passed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-20T20:59:58.000Z'));
+    renderPhase('unpaid', true, { createdAt: '2026-08-20T20:46:00.000Z' });
+    const approveBy = screen.getByTestId('paykit-accept-by');
+    expect(approveBy).toHaveTextContent('Approve in Bitkit by Aug 20, 2026, 9:00 PM.');
+
+    act(() => vi.advanceTimersByTime(3_000));
+
+    expect(approveBy).toHaveTextContent(APPROVE_IN_BITKIT_FALLBACK_COPY);
+    expect(approveBy.nextElementSibling).toHaveTextContent(
+      /^Pay by Aug 20, 2026, 9:15 PM\. If the window ends, the item restocks\.$/,
+    );
+  });
+
+  it.each([
+    ['delivered', null],
+    ['delivered', '2026-08-20T21:16:00.000Z'],
+    ['pending', null],
+    [null, null],
+    ['waiting_for_buyer', null],
+  ])(
+    'asks for no payment once the hold is over on an open page (delivery: %s, approval end: %s)',
+    (paykitDeliveryState, paykitApprovalExpiresAt) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T21:14:58.000Z'));
+      const { container } = renderPhase('unpaid', true, {
+        createdAt: '2026-08-20T20:46:00.000Z',
+        paykitDeliveryState,
+        paykitApprovalExpiresAt,
+      });
+      const status = screen.getByTestId('paykit-awaiting-status');
+      expect(status).toHaveTextContent('Pay in Bitkit (Bitcoin or USDT)');
+      expect(status).toHaveTextContent(
+        paykitDeliveryState === 'waiting_for_buyer' ? 'Keep Bitkit open' : 'approve the payment request',
+      );
+      expect(screen.getByTestId('paykit-usdt-wallet-hint')).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(status).toHaveTextContent(
+        /^Awaiting paymentIf a payment is still pending in Bitkit, another wallet or another device, let it finish or resolve it before you order again\.$/,
+      );
+      expect(screen.queryByTestId('paykit-accept-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('paykit-usdt-wallet-hint')).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/approve|pay in bitkit|keep bitkit open|held for you/i);
+      expect(container).toHaveTextContent('Pay by Aug 20, 2026, 9:15 PM. If the window ends, the item restocks.');
+    },
+  );
 
   it('names no window once the order carries no deadline', () => {
     renderPhase('unpaid', true, { holdExpiresAt: null });
@@ -172,6 +387,21 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(container).not.toHaveTextContent(/USDT/);
   });
 
+  it('asks for approval only once the request can be in Bitkit', () => {
+    const { unmount } = renderPhase('unpaid', true, { paykitDeliveryState: 'waiting_for_buyer' });
+
+    const status = screen.getByTestId('paykit-awaiting-status');
+    expect(status).toHaveTextContent('Waiting for Bitkit. Keep Bitkit open to receive the payment request.');
+    expect(status).not.toHaveTextContent(/approve/i);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    unmount();
+    renderPhase('unpaid', true, { paykitDeliveryState: 'delivered' });
+    expect(screen.getByTestId('paykit-awaiting-status')).toHaveTextContent('approve the payment request');
+    expect(screen.getByTestId('paykit-accept-by')).toHaveTextContent('Approve in Bitkit');
+    expect(screen.getByTestId('paykit-awaiting-status')).not.toHaveTextContent('Waiting for Bitkit');
+  });
+
   it('does not claim non-delivery when the request could not be confirmed', () => {
     const { order, payment } = createPaykitOrderFixture('unpaid', { paykitDeliveryState: 'failed' });
     const { container } = renderCard({ order, payment }, true);
@@ -188,7 +418,7 @@ describe('MarketplacePaymentStatusCard — one Paykit order before payment', () 
     expect(screen.queryByTestId('paykit-awaiting-status')).not.toBeInTheDocument();
   });
 
-  it.each(['pending', 'delivered'] as const)(
+  it.each(['pending', 'waiting_for_buyer', 'delivered'] as const)(
     'shows the seller add-contact QR and Open in Bitkit link up front when delivery is %s',
     async (paykitDeliveryState) => {
       clipboardMocks.copyToClipboard.mockResolvedValue(undefined);
@@ -518,8 +748,22 @@ describe('MarketplacePaymentStatusCard — one Paykit order after payment', () =
 });
 
 describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
-  const heldForReview = (observation: Record<string, unknown> | null) => {
-    const { order } = createPaykitOrderFixture('unpaid', {
+  const BITCOIN_TXID = 'ab'.repeat(32);
+  const USDT_TX_HASH = `0x${'cd'.repeat(32)}`;
+  // As the service sends them: satoshis without an asset for Bitcoin, millionths for USDT.
+  const bitcoinSeen = { txid: BITCOIN_TXID, observedSats: 6173, confirmations: 3, amountMatched: false };
+  const usdtSeen = {
+    txid: USDT_TX_HASH,
+    observedSats: null,
+    asset: 'USDT',
+    observedUnits: 5_250_000,
+    confirmations: 1,
+  };
+  const alsoUsdt = { otherRailAsset: 'USDT', otherRailAmount: 5_250_000, otherRailReference: USDT_TX_HASH };
+  const alsoBitcoin = { otherRailAsset: 'BTC', otherRailAmount: 6173, otherRailReference: BITCOIN_TXID };
+
+  const heldForReview = (observation: Record<string, unknown> | null, paidIn: 'unpaid' | 'paid-usdt' = 'unpaid') => {
+    const { order } = createPaykitOrderFixture(paidIn, {
       state: 'pending_payment',
       paykitObservation: observation as never,
     });
@@ -527,32 +771,70 @@ describe('MarketplacePaymentStatusCard — a payment on both rails', () => {
       order,
       payment: createPaymentFixture('manual_review', {
         adapter: 'paykit',
+        reviewReason: 'amount_mismatch',
         manualReviewEnteredAt: '2026-08-20T21:00:00.000Z',
       }),
     };
   };
+  const fact = (label: string) => screen.getByText(label).nextElementSibling;
 
-  it('lets the seller resolve it with the neutral title and names the other rail', () => {
-    renderCard(
-      heldForReview({ asset: 'BTC', observedUnits: 6173, otherRailAsset: 'USDT', otherRailAmount: '5000000' }),
-      false,
-    );
+  it('lets the seller resolve it with the neutral title and names both payments', () => {
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt, paidRailUnknown: true }), false);
 
     expect(screen.getByTestId('seller-bitcoin-resolve-prompt')).toHaveTextContent('Resolve payment review');
-    expect(screen.getByText('Also paid in')).toBeInTheDocument();
-    expect(screen.getByText('USDT')).toBeInTheDocument();
-    expect(screen.getByText('5000000')).toBeInTheDocument();
+    expect(fact('Transaction ID')).toHaveTextContent(BITCOIN_TXID);
+    expect(fact('Observed amount')).toHaveTextContent('₿6,173');
+    expect(fact('Also paid in')).toHaveTextContent('USDT');
+    expect(fact('Amount paid there')).toHaveTextContent('5.250000 USDT');
+    expect(fact('Reference there')).toHaveTextContent(USDT_TX_HASH);
   });
 
-  it('names no other rail when the service reports none', () => {
-    renderCard(heldForReview({ asset: 'BTC' }), false);
+  it('names both payments when the USDT one came first', () => {
+    renderCard(heldForReview({ ...usdtSeen, ...alsoBitcoin }, 'paid-usdt'), false);
 
-    expect(screen.getByTestId('seller-bitcoin-resolve-prompt')).toBeInTheDocument();
+    expect(screen.getByTestId('seller-usdt-resolve-prompt')).toBeInTheDocument();
+    expect(fact('Transaction ID')).toHaveTextContent(USDT_TX_HASH);
+    expect(fact('Observed amount')).toHaveTextContent('5.250000 USDT');
+    expect(fact('Also paid in')).toHaveTextContent('BTC');
+    expect(fact('Amount paid there')).toHaveTextContent('₿6,173');
+    expect(fact('Reference there')).toHaveTextContent(BITCOIN_TXID);
+  });
+
+  it('claims no wrong USDT amount for a payment on both rails, only for one on USDT alone', () => {
+    const wrongAmount = "This USDT payment doesn't match the order total";
+    const { unmount } = renderCard(heldForReview({ ...usdtSeen, ...alsoBitcoin }, 'paid-usdt'), false);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent('must resolve this order manually');
+    expect(screen.getByTestId('payment-manual-review-copy')).not.toHaveTextContent(wrongAmount);
+    unmount();
+
+    renderCard(heldForReview(usdtSeen, 'paid-usdt'), false);
+    expect(screen.getByTestId('payment-manual-review-copy')).toHaveTextContent(wrongAmount);
+  });
+
+  it.each([
+    ['', 'Not provided'],
+    [' ', 'Not provided'],
+    ['5.25', 'Not provided'],
+    ['5250000', '5.250000 USDT'],
+  ])('reads the amount %j on the other rail as %s', (otherRailAmount, shown) => {
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt, otherRailAmount }), false);
+
+    expect(fact('Amount paid there')).toHaveTextContent(shown);
+  });
+
+  it.each([
+    ['Bitcoin', bitcoinSeen, 'unpaid', 'seller-bitcoin-resolve-prompt'],
+    ['USDT', usdtSeen, 'paid-usdt', 'seller-usdt-resolve-prompt'],
+  ] as const)('adds no payment facts when only %s was paid', (_rail, observation, paidIn, prompt) => {
+    renderCard(heldForReview(observation, paidIn), false);
+
+    expect(screen.getByTestId(prompt)).toBeInTheDocument();
+    expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument();
     expect(screen.queryByText('Also paid in')).not.toBeInTheDocument();
   });
 
   it('shows the buyer the generic review line, in no rail terms', () => {
-    renderCard(heldForReview({ asset: 'BTC', otherRailAsset: 'USDT' }), true);
+    renderCard(heldForReview({ ...bitcoinSeen, ...alsoUsdt }), true);
 
     expect(screen.getByTestId('payment-manual-review-copy')).toBeInTheDocument();
     expect(screen.queryByTestId('seller-bitcoin-resolve-prompt')).not.toBeInTheDocument();

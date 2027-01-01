@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CommerceController } from '@/controllers/commerce/commerce';
 import { useAuctionWinnerDeliveryAddress } from '@/hooks/useAuctionWinnerDeliveryAddress/useAuctionWinnerDeliveryAddress';
@@ -8,6 +8,7 @@ import { usePaykitOutage } from '@/hooks/usePaykitOutage/usePaykitOutage';
 import { useUsdtPaymentsCapability } from '@/hooks/useUsdtPaymentsCapability/useUsdtPaymentsCapability';
 import { hasInstantDigitalLines } from '@/libs/commerce/digital';
 import {
+  isBuyerWalletRequired,
   isPaykitUnavailableRefusal,
   MARKETPLACE_FAILURE_MESSAGES,
   marketplaceErrorCode,
@@ -22,6 +23,7 @@ import {
 } from '@/libs/commerce/payment-methods';
 import { Logger } from '@/libs/logger/logger';
 import { showPaymentMethodRefusalToast } from '@/molecules/Toaster/payment-method-refusal-toast';
+import type { ToastHandle } from '@/molecules/Toaster/toast';
 import type { MarketplaceOrder } from '@/services/marketplace/marketplace';
 
 /**
@@ -41,6 +43,7 @@ export function useMarketplaceOrderPayment({
   onPaymentChanged: () => void | Promise<void>;
 }) {
   const ui = useTranslations('useMarketplaceOrderPayment');
+  const failureText = useTranslations('CheckoutFailures');
   const needsConfig = enabled && !order.paymentMethod;
   const [sellerConfig, setSellerConfig] = useState<SellerPaymentConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -88,6 +91,29 @@ export function useMarketplaceOrderPayment({
     };
   }, [needsConfig, order.sellerPubky, railRefresh, paykitRecheck, settlePaykitRead]);
 
+  // The picker names its assets from the seller config read with the USDT answer, so it waits for that answer.
+  const ready = sellerConfig !== null && usdtCapability !== 'checking';
+  const availableMethods = ready ? availablePaymentMethods(sellerConfig, { usdtPaymentsAvailable }) : null;
+  const paykitSelectable =
+    needsConfig && configError === null && !paykitOutage && availableMethods?.includes('paykit') === true;
+
+  const bindInFlight = useRef(false);
+  const paykitOrder = useRef<string | null>(null);
+  // The refusal message whose "Try again" still counts. The buyer's next choice, a change of the order,
+  // Paykit leaving the picker and leaving the page end it.
+  const retry = useRef<ToastHandle | null>(null);
+  const endRetry = useCallback(() => {
+    retry.current?.dismiss();
+    retry.current = null;
+  }, []);
+  useEffect(() => {
+    paykitOrder.current = paykitSelectable ? order.id : null;
+    return () => {
+      paykitOrder.current = null;
+      endRetry();
+    };
+  }, [endRetry, paykitSelectable, order.id]);
+
   const runAction = useCallback(
     async (action: 'bind' | 'verify' | 'mark-paid' | 'confirm', run: () => Promise<void>, onRetry?: () => void) => {
       setPendingAction(action);
@@ -100,39 +126,56 @@ export function useMarketplaceOrderPayment({
           if (isPaykitUnavailableRefusal(error)) markPaykitRefused();
           setRailRefresh((refresh) => refresh + 1);
         }
-        showPaymentMethodRefusalToast({
+        // Only the missing-wallet message has a Try again. Every other message stays for its normal time.
+        const canRetry = onRetry !== undefined && isBuyerWalletRequired(error) && paykitOrder.current === order.id;
+        const message = showPaymentMethodRefusalToast({
           error,
           fallback: 'The payment action could not be completed.',
           title: ui('paymentActionFailed'),
-          onRetry,
+          onRetry: canRetry
+            ? () => {
+                if (retry.current === message) onRetry();
+              }
+            : undefined,
+          text: failureText,
         });
+        if (canRetry) retry.current = message;
       } finally {
         setPendingAction(null);
       }
     },
-    [onPaymentChanged, markPaykitRefused, ui],
+    [onPaymentChanged, markPaykitRefused, order.id, ui, failureText],
   );
 
   const bind = async (method: PaymentMethodKind) => {
-    let delivery: BindDeliveryAddress | undefined;
-    if (shippingAddressRequired) {
-      setPendingAction('bind');
-      const prepared = await winnerDelivery.prepare();
-      if (!prepared.ok) {
-        setPendingAction(null);
-        return;
+    if (bindInFlight.current) return;
+    bindInFlight.current = true;
+    endRetry();
+    try {
+      let delivery: BindDeliveryAddress | undefined;
+      if (shippingAddressRequired) {
+        setPendingAction('bind');
+        const prepared = await winnerDelivery.prepare();
+        if (!prepared.ok) {
+          setPendingAction(null);
+          return;
+        }
+        delivery = prepared.delivery;
       }
-      delivery = prepared.delivery;
+      const run = async () => {
+        await CommerceController.bindPaymentMethod(order.id, method, delivery);
+        if (shippingAddressRequired) await winnerDelivery.rememberUsed();
+      };
+      // Trying again is a new choice of the same method, with the delivery address of that moment.
+      await runAction('bind', run, () => void latestBind.current(method));
+    } finally {
+      bindInFlight.current = false;
     }
-    const run = async () => {
-      await CommerceController.bindPaymentMethod(order.id, method, delivery);
-      if (shippingAddressRequired) await winnerDelivery.rememberUsed();
-    };
-    async function attempt(): Promise<void> {
-      await runAction('bind', run, () => void attempt());
-    }
-    await attempt();
   };
+  const latestBind = useRef(bind);
+  useEffect(() => {
+    latestBind.current = bind;
+  });
 
   const markPaid = useCallback(
     async (transactionRef: string) => {
@@ -150,11 +193,8 @@ export function useMarketplaceOrderPayment({
     });
   }, [order.id, releasesDigital, runAction]);
 
-  // The picker names its assets from the seller config read with the USDT answer, so it waits for that answer.
-  const ready = sellerConfig !== null && usdtCapability !== 'checking';
-
   return {
-    availableMethods: ready ? availablePaymentMethods(sellerConfig, { usdtPaymentsAvailable }) : null,
+    availableMethods,
     paykitAssets: ready ? sellerPaykitAssets(sellerConfig, { usdtPaymentsAvailable }) : [],
     bitcoinOfferUnavailable:
       paykitOutage || (sellerConfig?.bitcoinAvailable === true && sellerConfig.bitcoinOfferAvailable === false),

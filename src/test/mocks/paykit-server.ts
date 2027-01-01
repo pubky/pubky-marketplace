@@ -9,7 +9,8 @@ import { vi } from 'vitest';
  * the Connect Bitkit dialog frames. The markup and styles are the server's;
  * the QR is the same EC level H code of the authorization URL, dark modules
  * `#111111` on a transparent background, with no quiet zone. On a touch screen
- * the page hides the QR and shows the 60px Continue with Bitkit button instead.
+ * the page hides the QR and shows the Continue with Bitkit button instead, as
+ * high as the frame and at most 60px.
  * The script is left out: the completion poll would move the dialog on, and
  * the Android/iOS link swap changes only the button's `href`.
  */
@@ -19,7 +20,7 @@ main{width:100%;display:flex;align-items:center;justify-content:center}
 .qr{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:192px;height:192px;padding:12px;border-radius:8px;background:#fff}
 .qr svg{display:block;width:100%;height:100%}
 .bitkit-btn{display:none}
-@media (hover:none) and (pointer:coarse){.qr{display:none}.bitkit-btn{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:60px;padding:20px 32px;border-radius:9999px;background:#303034;color:#d4d4db;text-decoration:none}}
+@media (pointer:coarse){main{height:100%}.qr{display:none}.bitkit-btn{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:100%;max-height:60px;padding:0 12px;white-space:nowrap;border-radius:9999px;background:#303034;color:#d4d4db;text-decoration:none}}
 `;
 
 function escapeHtml(value: string) {
