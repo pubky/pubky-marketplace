@@ -258,6 +258,8 @@ function runCommand(command, { input = '', timeoutMs = 120_000 } = {}) {
         .filter((line) => line && !/^at |^\^|^Node\.js v|^[{}]$/.test(line));
       resolvePromise({ code, signal, stdout, stderr: lines.slice(0, 3).join(' | ').slice(0, 300) });
     });
+    // A command may end without reading its input. Its exit code decides, not the failed write.
+    child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
 }
