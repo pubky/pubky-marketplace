@@ -234,6 +234,28 @@ describe('usdtRefundSurface', () => {
       refundDue: true,
     });
   });
+
+  it.each(['cancel_requested', 'return_requested', 'return_approved'])(
+    'collects the address early in %s, but asks the seller for nothing yet',
+    (state) => {
+      expect(usdtRefundSurface(order({ state }), true)).toEqual({ kind: 'buyer', phase: 'needed', refundDue: true });
+      expect(usdtRefundSurface(order({ state }), false)).toEqual({
+        kind: 'seller',
+        phase: 'waiting',
+        refundDue: false,
+      });
+      expect(usdtRefundSurface(order({ state, refundDestination: destination }), false)).toEqual({
+        kind: 'seller',
+        phase: 'confirmed',
+        refundDue: false,
+      });
+    },
+  );
+
+  it.each(['cancelled', 'return_received'])('asks the seller for the refund in %s', (state) => {
+    const surface = usdtRefundSurface(order({ state, receiptId: 'receipt-1', refundDestination: destination }), false);
+    expect(surface).toEqual({ kind: 'seller', phase: 'confirmed', refundDue: true });
+  });
 });
 
 describe('USDT parity amounts', () => {

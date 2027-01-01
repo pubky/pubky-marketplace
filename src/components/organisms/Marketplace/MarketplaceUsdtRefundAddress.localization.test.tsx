@@ -34,7 +34,7 @@ it.each(['pt-BR', 'pt-PT', 'es', 'tr', 'id'])(
     expect(actOnOrder).not.toHaveBeenCalled();
 
     const confirmedAt = '2026-10-09T16:00:00.000Z';
-    const order = createUsdtOrderFixture('return_approved', {
+    const order = createUsdtOrderFixture('return_received', {
       refundDestination: {
         address: REFUND_FIXTURE_ADDRESS,
         network: 'arbitrum-one',

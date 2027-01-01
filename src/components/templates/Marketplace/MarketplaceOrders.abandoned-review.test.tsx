@@ -677,9 +677,22 @@ describe('MarketplaceOrders with the real payment card: seller refund guards', (
     expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
     unmount();
 
+    for (const state of ['cancel_requested', 'return_requested', 'return_approved'] as const) {
+      ordersState.orders = [{ order: { ...order, state }, payment: paidPayment, receipt: null }];
+      const pending = render(<MarketplaceOrders />);
+      await userEvent.setup().click(await screen.findByRole('tab', { name: /^All/ }));
+      const pendingPanel = await screen.findByTestId('usdt-refund-seller');
+      expect(pendingPanel).toHaveTextContent(CONFIRMED_ADDRESS.address);
+      expect(pendingPanel).not.toHaveTextContent(/Send this refund|Record refund/);
+      expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument();
+      pending.unmount();
+    }
+
     ordersState.orders = [{ order: { ...order, state: 'return_received' }, payment: paidPayment, receipt: null }];
     await openOrder();
 
+    expect(screen.getByRole('button', { name: 'Record refund' })).toBeInTheDocument();
     expect(screen.getByTestId('usdt-refund-seller')).toHaveTextContent(
       'Send this refund from Bitkit, then record the Arbitrum transaction hash',
     );

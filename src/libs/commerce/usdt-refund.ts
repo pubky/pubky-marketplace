@@ -155,6 +155,12 @@ const REFUND_DUE_STATES = new Set([
   'return_received',
 ]);
 
+/**
+ * States from which the seller can record a refund. Before them a cancellation can still be declined and a return
+ * still has to arrive, so nothing asks the seller to send money yet.
+ */
+const SELLER_REFUND_STATES = new Set(['cancelled', 'return_received']);
+
 export type UsdtRefundSurface =
   | { kind: 'hidden' }
   | {
@@ -165,7 +171,10 @@ export type UsdtRefundSurface =
       undecided?: true;
       refundDue: boolean;
     }
-  /** `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. */
+  /**
+   * `undecided` like the buyer's: the address stays at hand, but nothing asks the seller to send money. `refundDue`
+   * once the seller has to send the refund, which is later than the buyer's.
+   */
   | { kind: 'seller'; phase: 'waiting' | 'confirmed' | 'recorded' | 'undecided'; refundDue: boolean };
 
 /** Preserve the buyer's ability to register a destination while the seller verifies the transfer. */
@@ -206,7 +215,7 @@ export function usdtRefundSurface(
   return {
     kind: 'seller',
     phase: recorded ? 'recorded' : order.refundDestination ? 'confirmed' : 'waiting',
-    refundDue,
+    refundDue: SELLER_REFUND_STATES.has(order.state) || paymentInReview || reviewAbandoned,
   };
 }
 

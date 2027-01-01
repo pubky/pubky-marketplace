@@ -310,10 +310,10 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
 
   it('asks for the requested return amount instead of the whole order', () => {
     renderPanel(
-      createUsdtOrderFixture('return_approved', {
+      createUsdtOrderFixture('return_received', {
         refundDestination: destination,
         returnRequest: {
-          state: 'approved',
+          state: 'received',
           reason: 'Wrong size',
           requestedAmountMinor: 5_000,
           requestedAt: '2026-08-18T09:00:00.000Z',
@@ -380,6 +380,48 @@ describe('MarketplaceUsdtRefundAddress — seller', () => {
     const returnPanel = screen.getByTestId('usdt-refund-seller');
     expect(returnPanel).toHaveTextContent('Send this refund from Bitkit, then record the Arbitrum transaction hash');
     expect(screen.getByTestId('usdt-refund-amount')).toHaveTextContent('Refund amount: 137.000000 USDT');
+  });
+
+  it.each([
+    ['cancel_requested', 'cancelled'],
+    ['return_requested', 'return_received'],
+    ['return_approved', 'return_received'],
+  ] as const)('stays neutral in %s and asks the seller only once %s', (pending, due) => {
+    const payment = createPaymentFixture('confirmed', { adapter: 'paykit', resolutionOutcome: 'paid' });
+    const card = (state: MarketplaceOrder['state'], overrides: Partial<MarketplaceOrder> = {}) => (
+      <MarketplaceUsdtRefundAddress
+        order={createUsdtOrderFixture(state, {
+          paymentMethod: 'paykit',
+          receiptId: 'receipt-paid',
+          refundDestination: destination,
+          ...overrides,
+        })}
+        payment={payment}
+        isBuyer={false}
+        actOnOrder={vi.fn(async () => true)}
+      />
+    );
+    const { rerender } = render(card(pending));
+    const panel = screen.getByTestId('usdt-refund-seller');
+    expect(panel).toHaveTextContent(REFUND_FIXTURE_ADDRESS);
+    expect(panel).not.toHaveTextContent(/Send this refund|Record refund/);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
+
+    rerender(card(due));
+    expect(panel).toHaveTextContent('Send this refund from Bitkit, then record the Arbitrum transaction hash');
+    expect(screen.getByTestId('usdt-refund-amount')).toHaveTextContent('Refund amount: 137.000000 USDT');
+
+    rerender(
+      card('refunded_external', {
+        externalRefund: {
+          amountMinor: 13_700,
+          transactionId: REFUND_FIXTURE_TX_HASH,
+          recordedAt: '2026-10-10T10:00:00.000Z',
+        },
+      }),
+    );
+    expect(panel).not.toHaveTextContent(/Send this refund/);
+    expect(screen.queryByTestId('usdt-refund-amount')).not.toBeInTheDocument();
   });
 
   it('uses the unverified-transfer prompt when a disappeared abandoned review has no confirmed address yet', () => {

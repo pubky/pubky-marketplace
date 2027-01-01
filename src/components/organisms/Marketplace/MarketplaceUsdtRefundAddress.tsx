@@ -300,7 +300,7 @@ function SellerRefundAddress({
   const dueUsdt = isUsdtRefundOrder(order) ? formatUsdtRefundAmount(order, due.amountMinor, { locale }) : null;
   // A payment in review can still disappear, so nothing asks the seller to send money yet: the review form does,
   // once they choose Refunded. Nor for a gone one whose review closed as Abandoned. A paid order's refund is owed
-  // once a cancellation or return puts a refund due; until then a retained address stays neutral.
+  // once the order is cancelled or the return is received; until then a retained address stays neutral.
   const unsettled =
     phase === 'undecided' || (phase !== 'recorded' && (paymentInReview || (reviewAbandoned && isPaymentGone(order))));
   const copy = unsettled
